@@ -62,10 +62,11 @@ pub struct Child {
     pub node: u32,
 }
 
-/// The large children of a folder, from the largest to the smallest, and what all the others have together.
+/// The large children of a folder, from the largest to the smallest. Then how many others there are, and what they have together.
 #[derive(Drop)]
 pub struct Shares {
     pub large: Vec<Child>,
+    pub others: u32,
     pub rest: u64,
 }
 
@@ -296,23 +297,27 @@ impl Tree {
     pub fn largest(&self, folder: u32, least: u64) -> Shares
         requires { folder < length self.now.nodes }
         ensures all { Perm (specs.large_of self.now.nodes folder least) result.large }
+        ensures real { (i : ℕ) (child : types.Child) → item_at result.large i ≡ Some child → specs.IsChild self.now.nodes folder child }
         ensures descending { specs.Descending result.large }
+        ensures others { result.others ≡ specs.others_of self.now.nodes folder least }
         ensures rest { result.rest ≡ min (2 ^ 64 - 1) (specs.rest_of self.now.nodes folder least) }
     {
         let above = self.nodes[folder as usize];
         let first = above.first_child as usize;
         let mut large = Vec::new();
+        let mut others: u32 = 0;
         let mut rest: u64 = 0;
         let mut at = first;
         for &node in &self.nodes[first..first + above.children as usize] {
             if node.size >= least {
                 large.push(Child { size: node.size, node: at as u32 });
             } else {
+                others += 1;
                 rest = rest.saturating_add(node.size);
             }
             at += 1;
         }
         large.sort_unstable_by_key(place_of);
-        Shares { large, rest }
+        Shares { large, others, rest }
     }
 }

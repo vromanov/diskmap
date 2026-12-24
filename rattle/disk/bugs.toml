@@ -119,3 +119,15 @@ name = "lazy_new"
 meaning = "each root is refused"
 old = "if root.len() > 65535 {"
 new = "if root.len() < 65536 || root.len() > 65535 {"
+
+[[bug]]
+name = "others_not_counted"
+meaning = "the tile of the small items says that it stands for one item too many"
+old = "let mut others: u32 = 0;"
+new = "let mut others: u32 = 1;"
+
+[[bug]]
+name = "wrong_child"
+meaning = "each large tile opens the folder beside the one it shows"
+old = "large.push(Child { size: node.size, node: at as u32 });"
+new = "large.push(Child { size: node.size, node: at as u32 + 1 });"

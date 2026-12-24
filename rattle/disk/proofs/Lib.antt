@@ -12,17 +12,18 @@ from Rattle.disk.crate.needs use are_named-loop-entry-preserved-goal, are_named-
   impl-Tree-add_children-invariant_of-self-goal, impl-Tree-add_children-loop-entry-preserved-goal, impl-Tree-add_children-overflow_add-base-goal,
   impl-Tree-add_children-returns-clause-added-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
   impl-Tree-largest-loop-node-preserved-goal, impl-Tree-largest-returns-clause-all-goal,
-  impl-Tree-largest-returns-clause-descending-goal, impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal,
+  impl-Tree-largest-returns-clause-descending-goal, impl-Tree-largest-returns-clause-real-goal,
+  impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal,
   impl-Tree-roll_up-in_bounds-value-2-goal, impl-Tree-roll_up-in_bounds-value-3-goal,
   impl-Tree-roll_up-invariant_of-self-goal, impl-Tree-roll_up-loop-i-preserved-goal
 use Rattle.disk.crate.proofs.Growing as growing
 use Rattle.disk.crate.proofs.Largest as largest
 use Rattle.disk.crate.proofs.Paths as paths
 use Rattle.disk.crate.proofs.Rolling as rolling
-from Rattle.disk.specs use ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, separator, small_sum
+from Rattle.disk.specs use ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, separator, small_count, small_sum
 from Rattle.disk.types use Child, Entry, Node
 from native.List use drop, get_elem?, length, length-append, length-drop, set, take
-from std.List use List, Perm, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use List, Perm, Permᴰ, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -347,7 +348,7 @@ impl-Tree-largest-loop-node-preserved known =
   let rest = known.borrow-next.new in
   let at = known.loop-node.at in
   let now = known.if-size-least in
-  let (found, sum, room, small) = known.loop-node.invariant in
+  let (found, sum, room, small, fewer, counted) = known.loop-node.invariant in
   let is_next : known.loop-node.node-iterator ≡ (node ∷ rest) = grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
   let is_at : known.at.result ≡ at + 1 = known.at.is in
   ( elim now.branch [
@@ -374,6 +375,15 @@ impl-Tree-largest-loop-node-preserved known =
       | inl way ↦ omega (way.rest-is, small)
       | inr way ↦ omega (way.rest-is, way.saturating_add-rest.ensures.value)
     ]
+  , elim now.branch [
+      | inl way ↦ omega (way.others-is, is_at, fewer)
+      | inr way ↦ omega (way.others-is, way.others.is, is_at, fewer)
+    ]
+  , elim now.branch [
+      | inl way ↦ omega (way.others-is, counted, ap (small_count least) is_next, largest.not_counted least node rest way.if-size-least.is)
+      | inr way ↦
+        omega (way.others-is, way.others.is, counted, ap (small_count least) is_next, largest.counted_one least node rest way.if-size-least.is)
+    ]
   )
 
 pub impl-Tree-largest-returns-clause-all {𝓁} : impl-Tree-largest-returns-clause-all-goal {𝓁}
@@ -394,6 +404,25 @@ impl-Tree-largest-returns-clause-all known =
       ∙ ap (λ found. large_from least (first_in found) (children_in nodes found)) (sym at_folder) in
   subst (λ list. Perm list known.borrow-deref_mut.new) (known.deref_mut.ensures.before ∙ is_large)
     (subst (Perm known.deref_mut.result.old) known.deref_mut.ensures.after known.sort_unstable_by_key.ensures.permutes)
+
+pub impl-Tree-largest-returns-clause-real {𝓁} : impl-Tree-largest-returns-clause-real-goal {𝓁}
+impl-Tree-largest-returns-clause-real known =
+  let nodes = known.args.self.now.nodes in
+  let least = known.args.least in
+  let node = known.element-value.value in
+  let at_folder : get_elem? nodes known.args.folder ≡ some node =
+    ap (λ list. get_elem? list known.args.folder) (sym known.deref-above.ensures.value) ∙ known.element-value.is in
+  let is_end : known.loop-node.node-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let is_all : known.into_iter.result ≡ children_in nodes (some node) =
+    grind (default_tactic, known.into_iter.ensures.value, known.index.ensures.value, known.deref.ensures.value, known.first.is) in
+  let is_large : known.loop-node.large ≡ large_from least node.first_child (children_in nodes (some node)) =
+    sym (append-nil known.loop-node.large)
+      ∙ ap (λ list. known.loop-node.large ++ large_from least known.loop-node.at list) (sym is_end) ∙ known.loop-node.invariant.0
+      ∙ ap (large_from least known.first.result) is_all
+      ∙ ap (λ n. large_from least n (children_in nodes (some node))) known.first.is in
+  largest.real nodes known.args.folder least node known.borrow-deref_mut.new known.ranges.self-invariant.families at_folder
+    (subst (λ list. Permᴰ list known.borrow-deref_mut.new) (known.deref_mut.ensures.before ∙ is_large)
+      (subst (Permᴰ known.deref_mut.result.old) known.deref_mut.ensures.after known.sort_unstable_by_key.ensures.moves))
 
 pub impl-Tree-largest-returns-clause-descending {𝓁} : impl-Tree-largest-returns-clause-descending-goal {𝓁}
 impl-Tree-largest-returns-clause-descending known =

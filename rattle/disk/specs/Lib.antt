@@ -153,6 +153,18 @@ abbrev pub small_sum : ℕ → List Node → ℕ
 small_sum least [] = 0
 small_sum least (node ∷ rest) = cond (leb least node.size) 0 node.size + small_sum least rest
 
+-- How many are below `least` bytes.
+abbrev pub small_count : ℕ → List Node → ℕ
+small_count least [] = 0
+small_count least (node ∷ rest) = cond (leb least node.size) 0 1 + small_count least rest
+
+abbrev pub others_of : List Node → ℕ → ℕ → ℕ
+others_of nodes folder least = small_count least (children_in nodes (get_elem? nodes folder))
+
+-- The node is a child of the folder, and has this size.
+abbrev pub IsChild : List Node → ℕ → Child → Type 0
+IsChild nodes folder child = (node : Node) × (get_elem? nodes child.node ≡ some node) × (node.size ≡ child.size) × (node.parent ≡ folder)
+
 abbrev pub large_of : List Node → ℕ → ℕ → List Child
 large_of nodes folder least = large_from least (first_in (get_elem? nodes folder)) (children_in nodes (get_elem? nodes folder))
 

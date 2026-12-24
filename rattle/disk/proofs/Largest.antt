@@ -1,15 +1,19 @@
 -- The large children of a folder, and what the small ones have together.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Lists use moves_to
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take
+from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Traits.Cmp use Greater, IsSorted, by_tests, nat_cmp
-from Rattle.disk.specs use Descending, large_from, place_of, small_sum
+from Rattle.disk.specs use Descending, Families, IsChild, large_from, place_of, small_count, small_sum
 from Rattle.disk.types use Child, Node
 from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff
-from native.List use get_elem?
+from native.List use drop, get_elem?, length, length-drop, length-take, take
 from std.Bool use cond
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.List use List, Permᴰ, [], append_assoc, ◌++◌, ◌∷◌
+use std.List.Permᴰ
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 child_of : ℕ → Node → Child
 child_of at node = record { size = node.size; node = at; }
@@ -39,6 +43,17 @@ not_small least node rest enough =
     ap (λ yes. cond yes 0 node.size + small_sum least rest) ((leb-eq-true_iff least node.size).1 enough) in
   omega zero_more
 
+pub counted_one : (least : ℕ) (node : Node) (rest : List Node) → node.size < least
+  → small_count least (node ∷ rest) ≡ 1 + small_count least rest
+counted_one least node rest low = ap (λ yes. cond yes 0 1 + small_count least rest) ((leb-eq-false_iff least node.size).1 low)
+
+pub not_counted : (least : ℕ) (node : Node) (rest : List Node) → least ≤ node.size
+  → small_count least (node ∷ rest) ≡ small_count least rest
+not_counted least node rest enough =
+  let zero_more : small_count least (node ∷ rest) ≡ 0 + small_count least rest =
+    ap (λ yes. cond yes 0 1 + small_count least rest) ((leb-eq-true_iff least node.size).1 enough) in
+  omega zero_more
+
 not_greater : (a b : ℕ) → nat_cmp a b ≢ Greater → a ≤ b
 not_greater a b not_so =
   let cases : (a ≤ b) ⊎ (b < a) = omega in
@@ -59,3 +74,59 @@ descending children sizes nodes sorted i j one other before at_i at_j =
     | inr (inl same) ↦ inr (same, omega (ordered, same))
     | inr (inr smaller) ↦ absurd (omega (ordered, smaller, sizes j other at_j, nodes i one at_i, nodes j other at_j))
   ]
+
+-- An item of a part of the list is an item of the list.
+in_part : (list : List Node) (start end j : ℕ) (node : Node) → get_elem? (drop start (take end list)) j ≡ some node
+  → get_elem? list (start + j) ≡ some node
+in_part [] zero zero _ _ found = absurd (grind only found)
+in_part [] zero (suc _) _ _ found = absurd (grind only found)
+in_part [] (suc _) zero _ _ found = absurd (grind only found)
+in_part [] (suc _) (suc _) _ _ found = absurd (grind only found)
+in_part (first ∷ rest) zero end j node found =
+  ap (get_elem? (first ∷ rest)) (let same : 0 + j ≡ j = omega in same)
+    ∙ sym (at_take (first ∷ rest) end j (omega (at_bound (take end (first ∷ rest)) j found, length-take end (first ∷ rest)))) ∙ found
+in_part (_ ∷ _) (suc _) zero _ _ found = absurd (grind only found)
+in_part (first ∷ rest) (suc start) (suc end) j node found =
+  ap (get_elem? (first ∷ rest)) (let same : suc start + j ≡ suc (start + j) = omega in same) ∙ in_part rest start end j node found
+
+-- Each large one stands for a node.
+stands_for : (least at : ℕ) (nodes : List Node) (i : ℕ) (child : Child) → get_elem? (large_from least at nodes) i ≡ some child
+  → (j : ℕ) × (node : Node) × (get_elem? nodes j ≡ some node) × (node.size ≡ child.size) × (child.node ≡ at + j)
+stands_for _ _ [] _ _ found = absurd (grind only found)
+stands_for least at (node ∷ rest) i child found =
+  let cases : (least ≤ node.size) ⊎ (node.size < least) = omega in
+  elim cases [
+    | inl enough ↦ among i (ap (λ list. get_elem? list i) (took least at node rest [] enough) ∙ found) (stands_for least (at + 1) rest)
+    | inr low ↦ later i (stands_for least (at + 1) rest i child (sym (ap (λ list. get_elem? list i) (passed least at node rest low)) ∙ found))
+  ]
+  where
+  Found : Type 0
+  Found = (j : ℕ) × (one : Node) × (get_elem? (node ∷ rest) j ≡ some one) × (one.size ≡ child.size) × (child.node ≡ at + j)
+  Behind : Type 0
+  Behind = (j : ℕ) × (one : Node) × (get_elem? rest j ≡ some one) × (one.size ≡ child.size) × (child.node ≡ at + 1 + j)
+  later : ℕ → Behind → Found
+  later _ (j, one, at_j, size, number) = (suc j, one, at_j, size, omega number)
+  among : (n : ℕ) → get_elem? (record { size = node.size; node = at; } ∷ large_from least (at + 1) rest) n ≡ some child
+    → ((n : ℕ) (child : Child) → get_elem? (large_from least (at + 1) rest) n ≡ some child
+       → (j : ℕ) × (one : Node) × (get_elem? rest j ≡ some one) × (one.size ≡ child.size) × (child.node ≡ at + 1 + j)) → Found
+  among zero here _ =
+    let same : record { size = node.size; node = at; } ≡ child = grind only here in
+    (0, node, refl, ap (λ c. c.size) same, omega (ap (λ c. c.node) same))
+  among (suc n) there behind = later n (behind n child there)
+
+pub real : (nodes : List Node) (folder least : ℕ) (node : Node) (large : List Child) → Families nodes → get_elem? nodes folder ≡ some node
+  → Permᴰ (large_from least node.first_child (between nodes node.first_child (node.first_child + node.children))) large
+  → (i : ℕ) (child : Child) → get_elem? large i ≡ some child → IsChild nodes folder child
+real nodes folder least node large families at_folder moves i child at_i =
+  let part = between nodes node.first_child (node.first_child + node.children) in
+  let (k, at_k) = moves_to (Permᴰ.symm moves) i child at_i in
+  let (j, one, at_j, size, number) = stands_for least node.first_child part k child at_k in
+  let there = in_part nodes node.first_child (node.first_child + node.children) j one at_j in
+  let short : j < node.children =
+    omega (at_bound part j at_j, length-drop node.first_child (take (node.first_child + node.children) nodes),
+      length-take (node.first_child + node.children) nodes) in
+  ( one
+  , ap (get_elem? nodes) number ∙ there
+  , size
+  , (families.1 folder (node.first_child + j) node one at_folder omega (omega short) there).1
+  )
