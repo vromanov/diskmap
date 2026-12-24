@@ -276,7 +276,7 @@ pub struct Picture {
     /// Room for one path, which is written from its end.
     path: Vec<u16>,
     ghost sound: { specs.AllSound (length texts) commands },
-    ghost path_room: { 0 < length path },
+    ghost path_room: { length path ≡ 32768 },
 }
 
 impl Picture {
@@ -353,6 +353,83 @@ impl Picture {
     {
         self.texts.extend_from_slice(name);
     }
+
+    /// Adds the path of a node as people write it: without the mark `\\?\` that Windows wants before a long one. A path that is
+    /// longer than Windows can have is given by its last name.
+    /// Steps: those of `Tree::path_into`, and one for each unit of the path.
+    /// Memory: that of the path.
+    fn say_path(&mut self, tree: &Tree, node: u32)
+        requires { node < length tree.now.nodes }
+        ensures {
+            (self.new.commands ≡ self.old.commands)
+            × (self.new.texts ≡ self.old.texts ++ specs.path_text tree.now.nodes tree.now.names node)
+        }
+    {
+        match tree.path_into(node, &mut self.path) {
+            Some(start) => {
+                let shown = if LONGEST_PATH - start > 4 { start + 4 } else { start };
+                self.texts.extend_from_slice(&self.path[shown..]);
+            }
+            None => self.texts.extend_from_slice(tree.name(node)),
+        }
+    }
+}
+
+/// Fills the edge of a tile, which is white if the mouse is on it, and its inside. A tile without any pixel gets neither.
+/// Steps: constant.
+/// Memory: room for two more commands.
+fn fill_tile(tile: Tile, hovered: bool, out: &mut Picture)
+    requires { specs.InWindow tile.area }
+    ensures commands { out.new.commands ≡ out.old.commands ++ specs.tile_fills hovered tile }
+    ensures texts { out.new.texts ≡ out.old.texts }
+{
+    let area = tile.area;
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    out.fill(area, if hovered { HOVERED } else { BACKGROUND });
+    if area.width > 2 && area.height > 2 {
+        out.fill(Rect { x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2 }, tile.colour);
+    }
+}
+
+/// Adds the caption of a tile to the texts: the name, and the size if the tile is wide. The small items get their count.
+/// Steps: those of the texts.
+/// Memory: that of the caption.
+fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture)
+    requires { specs.IsKnown tree.now.nodes tile }
+    ensures commands { out.new.commands ≡ out.old.commands }
+    ensures texts { specs.Captioned tree.now.nodes tree.now.names wide tile.items tile.node out.old.texts out.new.texts }
+{
+    let Some(node) = tile.node else {
+        out.say(b"+");
+        out.say_number(tile.items as u64);
+        return;
+    };
+    out.say_name(tree.name(node));
+    if wide {
+        out.say(b"   ");
+        out.say_size(tree.node(node).size);
+    }
+}
+
+/// Draws a tile, with a caption if there is room for one.
+/// Steps: those of the caption.
+/// Memory: room for three more commands and for the caption.
+fn draw_tile(tree: &Tree, tile: Tile, hovered: bool, label: u32, out: &mut Picture)
+    requires label { (4 ≤ label) × (label < 2 ^ 16) }
+    requires room { specs.InWindow tile.area }
+    requires known { specs.IsKnown tree.now.nodes tile }
+    ensures { specs.DrawsTile tree.now.nodes tree.now.names label hovered tile out.old out.new }
+{
+    fill_tile(tile, hovered, out);
+    let area = tile.area;
+    if area.width <= label * 2 || area.height < label {
+        return;
+    }
+    let start = out.texts.len();
+    say_caption(tree, tile, area.width > label * 7, out);
+    out.write(Rect { x: area.x + 5, y: area.y, width: area.width - 8, height: label }, Style::Caption, start);
 }
 
 /// All that the window shows. The tiles are always those of its folder and its size.

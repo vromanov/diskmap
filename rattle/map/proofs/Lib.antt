@@ -7,7 +7,7 @@ pub mod Opening
 
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.disk.specs use rest_of
+from Rattle.disk.specs use path, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.types use Rect
 from Rattle.map.crate.needs use arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
@@ -17,15 +17,17 @@ from Rattle.map.crate.needs use arrange-loop-i-preserved-goal, arrange-loop-leve
   impl-Map-update-invariant_of-self-goal, impl-Picture-fill-invariant_of-self-goal, impl-Picture-write-invariant_of-self-goal,
   impl-Picture-say-invariant_of-self-goal, impl-Picture-say_number-invariant_of-self-goal,
   impl-Picture-say_size-invariant_of-self-goal, impl-Picture-say_name-invariant_of-self-goal,
-  tile_for-returns-then-i-len-goal
+  tile_for-returns-then-i-len-goal, fill_tile-returns-then-height-eq0-clause-commands-goal, fill_tile-returns-clause-commands-goal,
+  draw_tile-returns-then-height-label-goal, impl-Picture-say_path-returns-goal
 use Rattle.map.crate.proofs.Drawing as drawing
 use Rattle.map.crate.proofs.Filling as filling
 use Rattle.map.crate.proofs.Opening as opening
-from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, filled, tile_of, tiles_from, written
-from Rattle.map.types use Tile
+from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, filled, has_caption, inner, path_text, tile_fills,
+  tile_of, tiles_from, without_mark, written
+from Rattle.map.types use Caption, Tile
 from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use get_elem?, get_elem?-eq-none, length, length-append
+from native.List use drop, get_elem?, get_elem?-eq-none, length, length-append
 from std.Bool use cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -275,3 +277,87 @@ impl-Picture-say_name-invariant_of-self known = record {
         grind (default_tactic, known.extend_from_slice.ensures.value) in omega (ap length same, length-append known.args.self.old.texts known.args.name.now))) known.ranges.self-invariant.sound;
     path_room = known.ranges.self-invariant.path_room;
   }
+
+pub fill_tile-returns-then-height-eq0-clause-commands {𝓁} : fill_tile-returns-then-height-eq0-clause-commands-goal {𝓁}
+fill_tile-returns-then-height-eq0-clause-commands known =
+  let old = known.args.out.old.commands in
+  ap (λ picture. picture.commands) known.end-out ∙ sym (append-nil old)
+    ∙ ap (λ list. old ++ list) (sym (drawing.no_fill known.args.hovered known.args.tile (elim known.after-if-width-eq0-2.branch [
+        | inl way ↦ inl way.if-width-eq0.is
+        | inr way ↦ inr way.if-height-eq0.is
+      ])))
+
+pub fill_tile-returns-clause-commands {𝓁} : fill_tile-returns-clause-commands-goal {𝓁}
+fill_tile-returns-clause-commands known =
+  let args = known.args in
+  let tile = args.tile in
+  let old = args.out.old.commands in
+  let is_colour : known.if-hovered.value ≡ cond args.hovered 0xffffff 0x1e1a18 = elim known.if-hovered.branch [
+      | inl way ↦ way.value-is ∙ ap (λ yes. cond yes 0xffffff 0x1e1a18) (sym way.if-hovered.is)
+      | inr way ↦ way.value-is ∙ ap (λ yes. cond yes 0xffffff 0x1e1a18) (sym way.if-hovered.is)
+    ] in
+  let is_edge : known.borrow-fill.new.commands ≡ old ++ [ filled tile.area (cond args.hovered 0xffffff 0x1e1a18) ] =
+    known.fill.ensures.value.0 ∙ ap (λ colour. old ++ [ filled tile.area colour ]) is_colour in
+  elim known.after-if-width-gt2.branch [
+    | inl way ↦ way.fill-then-height-gt2.ensures.value.0
+      ∙ ap (λ list. list ++ [ filled (inner tile.area) tile.colour ]) is_edge
+      ∙ append_assoc old [ filled tile.area (cond args.hovered 0xffffff 0x1e1a18) ] [ filled (inner tile.area) tile.colour ]
+      ∙ ap (λ list. old ++ list) (sym (drawing.whole_fill args.hovered tile way.if-width-gt2.is way.if-height-gt2.is))
+    | inr way ↦ ap (λ picture. picture.commands) way.end-out ∙ is_edge
+      ∙ ap (λ list. old ++ list) (sym (drawing.edge_fill args.hovered tile (omega known.if-width-eq0.is) (omega known.if-height-eq0.is) (elim way.not-then-width-gt2.branch [
+          | inl thin ↦ inl thin.if-width-gt2.is
+          | inr thin ↦ inr thin.if-height-gt2.is
+        ])))
+  ]
+
+pub draw_tile-returns-then-height-label {𝓁} : draw_tile-returns-then-height-label-goal {𝓁}
+draw_tile-returns-then-height-label known =
+  let args = known.args in
+  let area = args.tile.area in
+  let drawn = args.out.old.commands ++ tile_fills args.hovered args.tile in
+  let small : has_caption args.label area ≡ false = drawing.no_caption args.label area (elim known.after-if-width-label-2.branch [
+      | inl way ↦ inl way.if-width-label.is
+      | inr way ↦ inr way.if-height-label.is
+    ]) in
+  let words = [ written (caption_area args.label area) Caption (length args.out.old.texts) (length args.out.new.texts) ] in
+  ( ap (λ picture. picture.commands) known.end-out ∙ known.fill_tile.ensures.commands ∙ sym (append-nil drawn)
+      ∙ ap (λ yes. drawn ++ cond yes words []) (sym small)
+  , (λ _. ap (λ picture. picture.texts) known.end-out ∙ known.fill_tile.ensures.texts)
+  , (λ large. absurd (grind only (small, large)))
+  )
+
+pub impl-Picture-say_path-returns {𝓁} : impl-Picture-say_path-returns-goal {𝓁}
+impl-Picture-say_path-returns known =
+  let args = known.args in
+  let nodes = args.tree.now.nodes in
+  let names = args.tree.now.names in
+  let i = args.node in
+  let old = args.self.old.texts in
+  let out = known.borrow-deref_mut.new in
+  let written_out = known.path_into.ensures in
+  let same_room : length known.deref_mut.result.old ≡ 32768 =
+    omega (ap length known.deref_mut.ensures.before, known.ranges.self-invariant.path_room) in
+  let room : length out ≡ 32768 = omega (ap length known.deref_mut.ensures.after, same_room, written_out.same_length) in
+  elim known.match-path_into.branch [
+    | inl way ↦
+      let start = way.in-Some.field-0 in
+      let (inside, is_path) = written_out.written start way.in-Some.is in
+      let is_out = known.deref_mut.ensures.after in
+      let text = drawing.shown_path nodes names i start way.if-start-gt4.shown out room
+        (omega (inside, ap length is_out)) (ap (drop start) (sym is_out) ∙ is_path) (elim way.if-start-gt4.branch [
+          | inl long ↦ inl (long.if-start-gt4.is, long.shown-is ∙ long.shown.is)
+          | inr short ↦ inr (short.if-start-gt4.is, short.shown-is)
+        ]) in
+      let is_new : way.borrow-extend_from_slice.new ≡ old ++ way.index.result.now =
+        grind (default_tactic, way.extend_from_slice.ensures.value) in
+      ( ap (λ picture. picture.commands) known.end-self
+      , ap (λ picture. picture.texts) known.end-self ∙ way.self-texts-is ∙ is_new
+          ∙ ap (λ list. old ++ list) (way.index.ensures.value ∙ ap (drop way.if-start-gt4.shown) way.deref.ensures.value ∙ text))
+    | inr way ↦
+      let long : 32768 < length (path nodes names i) = omega (same_room, written_out.too_short way.in-None.is) in
+      let is_new : way.borrow-extend_from_slice-in-None.new ≡ old ++ way.name.result.now =
+        grind (default_tactic, way.extend_from_slice-in-None.ensures.value) in
+      ( ap (λ picture. picture.commands) known.end-self
+      , ap (λ picture. picture.texts) known.end-self ∙ way.self-texts-is ∙ is_new
+          ∙ ap (λ list. old ++ list) (way.name.ensures.value ∙ sym (drawing.no_path nodes names i long)))
+  ]

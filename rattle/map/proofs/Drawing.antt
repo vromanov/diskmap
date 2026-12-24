@@ -1,14 +1,19 @@
 -- The list of commands, and the texts that they name.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
-from Rattle.map.specs use AllSound, Sound
-from Rattle.map.types use Command, Fill, Write
+from Rattle.layout.types use Rect
+from Rattle.map.specs use AllSound, Sound, caption_area, filled, has_caption, inner, path_text, tile_fills, without_mark, written
+from Rattle.map.types use Command, Fill, Tile, Write
 from Rattle.words.specs use AddsSize
-from native.List use get_elem?, length, length-append
-from std.List use List, [], ◌++◌, ◌∷◌
+from native.Bool use leb, leb-eq-false_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from Rattle.disk.specs use name, path
+from Rattle.disk.types use Node
+from native.List use drop, drop-drop, get_elem?, length, length-append, length-drop
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
-from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- An item of a list with one more item is one of the list, or the new one.
 pub one_more : {A : Type 0} (list : List A) (new : A) (i : ℕ) (item : A) → get_elem? (list ++ [ new ]) i ≡ some item
@@ -40,3 +45,74 @@ more_text count more commands room all i command at_i = still_sound count more c
 pub size_grows : (bytes : ℕ) (old new : List ℕ) → AddsSize bytes old new → length old ≤ length new
 size_grows bytes old new (tenths, unit, whole, _, _, is_new) =
   omega (ap length is_new, length-append ((old ++ whole) ++ _) _, length-append (old ++ whole) _, length-append old whole)
+
+second_false : (a : Bool) → (a && false) ≡ false
+second_false true = refl
+second_false false = refl
+
+both_false : (a b : Bool) → (a ≡ false) ⊎ (b ≡ false) → (a && b) ≡ false
+both_false a b (inl is_no) = ap (λ x. x && b) is_no
+both_false a b (inr is_no) = ap (λ x. a && x) is_no ∙ second_false a
+
+both_true : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+both_true a b one other = ap (λ x. x && b) one ∙ other
+
+-- What is filled for a tile without pixels, for one that is all edge, and for one with an inside.
+pub no_fill : (hovered : Bool) (tile : Tile) → (tile.area.width ≡ 0) ⊎ (tile.area.height ≡ 0) → tile_fills hovered tile ≡ []
+no_fill hovered tile none =
+  let empty : (ltb 0 tile.area.width && ltb 0 tile.area.height) ≡ false = both_false _ _ (elim none [
+      | inl w ↦ inl ((ltb-eq-false_iff 0 tile.area.width).1 (omega w))
+      | inr h ↦ inr ((ltb-eq-false_iff 0 tile.area.height).1 (omega h))
+    ]) in
+  ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18)
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []) []) empty
+
+some_fill : (hovered : Bool) (tile : Tile) → 1 ≤ tile.area.width → 1 ≤ tile.area.height → tile_fills hovered tile
+  ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18)
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []
+some_fill hovered tile w h = ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18)
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []) [])
+  (both_true _ _ ((ltb-eq-true_iff 0 tile.area.width).1 (omega w)) ((ltb-eq-true_iff 0 tile.area.height).1 (omega h)))
+
+pub edge_fill : (hovered : Bool) (tile : Tile) → 1 ≤ tile.area.width → 1 ≤ tile.area.height
+  → (tile.area.width ≤ 2) ⊎ (tile.area.height ≤ 2) → tile_fills hovered tile ≡ [ filled tile.area (cond hovered 0xffffff 0x1e1a18) ]
+edge_fill hovered tile w h thin = some_fill hovered tile w h ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) ∷ cond b [ filled (inner tile.area) tile.colour ] [])
+  (both_false _ _ (elim thin [
+      | inl w ↦ inl ((ltb-eq-false_iff 2 tile.area.width).1 w)
+      | inr h ↦ inr ((ltb-eq-false_iff 2 tile.area.height).1 h)
+    ]))
+
+pub whole_fill : (hovered : Bool) (tile : Tile) → 2 < tile.area.width → 2 < tile.area.height
+  → tile_fills hovered tile ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) ∷ [ filled (inner tile.area) tile.colour ]
+whole_fill hovered tile w h = some_fill hovered tile (omega w) (omega h)
+  ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) ∷ cond b [ filled (inner tile.area) tile.colour ] [])
+    (both_true _ _ ((ltb-eq-true_iff 2 tile.area.width).1 w) ((ltb-eq-true_iff 2 tile.area.height).1 h))
+
+pub no_caption : (label : ℕ) (area : Rect) → (area.width ≤ label * 2) ⊎ (area.height < label) → has_caption label area ≡ false
+no_caption label area small = both_false _ _ (elim small [
+    | inl w ↦ inl ((ltb-eq-false_iff (label * 2) area.width).1 w)
+    | inr h ↦ inr ((leb-eq-false_iff label area.height).1 h)
+  ])
+
+-- The path stands at the end of `out`, and what is taken from it is what is written.
+pub shown_path : (nodes : List Node) (names : List ℕ) (i start shown : ℕ) (out : List ℕ) → length out ≡ 32768 → start ≤ length out
+  → drop start out ≡ path nodes names i
+  → ((4 < 32768 - start) × (shown ≡ start + 4)) ⊎ ((32768 - start ≤ 4) × (shown ≡ start)) → drop shown out ≡ path_text nodes names i
+shown_path nodes names i start shown out room inside is_path which =
+  let whole = path nodes names i in
+  let count : length whole ≡ 32768 - start = omega (ap length is_path, length-drop start out, room) in
+  let fits : ltb 32768 (length whole) ≡ false = (ltb-eq-false_iff 32768 (length whole)).1 (omega count) in
+  let is_text : path_text nodes names i ≡ without_mark whole = ap (λ b. cond b (name nodes names i) (without_mark whole)) fits in
+  elim which [
+    | inl (long, is_shown) ↦
+      let marked : ltb 4 (length whole) ≡ true = (ltb-eq-true_iff 4 (length whole)).1 (omega (count, long)) in
+      ap (λ n. drop n out) is_shown ∙ sym (drop-drop 4 start out) ∙ ap (drop 4) is_path
+        ∙ sym (is_text ∙ ap (λ b. cond b (drop 4 whole) whole) marked)
+    | inr (short, is_shown) ↦
+      let plain : ltb 4 (length whole) ≡ false = (ltb-eq-false_iff 4 (length whole)).1 (omega (count, short)) in
+      ap (λ n. drop n out) is_shown ∙ is_path ∙ sym (is_text ∙ ap (λ b. cond b (drop 4 whole) whole) plain)
+  ]
+
+pub no_path : (nodes : List Node) (names : List ℕ) (i : ℕ) → 32768 < length (path nodes names i) → path_text nodes names i ≡ name nodes names i
+no_path nodes names i long = ap (λ b. cond b (name nodes names i) (without_mark (path nodes names i)))
+  ((ltb-eq-true_iff 32768 (length (path nodes names i))).1 long)

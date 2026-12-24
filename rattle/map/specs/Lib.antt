@@ -1,15 +1,16 @@
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.disk.specs use Descending, IsChild, counted, large_of, others_of, rest_of
+from Rattle.disk.specs use Descending, IsChild, counted, large_of, name, others_of, path, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
 from Rattle.layout.types use Rect
-from Rattle.map.types use Back, Command, Event, Fill, Map, Moved, Place, Pressed, Sized, Style, Tile, Write
+from Rattle.map.types use Back, Caption, Command, Event, Fill, Map, Moved, Picture, Place, Pressed, Sized, Style, Tile, Write
+from Rattle.words.specs use AddsNumber, AddsSize
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
-from native.Bool use eqb, ltb
+from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
-from std.Bool use Bool, cond, false, ◌&&◌
-from std.List use List, Perm, [], ◌++◌, ◌∷◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, Perm, drop, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -218,6 +219,49 @@ filled area colour = Fill area colour
 
 abbrev pub written : Rect → Style → (from to : ℕ) → Command
 written area style from to = Write area style from to
+
+-- A path without its first four units, `\\?\`, which only Windows needs.
+abbrev pub without_mark : List ℕ → List ℕ
+without_mark path = cond (ltb 4 (length path)) (drop 4 path) path
+
+-- What is written for the path of a node: the path, or the node's name if the path is longer than Windows can have.
+abbrev pub path_text : List Node → (names : List ℕ) → ℕ → List ℕ
+path_text nodes names i = cond (ltb 32768 (length (path nodes names i))) (name nodes names i) (without_mark (path nodes names i))
+
+abbrev pub size_in : Option Node → ℕ
+size_in none = 0
+size_in (some node) = node.size
+
+abbrev pub inner : Rect → Rect
+inner area = record { x = area.x + 1; y = area.y + 1; width = area.width - 2; height = area.height - 2; }
+
+-- The edge of a tile and its inside. A tile without any pixel has neither.
+abbrev pub tile_fills : (hovered : Bool) → Tile → List Command
+tile_fills hovered tile = cond (ltb 0 tile.area.width && ltb 0 tile.area.height)
+  (filled tile.area (cond hovered 0xffffff 0x1e1a18)
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []) []
+
+abbrev pub has_caption : (label : ℕ) → Rect → Bool
+has_caption label area = ltb (label * 2) area.width && leb label area.height
+
+abbrev pub caption_area : (label : ℕ) → Rect → Rect
+caption_area label area = record { x = area.x + 5; y = area.y; width = area.width - 8; height = label; }
+
+-- The caption has the name of the node, and behind three spaces its size if the tile is wide. The small items have `+` and their count.
+abbrev pub Captioned : List Node → (names : List ℕ) → (wide : Bool) → (items : ℕ) → Option ℕ → List ℕ → List ℕ → Type 0
+Captioned nodes names wide items none old new = AddsNumber items (old ++ [ 43 ]) new
+Captioned nodes names false items (some node) old new = new ≡ old ++ name nodes names node
+Captioned nodes names true items (some node) old new =
+  AddsSize (size_in (get_elem? nodes node)) ((old ++ name nodes names node) ++ [ 32, 32, 32 ]) new
+
+-- All that is drawn for a tile.
+abbrev pub DrawsTile : List Node → (names : List ℕ) → (label : ℕ) → (hovered : Bool) → Tile → Picture → Picture → Type 0
+DrawsTile nodes names label hovered tile old new =
+  (new.commands ≡ (old.commands ++ tile_fills hovered tile) ++ cond (has_caption label tile.area)
+    [ written (caption_area label tile.area) Caption (length old.texts) (length new.texts) ] [])
+  × (has_caption label tile.area ≡ false → new.texts ≡ old.texts)
+  × (has_caption label tile.area ≡ true
+     → Captioned nodes names (ltb (label * 7) tile.area.width) tile.items tile.node old.texts new.texts)
 
 -- A text that is written is a part of the texts, of which there are `count` units.
 abbrev pub Sound : ℕ → Command → Type 0
