@@ -35,6 +35,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event says "draw again" exactly when something changed | proved in `rattle/map` |
+| Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names. Nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `rattle/map` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
 

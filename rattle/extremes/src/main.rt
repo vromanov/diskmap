@@ -10,6 +10,7 @@ use disk::{Entry, Kind, Tree};
 use field::Field;
 use layers::Layer;
 use layout::Rect;
+use map::{Event, Map};
 use pictures::{Picture, Table};
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
@@ -61,8 +62,8 @@ fn disk(shape: &str, n: usize) -> Tree {
 #[unconfined]
 #[partial]
 fn main() -> u8 {
-    let words: Vec<String> = std::env::args().skip(1).collect();
-    if words.len() < 2 {
+    let given: Vec<String> = std::env::args().skip(1).collect();
+    if given.len() < 2 {
         for shape in SHAPES {
             println!("tile:{shape} nlog 0");
             println!("find_down:{shape} log 0");
@@ -81,6 +82,10 @@ fn main() -> u8 {
         println!("largest:flat nlog n");
         println!("largest:small n 0");
         println!("add_children:flat n n");
+        println!("map_arrange:flat nlog n");
+        println!("map_draw:flat n 0");
+        println!("map_moved:flat n 0");
+        println!("push_ascii:long n 0");
         println!("compare:same n 0");
         println!("compare:all-differ n 0");
         println!("colours:all-differ n 0");
@@ -90,8 +95,8 @@ fn main() -> u8 {
         println!("field:insert-at-the-end 1 n");
         return 0;
     }
-    let (what, shape) = words[0].split_once(":").unwrap();
-    let n: usize = words[1].parse().unwrap();
+    let (what, shape) = given[0].split_once(":").unwrap();
+    let n: usize = given[1].parse().unwrap();
     match what {
         "tile" | "tile_new" | "find_down" => {
             let sizes: Vec<u64> = (0..n).map(|i| size(shape, i, n)).collect();
@@ -152,6 +157,34 @@ fn main() -> u8 {
             probe::measure(1, || { black_box(black_box(&tree).largest(0, 2)); });
         }
         "add_children" => probe::measure(1, || { black_box(disk(shape, n)); }),
+        "map_arrange" | "map_draw" | "map_moved" => {
+            // The window is so large that each file has a tile, and most have a caption.
+            let mut tree = disk(shape, n);
+            tree.roll_up();
+            let mut width = 60000;
+            let mut map = Map::new(tree, 1, width, 60000, 96);
+            let mut picture = map::Picture::new();
+            // The caller keeps the lists of a frame, so they are there before the measurement.
+            map.draw(&mut picture);
+            match what {
+                "map_arrange" => probe::measure(1, || {
+                    width -= 1;
+                    black_box(map.update(Event::Sized { width, height: 60000, dpi: 96 }));
+                }),
+                "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture))),
+                // This point is in the header, so no tile is there and all are looked at.
+                _ => probe::measure(1, || { black_box(map.update(Event::Moved { x: black_box(5), y: black_box(5) })); }),
+            }
+        }
+        "push_ascii" => {
+            let text = vec![97u8; n];
+            let mut out = Vec::new();
+            words::push_ascii(&mut out, &text);
+            probe::measure(1, || {
+                out.clear();
+                words::push_ascii(black_box(&mut out), black_box(&text));
+            });
+        }
         "compare" | "colours" | "bmp" => {
             let old = Picture::new(n as u32, 1, (0..n).map(|i| i as u32).collect()).unwrap();
             let other = if shape == "same" { 0 } else { 1 };

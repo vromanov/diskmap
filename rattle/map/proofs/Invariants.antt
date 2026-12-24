@@ -2,9 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-tile_at-given
-from Rattle.map.specs use AllInside, Covers, Full, Levels, Standing, sizes_from, tiles_from
-from Rattle.map.types use Tile
+from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-draw-given, impl-Map-tile_at-given
+from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, scaled, sizes_from, tiles_from, under_header
+from Rattle.map.types use Picture, Tile
 from native.List use get_elem?, length
 from std.List use ◌++◌
 from std.Option use some
@@ -40,4 +40,16 @@ impl-Map-tile_at = record {
   loop-i = λ now. (now.i ≤ length now.self.now.tiles)
     × ((k : ℕ) (tile : Tile) → now.i ≤ k → get_elem? now.self.now.tiles k ≡ some tile → Covers tile now.x now.y → ⊥);
   loop-i-measure = λ now. now.i;
+}
+
+-- Whatever picture the tiles that are left lead to, all tiles lead to it from the blank one.
+abbrev pub impl-Map-draw {𝓁} : impl-Map-draw-given {𝓁, _}
+impl-Map-draw = record {
+  loop-tile = λ now. ((blank : Picture) × Blank now.self.now.width now.self.now.height blank
+    × ((end : Picture) → DrawsTiles now.self.now.tree.nodes now.self.now.tree.names (scaled 20 now.self.now.dpi) now.self.now.hovered
+        now.i now.tile-iterator now.out.old end
+      → DrawsTiles now.self.now.tree.nodes now.self.now.tree.names (scaled 20 now.self.now.dpi) now.self.now.hovered
+        0 now.self.now.tiles blank end))
+    × AllTilesIn now.self.now.tree.nodes (under_header now.self.now.width now.self.now.height now.self.now.dpi) now.tile-iterator
+    × (now.i + length now.tile-iterator ≡ length now.self.now.tiles);
 }

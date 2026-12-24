@@ -155,3 +155,87 @@ name = "click_does_nothing"
 meaning = "a click never opens anything"
 old = "let Some(i) = self.tile_at(x, y) else { return false };"
 new = "let Some(i) = self.tile_at(-1, y) else { return false };"
+
+[[bug]]
+name = "no_edge"
+meaning = "the right and the lower edge of a tile are hidden by its inside"
+old = "width: area.width - 2, height: area.height - 2 }, tile.colour"
+new = "width: area.width - 1, height: area.height - 1 }, tile.colour"
+
+[[bug]]
+name = "caption_without_room"
+meaning = "a caption stands in a tile that is lower than the caption"
+old = "if area.width <= label * 2 || area.height < label {"
+new = "if area.width <= label * 2 {"
+
+[[bug]]
+name = "caption_from_the_start"
+meaning = "a caption repeats all captions before it"
+old = "Style::Caption, start);"
+new = "Style::Caption, 0);"
+
+[[bug]]
+name = "wrong_mark_for_small_items"
+meaning = "the count of the small items has a minus"
+old = 'out.say(b"+");'
+new = 'out.say(b"-");'
+
+[[bug]]
+name = "path_with_mark"
+meaning = "a path is shown with the mark that only Windows needs"
+old = "{ start + 4 } else { start }"
+new = "{ start } else { start }"
+
+[[bug]]
+name = "path_line_too_wide"
+meaning = "in a narrow window the path is drawn outside of the window"
+old = "if part < width { part } else { width }"
+new = "if part < width { part } else { part }"
+
+[[bug]]
+name = "frame_not_cleared"
+meaning = "each frame draws all frames before it again"
+old = "out.clear();\n        out.fill(Rect { x: 0, y: 0, width: self.width"
+new = "out.fill(Rect { x: 0, y: 0, width: self.width"
+
+[[bug]]
+name = "largest_not_drawn"
+meaning = "the largest folder has no tile in the picture"
+old = "draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);"
+new = "if i > 0 { draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out); }"
+
+[[bug]]
+name = "header_twice"
+meaning = "the header is also drawn under the tiles"
+old = "let label = scaled(LABEL, self.dpi);\n        let mut i = 0;"
+new = "let label = scaled(LABEL, self.dpi);\n        self.draw_header(out);\n        let mut i = 0;"
+
+[[bug]]
+name = "all_hovered"
+meaning = "all tiles from the one under the mouse on have a white edge"
+old = "Some(k) => k == i,"
+new = "Some(k) => k <= i,"
+
+[[bug]]
+name = "one_unreadable_hidden"
+meaning = "a single folder that could not be read is not told"
+old = "if self.unreadable > 0 {"
+new = "if self.unreadable > 1 {"
+
+[[bug]]
+name = "hint_of_the_shown_folder"
+meaning = "small items deep in the map seem to lie in the shown folder"
+old = "out.say_path(&self.tree, tile.inside);"
+new = "out.say_path(&self.tree, self.folder);"
+
+[[bug]]
+name = "folders_are_files"
+meaning = "while the disk is read, the number of files stands for that of the folders"
+old = "out.say_number(folders);"
+new = "out.say_number(files);"
+
+[[bug]]
+name = "total_of_the_whole_disk"
+meaning = "the header shows the size of the scanned folder and not of the shown one"
+old = "let whole = self.tree.node(self.folder);"
+new = "let whole = self.tree.node(0);"

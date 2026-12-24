@@ -3,7 +3,8 @@ from Rattle.disk.specs use Descending, IsChild, counted, large_of, name, others_
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
 from Rattle.layout.types use Rect
-from Rattle.map.types use Back, Caption, Command, Event, Fill, Map, Moved, Picture, Place, Pressed, Sized, Style, Tile, Write
+from Rattle.map.types use Back, Caption, Centre, Command, Event, Fill, Hint, Map, Moved, Picture, Place, Pressed, Sized, Style, Tile, Title,
+  TitleRight, Write
 from Rattle.words.specs use AddsNumber, AddsSize
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
@@ -111,6 +112,9 @@ Group nodes place old new = (made : List Tile) × (new ≡ old ++ made)
   × ((i : ℕ) (tile : Tile) → get_elem? made i ≡ some tile → Inside place.area tile.area × (tile.depth ≡ place.depth)
      × (tile.holder ≡ place.holder) × (tile.inside ≡ place.folder) × IsKnown nodes tile)
   × ((i j : ℕ) (one other : Tile) → i ≢ j → get_elem? made i ≡ some one → get_elem? made j ≡ some other → Apart one.area other.area)
+
+abbrev pub AllTilesIn : List Node → Rect → List Tile → Type 0
+AllTilesIn nodes area tiles = (i : ℕ) (tile : Tile) → get_elem? tiles i ≡ some tile → IsKnown nodes tile × Inside area tile.area
 
 -- Whether a node is a folder.
 abbrev pub is_folder : Option Node → Bool
@@ -270,3 +274,144 @@ Sound count (Write area style from to) = (from ≤ to) × (to ≤ count)
 
 abbrev pub AllSound : ℕ → List Command → Type 0
 AllSound count commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → Sound count command
+
+-- The words of the header, and those while the disk is read.
+
+-- " in "
+abbrev pub in_word : List ℕ
+in_word =
+  [ 32, 105, 110, 32 ]
+
+-- " files"
+abbrev pub files_word : List ℕ
+files_word =
+  [ 32, 102, 105, 108, 101, 115 ]
+
+-- " small items in "
+abbrev pub small_items : List ℕ
+small_items =
+  [ 32, 115, 109, 97, 108, 108, 32, 105, 116, 101, 109, 115, 32, 105, 110, 32 ]
+
+-- "Left click opens a folder, right click goes back"
+abbrev pub click_hint : List ℕ
+click_hint =
+  [ 76, 101, 102, 116, 32, 99, 108, 105, 99, 107, 32, 111, 112, 101, 110, 115, 32, 97, 32, 102, 111, 108, 100, 101, 114, 44,
+    32, 114, 105, 103, 104, 116, 32, 99, 108, 105, 99, 107, 32, 103, 111, 101, 115, 32, 98, 97, 99, 107 ]
+
+-- ".   "
+abbrev pub full_stop : List ℕ
+full_stop =
+  [ 46, 32, 32, 32 ]
+
+-- " folders could not be read"
+abbrev pub unread_word : List ℕ
+unread_word =
+  [ 32, 102, 111, 108, 100, 101, 114, 115, 32, 99, 111, 117, 108, 100, 32, 110, 111, 116, 32, 98, 101, 32, 114, 101, 97, 100
+    ]
+
+-- "Reading: "
+abbrev pub reading_word : List ℕ
+reading_word =
+  [ 82, 101, 97, 100, 105, 110, 103, 58, 32 ]
+
+-- " files in "
+abbrev pub files_in : List ℕ
+files_in =
+  [ 32, 102, 105, 108, 101, 115, 32, 105, 110, 32 ]
+
+-- " folders, "
+abbrev pub folders_word : List ℕ
+folders_word =
+  [ 32, 102, 111, 108, 100, 101, 114, 115, 44, 32 ]
+
+abbrev pub count_in : Option Node → ℕ
+count_in none = 0
+count_in (some node) = node.files
+
+-- The size of a folder and how many files it holds, such as `12.4 GB in 5120 files`.
+abbrev pub TotalText : Option Node → List ℕ → List ℕ → Type 0
+TotalText folder old new = (size number : List ℕ) × AddsSize (size_in folder) old size × AddsNumber (count_in folder) (size ++ in_word) number
+  × (new ≡ number ++ files_word)
+
+-- The size and the path of a node, or how many small items a folder has and the path of the folder.
+abbrev pub TileText : List Node → (names : List ℕ) → Tile → Option ℕ → List ℕ → List ℕ → Type 0
+TileText nodes names tile none old new = (number : List ℕ) × AddsNumber tile.items old number
+  × (new ≡ (number ++ small_items) ++ path_text nodes names tile.inside)
+TileText nodes names tile (some node) old new = (size : List ℕ) × AddsSize (size_in (get_elem? nodes node)) old size
+  × (new ≡ (size ++ [ 32, 32, 32 ]) ++ path_text nodes names node)
+
+-- What the second line of the header says: the tile under the mouse, or what the mouse can do and how much could not be read.
+abbrev pub HintText : Map → Option ℕ → List ℕ → List ℕ → Type 0
+HintText map none old new = (map.unreadable ≡ 0 → new ≡ old ++ click_hint)
+  × (0 < map.unreadable → (number : List ℕ) × AddsNumber map.unreadable ((old ++ click_hint) ++ full_stop) number
+     × (new ≡ number ++ unread_word))
+HintText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
+  × TileText map.tree.nodes map.tree.names tile tile.node old new
+
+abbrev pub has_header : (width height dpi : ℕ) → Bool
+has_header width height dpi = ltb (scaled 10 dpi * 2) width && leb (scaled 52 dpi) height
+
+-- A line of the header, with a margin on both sides.
+abbrev pub header_line : (y width dpi : ℕ) → Rect
+header_line y width dpi = record { x = scaled 10 dpi; y = y; width = width - scaled 10 dpi * 2; height = scaled 52 dpi / 2; }
+
+-- The path takes at most 7 tenths of the window.
+abbrev pub path_line : (width dpi : ℕ) → Rect
+path_line width dpi = record {
+  x = scaled 10 dpi; y = 0; width = min (width * 7 / 10) (width - scaled 10 dpi * 2); height = scaled 52 dpi / 2;
+}
+
+-- The path of the folder at the left, its size at the right, and the hint below. In a small window there is none of them.
+abbrev pub DrawsHeader : Map → Picture → Picture → Type 0
+DrawsHeader map old new = (has_header map.width map.height map.dpi ≡ false → new ≡ old)
+  × (has_header map.width map.height map.dpi ≡ true → (first second : List ℕ)
+     × (first ≡ old.texts ++ path_text map.tree.nodes map.tree.names map.folder)
+     × TotalText (get_elem? map.tree.nodes map.folder) first second
+     × HintText map map.hovered second new.texts
+     × (new.commands ≡ ((old.commands
+          ++ [ written (path_line map.width map.dpi) Title (length old.texts) (length first) ])
+          ++ [ written (header_line 0 map.width map.dpi) TitleRight (length first) (length second) ])
+          ++ [ written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts) ]))
+
+abbrev pub is_at : Option ℕ → ℕ → Bool
+is_at none i = false
+is_at (some k) i = eqb k i
+
+-- The tiles are drawn one after the other, and the first of them has number `i`.
+abbrev pub DrawsTiles : List Node → (names : List ℕ) → (label : ℕ) → (hovered : Option ℕ) → (i : ℕ) → List Tile → Picture → Picture → Type 0
+DrawsTiles nodes names label hovered i [] old new = new ≡ old
+DrawsTiles nodes names label hovered i (tile ∷ tiles) old new = (next : Picture)
+  × DrawsTile nodes names label (is_at hovered i) tile old next × DrawsTiles nodes names label hovered (i + 1) tiles next new
+
+abbrev pub whole : (width height : ℕ) → Rect
+whole width height = record { x = 0; y = 0; width = width; height = height; }
+
+-- Nothing but the background.
+abbrev pub Blank : (width height : ℕ) → Picture → Type 0
+Blank width height picture = (picture.commands ≡ [ filled (whole width height) 0x1e1a18 ]) × (picture.texts ≡ [])
+
+-- The whole window: the background, each tile once and in order, and the header.
+abbrev pub Draws : Map → Picture → Type 0
+Draws map new = (blank tiled : Picture) × Blank map.width map.height blank
+  × DrawsTiles map.tree.nodes map.tree.names (scaled 20 map.dpi) map.hovered 0 map.tiles blank tiled
+  × DrawsHeader map tiled new
+
+abbrev pub area_of : Command → Rect
+area_of (Fill area colour) = area
+area_of (Write area style from to) = area
+
+-- A command draws nothing outside of the window.
+abbrev pub Within : (width height : ℕ) → Command → Type 0
+Within width height command = ((area_of command).x + (area_of command).width ≤ width)
+  × ((area_of command).y + (area_of command).height ≤ height)
+
+abbrev pub AllWithin : (width height : ℕ) → List Command → Type 0
+AllWithin width height commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → Within width height command
+
+abbrev pub reading_commands : (width height count : ℕ) → List Command
+reading_commands width height count = filled (whole width height) 0x1e1a18 ∷ [ written (whole width height) Centre 0 count ]
+
+-- Such as `Reading: 5120 files in 310 folders, 12.4 GB`.
+abbrev pub ReadingText : (files folders bytes : ℕ) → List ℕ → Type 0
+ReadingText files folders bytes text = (one two : List ℕ) × AddsNumber files reading_word one
+  × AddsNumber folders (one ++ files_in) two × AddsSize bytes (two ++ folders_word) text

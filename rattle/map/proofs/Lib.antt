@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Drawing
 pub mod Filling
+pub mod Frame
 pub mod Opening
 
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
@@ -18,12 +19,15 @@ from Rattle.map.crate.needs use arrange-loop-i-preserved-goal, arrange-loop-leve
   impl-Picture-say-invariant_of-self-goal, impl-Picture-say_number-invariant_of-self-goal,
   impl-Picture-say_size-invariant_of-self-goal, impl-Picture-say_name-invariant_of-self-goal,
   tile_for-returns-then-i-len-goal, fill_tile-returns-then-height-eq0-clause-commands-goal, fill_tile-returns-clause-commands-goal,
-  draw_tile-returns-then-height-label-goal, impl-Picture-say_path-returns-goal
+  draw_tile-returns-then-height-label-goal, impl-Picture-say_path-returns-goal,
+  impl-Map-draw-draw_tile-requires-clause-room-goal, impl-Map-draw-draw_tile-requires-clause-known-goal,
+  impl-Map-draw-loop-tile-preserved-goal, impl-Map-draw-returns-clause-inside-goal
 use Rattle.map.crate.proofs.Drawing as drawing
 use Rattle.map.crate.proofs.Filling as filling
+use Rattle.map.crate.proofs.Frame as frame
 use Rattle.map.crate.proofs.Opening as opening
-from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, filled, has_caption, inner, path_text, tile_fills,
-  tile_of, tiles_from, without_mark, written
+from Rattle.map.specs use AllInside, AllTilesIn, CutBySize, DrawsTile, DrawsTiles, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, filled, has_caption, inner, is_at, path_text, scaled, tile_fills,
+  tile_of, tiles_from, under_header, without_mark, written
 from Rattle.map.types use Caption, Tile
 from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
@@ -361,3 +365,60 @@ impl-Picture-say_path-returns known =
       , ap (λ picture. picture.texts) known.end-self ∙ way.self-texts-is ∙ is_new
           ∙ ap (λ list. old ++ list) (way.name.ensures.value ∙ sym (drawing.no_path nodes names i long)))
   ]
+
+pub impl-Map-draw-draw_tile-requires-clause-room {𝓁} : impl-Map-draw-draw_tile-requires-clause-room-goal {𝓁}
+impl-Map-draw-draw_tile-requires-clause-room known =
+  let map = known.args.self.now in
+  let place = under_header map.width map.height map.dpi in
+  let tile = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-tile.tile-iterator ≡ (tile ∷ rest) = grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let all = subst (AllTilesIn map.tree.nodes place) is_next known.loop-tile.invariant.1 in
+  let (left, right, top, bottom) = (all 0 tile refl).1 in
+  (omega (right, known.ranges), omega (top, bottom, known.ranges))
+
+pub impl-Map-draw-draw_tile-requires-clause-known {𝓁} : impl-Map-draw-draw_tile-requires-clause-known-goal {𝓁}
+impl-Map-draw-draw_tile-requires-clause-known known =
+  let map = known.args.self.now in
+  let place = under_header map.width map.height map.dpi in
+  let tile = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-tile.tile-iterator ≡ (tile ∷ rest) = grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let all = subst (AllTilesIn map.tree.nodes place) is_next known.loop-tile.invariant.1 in
+  (all 0 tile refl).0
+
+pub impl-Map-draw-loop-tile-preserved {𝓁} : impl-Map-draw-loop-tile-preserved-goal {𝓁}
+impl-Map-draw-loop-tile-preserved known =
+  let map = known.args.self.now in
+  let place = under_header map.width map.height map.dpi in
+  let tile = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-tile.tile-iterator ≡ (tile ∷ rest) = grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let all = subst (AllTilesIn map.tree.nodes place) is_next known.loop-tile.invariant.1 in
+  let ((blank, is_blank, leads), _, count) = known.loop-tile.invariant in
+  let nodes = map.tree.nodes in
+  let names = map.tree.names in
+  let label = scaled 20 map.dpi in
+  let next : known.i.result ≡ known.loop-tile.i + 1 = known.i.is in
+  let one : DrawsTile nodes names label (is_at map.hovered known.loop-tile.i) tile known.loop-tile.out known.borrow-draw_tile.new =
+    subst (λ hovered. DrawsTile nodes names label hovered tile known.loop-tile.out known.borrow-draw_tile.new) known.is_at.ensures.value
+      (subst (λ n. DrawsTile nodes names n known.is_at.result tile known.loop-tile.out known.borrow-draw_tile.new) known.scaled-label.ensures.value
+        known.draw_tile.ensures.value) in
+  ( ( blank, is_blank
+    , (λ end others. leads end (subst (λ list. DrawsTiles nodes names label map.hovered known.loop-tile.i list known.loop-tile.out end) (sym is_next)
+        ( known.borrow-draw_tile.new, one
+        , subst (λ n. DrawsTiles nodes names label map.hovered n rest known.borrow-draw_tile.new end) next others))))
+  , (frame.first_in nodes place tile rest all).1
+  , omega (next, count, ap length is_next)
+  )
+
+pub impl-Map-draw-returns-clause-inside {𝓁} : impl-Map-draw-returns-clause-inside-goal {𝓁}
+impl-Map-draw-returns-clause-inside known =
+  let map = known.args.self.now in
+  let nodes = map.tree.nodes in
+  let ((blank, is_blank, leads), _, _) = known.loop-tile.invariant in
+  let is_end : known.loop-tile.tile-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let tiles = subst (λ list. DrawsTiles nodes map.tree.names (scaled 20 map.dpi) map.hovered known.loop-tile.i list known.loop-tile.out known.loop-tile.out)
+    (sym is_end) refl in
+  frame.within map known.args.out.new (λ i tile at_i. let (is_known, inside, _) = known.ranges.self-invariant.standing.0 i tile at_i in (is_known, inside))
+    (blank, known.loop-tile.out, is_blank, leads known.loop-tile.out tiles, known.draw_header.ensures.value)

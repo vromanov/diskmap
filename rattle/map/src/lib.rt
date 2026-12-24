@@ -252,6 +252,8 @@ pub enum Style {
     Caption,
     /// Small and darker letters at the left.
     Hint,
+    /// Large letters in the middle.
+    Centre,
 }
 
 /// What the edge has to draw, one after the other.
@@ -436,6 +438,8 @@ fn draw_tile(tree: &Tree, tile: Tile, hovered: bool, label: u32, out: &mut Pictu
 #[derive(Drop)]
 pub struct Map {
     tree: Tree,
+    /// How many folders could not be read.
+    unreadable: u64,
     folder: u32,
     width: u32,
     height: u32,
@@ -456,15 +460,15 @@ impl Map {
     /// Shows the folder that was scanned.
     /// Steps: those of `arrange`.
     /// Memory: that of `arrange`.
-    pub fn new(tree: Tree, width: u32, height: u32, dpi: u32) -> Map
+    pub fn new(tree: Tree, unreadable: u64, width: u32, height: u32, dpi: u32) -> Map
         ensures {
-            (result.tree ≡ tree) × (result.folder ≡ 0) × (result.width ≡ width) × (result.height ≡ height) × (result.dpi ≡ dpi)
+            (result.tree ≡ tree) × (result.unreadable ≡ unreadable) × (result.folder ≡ 0) × (result.width ≡ width) × (result.height ≡ height) × (result.dpi ≡ dpi)
             × (result.hovered ≡ None)
         }
     {
         let mut tiles = Vec::new();
         arrange(&tree, 0, under_header(width, height, dpi), scaled(LABEL, dpi), &mut tiles);
-        Map { tree, folder: 0, width, height, dpi, tiles, hovered: None }
+        Map { tree, unreadable, folder: 0, width, height, dpi, tiles, hovered: None }
     }
 
     /// The innermost tile at a point.
@@ -492,7 +496,7 @@ impl Map {
     fn show(&mut self, folder: u32, width: u32, height: u32, dpi: u32)
         requires { folder < length self.old.tree.nodes }
         ensures {
-            (self.new.tree ≡ self.old.tree) × (self.new.folder ≡ folder) × (self.new.width ≡ width) × (self.new.height ≡ height)
+            (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) × (self.new.folder ≡ folder) × (self.new.width ≡ width) × (self.new.height ≡ height)
             × (self.new.dpi ≡ dpi) × (self.new.hovered ≡ None)
         }
     {
@@ -511,7 +515,7 @@ impl Map {
         ensures does { specs.Does event self.old self.new }
         ensures no_redraw { result ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
-        ensures same_tree { self.new.tree ≡ self.old.tree }
+        ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) }
     {
         match event {
             Event::Sized { width, height, dpi } => {
@@ -563,4 +567,123 @@ impl Map {
             Kind::Link => tile.inside,
         }
     }
+
+    /// Adds the size of the shown folder and the number of its files to the texts.
+    /// Steps: those of the texts.
+    /// Memory: that of the texts.
+    fn say_total(&self, out: &mut Picture)
+        ensures commands { out.new.commands ≡ out.old.commands }
+        ensures texts {
+            specs.TotalText (item_at self.now.tree.nodes self.now.folder) out.old.texts out.new.texts
+        }
+    {
+        let whole = self.tree.node(self.folder);
+        out.say_size(whole.size);
+        out.say(b" in ");
+        out.say_number(whole.files as u64);
+        out.say(b" files");
+    }
+
+    /// Adds what is known of the tile under the mouse to the texts, or else what the mouse can do here.
+    /// Steps: those of the texts.
+    /// Memory: that of the texts.
+    fn say_hint(&self, out: &mut Picture)
+        ensures commands { out.new.commands ≡ out.old.commands }
+        ensures texts { specs.HintText self.now self.now.hovered out.old.texts out.new.texts }
+    {
+        let Some(i) = self.hovered else {
+            out.say(b"Left click opens a folder, right click goes back");
+            if self.unreadable > 0 {
+                out.say(b".   ");
+                out.say_number(self.unreadable);
+                out.say(b" folders could not be read");
+            }
+            return;
+        };
+        let tile = self.tiles[i];
+        match tile.node {
+            Some(node) => {
+                out.say_size(self.tree.node(node).size);
+                out.say(b"   ");
+                out.say_path(&self.tree, node);
+            }
+            None => {
+                out.say_number(tile.items as u64);
+                out.say(b" small items in ");
+                out.say_path(&self.tree, tile.inside);
+            }
+        }
+    }
+
+    /// Draws the two lines above the map, if the window is large enough for them.
+    /// Steps: those of the texts.
+    /// Memory: room for three more commands and for the texts.
+    fn draw_header(&self, out: &mut Picture)
+        ensures { specs.DrawsHeader self.now out.old out.new }
+    {
+        let margin = scaled(10, self.dpi);
+        let line = scaled(HEADER, self.dpi) / 2;
+        if self.width <= margin * 2 || self.height < scaled(HEADER, self.dpi) {
+            return;
+        }
+        let width = self.width - margin * 2;
+        let part = (self.width as u64 * 7 / 10) as u32;
+        let start = out.texts.len();
+        out.say_path(&self.tree, self.folder);
+        out.write(Rect { x: margin, y: 0, width: if part < width { part } else { width }, height: line }, Style::Title, start);
+        let start = out.texts.len();
+        self.say_total(out);
+        out.write(Rect { x: margin, y: 0, width, height: line }, Style::TitleRight, start);
+        let start = out.texts.len();
+        self.say_hint(out);
+        out.write(Rect { x: margin, y: line - scaled(3, self.dpi), width, height: line }, Style::Hint, start);
+    }
+
+    /// Draws the whole window anew: the background, the tiles from the outermost to the innermost, and the header.
+    /// Steps: those of `draw_tile` for each tile, and of the header.
+    /// Memory: none, once the lists of the picture are long enough.
+    pub fn draw(&self, out: &mut Picture)
+        ensures drawn { specs.Draws self.now out.new }
+        ensures inside { specs.AllWithin self.now.width self.now.height out.new.commands }
+    {
+        out.clear();
+        out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND);
+        let label = scaled(LABEL, self.dpi);
+        let mut i = 0;
+        for &tile in &self.tiles {
+            draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);
+            i += 1;
+        }
+        self.draw_header(out);
+    }
+}
+
+/// Steps: constant.
+fn is_at(hovered: Option<usize>, i: usize) -> bool
+    ensures { result ≡ specs.is_at hovered i }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match hovered {
+        Some(k) => k == i,
+        None => false,
+    }
+}
+
+/// Draws the window while the disk is read: how much was found so far.
+/// Steps: those of the texts.
+/// Memory: none, once the lists of the picture are long enough.
+pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u64, out: &mut Picture)
+    ensures commands { out.new.commands ≡ specs.reading_commands width height (length out.new.texts) }
+    ensures texts { specs.ReadingText files folders bytes out.new.texts }
+{
+    out.clear();
+    let whole = Rect { x: 0, y: 0, width, height };
+    out.fill(whole, BACKGROUND);
+    out.say(b"Reading: ");
+    out.say_number(files);
+    out.say(b" files in ");
+    out.say_number(folders);
+    out.say(b" folders, ");
+    out.say_size(bytes);
+    out.write(whole, Style::Centre, 0);
 }
