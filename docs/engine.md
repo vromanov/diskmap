@@ -32,7 +32,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | General layout | a flat tree is laid out in fixed passes without recursion | proved for `arrange_into` in `rattle/flow` |
 | Text | UTF-16 encoding keeps every scalar and uses a pair above `0xFFFF` | proved for `encode` in `rattle/text` |
 | Text | fitting returns the whole text or a prefix ending in one ellipsis | proved for `fit` and `whole` in `rattle/text` |
-| Text | wrapping returns the specified ranges of the original scalars | proved for `wrap` in `rattle/text` |
+| Text | line breaks lose no character, repeat none, and keep every line within its place | proved for `wrap` in `rattle/text`, with `WrapProperties` |
 | Text | mouse and key selection stay inside the text, and the clipboard returns the selected range | proved for `select_at`, `select_key` and `clipboard` in `rattle/text` |
 | Text | IME insertion keeps every UTF-16 surrogate pair together | proved for `ime_insert` in `rattle/text` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
