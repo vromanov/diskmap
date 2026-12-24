@@ -25,8 +25,8 @@ The layout differs in that. Rust checks there too, but `lib.rt` is plain Rattle,
 
 | Version | Command | Needs |
 |---|---|---|
-| Rust | `cargo build --release`, then copy `target\release\diskmap.exe` to `out\diskmap-rust.exe` | Rust with the MSVC linker |
-| Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh` | WSL 2 and the kit of [rattle-windows](https://github.com/qubitpage/rattle-windows) |
+| Rust | from this folder, `cargo build --release`, then copy `target\release\diskmap.exe` to `out\diskmap-rust.exe` | Rust with the MSVC linker |
+| Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and the kit of [rattle-windows](https://github.com/qubitpage/rattle-windows) |
 
 Set `RATTLE_KIT` to the kit's folder. The kit used here has the SHA-256 `bc4b1a10dc8bf529768a8beedb5c72deb04bb012f43435c7094ba996c297a651`.
 
@@ -38,6 +38,28 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 |---|---|
 | `py tools/bench.py 5` | runs both on the same work in turns, prints time and memory, and says so if their answers differ |
 | `uv run --no-project --with pillow python tools/compare_windows.py` | opens both windows, does the same clicks, and compares the pictures pixel by pixel |
+
+## Compare the languages alone
+
+Most of the disk map's time is Windows' own. `langbench` has seven tasks that need no files and no window: `hash`, `collatz`, `sort`, `table`, `trees`, `matrix` and `locks`. Their algorithms are in `langbench/kernels/src/lib.rs`, which both languages build. Only `locks` uses the standard library.
+
+| Version | Indices checked | Overflow checked | Memory allocator |
+|---|---|---|---|
+| `rust-usual`, Rust's default | yes | no | the system's |
+| `rust-mimalloc` | yes | no | mimalloc, which Rattle's is designed after |
+| `rust-checked` | yes | yes | the system's |
+| `rattle-checked`, the Rust dialect | yes | yes | Rattle's |
+| `rattle-unchecked`, plain Rattle | no | no | Rattle's |
+
+Plain Rattle needs no checks because its proofs replace them. This build proves nothing yet, so for now its speed comes without that guarantee.
+
+| Build | Command, from this folder |
+|---|---|
+| Rattle, for Windows and Linux | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh langbench` |
+| Rust, for Windows | `cargo build --profile usual -p langbench`, the same with `--features mimalloc`, and `cargo build --release -p langbench`. Copy each to `out\langbench\rust-NAME.exe` |
+| Rust, for Linux | `bash langbench/build_linux.sh` |
+
+Then run `py tools/langbench.py 3` on Windows, or `python3 tools/langbench.py 3` on Linux. It says so if two versions give different answers.
 
 ## Limits
 
