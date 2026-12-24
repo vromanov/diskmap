@@ -80,7 +80,7 @@ Plain Rattle needs no checks because its proofs replace them. This build proves 
 | Rust, for Windows | `cargo build --profile usual -p langbench`, the same with `--features mimalloc`, and `cargo build --release -p langbench`. Copy each to `out\langbench\rust-NAME.exe` |
 | Rust, for Linux | `bash langbench/build_linux.sh` |
 
-Then run `py tools/langbench.py 3` on Windows, or `python3 tools/langbench.py 3` on Linux. It says so if two versions give different answers.
+This comparison is finished and not updated any more. The script that ran all versions in turns is in the history of git, before 2026-12-25.
 
 ## Limits
 
