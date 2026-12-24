@@ -36,11 +36,12 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 
 | Crate | What is proved | Deliberate bugs that are refused |
 |---|---|---|
-| `rattle/layout` | the rectangles fill the window with no gap and no overlap, in the items' order and by their weight. It takes no memory, and each cut takes about log2 of the items in steps | 15 of 15 |
+| `rattle/layout` | the rectangles fill the window with no gap and no overlap, in the items' order and by their weight. It takes no memory, and each cut takes about log2 of the items in steps. The item under the mouse is found by going down the cuts | 21 of 21 |
 | `rattle/tree` | the store of a window's elements: an old handle never finds another element, and a freed place is used again | 11 of 11 |
-| `rattle/scene` | where Tab goes: only to enabled elements that are visible with all around them, and it passes over none | 10 of 10 |
+| `rattle/scene` | where Tab goes, which element one sees at a point, and that the picture has exactly the elements that one sees, in order | 19 of 19 |
+| `rattle/window` | what a click, Tab and Enter do. The focus is always on something that one can press. With nothing changed there is nothing to draw | 13 of 13 |
 | `rattle/layers` | no click and no key reaches a window beneath a modal one | 10 of 10 |
-| `rattle/field` | what is drawn for a password depends only on its length | 8 of 8 |
+| `rattle/field` | what is drawn for a password depends only on its length. Editing at a caret, with a limit, can be undone exactly | 20 of 20 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
 | `rattle/patterns` | one small example for each kind of promise: undo, saving and loading, a list with a limit, a pure state and its view | 12 of 12 |

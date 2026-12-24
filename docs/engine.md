@@ -11,9 +11,9 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 
 | Step | Part | State |
 |---|---|---|
-| 1 | Layout: cuts a window into rectangles | proved, 15 of 15 deliberate bugs are refused |
+| 1 | Layout: cuts a window into rectangles | proved, 21 of 21 deliberate bugs are refused |
 | 2 | Tree of elements with handles that go stale safely | `rattle/tree` keeps the elements, `rattle/scene` the window as a list with depths |
-| 3 | Events, focus, modal windows, password field | `rattle/scene`, `rattle/layers` and `rattle/field`. The state of a whole window is planned |
+| 3 | Events, focus, modal windows, password field | `rattle/window` puts them together: `update(event)` and `draw`. `rattle/layers` and `rattle/field` stand alone so far |
 | 4 | Window and renderer, the disk map on top of the engine | planned |
 
 ## Promises
@@ -26,6 +26,9 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
+| Window | a click presses the active element on top at the point, Tab moves on, Enter presses what has the focus | proved in `rattle/window` |
+| Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
+| Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
 
@@ -37,7 +40,9 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 |---|---|---|
 | Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items | proved in `rattle/search` |
 | Layout of `n` items | `2 ^ looks <= 2 * n` for each cut, and there are `n - 1` cuts | the first is proved, the number of cuts is not |
-| Element under the mouse | now it looks at every rectangle. Going down the tree of cuts takes only the depth | to be changed and proved |
+| Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
+| Depth of the layout's recursion | it was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack. The disk map sorts its items, so it never met that | being fixed, with a promise |
+| Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | none of them has a loop, and no promise says it |
 | Frame | it handles only elements that changed, and with no change it does nothing | planned |
 
@@ -61,3 +66,15 @@ The engine gives a list of drawing commands, and a renderer draws it. So the pro
 | Direct3D 11 | the graphics card | second: for animation, large windows and effects |
 
 Calls to a renderer are calls to foreign code. Their contracts are assumptions, and nothing proves the driver. The time of a frame decides whether the second one is needed, so it is measured on both.
+
+## What the proof says about the Windows program
+
+The verdicts are about the libraries as the official compiler reads them for `x86_64-linux`, "the only target so far". No theorem covers `diskmap-rattle.exe`.
+
+| Question | Answer |
+|---|---|
+| Can the exe get a verdict of its own? | No. It needs a proved model of Windows, a runtime and a linker, and the port has none of the three |
+| What is the best that one can say? | "The functions are the proved ones. The runtime, the linker and Windows are trusted." For that the port has to be built from its sources, and the compiled functions compared with the proved ones |
+| Would the same proofs hold for Windows? | With the port's compiler `rattle/layout` passes a trial for `x86_64-windows`, and a planted bug is refused. That is no verdict |
+
+So the engine keeps everything that decides in the proved libraries. The part that calls Windows stays thin and is tested by comparing pictures.
