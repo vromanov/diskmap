@@ -18,6 +18,7 @@ use scan::{Folders, Listing, Progress, heard};
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
 use tree::{Element, Elements};
+use text::{encode, fit, ime_insert, wrap};
 use window::Window;
 
 const SHAPES: [&str; 7] = ["equal", "zeros", "zeros-then-1", "1-then-zeros", "1-in-the-middle", "doubling", "largest"];
@@ -165,6 +166,10 @@ fn main() -> u8 {
         println!("flow_arrange:flat n 0");
         println!("flow_arrange:deep n 0");
         println!("flow_arrange:overflow n 0");
+        println!("text_encode:flat n n");
+        println!("text_fit:flat n n");
+        println!("text_wrap:flat n n");
+        println!("text_ime:flat n n");
         for shape in ["flat", "each-inside-the-last", "only-the-last", "hidden"] {
             println!("tab:{shape} n 0");
             println!("top_at:{shape} n 0");
@@ -236,6 +241,23 @@ fn main() -> u8 {
             probe::measure(1, || {
                 black_box(flow::arrange_into(black_box(&nodes), outer, black_box(&mut out)));
             });
+        }
+        "text_encode" => {
+            let text = vec![0x1F600u32; n];
+            probe::measure(1, || { black_box(encode(black_box(&text))); });
+        }
+        "text_fit" => {
+            let text = vec![97u32; n];
+            probe::measure(1, || { black_box(fit(black_box(&text), n / 2 + 1, 1)); });
+        }
+        "text_wrap" => {
+            let text = vec![97u32; n];
+            probe::measure(1, || { black_box(wrap(black_box(&text), 1, 1)); });
+        }
+        "text_ime" => {
+            let text = vec![97u32; n];
+            let committed = vec![0x1F600u32; n];
+            probe::measure(1, || { black_box(ime_insert(black_box(&text), n, black_box(&committed))); });
         }
         "tab" | "top_at" | "draw" => {
             let mut elements = Scene::new();

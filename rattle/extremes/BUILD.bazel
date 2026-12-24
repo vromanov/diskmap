@@ -18,6 +18,7 @@ rattle_binary(
         "//crates/scan",
         "//crates/scene",
         "//crates/tree",
+        "//crates/text",
         "//crates/window",
         "//crates/words",
         "@rattle//library/std",
