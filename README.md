@@ -36,7 +36,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 
 | Crate | What is proved | Deliberate bugs that are refused |
 |---|---|---|
-| `rattle/layout` | the rectangles fill the window with no gap and no overlap, in the items' order and by their weight. It takes no memory, and each cut takes about log2 of the items in steps. The item under the mouse is found by going down the cuts | 21 of 21 |
+| `rattle/layout` | the rectangles fill the window with no gap and no overlap, in the items' order and by their weight. It takes no memory, and each cut takes about log2 of the items in steps. The item under the mouse is found by going down the cuts, and no input makes them deep | 25 of 25 |
 | `rattle/tree` | the store of a window's elements: an old handle never finds another element, and a freed place is used again | 11 of 11 |
 | `rattle/scene` | where Tab goes, which element one sees at a point, and that the picture has exactly the elements that one sees, in order | 19 of 19 |
 | `rattle/window` | what a click, Tab and Enter do. The focus is always on something that one can press. With nothing changed there is nothing to draw | 13 of 13 |

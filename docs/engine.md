@@ -11,7 +11,7 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 
 | Step | Part | State |
 |---|---|---|
-| 1 | Layout: cuts a window into rectangles | proved, 21 of 21 deliberate bugs are refused |
+| 1 | Layout: cuts a window into rectangles | proved, 25 of 25 deliberate bugs are refused |
 | 2 | Tree of elements with handles that go stale safely | `rattle/tree` keeps the elements, `rattle/scene` the window as a list with depths |
 | 3 | Events, focus, modal windows, password field | `rattle/window` puts them together: `update(event)` and `draw`. `rattle/layers` and `rattle/field` stand alone so far |
 | 4 | Window and renderer, the disk map on top of the engine | planned |
@@ -41,7 +41,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items | proved in `rattle/search` |
 | Layout of `n` items | `2 ^ looks <= 2 * n` for each cut, and there are `n - 1` cuts | the first is proved, the number of cuts is not |
 | Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
-| Depth of the layout's recursion | it was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack. The disk map sorts its items, so it never met that | being fixed, with a promise |
+| Depth of the tree of cuts | `2 ^ depth <= 2 * items * (2 * total + 1) ^ 2` for every input. It was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack of the Rust version. Now a loop with at most 323 waiting halves does the work, and a million such items take 14 ms | proved in `rattle/layout` |
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | none of them has a loop, and no promise says it |
 | Frame | it handles only elements that changed, and with no change it does nothing | planned |
