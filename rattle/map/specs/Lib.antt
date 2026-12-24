@@ -1,9 +1,10 @@
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use Descending, IsChild, counted, large_of, others_of, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
 from Rattle.layout.types use Rect
-from Rattle.map.types use Place, Tile
+from Rattle.map.types use Back, Event, Map, Moved, Place, Pressed, Sized, Tile
+from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, ◌&&◌
@@ -163,3 +164,50 @@ Full nodes folder area label i tiles =
 abbrev pub Levels : (from end level : ℕ) → List Tile → Type 0
 Levels from end level tiles = (k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile
   → (from ≤ k → k < end → tile.depth + 1 ≡ level) × (end ≤ k → tile.depth ≡ level) × (tile.depth ≤ level)
+
+-- Pixels of a screen with 96 dots per inch, on one with `dpi`, which counts as at least 96 and at most 960.
+abbrev pub scaled : (pixels dpi : ℕ) → ℕ
+scaled pixels dpi = pixels * min 960 (max 96 dpi) / 96
+
+abbrev pub under_header : (width height dpi : ℕ) → Rect
+under_header width height dpi = record { x = 0; y = scaled 52 dpi; width = width; height = height - scaled 52 dpi; }
+
+abbrev pub Covers : Tile → ℤ → ℤ → Type 0
+Covers tile x y = (pos tile.area.x ≤ℤ x) × (x <ℤ pos (tile.area.x + tile.area.width)) × (pos tile.area.y ≤ℤ y)
+  × (y <ℤ pos (tile.area.y + tile.area.height))
+
+-- The tile at the point, and no other one there lies on more tiles. Or there is none at the point.
+abbrev pub Under : List Tile → ℤ → ℤ → Option ℕ → Type 0
+Under tiles x y none = (k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Covers tile x y → ⊥
+Under tiles x y (some i) = (tile : Tile) × (get_elem? tiles i ≡ some tile) × Covers tile x y
+  × ((k : ℕ) (other : Tile) → get_elem? tiles k ≡ some other → Covers other x y → other.depth ≤ tile.depth)
+
+abbrev pub folder_as : List Node → (inside : ℕ) → Option ℕ → ℕ
+folder_as nodes inside none = inside
+folder_as nodes inside (some node) = cond (is_folder (get_elem? nodes node)) node inside
+
+-- The tile's own folder, or the one that holds it.
+abbrev pub folder_of : List Node → Tile → ℕ
+folder_of nodes tile = folder_as nodes tile.inside tile.node
+
+abbrev pub parent_as : (otherwise : ℕ) → Option Node → ℕ
+parent_as otherwise none = otherwise
+parent_as otherwise (some node) = node.parent
+
+-- The window shows this folder, in the same size as before. Nothing is under the mouse until it moves.
+abbrev pub Shows : ℕ → Map → Map → Type 0
+Shows folder old new = (new.folder ≡ folder) × (new.width ≡ old.width) × (new.height ≡ old.height) × (new.dpi ≡ old.dpi)
+  × ((new ≡ old) ⊎ (new.hovered ≡ none))
+
+-- A click on this tile was done. Where there is no tile, nothing changes.
+abbrev pub Opens : Option ℕ → Map → Map → Type 0
+Opens none old new = new ≡ old
+Opens (some i) old new = (tile : Tile) × (get_elem? old.tiles i ≡ some tile) × Shows (folder_of old.tree.nodes tile) old new
+
+-- What each event does.
+abbrev pub Does : Event → Map → Map → Type 0
+Does (Sized width height dpi) old new = (new.folder ≡ old.folder) × (new.width ≡ width) × (new.height ≡ height) × (new.dpi ≡ dpi)
+Does (Moved x y) old new = Under old.tiles x y new.hovered × (new.folder ≡ old.folder) × (new.tiles ≡ old.tiles)
+Does (Pressed x y) old new = (under : Option ℕ) × Under old.tiles x y under × Opens under old new
+Does Back old new = (old.folder ≡ 0 → new ≡ old)
+  × (0 < old.folder → Shows (parent_as 0 (get_elem? old.tree.nodes old.folder)) old new)

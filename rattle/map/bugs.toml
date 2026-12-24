@@ -95,3 +95,63 @@ name = "wrong_holder"
 meaning = "the content of a folder says that it lies on the first tile"
 old = "depth: tile.depth + 1, holder: i,"
 new = "depth: tile.depth + 1, holder: 0,"
+
+[[bug]]
+name = "right_edge_belongs"
+meaning = "the pixel to the right of a tile still belongs to it"
+old = "(x as i64) < right"
+new = "(x as i64) <= right"
+
+[[bug]]
+name = "left_of_the_window"
+meaning = "a point left of the window hits a tile"
+old = "if left <= x as i64 &&"
+new = "if"
+
+[[bug]]
+name = "folder_not_opened"
+meaning = "a click on a folder opens the one that holds it"
+old = "            Kind::Folder => node,"
+new = "            Kind::Folder => tile.inside,"
+
+[[bug]]
+name = "back_to_the_start"
+meaning = "back always goes to the folder that was scanned"
+old = "let above = self.tree.node(self.folder).parent;"
+new = "let above = 0;"
+
+[[bug]]
+name = "always_redraws"
+meaning = "each move of the mouse draws the window again"
+old = "if under == self.hovered {\n                    return false;"
+new = "if under == self.hovered {\n                    return true;"
+
+[[bug]]
+name = "scale_ignored"
+meaning = "the window moves to another screen, and the letters stay as small as they were"
+old = " && dpi == self.dpi {"
+new = " {"
+
+[[bug]]
+name = "old_tiles_shown"
+meaning = "another folder is opened, and the tiles are those of the one before"
+old = "        arrange(&self.tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut self.tiles);\n"
+new = ""
+
+[[bug]]
+name = "hover_stays"
+meaning = "after a click a tile of the new folder is marked, though the mouse was never there"
+old = "        self.dpi = dpi;\n        self.hovered = None;"
+new = "        self.dpi = dpi;"
+
+[[bug]]
+name = "outer_tile"
+meaning = "the outermost tile at a point is found, so no inner folder can be opened"
+old = "            i -= 1;\n            let area = self.tiles[i].area;"
+new = "            i -= 1;\n            let area = self.tiles[self.tiles.len() - 1 - i].area;"
+
+[[bug]]
+name = "click_does_nothing"
+meaning = "a click never opens anything"
+old = "let Some(i) = self.tile_at(x, y) else { return false };"
+new = "let Some(i) = self.tile_at(-1, y) else { return false };"

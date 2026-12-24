@@ -1,7 +1,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
-//! The disk map as pure functions: where each folder and file stands in the window.
+//! The disk map as pure functions: where each folder and file stands in the window, and what each event does.
 
 use disk::{Child, Kind, Shares, Tree};
 use layout::Rect;
@@ -200,5 +200,175 @@ fn arrange(tree: &Tree, folder: u32, area: Rect, label: u32, tiles: &mut Vec<Til
             i += 1;
         }
         level += 1;
+    }
+}
+
+/// `pixels` of a screen with 96 dots per inch, on one with `dpi`. A number under 96 counts as 96, and one over 960 as 960.
+/// Steps: constant.
+fn scaled(pixels: u32, dpi: u32) -> u32
+    requires { pixels ≤ 1000 }
+    ensures { result ≡ specs.scaled pixels dpi }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let dots = if dpi < 96 { 96 } else if dpi > 960 { 960 } else { dpi };
+    pixels * dots / 96
+}
+
+const HEADER: u32 = 52;
+const LABEL: u32 = 20;
+
+/// The part of the window under the header.
+/// Steps: constant.
+fn under_header(width: u32, height: u32, dpi: u32) -> Rect
+    ensures { result ≡ specs.under_header width height dpi }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let top = scaled(HEADER, dpi);
+    Rect { x: 0, y: top, width, height: height.saturating_sub(top) }
+}
+
+/// What a person or Windows did.
+#[derive(Clone, Copy)]
+pub enum Event {
+    /// The inside of the window has this size now, on a screen with so many dots per inch.
+    Sized { width: u32, height: u32, dpi: u32 },
+    /// The mouse is at this point, which can be outside of the window.
+    Moved { x: i32, y: i32 },
+    /// The point was clicked to open what is there.
+    Pressed { x: i32, y: i32 },
+    /// Back to the folder above.
+    Back,
+}
+
+/// All that the window shows. The tiles are always those of its folder and its size.
+#[derive(Drop)]
+pub struct Map {
+    tree: Tree,
+    folder: u32,
+    width: u32,
+    height: u32,
+    dpi: u32,
+    tiles: Vec<Tile>,
+    hovered: Option<usize>,
+    ghost known: { folder < length tree.nodes },
+    ghost standing: {
+        specs.Standing tree.nodes folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
+    },
+    ghost full: {
+        specs.Full tree.nodes folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
+    },
+    ghost hovered_there: { (i : ℕ) → hovered ≡ Some i → i < length tiles },
+}
+
+impl Map {
+    /// Shows the folder that was scanned.
+    /// Steps: those of `arrange`.
+    /// Memory: that of `arrange`.
+    pub fn new(tree: Tree, width: u32, height: u32, dpi: u32) -> Map
+        ensures {
+            (result.tree ≡ tree) × (result.folder ≡ 0) × (result.width ≡ width) × (result.height ≡ height) × (result.dpi ≡ dpi)
+            × (result.hovered ≡ None)
+        }
+    {
+        let mut tiles = Vec::new();
+        arrange(&tree, 0, under_header(width, height, dpi), scaled(LABEL, dpi), &mut tiles);
+        Map { tree, folder: 0, width, height, dpi, tiles, hovered: None }
+    }
+
+    /// The innermost tile at a point.
+    /// Steps: one for each tile.
+    fn tile_at(&self, x: i32, y: i32) -> Option<usize>
+        ensures { specs.Under self.now.tiles x y result }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let mut i = self.tiles.len();
+        while i > 0 {
+            i -= 1;
+            let area = self.tiles[i].area;
+            let (left, top) = (area.x as i64, area.y as i64);
+            let (right, bottom) = (left + area.width as i64, top + area.height as i64);
+            if left <= x as i64 && (x as i64) < right && top <= y as i64 && (y as i64) < bottom {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// Shows a folder in a window of this size.
+    /// Steps: those of `arrange`.
+    /// Memory: that of `arrange`.
+    fn show(&mut self, folder: u32, width: u32, height: u32, dpi: u32)
+        requires { folder < length self.old.tree.nodes }
+        ensures {
+            (self.new.tree ≡ self.old.tree) × (self.new.folder ≡ folder) × (self.new.width ≡ width) × (self.new.height ≡ height)
+            × (self.new.dpi ≡ dpi) × (self.new.hovered ≡ None)
+        }
+    {
+        arrange(&self.tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut self.tiles);
+        self.folder = folder;
+        self.width = width;
+        self.height = height;
+        self.dpi = dpi;
+        self.hovered = None;
+    }
+
+    /// Does what the event asks for, and says whether the window has to be drawn again.
+    /// Steps: one for each tile, and those of `arrange` if another folder or another size is shown.
+    /// Memory: that of `arrange`, if another folder or another size is shown.
+    pub fn update(&mut self, event: Event) -> bool
+        ensures does { specs.Does event self.old self.new }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+        ensures same_tree { self.new.tree ≡ self.old.tree }
+    {
+        match event {
+            Event::Sized { width, height, dpi } => {
+                if width == self.width && height == self.height && dpi == self.dpi {
+                    return false;
+                }
+                self.show(self.folder, width, height, dpi);
+                true
+            }
+            Event::Moved { x, y } => {
+                let under = self.tile_at(x, y);
+                if under == self.hovered {
+                    return false;
+                }
+                self.hovered = under;
+                true
+            }
+            Event::Pressed { x, y } => {
+                let Some(i) = self.tile_at(x, y) else { return false };
+                let folder = self.folder_of(self.tiles[i]);
+                if folder == self.folder {
+                    return false;
+                }
+                self.show(folder, self.width, self.height, self.dpi);
+                true
+            }
+            Event::Back => {
+                if self.folder == 0 {
+                    return false;
+                }
+                let above = self.tree.node(self.folder).parent;
+                self.show(above, self.width, self.height, self.dpi);
+                true
+            }
+        }
+    }
+
+    /// The folder that a click on a tile opens: the tile's own, or the one that holds the file or the small items.
+    /// Steps: constant.
+    fn folder_of(&self, tile: Tile) -> u32
+        requires { specs.IsKnown self.now.tree.nodes tile }
+        ensures { result ≡ specs.folder_of self.now.tree.nodes tile }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(node) = tile.node else { return tile.inside };
+        match self.tree.node(node).kind {
+            Kind::Folder => node,
+            Kind::File => tile.inside,
+            Kind::Link => tile.inside,
+        }
     }
 }

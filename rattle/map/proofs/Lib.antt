@@ -12,18 +12,20 @@ from Rattle.layout.types use Rect
 from Rattle.map.crate.needs use arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
   fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
   fill-returns-clause-filled-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
-  fill-tile_for-requires-clause-inside-goal,
+  fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal,
+  impl-Map-update-invariant_of-self-goal,
   tile_for-returns-then-i-len-goal
 use Rattle.map.crate.proofs.Filling as filling
 use Rattle.map.crate.proofs.Opening as opening
-from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, opened, outermost, sizes_from, tile_for, tile_of, tiles_from
+from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, tile_of, tiles_from
 from Rattle.map.types use Tile
+from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.List use get_elem?, get_elem?-eq-none, length, length-append
 from std.Bool use cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Option use some
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
@@ -200,3 +202,29 @@ arrange-loop-level-preserved known =
       , (λ behind. absurd (omega (behind, at_bound tiles k at_k)))
       , omega (most, next)))
   )
+
+pub impl-Map-tile_at-loop-i-init {𝓁} : impl-Map-tile_at-loop-i-init-goal {𝓁}
+impl-Map-tile_at-loop-i-init known =
+  ( omega known.len-i.ensures.value
+  , (λ k tile late at_k _. absurd (omega (late, at_bound known.args.self.now.tiles k at_k, known.len-i.ensures.value))))
+
+-- What is found at a point is one of the tiles.
+found_there : (tiles : List Tile) (x y : ℤ) (result : Option ℕ) (i : ℕ) → Under tiles x y result → result ≡ some i → i < length tiles
+found_there tiles x y (some j) i (tile, at_j, _, _) is = omega (at_bound tiles j at_j, (let same : j ≡ i = grind only is in same))
+found_there _ _ _ none _ _ is = absurd (grind only is)
+
+pub impl-Map-update-in_bounds-value {𝓁} : impl-Map-update-in_bounds-value-goal {𝓁}
+impl-Map-update-in_bounds-value known =
+  let tiles = known.args.self.old.tiles in
+  omega (found_there tiles _ _ known.tile_at-i.result known.in-Some.field-0 known.tile_at-i.ensures.value known.in-Some.is,
+    ap length known.deref.ensures.value)
+
+pub impl-Map-update-invariant_of-self {𝓁} : impl-Map-update-invariant_of-self-goal {𝓁}
+impl-Map-update-invariant_of-self known =
+  let was = known.ranges.self-invariant in
+  record {
+    known = was.known;
+    standing = was.standing;
+    full = was.full;
+    hovered_there = λ i is. found_there known.args.self.old.tiles _ _ known.tile_at-under.result i known.tile_at-under.ensures.value is;
+  }

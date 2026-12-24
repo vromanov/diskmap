@@ -1,11 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
-from Rattle.map.crate.given use arrange-given, fill-given
-from Rattle.map.specs use AllInside, Full, Levels, Standing, sizes_from, tiles_from
-from native.List use length
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-tile_at-given
+from Rattle.map.specs use AllInside, Covers, Full, Levels, Standing, sizes_from, tiles_from
+from Rattle.map.types use Tile
+from native.List use get_elem?, length
 from std.List use ◌++◌
+from std.Option use some
 from std.Path use ◌≡◌
 
 -- The sizes so far and those of the children that are left are all. The tiles so far and those for the cuts that are left are all.
@@ -30,4 +32,12 @@ arrange = record {
     × Full now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
     × Levels now.i now.end now.level now.tiles.old;
   loop-i-measure = λ now. now.end - now.i;
+}
+
+-- No tile from `i` on is at the point.
+abbrev pub impl-Map-tile_at {𝓁} : impl-Map-tile_at-given {𝓁, _}
+impl-Map-tile_at = record {
+  loop-i = λ now. (now.i ≤ length now.self.now.tiles)
+    × ((k : ℕ) (tile : Tile) → now.i ≤ k → get_elem? now.self.now.tiles k ≡ some tile → Covers tile now.x now.y → ⊥);
+  loop-i-measure = λ now. now.i;
 }
