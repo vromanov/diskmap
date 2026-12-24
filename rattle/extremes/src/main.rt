@@ -1,14 +1,16 @@
 #![targets("x86_64-linux")]
 
 //! The worst inputs of each library, for `check.py extremes`.
-//! Without arguments it prints each case and how its time may grow: 1, log, n or nlog. With `CASE N` it prints the nanoseconds.
+//! Without arguments it prints each case, how its time may grow (1, log, n or nlog), and how its memory may (0, 1 or n).
+//! With `CASE N` it does that work on N items and prints what `probe::measure` found.
+
+mod probe;
 
 use field::Field;
 use layers::Layer;
 use layout::Rect;
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
-use std::time::Instant;
 use tree::{Element, Elements};
 
 const SHAPES: [&str; 7] = ["equal", "zeros", "zeros-then-1", "1-then-zeros", "1-in-the-middle", "doubling", "largest"];
@@ -36,56 +38,43 @@ fn node(shape: &str, i: usize, n: usize) -> Node {
     }
 }
 
-#[partial]
-fn median(times: &mut Vec<u128>) -> u128 {
-    times.sort();
-    times[times.len() / 2]
-}
-
 #[unconfined]
 #[partial]
 fn main() -> u8 {
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.len() < 2 {
         for shape in SHAPES {
-            println!("tile:{shape} nlog");
-            println!("find_down:{shape} log");
+            println!("tile:{shape} nlog 0");
+            println!("find_down:{shape} log 0");
         }
         for shape in ["flat", "each-inside-the-last", "only-the-last", "hidden"] {
-            println!("tab:{shape} n");
-            println!("top_at:{shape} n");
-            println!("draw:{shape} n");
+            println!("tab:{shape} n 0");
+            println!("top_at:{shape} n 0");
+            println!("draw:{shape} n 0");
         }
-        println!("clicked:all-beside n");
-        println!("tree:remove-and-add 1");
-        println!("field:insert-at-the-start n");
-        println!("field:insert-at-the-end 1");
+        println!("tile_new:equal nlog n");
+        println!("clicked:all-beside n 0");
+        println!("tree:remove-and-add 1 0");
+        println!("field:insert-at-the-start n n");
+        println!("field:insert-at-the-end 1 n");
         return 0;
     }
     let (what, shape) = words[0].split_once(":").unwrap();
     let n: usize = words[1].parse().unwrap();
-    let mut times: Vec<u128> = Vec::new();
     match what {
-        "tile" | "find_down" => {
+        "tile" | "tile_new" | "find_down" => {
             let sizes: Vec<u64> = (0..n).map(|i| size(shape, i, n)).collect();
             let mut sums = vec![0u128; n + 1];
             let mut out = vec![Rect { x: 0, y: 0, width: 0, height: 0 }; n];
             layout::tile_with_sums(&sizes, 1920, 1080, &mut sums, &mut out);
-            for round in 0..5u32 {
-                let start = Instant::now();
-                if what == "tile" {
-                    layout::tile_into(black_box(&sizes), 1920, 1080, &mut sums, &mut out);
-                    times.push(start.elapsed().as_nanos());
-                } else {
-                    let mut found = 0;
+            match what {
+                "tile" => probe::measure(1, || layout::tile_into(black_box(&sizes), 1920, 1080, &mut sums, &mut out)),
+                "tile_new" => probe::measure(1, || { black_box(layout::tile(black_box(&sizes), 1920, 1080)); }),
+                _ => probe::measure(1000, || {
                     for x in 0..1000u32 {
-                        if let Some(i) = layout::find_down(black_box(&sums), n, 1920, 1080, x * 19 / 10, (x * 7 + round) % 1080) {
-                            found += i;
-                        }
+                        black_box(layout::find_down(black_box(&sums), n, 1920, 1080, x * 19 / 10, x * 7 % 1080));
                     }
-                    black_box(found);
-                    times.push(start.elapsed().as_nanos() / 1000);
-                }
+                }),
             }
         }
         "tab" | "top_at" | "draw" => {
@@ -95,23 +84,15 @@ fn main() -> u8 {
             }
             let blank = Command { index: 0, node: elements.node(0), has_focus: false };
             let mut out = vec![blank; n];
-            for _ in 0..5 {
-                let start = Instant::now();
-                match what {
-                    "tab" => { black_box(elements.after(n - 1)); }
-                    "top_at" => { black_box(elements.top_at(5, 5)); }
-                    _ => { black_box(elements.draw(Some(0), &mut out)); }
-                }
-                times.push(start.elapsed().as_nanos());
+            match what {
+                "tab" => probe::measure(1, || { black_box(elements.after(n - 1)); }),
+                "top_at" => probe::measure(1, || { black_box(elements.top_at(5, 5)); }),
+                _ => probe::measure(1, || { black_box(elements.draw(Some(0), &mut out)); }),
             }
         }
         "clicked" => {
             let layers = vec![Layer { left: 0, top: 0, right: 5, bottom: 5, modal: false }; n];
-            for _ in 0..5 {
-                let start = Instant::now();
-                black_box(layers::clicked(black_box(&layers), 7, 7));
-                times.push(start.elapsed().as_nanos());
-            }
+            probe::measure(1, || { black_box(layers::clicked(black_box(&layers), 7, 7)); });
         }
         "tree" => {
             let one = Element { kind: 0, visible: true, enabled: true };
@@ -121,32 +102,27 @@ fn main() -> u8 {
                 let _ = elements.grow();
                 last = elements.add(one);
             }
-            for _ in 0..5 {
-                let start = Instant::now();
+            probe::measure(1000, || {
                 for _ in 0..1000 {
                     let _ = elements.remove(last.unwrap());
                     last = elements.add(one);
                 }
-                times.push(start.elapsed().as_nanos() / 1000);
-            }
+            });
         }
         _ => {
             let mut text = Field::new(false, n + 5000);
             for _ in 0..n {
                 let _ = text.insert(97);
             }
-            for _ in 0..5 {
-                let start = Instant::now();
+            probe::measure(1000, || {
                 for _ in 0..1000 {
                     if shape == "insert-at-the-start" {
                         text.move_to(0);
                     }
                     let _ = text.insert(98);
                 }
-                times.push(start.elapsed().as_nanos() / 1000);
-            }
+            });
         }
     }
-    println!("{}", median(&mut times));
     0
 }

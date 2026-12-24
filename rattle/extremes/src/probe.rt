@@ -1,0 +1,45 @@
+//! Measures one piece of work for `check.py extremes`: its time, the memory it takes, and the memory it keeps.
+
+use std::time::Instant;
+
+/// A line of /proc/self/status in KB: `VmRSS` is what the process holds now, `VmHWM` the most since `forget_peak`.
+#[unconfined]
+#[partial]
+fn kilobytes(name: &str) -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    for line in status.lines() {
+        if line.starts_with(name) {
+            return line.split_whitespace().nth(1).unwrap().parse().unwrap();
+        }
+    }
+    0
+}
+
+#[unconfined]
+#[partial]
+fn forget_peak() {
+    std::fs::write("/proc/self/clear_refs", "5").unwrap();
+}
+
+/// Does the work five times. Prints the median time of one of its `parts` in ns, the most memory that it took at once in KB,
+/// and how much more the process holds after the last round than after the first.
+#[unconfined]
+#[partial]
+pub fn measure<F: FnMut() + Drop>(parts: u128, mut work: F) {
+    let mut times: Vec<u128> = Vec::with_capacity(8);
+    let before = kilobytes("VmRSS:");
+    forget_peak();
+    let mut after_first = 0;
+    for round in 0..5 {
+        let start = Instant::now();
+        work();
+        times.push(start.elapsed().as_nanos() / parts);
+        if round == 0 {
+            after_first = kilobytes("VmRSS:");
+        }
+    }
+    let peak = kilobytes("VmHWM:");
+    let after_last = kilobytes("VmRSS:");
+    times.sort();
+    println!("{} {} {}", times[2], peak.saturating_sub(before), after_last.saturating_sub(after_first));
+}
