@@ -123,8 +123,8 @@ new = "let above = 0;"
 [[bug]]
 name = "always_redraws"
 meaning = "each move of the mouse draws the window again"
-old = "if under == self.hovered {\n                    return false;"
-new = "if under == self.hovered {\n                    return true;"
+old = "if under == self.hovered {\n                    return None;"
+new = "if under == self.hovered {\n                    return self.changed_area();"
 
 [[bug]]
 name = "scale_ignored"
@@ -153,8 +153,8 @@ new = "            i -= 1;\n            let area = self.tiles[self.tiles.len() -
 [[bug]]
 name = "click_does_nothing"
 meaning = "a click never opens anything"
-old = "let Some(i) = self.tile_at(x, y) else { return false };"
-new = "let Some(i) = self.tile_at(-1, y) else { return false };"
+old = "let Some(i) = self.tile_at(x, y) else { return None };"
+new = "let Some(i) = self.tile_at(-1, y) else { return None };"
 
 [[bug]]
 name = "no_edge"

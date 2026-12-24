@@ -69,8 +69,8 @@ pub fn show(folder: &str, cuts: u32) {
                 paint(&screen, &shared, map.as_ref(), &mut picture, &large, &small);
             } else if let Some(map) = &mut map {
                 if let Some(event) = event_of(event.message, event.wparam, event.lparam, screen.dpi) {
-                    if map.update(event) {
-                        screen.repaint();
+                    if let Some(area) = map.update(event) {
+                        screen.repaint_area([area.x, area.y, area.x + area.width, area.y + area.height]);
                     }
                 }
             } else if event.message == WM_TIMER {

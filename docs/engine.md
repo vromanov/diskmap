@@ -50,7 +50,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
-| Disk map | the mouse finds the innermost tile, a click opens its folder, and an event says "draw again" exactly when something changed | proved in `rattle/map` |
+| Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
 | Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names. Nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `rattle/map` |
 | Reading the disk | several threads give the tree that one thread would: each folder is listed once, in order and by its own path, and the scan ends. This holds for any answers that the disk gives | proved in `rattle/scan` |
 | Edge | a message of Windows is the right event, a found file the right entry, and a link is never followed | proved in `rattle/translate` |
@@ -75,7 +75,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | App events | a click over `n` elements and a key, Backspace, Tab or Enter over `n` windows | measured with `rattle/extremes`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | none of them has a loop, and no promise says it |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
-| Frame | it handles only elements that changed, and with no change it does nothing | planned |
+| Frame | it handles only elements that changed, and with no change it does nothing | event area proved in `rattle/map`; measurement and fixed-size frame are open |
 
 ## Memory
 
