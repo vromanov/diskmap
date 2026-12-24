@@ -32,6 +32,18 @@ Set `RATTLE_KIT` to the kit's folder. The kit used here has the SHA-256 `bc4b1a1
 
 The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` runs its compiler with no network and no access to Windows drives.
 
+## Proofs
+
+| Crate | What is proved | Deliberate bugs that are refused |
+|---|---|---|
+| `rattle/layout` | the rectangles fill the window with no gap and no overlap, in the items' order and by their weight | 11 of 11 |
+| `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
+| `rattle/search` | the same, and how many items it looks at | |
+
+In a Bazel workspace with the Rattle rules, `bazel run //CRATE:NAME.dev` lists the open goals, and `bazel build //CRATE:NAME` gives the verdict. A crate's `bugs.toml` has its deliberate bugs. The verdicts so far come from the port's compiler, and not yet from the official one. They are about the Linux build, so they don't cover `diskmap-rattle.exe`.
+
+The disk map is becoming the first program of a GUI engine. [Its parts and promises](docs/engine.md) say what is proved and what is planned.
+
 ## Compare
 
 | Command | What it does |
