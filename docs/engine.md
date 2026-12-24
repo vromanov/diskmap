@@ -26,7 +26,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Layout | rectangles stay in the window, none overlap, and they leave no gap | proved |
 | Layout | they keep the items' order, and each cut gives space by weight | proved |
 | Layout | the item under the mouse is the right one | proved |
-| General layout | direct children keep their order, stay inside the container, and do not overlap | proved for `place_children` and `arrange_into` in `rattle/flow` |
+| General layout | direct children keep their order, stay inside the container, and do not overlap | proved for `place_children` and `arrange_into` in `rattle/flow`, with `TreeApart` and `TreeInside` for every parent |
 | General layout | each child gets its minimum or its weighted share | proved for `place_children` and `arrange_into` in `rattle/flow` |
 | General layout | a placement that is too small carries its needed and available sizes | proved for `with_overflow`, `mark_overflows` and `arrange_into` in `rattle/flow` |
 | General layout | a flat tree is laid out in fixed passes without recursion | proved for `arrange_into` in `rattle/flow` |
@@ -58,7 +58,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 |---|---|---|
 | Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items | proved in `rattle/search` |
 | Layout of `n` items | `2 ^ looks <= 2 * n` for each cut, and there are `n - 1` cuts | the first is proved, the number of cuts is not |
-| General layout | fixed passes over `n` nodes, with no recursion | measured with `rattle/extremes`: 6.6 ms for a flat million-node tree, 6.8 ms for a chain |
+| General layout | fixed passes over `n` nodes, with no recursion | proved loops in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
 | Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
 | Depth of the tree of cuts | `2 ^ depth <= 2 * items * (2 * total + 1) ^ 2` for every input. It was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack of the Rust version. Now a loop with at most 323 waiting halves does the work, and a million such items take 14 ms | proved in `rattle/layout` |
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
