@@ -1,0 +1,203 @@
+-- One more tile is opened: the tiles for what its folder holds go to the end of the list.
+from Prim.Native.Nat use ℕ, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, same_or_not
+from Rattle.disk.types use Node
+from Rattle.layout.specs use Apart
+from Rattle.layout.types use Rect
+from Rattle.map.specs use Filled, Full, Group, Inside, InWindow, IsKnown, Levels, OnHolder, Standing, has_room, is_folder, opened,
+  opened_as, outermost, place_in
+from Rattle.map.types use Place, Tile
+from native.Bool use ltb, ltb-eq-true_iff
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+chosen : (yes : Bool) (one place : Place) → cond yes (some one) none ≡ some place → (yes ≡ true) × (one ≡ place)
+chosen true one place found = (refl, (let same : one ≡ place = grind only found in same))
+chosen false _ _ found = absurd (grind only found)
+
+all_three : (a b c d : Bool) → (a && (b && c && d)) ≡ true → (b ≡ true) × (c ≡ true) × (d ≡ true)
+all_three true true true true _ = (refl, refl, refl)
+all_three false _ _ _ wrong = absurd (grind only wrong)
+all_three true false _ _ wrong = absurd (grind only wrong)
+all_three true true false _ wrong = absurd (grind only wrong)
+all_three true true true false wrong = absurd (grind only wrong)
+
+-- What a tile that can be opened has.
+abbrev pub Open : (label : ℕ) → Tile → ℕ → Place → Type 0
+Open label tile i place = (folder : ℕ) × (tile.node ≡ some folder) × (place_in label tile i folder ≡ place)
+  × (tile.depth + 1 < 3) × (label * 3 < tile.area.width) × (label * 2 < tile.area.height)
+
+pub is_open : (nodes : List Node) (label : ℕ) (tile : Tile) (i : ℕ) (place : Place) → opened nodes label tile i ≡ some place
+  → Open label tile i place
+is_open nodes label tile i place found = by_node tile.node refl found
+  where
+  by_node : (node : Option ℕ) → tile.node ≡ node → opened_as nodes label tile i node ≡ some place → Open label tile i place
+  by_node none _ wrong = absurd (grind only wrong)
+  by_node (some folder) is_node found_it =
+    let (can, is_place) = chosen (is_folder (get_elem? nodes folder) && has_room label tile) (place_in label tile i folder) place found_it in
+    let (shallow, wide, high) = all_three (is_folder (get_elem? nodes folder)) (ltb (tile.depth + 1) 3) (ltb (label * 3) tile.area.width)
+      (ltb (label * 2) tile.area.height) can in
+    (folder, is_node, is_place, (ltb-eq-true_iff (tile.depth + 1) 3).0 shallow, (ltb-eq-true_iff (label * 3) tile.area.width).0 wide,
+      (ltb-eq-true_iff (label * 2) tile.area.height).0 high)
+
+-- The place for the content lies in the tile.
+pub place_inside : (label : ℕ) (tile : Tile) (i : ℕ) (place : Place) → 3 ≤ label → Open label tile i place
+  → Inside tile.area place.area × (place.depth ≡ tile.depth + 1) × (place.holder ≡ i) × (place.depth < 3)
+place_inside label tile i place least (folder, _, is, shallow, wide, high) =
+  ( ( omega (ap (λ p. p.area.x) is), omega (ap (λ p. p.area.x) is, ap (λ p. p.area.width) is, least, wide)
+    , omega (ap (λ p. p.area.y) is), omega (ap (λ p. p.area.y) is, ap (λ p. p.area.height) is, least, high))
+  , sym (ap (λ p. p.depth) is), sym (ap (λ p. p.holder) is), omega (ap (λ p. p.depth) is, shallow))
+
+inside_both : (a b c : Rect) → Inside a b → Inside b c → Inside a c
+inside_both a b c (l, r, t, d) (l2, r2, t2, d2) = (omega (l, l2), omega (r, r2), omega (t, t2), omega (d, d2))
+
+apart_within : (a b r s : Rect) → Apart a b → Inside a r → Inside b s → Apart r s
+apart_within a b r s free (l, w, t, h) (l2, w2, t2, h2) = omega (free, l, w, t, h, l2, w2, t2, h2)
+
+turned : (a b : Rect) → Apart a b → Apart b a
+turned a b free = omega free
+
+-- A tile stays on its holder when more tiles are looked at or added.
+still_on : (nodes : List Node) (label i j : ℕ) (tiles now : List Tile) (k : ℕ) (tile : Tile) → i ≤ j
+  → ((m : ℕ) (one : Tile) → get_elem? tiles m ≡ some one → get_elem? now m ≡ some one)
+  → OnHolder nodes label i tiles k tile → OnHolder nodes label j now k tile
+still_on nodes label i j tiles now k tile more keeps (holder, place, less, seen, at_holder, opens, inside, depth, holds) =
+  (holder, place, less, omega (seen, more), keeps tile.holder holder at_holder, opens, inside, depth, holds)
+
+mod _ (nodes : List Node) (folder : ℕ) (area : Rect) (label : ℕ) where
+
+  -- The outermost tiles.
+  pub begun : (tiles : List Tile) → Group nodes (outermost folder area) [] tiles → Filled nodes (outermost folder area) [] tiles
+    → Standing nodes folder area label 0 tiles × Full nodes folder area label 0 tiles × Levels 0 (length tiles) 1 tiles
+  begun tiles (made, is_made, each, apart) filled =
+    let same : made ≡ tiles = sym is_made in
+    let at : (k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → get_elem? made k ≡ some tile =
+      λ k tile at_k. ap (λ list. get_elem? list k) same ∙ at_k in
+    ( ( (λ k tile at_k.
+          let (inside, depth, _, holds, known) = each k tile (at k tile at_k) in (known, inside, inl (depth, holds)))
+      , (λ j k one other _ at_j at_k. omega ((each j one (at j one at_j)).1, (each k other (at k other at_k)).1))
+      , (λ j k one other differ _ at_j at_k. apart j k one other differ (at j one at_j) (at k other at_k)))
+    , ((tiles, [], sym (append-nil tiles), filled), (λ k tile place none_yet. absurd (omega only none_yet)))
+    , (λ k tile at_k. let depth = (each k tile (at k tile at_k)).1 in
+        ((λ _ _. omega depth), (λ behind. absurd (omega (behind, at_bound tiles k at_k))), omega depth))
+    )
+
+  mod _ (i end level : ℕ) (tiles : List Tile) (tile : Tile) (at_i : get_elem? tiles i ≡ some tile) (before : i < end)
+    (standing : Standing nodes folder area label i tiles) (full : Full nodes folder area label i tiles) (levels : Levels i end level tiles) where
+
+    -- The tile stays closed.
+    pub skipped : opened nodes label tile i ≡ none
+      → Standing nodes folder area label (i + 1) tiles × Full nodes folder area label (i + 1) tiles × Levels (i + 1) end level tiles
+    skipped closed =
+      ( ( (λ k one at_k. let (known, inside, lies) = standing.0 k one at_k in (known, inside, elim lies [
+              | inl top ↦ inl top
+              | inr on ↦ inr (still_on nodes label i (i + 1) tiles tiles k one omega (λ _ _ there. there) on)
+            ]))
+        , standing.1, standing.2)
+      , ( full.0
+        , (λ k one place seen at_k opens. elim (same_or_not k i) [
+            | inl is_i ↦
+              let same : one ≡ tile = grind only (at_k, ap (get_elem? tiles) is_i, at_i) in
+              let never : none ≡ some place =
+                sym closed ∙ ap (λ n. opened nodes label tile n) (sym is_i) ∙ ap (λ it. opened nodes label it k) (sym same) ∙ opens in
+              absurd (grind only never)
+            | inr other ↦ full.1 k one place (omega (seen, other)) at_k opens
+          ]))
+      , (λ k one at_k. let (above, here, most) = levels k one at_k in ((λ late. above (omega late)), here, most))
+      )
+
+    -- The tile gets the tiles of all that its folder holds.
+    pub added : (place : Place) (new : List Tile) → 3 ≤ label → opened nodes label tile i ≡ some place → end ≤ length tiles
+      → Group nodes place tiles new → Filled nodes place tiles new
+      → Standing nodes folder area label (i + 1) new × Full nodes folder area label (i + 1) new × Levels (i + 1) end level new
+    added place new least opens room (made, is_new, each, apart) filled =
+      let (within, place_depth, place_holder, _) = place_inside label tile i place least (is_open nodes label tile i place opens) in
+      let tile_depth : tile.depth + 1 ≡ level = (levels i tile at_i).0 omega before in
+      let at_old : (k : ℕ) (one : Tile) → get_elem? tiles k ≡ some one → get_elem? new k ≡ some one =
+        λ k one at_k. ap (λ list. get_elem? list k) is_new ∙ at_front tiles made k (at_bound tiles k at_k) ∙ at_k in
+      let who : (k : ℕ) (one : Tile) → get_elem? new k ≡ some one
+          → (get_elem? tiles k ≡ some one) ⊎ ((length tiles ≤ k) × (get_elem? made (k - length tiles) ≡ some one)) =
+        λ k one at_k.
+          let cases : (k < length tiles) ⊎ (length tiles ≤ k) = omega in
+          let there = sym (ap (λ list. get_elem? list k) is_new) ∙ at_k in
+          elim cases [
+            | inl low ↦ inl (sym (at_front tiles made k low) ∙ there)
+            | inr high ↦ inr (high, sym (at_back tiles made k (k - length tiles) (omega high)) ∙ there)
+          ] in
+      let beside : (one other : Tile) (j n : ℕ) → get_elem? tiles j ≡ some one → get_elem? made n ≡ some other → one.depth ≡ other.depth
+          → Apart one.area other.area =
+        λ one other j n at_j at_n same_depth.
+          let (other_in, other_depth, _, _, _) = each n other at_n in
+          elim (standing.0 j one at_j).2 [
+            | inl (top, _) ↦ absurd (omega (top, same_depth, other_depth, place_depth))
+            | inr (holder, its_place, _, seen, at_holder, its_opens, one_in, one_depth, _) ↦
+              let (its_within, its_depth, _, _) =
+                place_inside label holder one.holder its_place least (is_open nodes label holder one.holder its_place its_opens) in
+              let free = standing.2 one.holder i holder tile (λ same. absurd (omega (same, seen)))
+                (omega (its_depth, one_depth, same_depth, other_depth, place_depth)) at_holder at_i in
+              apart_within its_place.area place.area one.area other.area
+                (apart_within holder.area tile.area its_place.area place.area free its_within within) one_in other_in
+          ] in
+      ( ( (λ k one at_k. elim (who k one at_k) [
+            | inl was ↦ let (known, inside, lies) = standing.0 k one was in (known, inside, elim lies [
+                | inl top ↦ inl top
+                | inr on ↦ inr (still_on nodes label i (i + 1) tiles new k one omega at_old on)
+              ])
+            | inr (late, there) ↦
+              let (inside, depth, is_holder, holds, known) = each (k - length tiles) one there in
+              let on : one.holder ≡ i = is_holder ∙ place_holder in
+              ( known
+              , inside_both area tile.area one.area (standing.0 i tile at_i).1 (inside_both tile.area place.area one.area within inside)
+              , inr (tile, place, omega (on, late, at_bound tiles i at_i), omega on, ap (get_elem? new) on ∙ at_old i tile at_i,
+                  ap (opened nodes label tile) on ∙ opens, inside, depth, holds))
+          ])
+        , (λ j k one other less at_j at_k. elim (who j one at_j) [
+            | inl one_was ↦ elim (who k other at_k) [
+                | inl other_was ↦ standing.1 j k one other less one_was other_was
+                | inr (_, there) ↦
+                  omega ((levels j one one_was).2, (each (k - length tiles) other there).1, place_depth, tile_depth)
+              ]
+            | inr (late, one_there) ↦ elim (who k other at_k) [
+                | inl other_was ↦ absurd (omega (late, less, at_bound tiles k other_was))
+                | inr (_, there) ↦ omega ((each (j - length tiles) one one_there).1, (each (k - length tiles) other there).1)
+              ]
+          ])
+        , (λ j k one other differ same_depth at_j at_k. elim (who j one at_j) [
+            | inl one_was ↦ elim (who k other at_k) [
+                | inl other_was ↦ standing.2 j k one other differ same_depth one_was other_was
+                | inr (_, there) ↦ beside one other j (k - length tiles) one_was there same_depth
+              ]
+            | inr (late, one_there) ↦ elim (who k other at_k) [
+                | inl other_was ↦ turned other.area one.area (beside other one k (j - length tiles) other_was one_there (sym same_depth))
+                | inr (late_too, there) ↦ apart (j - length tiles) (k - length tiles) one other
+                    (λ same. differ (omega (same, late, late_too))) one_there there
+              ]
+          ]))
+      , ( (let (top, rest, is_top, top_filled) = full.0 in
+            (top, rest ++ made, is_new ∙ ap (λ list. list ++ made) is_top ∙ append_assoc top rest made, top_filled))
+        , (λ k one its_place seen at_k its_opens. elim (same_or_not k i) [
+            | inl is_i ↦
+              let at_new = at_old i tile at_i in
+              let same : one ≡ tile = grind only (at_k, ap (get_elem? new) is_i, at_new) in
+              let both : some place ≡ some its_place =
+                sym opens ∙ ap (λ n. opened nodes label tile n) (sym is_i) ∙ ap (λ it. opened nodes label it k) (sym same) ∙ its_opens in
+              let same_place : place ≡ its_place = grind only both in
+              (tiles, new, [], sym (append-nil new), subst (λ p. Filled nodes p tiles new) same_place filled)
+            | inr other ↦
+              let was : get_elem? tiles k ≡ some one =
+                sym (at_front tiles made k (omega (seen, before, room, other))) ∙ sym (ap (λ list. get_elem? list k) is_new) ∙ at_k in
+              let (front, now, rest, is_now, its_filled) = full.1 k one its_place (omega (seen, other)) was its_opens in
+              (front, now, rest ++ made, is_new ∙ ap (λ list. list ++ made) is_now ∙ append_assoc now rest made, its_filled)
+          ]))
+      , (λ k one at_k. elim (who k one at_k) [
+          | inl was ↦ let (above, here, most) = levels k one was in ((λ late. above (omega late)), here, most)
+          | inr (late, there) ↦
+            let depth = (each (k - length tiles) one there).1 in
+            ( (λ _ low. absurd (omega (low, late, room))), (λ _. omega (depth, place_depth, tile_depth))
+            , omega (depth, place_depth, tile_depth))
+        ])
+      )

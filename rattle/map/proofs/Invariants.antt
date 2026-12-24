@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌
-from Rattle.map.crate.given use fill-given
-from Rattle.map.specs use AllInside, sizes_from, tiles_from
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Rattle.map.crate.given use arrange-given, fill-given
+from Rattle.map.specs use AllInside, Full, Levels, Standing, sizes_from, tiles_from
 from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -15,4 +15,19 @@ fill = record {
   loop-cut = λ now. (now.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others now.i now.cut-iterator
     ≡ now.args.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others 0 now.cuts)
     × AllInside now.width now.height now.cut-iterator × (now.i + length now.cut-iterator ≡ length now.cuts);
+}
+
+-- The tiles before `i` have been looked at. Those from `i` to `end` are the level above, and the new ones stand behind them.
+abbrev pub arrange {𝓁} : arrange-given {𝓁, _}
+arrange = record {
+  loop-level = λ now. (now.i ≤ length now.tiles.old) × (1 ≤ now.level) × (now.level ≤ 3)
+    × Standing now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
+    × Full now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
+    × Levels now.i (length now.tiles.old) now.level now.tiles.old;
+  loop-level-measure = λ now. 3 - now.level;
+  loop-i = λ now. (now.i ≤ now.end) × (now.end ≤ length now.tiles.old)
+    × Standing now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
+    × Full now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
+    × Levels now.i now.end now.level now.tiles.old;
+  loop-i-measure = λ now. now.end - now.i;
 }

@@ -8,7 +8,7 @@ from native.Bool use eqb, ltb
 from native.List use get_elem?, get_or, length
 from std.Bool use Bool, cond, false, ◌&&◌
 from std.List use List, Perm, [], ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌
+from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -132,3 +132,34 @@ opened_as nodes label tile i (some folder) =
 
 abbrev pub opened : List Node → (label : ℕ) → Tile → ℕ → Option Place
 opened nodes label tile i = opened_as nodes label tile i tile.node
+
+-- The tile lies on another one before it, in the place for the content of that one's folder.
+abbrev pub OnHolder : List Node → (label i : ℕ) → List Tile → ℕ → Tile → Type 0
+OnHolder nodes label i tiles k tile = (holder : Tile) × (place : Place) × (tile.holder < k) × (tile.holder < i)
+  × (get_elem? tiles tile.holder ≡ some holder) × (opened nodes label holder tile.holder ≡ some place)
+  × Inside place.area tile.area × (tile.depth ≡ place.depth) × (tile.inside ≡ place.folder)
+
+-- Each tile is outermost or lies on another one, no two of one level overlap, and the deeper ones stand behind. The first `i`
+-- tiles have been looked at, and only those have others on them.
+abbrev pub Standing : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
+Standing nodes folder area label i tiles =
+  ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → IsKnown nodes tile × Inside area tile.area
+    × (((tile.depth ≡ 0) × (tile.inside ≡ folder)) ⊎ OnHolder nodes label i tiles k tile))
+  × ((j k : ℕ) (one other : Tile) → j < k → get_elem? tiles j ≡ some one → get_elem? tiles k ≡ some other → one.depth ≤ other.depth)
+  × ((j k : ℕ) (one other : Tile) → j ≢ k → one.depth ≡ other.depth → get_elem? tiles j ≡ some one → get_elem? tiles k ≡ some other
+     → Apart one.area other.area)
+
+abbrev pub outermost : ℕ → Rect → Place
+outermost folder area = record { folder = folder; area = area; depth = 0; holder = 0; base = 0; }
+
+-- The outermost tiles are all that the folder holds. Of the first `i` tiles, each that can be opened has all that its folder holds.
+abbrev pub Full : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
+Full nodes folder area label i tiles =
+  ((top rest : List Tile) × (tiles ≡ top ++ rest) × Filled nodes (outermost folder area) [] top)
+  × ((k : ℕ) (tile : Tile) (place : Place) → k < i → get_elem? tiles k ≡ some tile → opened nodes label tile k ≡ some place
+     → (front new rest : List Tile) × (tiles ≡ new ++ rest) × Filled nodes place front new)
+
+-- The tiles from `from` on and before `end` are those of the level above, and behind them stand those of this level.
+abbrev pub Levels : (from end level : ℕ) → List Tile → Type 0
+Levels from end level tiles = (k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile
+  → (from ≤ k → k < end → tile.depth + 1 ≡ level) × (end ≤ k → tile.depth ≡ level) × (tile.depth ≤ level)

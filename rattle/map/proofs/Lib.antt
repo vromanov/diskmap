@@ -2,20 +2,24 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Filling
+pub mod Opening
 
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.types use Rect
-from Rattle.map.crate.needs use fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
+from Rattle.map.crate.needs use arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
+  fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
   fill-returns-clause-filled-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal,
   tile_for-returns-then-i-len-goal
 use Rattle.map.crate.proofs.Filling as filling
-from Rattle.map.specs use AllInside, CutBySize, IsLeast, sizes_from, tile_for, tile_of, tiles_from
+use Rattle.map.crate.proofs.Opening as opening
+from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, opened, outermost, sizes_from, tile_for, tile_of, tiles_from
 from Rattle.map.types use Tile
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use get_elem?, get_elem?-eq-none, length
+from native.List use get_elem?, get_elem?-eq-none, length, length-append
 from std.Bool use cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -138,3 +142,61 @@ fill-returns-clause-group known =
       ∙ ap (λ list. known.loop-cut.tiles
           ++ tiles_from known.args.tree.now.nodes known.args.place shares.large shares.others known.loop-cut.i list) (sym is_end)
       ∙ known.loop-cut.invariant.0)
+
+pub arrange-loop-level-init {𝓁} : arrange-loop-level-init-goal {𝓁}
+arrange-loop-level-init known =
+  let args = known.args in
+  let nodes = args.tree.now.nodes in
+  let place = outermost args.folder args.area in
+  let (standing, full, now) = opening.begun nodes args.folder args.area args.label known.borrow-fill.new
+    (subst (λ old. Group nodes place old known.borrow-fill.new) known.clear.ensures.empties known.fill.ensures.group)
+    (subst (λ old. Filled nodes place old known.borrow-fill.new) known.clear.ensures.empties known.fill.ensures.filled) in
+  (omega, omega, omega, standing, full, now)
+
+pub arrange-loop-i-preserved {𝓁} : arrange-loop-i-preserved-goal {𝓁}
+arrange-loop-i-preserved known =
+  let args = known.args in
+  let nodes = args.tree.now.nodes in
+  let i = known.loop-i.i in
+  let tiles = known.loop-i.tiles in
+  let tile = known.element-value.value in
+  let now = known.after-match-opened.tiles in
+  let (_, room, standing, full, above) = known.loop-i.invariant in
+  let at_i = ap (λ list. get_elem? list i) (sym known.deref.ensures.value) ∙ known.element-value.is in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let End : ℕ → List Tile → Type 0 = λ n list. Standing nodes args.folder args.area args.label n list
+    × Full nodes args.folder args.area args.label n list × Levels n known.len-end.result known.loop-level.level list in
+  let done : End (i + 1) now = elim known.after-match-opened.branch [
+      | inl way ↦
+        let place = way.in-Some.field-0 in
+        let opens : opened nodes args.label tile i ≡ some place = sym known.opened.ensures.value ∙ way.in-Some.is in
+        subst (End (i + 1)) (sym way.tiles-is)
+          (opening.added nodes args.folder args.area args.label i known.len-end.result known.loop-level.level tiles tile at_i known.loop-i-test.is
+            standing full above place way.borrow-fill-in-Some.new known.requires.label.0 opens room way.fill-in-Some.ensures.group
+            way.fill-in-Some.ensures.filled)
+      | inr way ↦
+        subst (End (i + 1)) (sym way.tiles-is)
+          (opening.skipped nodes args.folder args.area args.label i known.len-end.result known.loop-level.level tiles tile at_i known.loop-i-test.is
+            standing full above (sym known.opened.ensures.value ∙ way.in-None.is))
+    ] in
+  let longer : length tiles ≤ length now = elim known.after-match-opened.branch [
+      | inl way ↦ let (made, is_new, _, _) = way.fill-in-Some.ensures.group in
+        omega (ap length way.tiles-is, ap length is_new, length-append tiles made)
+      | inr way ↦ omega (ap length way.tiles-is)
+    ] in
+  let (standing_now, full_now, above_now) = subst (λ n. End n now) (sym next) done in
+  (omega (next, known.loop-i-test.is), omega (room, longer), standing_now, full_now, above_now)
+
+pub arrange-loop-level-preserved {𝓁} : arrange-loop-level-preserved-goal {𝓁}
+arrange-loop-level-preserved known =
+  let tiles = known.loop-i.tiles in
+  let (few, room, standing, full, above) = known.loop-i.invariant in
+  let is_end : known.loop-i.i ≡ known.len-end.result = omega (few, known.loop-i-test.is) in
+  let next : known.level.result ≡ known.loop-level.level + 1 = known.level.is in
+  ( omega (few, room), omega next, omega (next, known.loop-level-test.is), standing, full
+  , (λ k tile at_k.
+      let (_, here, most) = above k tile at_k in
+      ( (λ late _. let depth = here (omega (late, is_end)) in omega (depth, next))
+      , (λ behind. absurd (omega (behind, at_bound tiles k at_k)))
+      , omega (most, next)))
+  )

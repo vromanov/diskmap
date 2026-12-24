@@ -47,3 +47,51 @@ name = "lazy"
 meaning = "no folder shows what it holds"
 old = "if width < 4 || height < 4 {"
 new = "if width < 4 || height < 4000000 {"
+
+[[bug]]
+name = "label_covered"
+meaning = "the content of a folder covers its label"
+old = "y: tile.area.y + label,"
+new = "y: tile.area.y,"
+
+[[bug]]
+name = "below_the_tile"
+meaning = "the content of a folder reaches out of its tile below"
+old = "height: tile.area.height - label - 3,"
+new = "height: tile.area.height - 3,"
+
+[[bug]]
+name = "link_opened"
+meaning = "a link shows what the folder with the same number holds"
+old = "        Kind::Link => return None,\n    }\n    if tile.depth"
+new = "        Kind::Link => {}\n    }\n    if tile.depth"
+
+[[bug]]
+name = "one_level_less"
+meaning = "the third level is never shown"
+old = "    let mut level = 1;"
+new = "    let mut level = 2;"
+
+[[bug]]
+name = "last_tile_closed"
+meaning = "the last folder of each level never shows what it holds"
+old = "        while i < end {"
+new = "        while i + 1 < end {"
+
+[[bug]]
+name = "first_level_skipped"
+meaning = "the folders of the first level are not opened"
+old = "    let mut i = 0;\n    let mut level = 1;"
+new = "    let mut i = tiles.len();\n    let mut level = 1;"
+
+[[bug]]
+name = "old_tiles_stay"
+meaning = "the tiles of the folder before are still there"
+old = "    tiles.clear();\n"
+new = "    if folder == 0 { tiles.clear(); }\n"
+
+[[bug]]
+name = "wrong_holder"
+meaning = "the content of a folder says that it lies on the first tile"
+old = "depth: tile.depth + 1, holder: i,"
+new = "depth: tile.depth + 1, holder: 0,"

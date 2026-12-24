@@ -175,3 +175,30 @@ fn opened(tree: &Tree, label: u32, tile: Tile, i: usize) -> Option<Place>
     };
     Some(Place { folder, area, depth: tile.depth + 1, holder: i, base: tile.base })
 }
+
+/// The tiles of a whole window: what `folder` holds, then what each of its large folders holds, and so on down to `DEEPEST`.
+/// A tile stands behind the one it lies on. So the list is its own queue, and nothing is recursive.
+/// Steps: those of `fill` for each folder that is opened.
+/// Memory: the tiles, and the lists of `fill`.
+fn arrange(tree: &Tree, folder: u32, area: Rect, label: u32, tiles: &mut Vec<Tile>)
+    requires known { folder < length tree.now.nodes }
+    requires label { (3 ≤ label) × (label < 2 ^ 16) }
+    requires room { specs.InWindow area }
+    ensures standing { specs.Standing tree.now.nodes folder area label (length tiles.new) tiles.new }
+    ensures full { specs.Full tree.now.nodes folder area label (length tiles.new) tiles.new }
+{
+    tiles.clear();
+    fill(tree, Place { folder, area, depth: 0, holder: 0, base: 0 }, tiles);
+    let mut i = 0;
+    let mut level = 1;
+    while level < DEEPEST {
+        let end = tiles.len();
+        while i < end {
+            if let Some(place) = opened(tree, label, tiles[i], i) {
+                fill(tree, place, tiles);
+            }
+            i += 1;
+        }
+        level += 1;
+    }
+}

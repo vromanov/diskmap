@@ -33,6 +33,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
+| Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
 
 ## Speed
