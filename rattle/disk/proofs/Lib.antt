@@ -1,0 +1,81 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Rolling
+
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
+from Rattle.disk.crate.needs use impl-Tree-roll_up-in_bounds-value-2-goal, impl-Tree-roll_up-in_bounds-value-3-goal,
+  impl-Tree-roll_up-invariant_of-self-goal, impl-Tree-roll_up-loop-i-preserved-goal
+use Rattle.disk.crate.proofs.Rolling as rolling
+from Rattle.disk.specs use RolledFrom
+from Rattle.disk.types use Node
+from native.List use get_elem?, length, set
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- A parent is before its node, so it is in the list.
+pub impl-Tree-roll_up-in_bounds-value-2 {𝓁} : impl-Tree-roll_up-in_bounds-value-2-goal {𝓁}
+impl-Tree-roll_up-in_bounds-value-2 known =
+  let nodes = known.loop-i.self-nodes in
+  let first = rolling.still_parents_first known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2
+    known.ranges.self-invariant.parents_first in
+  let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  omega (first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is,
+    known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0, ap length known.deref-above.ensures.value)
+
+pub impl-Tree-roll_up-in_bounds-value-3 {𝓁} : impl-Tree-roll_up-in_bounds-value-3-goal {𝓁}
+impl-Tree-roll_up-in_bounds-value-3 known =
+  let nodes = known.loop-i.self-nodes in
+  let first = rolling.still_parents_first known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2
+    known.ranges.self-invariant.parents_first in
+  let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  omega (first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is,
+    known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0, ap length known.deref_mut.ensures.before)
+
+pub impl-Tree-roll_up-loop-i-preserved {𝓁} : impl-Tree-roll_up-loop-i-preserved-goal {𝓁}
+impl-Tree-roll_up-loop-i-preserved known =
+  let old = known.args.self.old.nodes in
+  let nodes = known.loop-i.self-nodes in
+  let i = known.i.result in
+  let p = known.parent.result in
+  let node = known.element-value.value in
+  let (_, few, rolled, same_names) = known.loop-i.invariant in
+  let above = known.element-value-2.value in
+  let added : Node = record {
+    size = known.saturating_add.result;
+    files = known.saturating_add-2.result;
+    parent = above.parent;
+    first_child = above.first_child;
+    children = above.children;
+    name_at = above.name_at;
+    name_length = above.name_length;
+    kind = above.kind;
+  } in
+  let this : known.loop-i.i ≡ suc i = omega (known.i.is, known.loop-i-test.is) in
+  let at_i = ap (λ list. get_elem? list i) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  let at_p = ap (λ list. get_elem? list p) (sym known.deref-above.ensures.value) ∙ known.element-value-2.is in
+  let first = rolling.still_parents_first known.loop-i.i old nodes rolled known.ranges.self-invariant.parents_first in
+  ( omega (known.i.is, known.loop-i-test.is)
+  , omega (known.i.is, few)
+  , subst (RolledFrom i old)
+      (ap (λ list. set list p added) (sym known.deref_mut.ensures.before) ∙ sym known.end-value ∙ known.deref_mut.ensures.after)
+      (rolling.one_more i p old nodes node above added (subst (λ n. RolledFrom n old nodes) this rolled) at_i at_p
+        (omega (first i node (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is)) (sym known.parent.is)
+        (refl, refl, refl, refl, refl, refl) (omega known.saturating_add.ensures.value) (omega known.saturating_add-2.ensures.value))
+  , same_names
+  )
+
+-- The nodes keep their places, so the tree stays a tree.
+pub impl-Tree-roll_up-invariant_of-self {𝓁} : impl-Tree-roll_up-invariant_of-self-goal {𝓁}
+impl-Tree-roll_up-invariant_of-self known =
+  let old = known.args.self.old.nodes in
+  let nodes = known.loop-i.self-nodes in
+  let rolled = known.loop-i.invariant.2 in
+  let was = known.ranges.self-invariant in
+  record {
+    some_root = omega (was.some_root, rolled.0);
+    parents_first = rolling.still_parents_first known.loop-i.i old nodes rolled was.parents_first;
+    named = rolling.still_named known.loop-i.i old nodes _ rolled was.named;
+    children_inside = rolling.still_inside known.loop-i.i old nodes rolled was.children_inside;
+  }

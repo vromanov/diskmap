@@ -1,0 +1,97 @@
+-- Adding a node to its parent, from the last node to the second.
+from Prim.Native.Nat use ℕ, min, suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, drop_at, has_some, same_or_not
+from Rattle.disk.specs use ChildrenInside, Holds, Named, ParentsFirst, RolledFrom, SamePlace, held
+from Rattle.disk.types use Node
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, set
+from std.Bool use cond
+from std.List use List, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- The part of the list from `i` on, after a change before it.
+opened : (nodes : List Node) (i p : ℕ) (node added : Node) → get_elem? nodes i ≡ some node → p < i
+  → drop i (set nodes p added) ≡ (node ∷ drop (suc i) nodes)
+opened nodes i p node added at_i before = drop-set_of_lt i nodes p added before ∙ drop_at nodes i at_i
+
+-- The parent got what the node has.
+pub parent_holds : (amount : Node → ℕ) (largest i p : ℕ) (nodes : List Node) (one above node added : Node)
+  → get_elem? nodes i ≡ some node → p < i → node.parent ≡ p
+  → Holds amount largest p one above (drop (suc i) nodes) → amount added ≡ min largest (amount above + amount node)
+  → Holds amount largest p one added (drop i (set nodes p added))
+parent_holds amount largest i p nodes one above node added at_i before is_parent holds sum =
+  let more : held amount p (drop i (set nodes p added)) ≡ amount node + held amount p (drop (suc i) nodes) =
+    ap (held amount p) (opened nodes i p node added at_i before)
+      ∙ ap (λ yes. cond yes (amount node) 0 + held amount p (drop (suc i) nodes)) ((eqb-eq-true_iff node.parent p).1 is_parent) in
+  omega (more, holds, sum)
+
+-- Every other node has what it had.
+pub other_holds : (amount : Node → ℕ) (largest i p k : ℕ) (nodes : List Node) (one other node added : Node)
+  → get_elem? nodes i ≡ some node → p < i → node.parent ≢ k
+  → Holds amount largest k one other (drop (suc i) nodes)
+  → Holds amount largest k one other (drop i (set nodes p added))
+other_holds amount largest i p k nodes one other node added at_i before not_parent holds =
+  let same : held amount k (drop i (set nodes p added)) ≡ 0 + held amount k (drop (suc i) nodes) =
+    ap (held amount k) (opened nodes i p node added at_i before)
+      ∙ ap (λ yes. cond yes (amount node) 0 + held amount k (drop (suc i) nodes)) ((eqb-eq-false_iff node.parent k).1 not_parent) in
+  omega (same, holds)
+
+same_place : (a b c : Node) → SamePlace a b → SamePlace b c → SamePlace a c
+same_place a b c (p, f, n, at, long, kind) (p2, f2, n2, at2, long2, kind2) =
+  (p2 ∙ p, f2 ∙ f, n2 ∙ n, at2 ∙ at, long2 ∙ long, kind2 ∙ kind)
+
+-- What a node was before its size changed.
+was : (i : ℕ) (old now : List Node) (k : ℕ) (node : Node) → RolledFrom i old now → get_elem? now k ≡ some node
+  → (one : Node) × (get_elem? old k ≡ some one) × SamePlace one node
+was i old now k node (same_length, each) at_k =
+  let (one, at_old) = has_some old k (omega (at_bound now k at_k, same_length)) in
+  (one, at_old, (each k one node at_old at_k).0)
+
+-- The nodes keep their parents, so a parent stays before its node.
+pub still_parents_first : (i : ℕ) (old now : List Node) → RolledFrom i old now → ParentsFirst old → ParentsFirst now
+still_parents_first i old now rolled first k node late at_k =
+  let (one, at_old, place) = was i old now k node rolled at_k in
+  omega (first k one late at_old, place.0)
+
+pub still_named : (i : ℕ) (old now : List Node) (count : ℕ) → RolledFrom i old now → Named old count → Named now count
+still_named i old now count rolled named k node at_k =
+  let (one, at_old, (_, _, _, name_at, name_length, _)) = was i old now k node rolled at_k in
+  omega (named k one at_old, name_at, name_length)
+
+pub still_inside : (i : ℕ) (old now : List Node) → RolledFrom i old now → ChildrenInside old → ChildrenInside now
+still_inside i old now rolled inside k node at_k =
+  let (one, at_old, (_, first_child, children, _, _, _)) = was i old now k node rolled at_k in
+  omega (inside k one at_old, first_child, children, rolled.0)
+
+-- One more node is added to its parent.
+pub one_more : (i p : ℕ) (old now : List Node) (node above added : Node)
+  → RolledFrom (suc i) old now → get_elem? now i ≡ some node → get_elem? now p ≡ some above
+  → p < i → node.parent ≡ p → SamePlace above added
+  → added.size ≡ min (2 ^ 64 - 1) (above.size + node.size) → added.files ≡ min (2 ^ 32 - 1) (above.files + node.files)
+  → RolledFrom i old (set now p added)
+one_more i p old now node above added (same_length, each) at_i at_p before is_parent place size files =
+  ( length-set now p added ∙ same_length
+  , λ k one other at_old at_new. elim (at_set now p k added at_new) [
+      | inl (is_p, is_added) ↦
+        let (was_place, was_size, was_files) = each p one above (ap (get_elem? old) (sym is_p) ∙ at_old) at_p in
+        subst (λ at. SamePlace one other
+            × Holds (λ node. node.size) (2 ^ 64 - 1) at one other (drop i (set now p added))
+            × Holds (λ node. node.files) (2 ^ 32 - 1) at one other (drop i (set now p added))) (sym is_p)
+          (subst (λ it. SamePlace one it
+              × Holds (λ node. node.size) (2 ^ 64 - 1) p one it (drop i (set now p added))
+              × Holds (λ node. node.files) (2 ^ 32 - 1) p one it (drop i (set now p added))) (sym is_added)
+            ( same_place one above added was_place place
+            , parent_holds (λ node. node.size) (2 ^ 64 - 1) i p now one above node added at_i before is_parent was_size size
+            , parent_holds (λ node. node.files) (2 ^ 32 - 1) i p now one above node added at_i before is_parent was_files files
+            ))
+      | inr (not_p, at_now) ↦
+        let (was_place, was_size, was_files) = each k one other at_old at_now in
+        let not_parent : node.parent ≢ k = λ is_k. not_p (sym is_k ∙ is_parent) in
+        ( was_place
+        , other_holds (λ node. node.size) (2 ^ 64 - 1) i p k now one other node added at_i before not_parent was_size
+        , other_holds (λ node. node.files) (2 ^ 32 - 1) i p k now one other node added at_i before not_parent was_files
+        )
+    ]
+  )

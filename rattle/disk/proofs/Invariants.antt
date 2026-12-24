@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.disk.crate.given use impl-Tree-roll_up-given
+from Rattle.disk.specs use RolledFrom
+from native.List use length
+from std.Path use ◌≡◌
+
+-- The nodes from `i` on were added to their parents, and won't change any more.
+abbrev pub impl-Tree-roll_up {𝓁} : impl-Tree-roll_up-given {𝓁, _}
+impl-Tree-roll_up = record {
+  loop-i = λ now.
+    (1 ≤ now.i) × (now.i ≤ length now.args.self.old.nodes)
+    × RolledFrom now.i now.args.self.old.nodes now.self.old.nodes
+    × (now.self.old.names ≡ now.args.self.old.names);
+  loop-i-measure = λ now. now.i;
+}

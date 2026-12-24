@@ -1,0 +1,86 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The folders and files that a scan found, in one list. Each stands after the folder that holds it, so no path is endless.
+
+ghost { from native.List use get_elem? as item_at };
+
+#[derive(Clone, Copy)]
+pub enum Kind {
+    File,
+    Folder,
+    /// A link or a junction, which is shown and never followed.
+    Link,
+}
+
+/// What the listing of a folder gives. The name is a range of the listing's names.
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub name_at: u32,
+    pub name_length: u32,
+    pub kind: Kind,
+    pub size: u64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Node {
+    /// After `roll_up`, a folder's size is that of all it holds.
+    pub size: u64,
+    pub files: u32,
+    pub parent: u32,
+    pub first_child: u32,
+    pub children: u32,
+    pub name_at: u32,
+    pub name_length: u32,
+    pub kind: Kind,
+}
+
+/// The first node is the folder that was scanned.
+#[derive(Drop)]
+pub struct Tree {
+    nodes: Vec<Node>,
+    names: Vec<u16>,
+    ghost some_root: { 0 < length nodes },
+    ghost parents_first: { specs.ParentsFirst nodes },
+    ghost named: { specs.Named nodes (length names) },
+    ghost children_inside: { specs.ChildrenInside nodes },
+}
+
+impl Tree {
+    pub fn len(&self) -> usize
+        ensures { (result ≡ length self.now.nodes) × (0 < result) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.nodes.len()
+    }
+
+    pub fn node(&self, i: u32) -> Node
+        requires { i < length self.now.nodes }
+        ensures { item_at self.now.nodes i ≡ Some result }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        self.nodes[i as usize]
+    }
+
+    /// Gives each folder the size and the number of files of all that it holds. Going backwards, a folder is complete before
+    /// it is added to its parent. A sum that is too large for the number stays at the largest one, and nothing breaks.
+    /// Steps: one for each node.
+    pub fn roll_up(&mut self)
+        ensures sizes { specs.RolledUp self.old.nodes self.new.nodes }
+        ensures same_names { self.new.names ≡ self.old.names }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let mut i = self.nodes.len();
+        while i > 1 {
+            i -= 1;
+            let node = self.nodes[i];
+            let parent = node.parent as usize;
+            let above = self.nodes[parent];
+            self.nodes[parent] = Node {
+                size: above.size.saturating_add(node.size),
+                files: above.files.saturating_add(node.files),
+                ..above
+            };
+        }
+    }
+}

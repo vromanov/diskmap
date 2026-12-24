@@ -1,0 +1,47 @@
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.types use Node
+from native.Bool use eqb
+from native.List use drop, get_elem?, length
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Each node but the first one stands after its parent.
+abbrev pub ParentsFirst : List Node → Type 0
+ParentsFirst nodes = (i : ℕ) (node : Node) → 0 < i → get_elem? nodes i ≡ some node → node.parent < i
+
+-- Each name is a part of the names, of which there are `count`.
+abbrev pub Named : List Node → ℕ → Type 0
+Named nodes count = (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node → node.name_at + node.name_length ≤ count
+
+-- What a folder calls its children are nodes.
+abbrev pub ChildrenInside : List Node → Type 0
+ChildrenInside nodes = (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node
+  → node.first_child + node.children ≤ length nodes
+
+-- What those in the list whose parent is `folder` have, together.
+abbrev pub held : (Node → ℕ) → ℕ → List Node → ℕ
+held amount folder [] = 0
+held amount folder (node ∷ rest) = cond (eqb node.parent folder) (amount node) 0 + held amount folder rest
+
+-- A folder has its own and what its children have, or the largest number if that is too much.
+abbrev pub Holds : (Node → ℕ) → ℕ → ℕ → Node → Node → List Node → Type 0
+Holds amount largest folder old new after = amount new ≡ min largest (amount old + held amount folder after)
+
+-- A node differs from what it was only in its size and its number of files.
+abbrev pub SamePlace : Node → Node → Type 0
+SamePlace old new = (new.parent ≡ old.parent) × (new.first_child ≡ old.first_child) × (new.children ≡ old.children)
+  × (new.name_at ≡ old.name_at) × (new.name_length ≡ old.name_length) × (new.kind ≡ old.kind)
+
+-- From `i` on, each node was added to its parent.
+abbrev pub RolledFrom : ℕ → List Node → List Node → Type 0
+RolledFrom i old new = (length new ≡ length old)
+  × ((k : ℕ) (one other : Node) → get_elem? old k ≡ some one → get_elem? new k ≡ some other
+     → SamePlace one other
+       × Holds (λ node. node.size) (2 ^ 64 - 1) k one other (drop i new)
+       × Holds (λ node. node.files) (2 ^ 32 - 1) k one other (drop i new))
+
+-- The size of a folder is its own and those of its children, or the largest number if that is too much.
+abbrev pub RolledUp : List Node → List Node → Type 0
+RolledUp old new = RolledFrom 1 old new
