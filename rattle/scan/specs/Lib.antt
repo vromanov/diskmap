@@ -1,17 +1,41 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.disk.specs use path
-from Rattle.disk.types use Node
+from Rattle.disk.specs use Fits, FolderAt, Grown, NoFolder, path
+from Rattle.disk.types use Node, Tree
 from Rattle.scan.types use Listing
 from RattleGenerated.Prelude use ⊤
 from native.List use get_elem?, length
-from std.Bool use false
-from std.List use List, [], ◌∷◌
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 
 -- Each of these is the number of a node, of which there are `count`.
 abbrev pub AllKnown : (count : ℕ) → List ℕ → Type 0
 AllKnown count folders = (i folder : ℕ) → get_elem? folders i ≡ some folder → folder < count
+
+-- These are all folders from node `low` on and before node `high`, each once and in order.
+abbrev pub Taken : List Node → (low : ℕ) → List ℕ → (high : ℕ) → Type 0
+Taken nodes low [] high = (low ≤ high) × NoFolder low high nodes
+Taken nodes low (folder ∷ folders) high = (low ≤ folder) × FolderAt nodes folder × NoFolder low folder nodes
+  × Taken nodes (folder + 1) folders high
+
+-- The folder gets what its listing has. If it was not read, or if the listing doesn't fit in the tree, it is counted and nothing else changes.
+abbrev pub Adds : ℕ → Listing → List Node → (names : List ℕ) → (bad : ℕ) → List Node → (names' : List ℕ) → (bad' : ℕ) → Type 0
+Adds folder listing nodes names bad nodes' names' bad' =
+  ((listing.is_read ≡ true) × Fits nodes names folder listing.entries listing.names × Grown folder listing.entries (length names) nodes nodes'
+    × (names' ≡ names ++ listing.names) × (bad' ≡ bad))
+  ⊎ (((listing.is_read ≡ false) ⊎ (Fits nodes names folder listing.entries listing.names → ⊥))
+    × (nodes' ≡ nodes) × (names' ≡ names) × (bad' ≡ bad + 1))
+
+-- One folder after the other gets its listing.
+abbrev pub Added : List ℕ → List Listing → List Node → (names : List ℕ) → (bad : ℕ) → List Node → (names' : List ℕ) → (bad' : ℕ) → Type 0
+Added [] [] nodes names bad nodes' names' bad' = (nodes' ≡ nodes) × (names' ≡ names) × (bad' ≡ bad)
+Added [] (_ ∷ _) _ _ _ _ _ _ = ⊥
+Added (_ ∷ _) [] _ _ _ _ _ _ = ⊥
+Added (folder ∷ folders) (listing ∷ listings) nodes names bad nodes' names' bad' =
+  (middle : List Node) × (some_names : List ℕ) × (some_bad : ℕ) × Adds folder listing nodes names bad middle some_names some_bad
+    × Added folders listings middle some_names some_bad nodes' names' bad'
 
 mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from : Disk) where
   -- The disk gave this answer for a path. A path that is too long gets no answer, and counts as not read.
@@ -24,3 +48,10 @@ mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from :
   Answered nodes names [] (_ ∷ _) = ⊥
   Answered nodes names (_ ∷ _) [] = ⊥
   Answered nodes names (folder ∷ folders) (listing ∷ listings) = Answer (path nodes names folder) listing × Answered nodes names folders listings
+
+  -- Each folder of the finished tree was listed once, in order, by its own path, and got what the listing has.
+  abbrev pub Scanned : Tree → Tree → (unreadable : ℕ) → Type 0
+  Scanned old new unreadable = (folders : List ℕ) × (listings : List Listing)
+    × Taken new.nodes old.next folders (length new.nodes)
+    × Answered new.nodes new.names folders listings
+    × Added folders listings old.nodes old.names 0 new.nodes new.names unreadable

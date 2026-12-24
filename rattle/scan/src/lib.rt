@@ -26,6 +26,9 @@ pub trait Folders {
     /// Whether this can be the answer for a path. A disk changes while it is read, so there can be more than one.
     ghost lists: { Self → List ℕ → types.Listing → Type 0 };
 
+    /// Lists one folder.
+    /// Steps: its own.
+    /// Memory: that of the listing.
     fn list(&self, path: &[u16]) -> Listing
         ensures { lists self.now path.now result };
 }
@@ -54,6 +57,7 @@ fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> Vec<Listing>
 /// the order of the folders, whichever thread is the first to end.
 /// Steps: those of `read_some`, shared by the threads.
 /// Memory: that of `read_some` for each thread.
+/// Depth: one call for each cut.
 fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) -> Vec<Listing>
     requires { specs.AllKnown (length tree.now.nodes) folders.now }
     ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names folders.now result }
@@ -81,4 +85,92 @@ fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) ->
     );
     first.append(&mut second);
     first
+}
+
+/// Takes the next folders to read, at most `most` of them.
+/// Steps: one for each node that is passed. All calls together pass each node once.
+/// Memory: a number for each folder.
+fn take_some(tree: &mut Tree, most: usize) -> Vec<u32>
+    requires { 0 < most }
+    ensures same { (tree.new.nodes ≡ tree.old.nodes) × (tree.new.names ≡ tree.old.names) }
+    ensures taken { specs.Taken tree.new.nodes tree.old.next result tree.new.next }
+    ensures none { result ≡ [] → tree.new.next ≡ length tree.new.nodes }
+{
+    let mut folders = Vec::new();
+    while folders.len() < most {
+        match tree.take_folder() {
+            Some(folder) => folders.push(folder),
+            None => break,
+        }
+    }
+    folders
+}
+
+/// Adds a listing to its folder, or counts it if it is not read or doesn't fit in the tree.
+/// Steps: those of `add_children`.
+/// Memory: that of `add_children`.
+fn add_one(tree: &mut Tree, unreadable: u64, folder: u32, listing: &Listing) -> u64
+    requires { unreadable + 1 < 2 ^ 64 }
+    ensures added { specs.Adds folder listing.now tree.old.nodes tree.old.names unreadable tree.new.nodes tree.new.names result }
+    ensures same_next { tree.new.next ≡ tree.old.next }
+    ensures few { result ≤ unreadable + 1 }
+{
+    if !listing.is_read {
+        return unreadable + 1;
+    }
+    match tree.add_children(folder, &listing.entries, &listing.names) {
+        Some(_) => unreadable,
+        None => unreadable + 1,
+    }
+}
+
+/// Adds the listings to their folders, one after the other, and counts those that are not read or don't fit in the tree.
+/// Steps: those of `add_children` for each folder.
+/// Memory: that of `add_children`.
+fn add_all(tree: &mut Tree, unreadable: u64, folders: &[u32], listings: &[Listing]) -> u64
+    requires { (length listings.now ≡ length folders.now) × (unreadable + length folders.now < 2 ^ 64) }
+    ensures added {
+        specs.Added folders.now listings.now tree.old.nodes tree.old.names unreadable tree.new.nodes tree.new.names result
+    }
+    ensures same_next { tree.new.next ≡ tree.old.next }
+    ensures few { result ≤ unreadable + length folders.now }
+{
+    let mut unreadable = unreadable;
+    let mut i = 0;
+    while i < folders.len() {
+        unreadable = add_one(tree, unreadable, folders[i], &listings[i]);
+        i += 1;
+    }
+    unreadable
+}
+
+/// What was read.
+#[derive(Drop)]
+pub struct Scan {
+    pub tree: Tree,
+    /// How many folders could not be read, or did not fit in the tree.
+    pub unreadable: u64,
+}
+
+/// Reads all folders of the tree that were not read yet, and all that they hold. Each round reads at most `most` folders, on
+/// 2^`cuts` threads. Neither number changes what the tree can be.
+/// Steps: those of `read` and `add_all`. Each folder is read once.
+/// Memory: the tree, and the listings of one round.
+pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> Scan
+    requires { 0 < most }
+    ensures read { specs.Scanned F-Folders.lists from.now tree result.tree result.unreadable }
+    ensures all { result.tree.next ≡ length result.tree.nodes }
+    total_if { (cuts + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
+    panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
+{
+    let mut tree = tree;
+    let mut unreadable = 0;
+    loop {
+        let folders = take_some(&mut tree, most);
+        if folders.is_empty() {
+            return Scan { tree, unreadable };
+        }
+        let listings = read(from, &tree, &folders, cuts);
+        unreadable = add_all(&mut tree, unreadable, &folders, &listings);
+    }
 }

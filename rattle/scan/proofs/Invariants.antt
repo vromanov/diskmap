@@ -1,11 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
-from Rattle.scan.crate.given use read-closure-1-FnOnce-call_once-size-type, read-closure-2-FnOnce-call_once-size-type, read-size-type, read_some-given
-from Rattle.scan.specs use AllKnown, Answered
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.scan.crate.given use read-closure-1-FnOnce-call_once-size-type, read-closure-2-FnOnce-call_once-size-type, read-size-type, read_some-given,
+  add_all-given, scan-given, take_some-given
+from Rattle.scan.specs use Added, AllKnown, Answered, Taken
+from Rattle.disk.types use Node
 from Rattle.scan.types use Listing
-from native.List use length
+from native.List use drop, length
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
@@ -26,3 +28,31 @@ read-closure-1-FnOnce-call_once-size _ _ _ it _ = 2 * it.less + 1
 
 abbrev pub read-closure-2-FnOnce-call_once-size {𝓁} : read-closure-2-FnOnce-call_once-size-type {𝓁}
 read-closure-2-FnOnce-call_once-size _ _ _ it _ = 2 * it.less + 1
+
+abbrev pub take_some {𝓁} : take_some-given {𝓁, _}
+take_some = record {
+  loop-folders = λ now. (now.tree.old.nodes ≡ now.args.tree.old.nodes) × (now.tree.old.names ≡ now.args.tree.old.names)
+    × Taken now.tree.old.nodes now.args.tree.old.next now.folders now.tree.old.next;
+  loop-folders-measure = λ now. now.most - length now.folders;
+}
+
+-- Whatever the folders that are left lead to, all folders lead to it from the first tree.
+abbrev pub add_all {𝓁} : add_all-given {𝓁, _}
+add_all = record {
+  loop-i = λ now. (now.i ≤ length now.folders.now) × (now.tree.old.next ≡ now.args.tree.old.next) × (now.unreadable ≤ now.args.unreadable + now.i)
+    × ((nodes : List Node) (names : List ℕ) (bad : ℕ)
+      → Added (drop now.i now.folders.now) (drop now.i now.listings.now) now.tree.old.nodes now.tree.old.names now.unreadable nodes names bad
+      → Added now.folders.now now.listings.now now.args.tree.old.nodes now.args.tree.old.names now.args.unreadable nodes names bad);
+  loop-i-measure = λ now. length now.folders - now.i;
+}
+
+-- All folders before `next` were listed by their paths in the tree as it is now.
+abbrev pub scan {𝓁} : (generics : _) → scan-given {𝓁, _} generics
+scan generics = record {
+  loop-folders = λ now. (folders : List ℕ) × (listings : List Listing)
+    × Taken now.tree.nodes now.args.tree.next folders now.tree.next
+    × Answered generics.F-Folders.lists now.from.now now.tree.nodes now.tree.names folders listings
+    × Added folders listings now.args.tree.nodes now.args.tree.names 0 now.tree.nodes now.tree.names now.unreadable
+    × (now.unreadable ≤ now.tree.next);
+  loop-folders-measure = λ now. 4294967296 - now.tree.next;
+}

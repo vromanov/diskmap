@@ -1,0 +1,85 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "answers_swapped"
+meaning = "the folders of one half get what the other half holds"
+old = "first.append(&mut second);\n    first"
+new = "second.append(&mut first);\n    second"
+
+[[bug]]
+name = "one_half_twice"
+meaning = "both threads read the same folders"
+old = "{ read(from, tree, right, less) }"
+new = "{ read(from, tree, left, less) }"
+
+[[bug]]
+name = "long_path_is_read"
+meaning = "a folder whose path is too long looks empty, and nobody is told"
+old = "None => Listing { is_read: false,"
+new = "None => Listing { is_read: true,"
+
+[[bug]]
+name = "garbage_before_the_path"
+meaning = "the buffer is given from its start and not from where the path begins"
+old = "from.list(&room[start..])"
+new = "from.list(&room[..])"
+
+[[bug]]
+name = "no_cut_left"
+meaning = "with no cut left the number of cuts goes below 0"
+old = "if cuts == 0 {"
+new = "if cuts == 1 {"
+
+[[bug]]
+name = "folder_forgotten"
+meaning = "folders are taken and never read"
+old = "Some(folder) => folders.push(folder),"
+new = "Some(_) => {}"
+
+[[bug]]
+name = "ends_too_early"
+meaning = "the last round is not read"
+old = "if folders.is_empty() {"
+new = "if folders.len() < most {"
+
+[[bug]]
+name = "most_is_one_too_many"
+meaning = "with one folder for each round nothing is read"
+old = "while folders.len() < most {"
+new = "while folders.len() + 1 < most {"
+
+[[bug]]
+name = "unread_not_counted"
+meaning = "a folder that can't be read is not told"
+old = "        return unreadable + 1;"
+new = "        return unreadable;"
+
+[[bug]]
+name = "full_tree_not_counted"
+meaning = "a folder that doesn't fit in the tree is not told"
+old = "None => unreadable + 1,"
+new = "None => unreadable,"
+
+[[bug]]
+name = "half_a_listing_added"
+meaning = "a listing that broke off is shown as if it were whole"
+old = "if !listing.is_read {"
+new = "if !listing.is_read && listing.entries.is_empty() {"
+
+[[bug]]
+name = "first_listing_for_all"
+meaning = "all folders of a round get what the first one holds"
+old = "&listings[i]"
+new = "&listings[0]"
+
+[[bug]]
+name = "counts_from_one"
+meaning = "one folder more is told as unreadable"
+old = "let mut unreadable = 0;"
+new = "let mut unreadable = 1;"
+
+[[bug]]
+name = "one_folder_again"
+meaning = "each listing goes to the first folder of the round"
+old = "folders[i], &listings"
+new = "folders[0], &listings"
