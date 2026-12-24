@@ -37,6 +37,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Text | IME insertion keeps every UTF-16 surrogate pair together | proved for `ime_insert` in `rattle/text` |
 | Long lists | scrolling clamps the position, also after the list gets shorter | proved for `max_offset`, `scroll_to` and `shorten` in `rattle/list` |
 | Long lists | visible rows are limited by the window | proved for `visible_rows` in `rattle/list` |
+| Long lists | wheel, keys, the bar and focus keep the position valid and show the focused row | proved for `wheel`, `key`, `bar` and `focus_into_view` in `rattle/list` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
@@ -67,6 +68,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Layout of `n` items | `2 ^ looks <= 2 * n` for each cut, and there are `n - 1` cuts | the first is proved, the number of cuts is not |
 | General layout | fixed passes over `n` nodes, with no recursion | proved loops in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
 | Text | one pass over `n` scalars, with copies of the result | measured with `rattle/extremes`: about 0.56 ms for encoding, 0.06 ms for fitting, 0.50 ms for wrapping and 0.22 ms for IME insertion at a million scalars |
+| Long lists | visible rows take time only for the rows in the window | measured with `rattle/extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
 | Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
 | Depth of the tree of cuts | `2 ^ depth <= 2 * items * (2 * total + 1) ^ 2` for every input. It was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack of the Rust version. Now a loop with at most 323 waiting halves does the work, and a million such items take 14 ms | proved in `rattle/layout` |
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |

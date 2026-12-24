@@ -12,6 +12,7 @@ use field::Field;
 use flow::{Direction as FlowDirection, Node as FlowNode, Placement as FlowPlacement};
 use layers::Layer;
 use layout::Rect;
+use list::{focus_into_view, visible_rows, wheel, Scroll};
 use map::{Event, Map};
 use pictures::{Picture, Table};
 use scan::{Folders, Listing, Progress, heard};
@@ -170,6 +171,10 @@ fn main() -> u8 {
         println!("text_fit:flat n n");
         println!("text_wrap:flat n n");
         println!("text_ime:flat n n");
+        println!("list_scroll:flat 1 0");
+        println!("list_visible:fixed 1 0");
+        println!("list_visible:growing n n");
+        println!("list_focus:flat 1 0");
         for shape in ["flat", "each-inside-the-last", "only-the-last", "hidden"] {
             println!("tab:{shape} n 0");
             println!("top_at:{shape} n 0");
@@ -258,6 +263,20 @@ fn main() -> u8 {
             let text = vec![97u32; n];
             let committed = vec![0x1F600u32; n];
             probe::measure(1, || { black_box(ime_insert(black_box(&text), n, black_box(&committed))); });
+        }
+        "list_scroll" => {
+            let state = Scroll { offset: 0, visible: 10, total: n };
+            probe::measure(1, || { black_box(wheel(black_box(state), n, true)); });
+        }
+        "list_visible" => {
+            let visible = if shape == "fixed" { 10 } else { n };
+            let total = if shape == "fixed" { n } else { 1_000_000 };
+            let state = Scroll { offset: 0, visible, total };
+            probe::measure(1, || { black_box(visible_rows(black_box(state))); });
+        }
+        "list_focus" => {
+            let state = Scroll { offset: 0, visible: 10, total: n + 1 };
+            probe::measure(1, || { black_box(focus_into_view(black_box(state), n)); });
         }
         "tab" | "top_at" | "draw" => {
             let mut elements = Scene::new();

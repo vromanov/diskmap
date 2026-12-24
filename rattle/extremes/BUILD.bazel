@@ -12,6 +12,7 @@ rattle_binary(
         "//crates/flow",
         "//crates/layers",
         "//crates/layout",
+        "//crates/list",
         "//crates/map",
         "//crates/measure",
         "//crates/pictures",
