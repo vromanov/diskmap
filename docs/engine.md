@@ -14,7 +14,9 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 | 1 | Layout: cuts a window into rectangles | proved, 25 of 25 deliberate bugs are refused |
 | 2 | Tree of elements with handles that go stale safely | `rattle/tree` keeps the elements, `rattle/scene` the window as a list with depths |
 | 3 | Events, focus, modal windows, password field | `rattle/window` puts them together: `update(event)` and `draw`. `rattle/layers` and `rattle/field` stand alone so far |
-| 4 | Window and renderer, the disk map on top of the engine | planned |
+| 4 | Window and renderer, the disk map on top of the engine | in work |
+
+What comes after that, with what each step has to give, is in [todo.md](todo.md).
 
 ## Promises
 
@@ -77,7 +79,7 @@ The verdicts are about the libraries as the official compiler reads them for `x8
 | Question | Answer |
 |---|---|
 | Can the exe get a verdict of its own? | No. It needs a proved model of Windows, a runtime and a linker, and the port has none of the three |
-| What is the best that one can say? | "The functions are the proved ones. The runtime, the linker and Windows are trusted." For that the port has to be built from its sources, and the compiled functions compared with the proved ones |
+| What is the best that one can say? | "The functions are the proved ones. The runtime, the linker and Windows are trusted." The port is built from its sources here since 2026-12-24. The compiled functions are not compared with the proved ones yet |
 | Would the same proofs hold for Windows? | With the port's compiler `rattle/layout` passes a trial for `x86_64-windows`, and a planted bug is refused. That is no verdict |
 
 So the engine keeps everything that decides in the proved libraries. The part that calls Windows stays thin and is tested by comparing pictures.
