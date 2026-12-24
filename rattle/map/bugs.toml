@@ -1,0 +1,49 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "too_much_background"
+meaning = "colours are too dark"
+old = "BACKGROUND % 256 * (100 - percent)"
+new = "BACKGROUND % 256 * 100"
+
+[[bug]]
+name = "tiny_tiles"
+meaning = "an item of 11 pixels gets a tile of its own"
+old = "const LEAST_PIXELS: u32 = 12;"
+new = "const LEAST_PIXELS: u32 = 11;"
+
+[[bug]]
+name = "empty_items_shown"
+meaning = "an empty file gets a tile without any pixel"
+old = "if least == 0 { 1 } else"
+new = "if least == 0 { 0 } else"
+
+[[bug]]
+name = "not_moved_down"
+meaning = "the tiles of an inner folder lie at the top of the window"
+old = "y: place.area.y + cut.y,"
+new = "y: cut.y,"
+
+[[bug]]
+name = "file_like_folder"
+meaning = "a file has the colour of a folder"
+old = "Kind::File => 85,"
+new = "Kind::File => 45,"
+
+[[bug]]
+name = "others_forgotten"
+meaning = "the small items have no tile, and there is a hole where they are"
+old = "if shares.rest > 0 {"
+new = "if shares.rest > 0 && shares.others > 1 {"
+
+[[bug]]
+name = "others_count_wrong"
+meaning = "the tile of the small items says how many large ones there are"
+old = "items: others, area"
+new = "items: large.len() as u32, area"
+
+[[bug]]
+name = "lazy"
+meaning = "no folder shows what it holds"
+old = "if width < 4 || height < 4 {"
+new = "if width < 4 || height < 4000000 {"

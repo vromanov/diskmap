@@ -1,0 +1,147 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The disk map as pure functions: where each folder and file stands in the window.
+
+use disk::{Child, Kind, Shares, Tree};
+use layout::Rect;
+
+ghost { from native.List use get_elem? as item_at };
+
+/// Colours are COLORREFs, so blue comes first.
+const BACKGROUND: u32 = 0x1e1a18;
+
+/// How many folders deep the map shows.
+const DEEPEST: u32 = 3;
+
+/// An item gets a tile of its own from so many pixels on.
+const LEAST_PIXELS: u32 = 12;
+
+/// A folder or a file in the window. The smallest ones of a folder share one, which has no node.
+#[derive(Clone, Copy)]
+pub struct Tile {
+    pub node: Option<u32>,
+    /// The folder that holds it.
+    pub inside: u32,
+    /// How many items it stands for.
+    pub items: u32,
+    pub area: Rect,
+    /// How many tiles lie under it.
+    pub depth: u32,
+    /// The tile that it lies on, if there is one.
+    pub holder: u32,
+    /// The colour of the outermost tile, before it is mixed with the background.
+    pub base: u32,
+    pub colour: u32,
+}
+
+/// Where the content of a folder goes.
+#[derive(Clone, Copy)]
+struct Place {
+    folder: u32,
+    area: Rect,
+    depth: u32,
+    holder: u32,
+    base: u32,
+}
+
+/// Between a colour and the background: 0 is the background, and 100 the colour. Each of the three parts is mixed alone.
+/// Steps: constant.
+fn mixed(colour: u32, percent: u32) -> u32
+    requires { percent ≤ 100 }
+    ensures { result ≡ specs.mixed colour percent }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let low = (colour % 256 * percent + BACKGROUND % 256 * (100 - percent)) / 100;
+    let middle = (colour / 256 % 256 * percent + BACKGROUND / 256 % 256 * (100 - percent)) / 100;
+    let high = (colour / 65536 % 256 * percent + BACKGROUND / 65536 % 256 * (100 - percent)) / 100;
+    low + middle * 256 + high * 65536
+}
+
+/// The colour of the outermost tile with this number. The colours repeat after eight.
+/// Steps: constant.
+fn base_colour(i: usize) -> u32
+    ensures { result ≡ specs.base_colour i }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match i % 8 {
+        0 => 0x9c6a3c,
+        1 => 0x4f8a46,
+        2 => 0x3c6fb8,
+        3 => 0x8c4f86,
+        4 => 0x8a8437,
+        5 => 0x4850b0,
+        6 => 0x6e7d30,
+        _ => 0xa05a5a,
+    }
+}
+
+/// The size from which on an item gets `LEAST_PIXELS` pixels, when `total` bytes share them all. An empty item never gets any.
+/// Steps: constant.
+fn least_size(total: u64, width: u32, height: u32) -> u64
+    requires { (4 ≤ width) × (4 ≤ height) }
+    ensures shown { (size : ℕ) → result ≤ size → (0 < size) × (12 * total ≤ size * (width * height)) }
+    ensures hidden { (size : ℕ) → 0 < size → 12 * total ≤ size * (width * height) → result ≤ size }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let pixels = width as u128 * height as u128;
+    let needed = LEAST_PIXELS as u128 * total as u128;
+    let least = (needed + pixels - 1) / pixels;
+    if least == 0 { 1 } else { least as u64 }
+}
+
+/// The tile for item `i` of a folder: one of its large children, or all others together. `cut` is its part of the place.
+/// Steps: constant.
+fn tile_for(tree: &Tree, large: &[Child], others: u32, place: Place, i: usize, cut: Rect) -> Tile
+    requires room { specs.InWindow place.area }
+    requires inside { (cut.x + cut.width ≤ place.area.width) × (cut.y + cut.height ≤ place.area.height) }
+    requires shallow { place.depth < 3 }
+    requires real { specs.AllChildren tree.now.nodes place.folder large.now }
+    ensures { result ≡ specs.tile_for tree.now.nodes place large.now others i cut }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let area = Rect { x: place.area.x + cut.x, y: place.area.y + cut.y, width: cut.width, height: cut.height };
+    let base = if place.depth == 0 { base_colour(i) } else { place.base };
+    if i >= large.len() {
+        let colour = mixed(base, 25);
+        return Tile { node: None, inside: place.folder, items: others, area, depth: place.depth, holder: place.holder, base, colour };
+    }
+    let node = large[i].node;
+    let percent = match tree.node(node).kind {
+        Kind::Folder => 45 + place.depth * 12,
+        Kind::File => 85,
+        Kind::Link => 85,
+    };
+    let colour = mixed(base, percent);
+    Tile { node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour }
+}
+
+/// Adds the tiles for what a folder holds, cut out of its place by size. A place under 4 pixels wide or high gets none.
+/// Steps: those of `Tree::largest` and `layout::tile`, and one for each tile.
+/// Memory: lists with one item for each new tile, of which there are at most 1 for each 12 pixels and one more.
+fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>)
+    requires known { place.folder < length tree.now.nodes }
+    requires room { specs.InWindow place.area }
+    requires shallow { place.depth < 3 }
+    ensures filled { specs.Filled tree.now.nodes place tiles.old tiles.new }
+{
+    let (width, height) = (place.area.width, place.area.height);
+    if width < 4 || height < 4 {
+        return;
+    }
+    let least = least_size(tree.node(place.folder).size, width, height);
+    let shares = tree.largest(place.folder, least);
+    let mut sizes = Vec::new();
+    for &child in &shares.large {
+        sizes.push(child.size);
+    }
+    if shares.rest > 0 {
+        sizes.push(shares.rest);
+    }
+    let cuts = layout::tile(&sizes, width, height);
+    let mut i = 0;
+    for &cut in &cuts {
+        tiles.push(tile_for(tree, &shares.large, shares.others, place, i, cut));
+        i += 1;
+    }
+}

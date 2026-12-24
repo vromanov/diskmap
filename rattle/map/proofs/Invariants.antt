@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌
+from Rattle.map.crate.given use fill-given
+from Rattle.map.specs use AllInside, sizes_from, tiles_from
+from native.List use length
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+-- The sizes so far and those of the children that are left are all. The tiles so far and those for the cuts that are left are all.
+abbrev pub fill {𝓁} : fill-given {𝓁, _}
+fill = record {
+  loop-child = λ now. now.sizes ++ sizes_from now.child-iterator now.shares.rest ≡ sizes_from now.shares.large now.shares.rest;
+  loop-cut = λ now. (now.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others now.i now.cut-iterator
+    ≡ now.args.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others 0 now.cuts)
+    × AllInside now.width now.height now.cut-iterator × (now.i + length now.cut-iterator ≡ length now.cuts);
+}

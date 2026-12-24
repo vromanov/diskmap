@@ -1,0 +1,19 @@
+-- One more item of a list of sizes or of cuts.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from Rattle.disk.types use Child
+from Rattle.layout.types use Rect
+from Rattle.map.specs use AllInside, sizes_from
+from native.List use get_elem?
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub inside_first : (width height : ℕ) (cut : Rect) (rest : List Rect) → AllInside width height (cut ∷ rest)
+  → (cut.x + cut.width ≤ width) × (cut.y + cut.height ≤ height)
+inside_first _ _ cut _ all = all 0 cut refl
+
+pub inside_rest : (width height : ℕ) (cut : Rect) (rest : List Rect) → AllInside width height (cut ∷ rest) → AllInside width height rest
+inside_rest _ _ _ _ all i one at_i = all (suc i) one at_i
+
+pub one_size : (sizes : List ℕ) (child : Child) (children : List Child) (rest : ℕ)
+  → (sizes ++ [ child.size ]) ++ sizes_from children rest ≡ sizes ++ sizes_from (child ∷ children) rest
+one_size sizes child children rest = append_assoc sizes [ child.size ] (sizes_from children rest)

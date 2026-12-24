@@ -1,0 +1,124 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Filling
+
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use rest_of
+from Rattle.disk.types use Child, Node
+from Rattle.layout.types use Rect
+from Rattle.map.crate.needs use fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
+  fill-returns-clause-filled-goal, fill-tile_for-requires-clause-inside-goal,
+  tile_for-returns-then-i-len-goal
+use Rattle.map.crate.proofs.Filling as filling
+from Rattle.map.specs use AllInside, CutBySize, IsLeast, sizes_from, tile_for, tile_of, tiles_from
+from Rattle.map.types use Tile
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use get_elem?, get_elem?-eq-none, length
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub fill-loop-child-preserved {𝓁} : fill-loop-child-preserved-goal {𝓁}
+fill-loop-child-preserved known =
+  let child = known.in-Some.field-0.now in
+  let rest = known.largest-shares.result.rest in
+  let is_next : known.loop-child.child-iterator ≡ (child ∷ known.borrow-next.new) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  ap (λ list. list ++ sizes_from known.borrow-next.new rest) known.push.ensures.value
+    ∙ filling.one_size known.loop-child.sizes child known.borrow-next.new rest
+    ∙ ap (λ list. known.loop-child.sizes ++ sizes_from list rest) (sym is_next) ∙ known.loop-child.invariant
+
+pub fill-tile_for-requires-clause-inside {𝓁} : fill-tile_for-requires-clause-inside-goal {𝓁}
+fill-tile_for-requires-clause-inside known =
+  let place = known.args.place in
+  let cut = known.in-Some-next.field-0.now in
+  let is_next : known.loop-cut.cut-iterator ≡ (cut ∷ known.borrow-next-2.new) =
+    grind (default_tactic, known.next-2.ensures.value, known.in-Some-next.is) in
+  filling.inside_first place.area.width place.area.height cut known.borrow-next-2.new
+    (subst (AllInside place.area.width place.area.height) is_next known.loop-cut.invariant.1)
+
+pub fill-overflow_add-i {𝓁} : fill-overflow_add-i-goal {𝓁}
+fill-overflow_add-i known =
+  let cut = known.in-Some-next.field-0.now in
+  let is_next : known.loop-cut.cut-iterator ≡ (cut ∷ known.borrow-next-2.new) =
+    grind (default_tactic, known.next-2.ensures.value, known.in-Some-next.is) in
+  omega (ap length is_next, known.loop-cut.invariant.2, known.tile-cuts.range-facts.0)
+
+pub fill-loop-cut-preserved {𝓁} : fill-loop-cut-preserved-goal {𝓁}
+fill-loop-cut-preserved known =
+  let place = known.args.place in
+  let nodes = known.args.tree.now.nodes in
+  let large = known.largest-shares.result.large in
+  let others = known.largest-shares.result.others in
+  let i = known.loop-cut.i in
+  let cut = known.in-Some-next.field-0.now in
+  let rest = known.borrow-next-2.new in
+  let is_next : known.loop-cut.cut-iterator ≡ (cut ∷ rest) =
+    grind (default_tactic, known.next-2.ensures.value, known.in-Some-next.is) in
+  let is_i : known.i.result ≡ i + 1 = known.i.is in
+  let is_tile : known.tile_for.result ≡ tile_for nodes place large others i cut =
+    known.tile_for.ensures.value ∙ ap (λ list. tile_for nodes place list others i cut) known.deref-2.ensures.value in
+  ( ap (λ list. list ++ tiles_from nodes place large others known.i.result rest)
+      (known.push-2.ensures.value ∙ ap (λ tile. known.loop-cut.tiles ++ [ tile ]) is_tile)
+      ∙ ap (λ n. (known.loop-cut.tiles ++ [ tile_for nodes place large others i cut ]) ++ tiles_from nodes place large others n rest) is_i
+      ∙ append_assoc known.loop-cut.tiles [ tile_for nodes place large others i cut ] (tiles_from nodes place large others (i + 1) rest)
+      ∙ ap (λ list. known.loop-cut.tiles ++ tiles_from nodes place large others i list) (sym is_next) ∙ known.loop-cut.invariant.0
+  , filling.inside_rest place.area.width place.area.height cut rest
+      (subst (AllInside place.area.width place.area.height) is_next known.loop-cut.invariant.1)
+  , omega (is_i, ap length is_next, known.loop-cut.invariant.2)
+  )
+
+pub tile_for-returns-then-i-len {𝓁} : tile_for-returns-then-i-len-goal {𝓁}
+tile_for-returns-then-i-len known =
+  let args = known.args in
+  let none_there = get_elem?-eq-none args.large.now {n = args.i} (omega (known.if-i-len.is, known.len.ensures.value)) in
+  grind (default_tactic, known.mixed-colour.ensures.value, known.if-depth-eq0.branch,
+    ap (tile_of args.tree.now.nodes args.place args.others args.i args.cut) none_there)
+
+pub fill-returns-clause-filled {𝓁} : fill-returns-clause-filled-goal {𝓁}
+fill-returns-clause-filled known =
+  let place = known.args.place in
+  let nodes = known.args.tree.now.nodes in
+  let shares = known.largest-shares.result in
+  let sizes = known.if-rest-gt0.sizes in
+  let is_last : known.loop-child.child-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
+  let is_sizes : sizes ≡ sizes_from shares.large shares.rest = elim known.if-rest-gt0.branch [
+      | inl way ↦
+        let some_rest : eqb shares.rest 0 ≡ false = (eqb-eq-false_iff shares.rest 0).1 (λ e. omega only (e, way.if-rest-gt0.is)) in
+        way.sizes-is ∙ way.push-then-rest-gt0.ensures.value
+          ∙ ap (λ yes. known.loop-child.sizes ++ cond yes [] [ shares.rest ]) (sym some_rest)
+          ∙ ap (λ list. known.loop-child.sizes ++ sizes_from list shares.rest) (sym is_last) ∙ known.loop-child.invariant
+      | inr way ↦
+        let no_rest : eqb shares.rest 0 ≡ true = (eqb-eq-true_iff shares.rest 0).1 (omega way.if-rest-gt0.is) in
+        way.sizes-is ∙ sym (append-nil known.loop-child.sizes)
+          ∙ ap (λ yes. known.loop-child.sizes ++ cond yes [] [ shares.rest ]) (sym no_rest)
+          ∙ ap (λ list. known.loop-child.sizes ++ sizes_from list shares.rest) (sym is_last) ∙ known.loop-child.invariant
+    ] in
+  let is_all : known.deref.result.now ≡ sizes_from shares.large (min (2 ^ 64 - 1) (rest_of nodes place.folder known.least_size-least.result)) =
+    known.deref.ensures.value ∙ is_sizes ∙ ap (sizes_from shares.large) known.largest-shares.ensures.rest in
+  ( (λ narrow. absurd (omega (narrow, known.if-width-lt4.is)))
+  , (λ low. absurd (omega (low, known.if-height-lt4.is)))
+  , (λ folder at_folder _ _.
+      let same : known.node.result ≡ folder = grind only (known.node.ensures.value, at_folder) in
+      ( known.least_size-least.result
+      , shares.large
+      , known.tile-cuts.result
+      , subst (λ total. IsLeast total (place.area.width * place.area.height) known.least_size-least.result) (ap (λ n. n.size) same)
+          (known.least_size-least.ensures.shown, known.least_size-least.ensures.hidden)
+      , known.largest-shares.ensures.all
+      , known.largest-shares.ensures.descending
+      , subst (λ list. CutBySize place.area.width place.area.height list known.tile-cuts.result) is_all
+          ( known.tile-cuts.ensures.one_each, known.tile-cuts.ensures.inside, known.tile-cuts.ensures.apart
+          , (λ some_size. (known.tile-cuts.ensures.no_gaps some_size, known.tile-cuts.ensures.by_weight some_size)))
+      , known.end-tiles ∙ sym (append-nil known.loop-cut.tiles)
+          ∙ ap (λ list. known.loop-cut.tiles ++ tiles_from nodes place shares.large shares.others known.loop-cut.i list) (sym is_end)
+          ∙ known.loop-cut.invariant.0
+          ∙ ap (λ n. known.args.tiles.old ++ tiles_from nodes place shares.large n 0 known.tile-cuts.result) known.largest-shares.ensures.others
+      ))
+  )

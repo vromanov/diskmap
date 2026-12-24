@@ -1,0 +1,95 @@
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.specs use Descending, IsChild, counted, large_of, others_of, rest_of
+from Rattle.disk.types use Child, Node
+from Rattle.layout.specs use AllApart, Tiled, areas, sum_to, window
+from Rattle.layout.types use Rect
+from Rattle.map.types use Place, Tile
+from native.Bool use eqb
+from native.List use get_elem?, get_or, length
+from std.Bool use cond
+from std.List use List, Perm, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- One part of a colour, between that of the background and its own.
+abbrev pub part : (own back percent : ℕ) → ℕ
+part own back percent = (own * percent + back * (100 - percent)) / 100
+
+-- A colour has blue in its third byte, green in the second and red in the first. The background is 0x1e1a18.
+abbrev pub mixed : (colour percent : ℕ) → ℕ
+mixed colour percent = part (colour % 256) 0x18 percent + part (colour / 256 % 256) 0x1a percent * 256
+  + part (colour / 65536 % 256) 0x1e percent * 65536
+
+abbrev pub base_colour : ℕ → ℕ
+base_colour i = get_or [ 0x9c6a3c, 0x4f8a46, 0x3c6fb8, 0x8c4f86, 0x8a8437, 0x4850b0, 0x6e7d30, 0xa05a5a ] (i % 8) 0
+
+-- Windows gives sizes of a window that fit, and so do all places in it.
+abbrev pub InWindow : Rect → Type 0
+InWindow area = (area.x + area.width < 2 ^ 32) × (area.y + area.height < 2 ^ 32)
+
+-- A folder is mixed stronger the deeper it lies, and a file and a link always the same.
+abbrev pub percent_of : ℕ → Option Node → ℕ
+percent_of depth none = 85
+percent_of depth (some node) = cond (eqb (counted node.kind) 0) (45 + depth * 12) 85
+
+-- The outermost tiles have colours of their own, and all others that of the tile they lie on.
+abbrev pub base_in : Place → ℕ → ℕ
+base_in place i = cond (eqb place.depth 0) (base_colour i) place.base
+
+abbrev pub moved : Rect → Rect → Rect
+moved area cut = record { x = area.x + cut.x; y = area.y + cut.y; width = cut.width; height = cut.height; }
+
+abbrev pub tile_of : List Node → Place → (others i : ℕ) → Rect → Option Child → Tile
+tile_of nodes place others i cut none = record {
+  node = none; inside = place.folder; items = others; area = moved place.area cut; depth = place.depth;
+  holder = place.holder; base = base_in place i; colour = mixed (base_in place i) 25;
+}
+tile_of nodes place others i cut (some child) = record {
+  node = some child.node; inside = place.folder; items = 1; area = moved place.area cut; depth = place.depth;
+  holder = place.holder; base = base_in place i;
+  colour = mixed (base_in place i) (percent_of place.depth (get_elem? nodes child.node));
+}
+
+-- The tile for item `i`: a large child, or behind the last one all others together.
+abbrev pub tile_for : List Node → Place → List Child → (others i : ℕ) → Rect → Tile
+tile_for nodes place large others i cut = tile_of nodes place others i cut (get_elem? large i)
+
+abbrev pub tiles_from : List Node → Place → List Child → (others i : ℕ) → List Rect → List Tile
+tiles_from nodes place large others i [] = []
+tiles_from nodes place large others i (cut ∷ cuts) =
+  tile_for nodes place large others i cut ∷ tiles_from nodes place large others (i + 1) cuts
+
+-- What the cuts are by: the large children, and the others together if they have anything.
+abbrev pub sizes_from : List Child → (rest : ℕ) → List ℕ
+sizes_from [] rest = cond (eqb rest 0) [] [ rest ]
+sizes_from (child ∷ children) rest = child.size ∷ sizes_from children rest
+
+-- From this size on an item gets 12 pixels of its folder's place, and no empty one does.
+abbrev pub IsLeast : (total pixels least : ℕ) → Type 0
+IsLeast total pixels least = ((size : ℕ) → least ≤ size → (0 < size) × (12 * total ≤ size * pixels))
+  × ((size : ℕ) → 0 < size → 12 * total ≤ size * pixels → least ≤ size)
+
+abbrev pub AllChildren : List Node → ℕ → List Child → Type 0
+AllChildren nodes folder children = (i : ℕ) (child : Child) → get_elem? children i ≡ some child → IsChild nodes folder child
+
+abbrev pub AllInside : (width height : ℕ) → List Rect → Type 0
+AllInside width height cuts = (i : ℕ) (r : Rect) → get_elem? cuts i ≡ some r → (r.x + r.width ≤ width) × (r.y + r.height ≤ height)
+
+-- The rectangles lie in a place of this size, apart from each other, without a gap, and each is as large as its size asks.
+abbrev pub CutBySize : (width height : ℕ) → List ℕ → List Rect → Type 0
+CutBySize width height sizes cuts = (length cuts ≡ length sizes)
+  × AllInside width height cuts
+  × AllApart cuts
+  × (0 < length sizes → (areas cuts ≡ width * height) × Tiled (sum_to sizes) 0 (length sizes) (window width height) cuts)
+
+-- The place got a tile for each large child of its folder, from the largest to the smallest, and one for all others.
+abbrev pub Filled : List Node → Place → List Tile → List Tile → Type 0
+Filled nodes place old new = (place.area.width < 4 → new ≡ old) × (place.area.height < 4 → new ≡ old)
+  × ((folder : Node) → get_elem? nodes place.folder ≡ some folder → 4 ≤ place.area.width → 4 ≤ place.area.height
+     → (least : ℕ) × (large : List Child) × (cuts : List Rect)
+       × IsLeast folder.size (place.area.width * place.area.height) least
+       × Perm (large_of nodes place.folder least) large
+       × Descending large
+       × CutBySize place.area.width place.area.height (sizes_from large (min (2 ^ 64 - 1) (rest_of nodes place.folder least))) cuts
+       × (new ≡ old ++ tiles_from nodes place large (others_of nodes place.folder least) 0 cuts))
