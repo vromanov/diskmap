@@ -17,7 +17,9 @@ out\diskmap-rattle.exe "C:\Program Files"
 | Cutting the window into rectangles | `layout/src/lib.rs` | `rattle/layout/src/lib.rt`, with the same bodies |
 | Calling Windows | `windows/src/lib.rs` | the crate `windows` of the Rattle port |
 
-Both check integer overflow and indices at run time, end the process on a panic, and need a processor with AVX2.
+Both end the process on a panic, and need a processor with AVX2. In the shared files both check integer overflow and indices at run time.
+
+The layout differs in that. Rust checks there too, but `lib.rt` is plain Rattle, which has no such checks because proofs replace them. So the times of `--layout` compare Rust with checks to Rattle without them.
 
 ## Build
 
