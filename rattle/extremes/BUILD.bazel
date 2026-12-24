@@ -6,6 +6,7 @@ rattle_binary(
     o3 = True,
     whole_program = True,
     deps = [
+        "//crates/app",
         "//crates/disk",
         "//crates/field",
         "//crates/layers",
@@ -16,6 +17,7 @@ rattle_binary(
         "//crates/scan",
         "//crates/scene",
         "//crates/tree",
+        "//crates/window",
         "//crates/words",
         "@rattle//library/std",
     ],

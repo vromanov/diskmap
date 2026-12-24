@@ -15,6 +15,7 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 | 2 | Tree of elements with handles that go stale safely | `rattle/tree` keeps the elements, `rattle/scene` the window as a list with depths |
 | 3 | Events, focus, modal windows, password field | `rattle/window` puts them together: `update(event)` and `draw`. `rattle/layers` and `rattle/field` stand alone so far |
 | 4 | Window and renderer, the disk map on top of the engine | the disk map runs on the proved libraries, with GDI. Its pictures equal those of the old one |
+| 5 | Joined app: text fields, modal windows and event routing | proved in `rattle/app`, 12 of 12 deliberate bugs are refused |
 
 What comes after that, with what each step has to give, is in [todo.md](todo.md).
 
@@ -32,6 +33,9 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
+| Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app` |
+| Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app` |
+| Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event says "draw again" exactly when something changed | proved in `rattle/map` |
@@ -53,6 +57,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
 | Depth of the tree of cuts | `2 ^ depth <= 2 * items * (2 * total + 1) ^ 2` for every input. It was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack of the Rust version. Now a loop with at most 323 waiting halves does the work, and a million such items take 14 ms | proved in `rattle/layout` |
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
+| App events | a click over `n` elements and a key, Backspace, Tab or Enter over `n` windows | measured with `rattle/extremes`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | none of them has a loop, and no promise says it |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
 | Frame | it handles only elements that changed, and with no change it does nothing | planned |

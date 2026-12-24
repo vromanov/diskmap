@@ -6,6 +6,7 @@
 
 mod probe;
 
+use app::{App, Event as AppEvent};
 use disk::{Entry, Kind, Tree};
 use field::Field;
 use layers::Layer;
@@ -16,6 +17,7 @@ use scan::{Folders, Listing, Progress, heard};
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
 use tree::{Element, Elements};
+use window::Window;
 
 const SHAPES: [&str; 7] = ["equal", "zeros", "zeros-then-1", "1-then-zeros", "1-in-the-middle", "doubling", "largest"];
 
@@ -58,6 +60,33 @@ fn disk(shape: &str, n: usize) -> Tree {
         tree.add_children(0, &entries, &vec![97; n]).unwrap();
     }
     tree
+}
+
+/// An app with one window and `n` elements over the same point.
+fn app_click(n: usize) -> App {
+    let mut scene = Scene::new();
+    for i in 0..n {
+        let _ = scene.add(node("equal", i, n));
+    }
+    let mut app = App::new();
+    let layer = Layer { left: 0, top: 0, right: 10, bottom: 10, modal: false };
+    let _ = app.add_window(layer, Window::new(scene));
+    app
+}
+
+/// An app whose first window has the focus, with `n` non-modal windows above it.
+fn app_keyed(n: usize) -> App {
+    let mut app = App::new();
+    let mut first = Scene::new();
+    let _ = first.add(node("equal", 0, 1));
+    let first_layer = Layer { left: 0, top: 0, right: 10, bottom: 10, modal: false };
+    let _ = app.add_window(first_layer, Window::new(first));
+    for _ in 1..n {
+        let layer = Layer { left: 100, top: 0, right: 110, bottom: 10, modal: false };
+        let _ = app.add_window(layer, Window::new(Scene::new()));
+    }
+    let _ = app.update(AppEvent::Click { x: 5, y: 5 }, 8);
+    app
 }
 
 /// How deep the `n` folders of the shape `long-paths` are. Their paths have 263 units, which is about what most programs can open.
@@ -138,6 +167,11 @@ fn main() -> u8 {
         println!("colours:all-differ n 0");
         println!("bmp:one-row n n");
         println!("tree:remove-and-add 1 0");
+        println!("app_click:flat n 0");
+        println!("app_key:flat n 0");
+        println!("app_backspace:flat n 0");
+        println!("app_tab:flat n 0");
+        println!("app_press:flat n 0");
         println!("field:insert-at-the-start n n");
         println!("field:insert-at-the-end 1 n");
         return 0;
@@ -267,6 +301,26 @@ fn main() -> u8 {
                 "colours" => probe::measure(1, || { black_box(black_box(&old).colours(&mut table)); }),
                 _ => probe::measure(1, || { black_box(black_box(&old).bmp()); }),
             }
+        }
+        "app_click" => {
+            let mut app = app_click(n);
+            probe::measure(1, || { black_box(app.update(AppEvent::Click { x: 5, y: 5 }, 8)); });
+        }
+        "app_key" => {
+            let mut app = app_keyed(n);
+            probe::measure(1, || { black_box(app.update(AppEvent::Key(97), 8)); });
+        }
+        "app_backspace" => {
+            let mut app = app_keyed(n);
+            probe::measure(1, || { black_box(app.update(AppEvent::Backspace, 8)); });
+        }
+        "app_tab" => {
+            let mut app = app_keyed(n);
+            probe::measure(1, || { black_box(app.update(AppEvent::Tab, 8)); });
+        }
+        "app_press" => {
+            let mut app = app_keyed(n);
+            probe::measure(1, || { black_box(app.update(AppEvent::Press, 8)); });
         }
         "tree" => {
             let one = Element { kind: 0, visible: true, enabled: true };
