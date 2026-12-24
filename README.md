@@ -45,7 +45,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
 | `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 22 of 22 |
 | `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window | 40 of 40 |
-| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 21 of 21 |
+| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 22 of 22 |
 | `rattle/translate` | what the numbers of Windows mean: which event a message is, and which entry a found file. Links are never followed | 13 of 13 |
 | `rattle/words` | numbers and sizes as text. The digits read as the number, and a size is rounded down and has the right unit | 10 of 10 |
 | `rattle/measure` | the least, the middle and the largest of several measurements | 7 of 7 |

@@ -12,6 +12,7 @@ use layers::Layer;
 use layout::Rect;
 use map::{Event, Map};
 use pictures::{Picture, Table};
+use scan::{Folders, Listing, Progress, heard};
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
 use tree::{Element, Elements};
@@ -59,6 +60,43 @@ fn disk(shape: &str, n: usize) -> Tree {
     tree
 }
 
+/// How deep the `n` folders of the shape `long-paths` are. Their paths have 263 units, which is about what most programs can open.
+const DEEP: usize = 130;
+
+/// A made-up disk with `n` things in its root or far below it, or with `n` folders, each inside the last. Each name is one unit.
+#[derive(Drop)]
+struct Disk {
+    shape: String,
+    n: usize,
+}
+
+impl Folders for Disk {
+    ghost lists = { λ _ _ _. ⊤ };
+
+    /// The root has the path `C`, and each step down adds two units. So the length of a path tells how deep it is.
+    fn list(&self, path: &[u16]) -> Listing {
+        let kind = if self.shape == "flat" { Kind::File } else { Kind::Folder };
+        let count = match self.shape.as_str() {
+            // No path has over 32768 units, so the scan ends after 16384 folders.
+            "deep" => (path.len() / 2 < self.n) as usize,
+            "long-paths" => match path.len() / 2 {
+                DEEP => self.n,
+                depth => (depth < DEEP) as usize,
+            },
+            _ => if path.len() == 1 { self.n } else { 0 },
+        };
+        Listing {
+            is_read: self.shape != "refused" || path.len() == 1,
+            entries: (0..count).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: 0 }).collect(),
+            names: vec![97; count],
+        }
+    }
+
+    fn tell(&self, tree: &Tree, progress: Progress) {
+        black_box((tree.len(), progress));
+    }
+}
+
 #[unconfined]
 #[partial]
 fn main() -> u8 {
@@ -85,6 +123,15 @@ fn main() -> u8 {
         println!("map_arrange:flat nlog n");
         println!("map_draw:flat n 0");
         println!("map_moved:flat n 0");
+        println!("scan:flat n n");
+        println!("scan:wide n n");
+        println!("scan:refused n n");
+        println!("scan:long-paths n n");
+        println!("scan:deep n n");
+        println!("heard:flat n 0");
+        for shape in ["falling", "all-equal", "saw"] {
+            println!("summary:{shape} nlog 0");
+        }
         println!("push_ascii:long n 0");
         println!("compare:same n 0");
         println!("compare:all-differ n 0");
@@ -175,6 +222,29 @@ fn main() -> u8 {
                 // This point is in the header, so no tile is there and all are looked at.
                 _ => probe::measure(1, || { black_box(map.update(Event::Moved { x: black_box(5), y: black_box(5) })); }),
             }
+        }
+        "scan" => {
+            let from = Disk { shape: String::from(shape), n };
+            // A chain of folders starts no thread, and the others start eight.
+            let rounds = if shape == "deep" { probe::ROUNDS } else { 25 };
+            probe::measure_rounds(rounds, 1, || { black_box(scan::scan(black_box(&from), Tree::new(&[67]).unwrap(), 65536, 3)); });
+        }
+        "heard" => {
+            let listing = Disk { shape: String::from(shape), n }.list(&[67]);
+            probe::measure(1, || { black_box(heard(Progress { files: 0, folders: 0, bytes: 0 }, black_box(&listing))); });
+        }
+        "summary" => {
+            let time = |i: usize| match shape {
+                "falling" => (n - i) as u64,
+                "saw" => (i % 1000) as u64,
+                _ => 7,
+            };
+            let times: Vec<u64> = (0..n).map(time).collect();
+            let mut out = times.clone();
+            probe::measure(1, || {
+                out.copy_from_slice(&times);
+                black_box(measure::summary(black_box(&mut out)));
+            });
         }
         "push_ascii" => {
             let text = vec![97u8; n];

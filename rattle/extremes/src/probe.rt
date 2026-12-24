@@ -23,26 +23,33 @@ fn forget_peak() {
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
 }
 
-/// Does the work five times. Prints the median time of one of its `parts` in ns, the most memory that it took at once in KB,
-/// and how much more the process holds after the last round than after the middle one. The allocator keeps a reserve for
-/// itself, which stops growing after a round or two. A leak grows with each round.
+/// Does the work five times. See `measure_rounds`.
 #[unconfined]
 #[partial]
-pub fn measure<F: FnMut() + Drop>(parts: u128, mut work: F) {
-    let mut times: Vec<u128> = Vec::with_capacity(8);
+pub fn measure<F: FnMut() + Drop>(parts: u128, work: F) {
+    measure_rounds(ROUNDS, parts, work);
+}
+
+/// Does the work `rounds` times. Prints the median time of one of its `parts` in ns, the most memory that it took at once in KB,
+/// and how much more the process holds after the last round than after the middle one. The allocator keeps a reserve for
+/// itself, which stops growing after a round or two, or after about 12 if the work starts threads. A leak grows with each round.
+#[unconfined]
+#[partial]
+pub fn measure_rounds<F: FnMut() + Drop>(rounds: usize, parts: u128, mut work: F) {
+    let mut times: Vec<u128> = Vec::with_capacity(rounds);
     let before = kilobytes("VmRSS:");
     forget_peak();
     let mut after_middle = 0;
-    for round in 0..ROUNDS {
+    for round in 0..rounds {
         let start = Instant::now();
         work();
         times.push(start.elapsed().as_nanos() / parts);
-        if round == ROUNDS / 2 {
+        if round == rounds / 2 {
             after_middle = kilobytes("VmRSS:");
         }
     }
     let peak = kilobytes("VmHWM:");
     let after_last = kilobytes("VmRSS:");
     times.sort();
-    println!("{} {} {}", times[ROUNDS / 2], peak.saturating_sub(before), after_last.saturating_sub(after_middle));
+    println!("{} {} {}", times[rounds / 2], peak.saturating_sub(before), after_last.saturating_sub(after_middle));
 }

@@ -83,7 +83,7 @@ pub read-join-first-requires {𝓁} : read-join-first-requires-goal {𝓁}
 read-join-first-requires generics known =
   let count = length known.args.tree.now.nodes in
   let parts = known.split_at-left.ensures in
-  let (one, two) = reading.halves_known count (known.len.result / 2) known.args.folders.now known.requires in
+  let (one, two) = reading.halves_known count (known.len-2.result / 2) known.args.folders.now known.requires in
   ( record { lower = subst (AllKnown count) (sym parts.front) one; }
   , record { lower = subst (AllKnown count) (sym parts.rest) two; })
 
@@ -94,7 +94,7 @@ read-returns generics known =
   let nodes = known.args.tree.now.nodes in
   let names = known.args.tree.now.names in
   let parts = known.split_at-left.ensures in
-  let middle = known.len.result / 2 in
+  let middle = known.len-2.result / 2 in
   let folders = known.args.folders.now in
   let (one, two) = known.split_at-left.result in
   let whole : one.now ++ two.now ≡ folders =

@@ -54,6 +54,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Depth of the tree of cuts | `2 ^ depth <= 2 * items * (2 * total + 1) ^ 2` for every input. It was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack of the Rust version. Now a loop with at most 323 waiting halves does the work, and a million such items take 14 ms | proved in `rattle/layout` |
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | none of them has a loop, and no promise says it |
+| Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
 | Frame | it handles only elements that changed, and with no change it does nothing | planned |
 
 ## Memory
@@ -64,7 +65,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | A frame takes no new memory | the caller owns the buffers, and the frame's functions have `no_effects` | proved for the layout (`tile_into`), Tab, clicks and drawing a field |
 | Memory grows only when an element is added | the tree reuses the places of removed elements. After 4 billion removals a place is given up, so that no old handle works again | proved in `rattle/tree` |
 
-`check extremes rattle/extremes` measures it too. With a million items, 40 of 47 cases take under 10 KB, which is noise. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
+`check extremes rattle/extremes` measures it too. With a million items, 43 of 55 cases take under 10 KB, which is noise. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
 
 `no_effects` also bans panics, system calls and threads. It can't bound the stack, so the depth of the tree gets its own limit.
 

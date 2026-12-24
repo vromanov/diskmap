@@ -69,7 +69,8 @@ fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> Vec<Listing>
 }
 
 /// Lists folders on several threads: each cut gives half of the folders to a new one, so 5 cuts make 32 threads. The answers stand in
-/// the order of the folders, whichever thread is the first to end.
+/// the order of the folders, whichever thread is the first to end. A single folder is not cut, so there are never more threads than folders:
+/// starting one takes as long as listing a small folder.
 /// Steps: those of `read_some`, shared by the threads.
 /// Memory: that of `read_some` for each thread.
 /// Depth: one call for each cut.
@@ -79,7 +80,7 @@ fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) ->
     total_if { (cuts + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
     panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
 {
-    if cuts == 0 {
+    if cuts == 0 || folders.len() < 2 {
         return read_some(from, tree, folders);
     }
     let less = cuts - 1;

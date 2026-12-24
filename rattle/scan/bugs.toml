@@ -27,8 +27,8 @@ new = "from.list(&room[..])"
 [[bug]]
 name = "no_cut_left"
 meaning = "with no cut left the number of cuts goes below 0"
-old = "if cuts == 0 {"
-new = "if cuts == 1 {"
+old = "if cuts == 0 ||"
+new = "if cuts == 1 ||"
 
 [[bug]]
 name = "folder_forgotten"
@@ -125,3 +125,9 @@ name = "files_wrap_around"
 meaning = "a number that is too large starts again at 0"
 old = "Kind::File => now.files = now.files.saturating_add(1),"
 new = "Kind::File => now.files = now.files.wrapping_add(1),"
+
+[[bug]]
+name = "single_folder_forgotten"
+meaning = "a round with one folder gets no answer"
+old = "return read_some(from, tree, folders);"
+new = "return if folders.len() == 1 { Vec::new() } else { read_some(from, tree, folders) };"
