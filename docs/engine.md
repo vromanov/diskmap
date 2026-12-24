@@ -7,6 +7,8 @@ Windows events -> focus and clicks -> tree of elements -> layout -> list of draw
                   \_____________________ proved ______________________________________/   \_ measured _/
 ```
 
+The proved part is made of pure functions. `update(state, event)` gives the next state, and `view(state)` gives the drawing commands. They read no clock and no file, and change nothing that they weren't given. The state is passed on and not copied, so this costs no time and no memory. `rattle/patterns` has a small example.
+
 | Step | Part | State |
 |---|---|---|
 | 1 | Layout: cuts a window into rectangles | proved, 11 of 11 deliberate bugs are refused |
