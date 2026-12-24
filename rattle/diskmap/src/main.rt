@@ -1,31 +1,59 @@
-//! An experiment: reads a disk in rounds, `diskmap FOLDER CUTS MOST`.
+//! Shows what fills a disk.
+//!
+//! diskmap [FOLDER]                 opens the map, of C:\ by default
+//! diskmap --scan FOLDER [CUTS]     prints totals and times. 2^CUTS threads read, 64 by default
+//!
+//! What decides is in libraries with proofs: `scan`, `disk`, `map`, `words`, `layout` and `translate`. This program only passes on
+//! what Windows says, and draws what `map` says. `lent` has every function of Windows that it calls.
 
 #![dialect(Rust)]
 #![targets("x86_64-windows")]
 
-mod files;
+mod reader;
+mod window;
 
-use disk::Tree;
-use files::Files;
+use lent::Files;
+use reader::{Shared, long_path, read_all};
+use std::sync::Arc;
 use std::time::Instant;
 use windows::wide;
 
-fn main() {
-    let words: Vec<String> = std::env::args().skip(1).collect();
-    let files = Files::new();
-    let cuts = words[1].parse::<u32>().unwrap();
-    let most = words[2].parse::<usize>().unwrap();
+/// 64 threads: `docs/handoff.md` has the measured times.
+const CUTS: u32 = 6;
+
+fn print_scan(folder: &str, cuts: u32) {
+    let files = Files::open();
+    let shared = Arc::new(Shared::new());
     let start = Instant::now();
-    let tree = Tree::new(&files.long_path(&wide(&words[0]))).unwrap();
-    let mut scan = scan::scan(&files, tree, most, cuts);
+    let mut done = read_all(files, &shared, &long_path(&files, &wide(folder)), cuts);
     let read = start.elapsed().as_micros();
     let start = Instant::now();
-    scan.tree.roll_up();
+    done.tree.roll_up();
     let summed = start.elapsed().as_micros();
-    println!("nodes {}", scan.tree.len());
-    println!("files {}", scan.tree.node(0).files);
-    println!("bytes {}", scan.tree.node(0).size);
-    println!("unreadable {}", scan.unreadable);
+    let progress = shared.progress();
+    println!("folders {}", progress.folders);
+    println!("files {}", progress.files);
+    println!("bytes {}", done.tree.node(0).size);
+    println!("unreadable {}", done.unreadable);
     println!("scan_us {read}");
     println!("sum_us {summed}");
+}
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    match words.first() {
+        Some(word) if word == "--scan" => {
+            let folder = match words.get(1) {
+                Some(folder) => folder.as_str(),
+                None => ".",
+            };
+            let cuts = match words.get(2) {
+                Some(cuts) => cuts.parse::<u32>().unwrap_or(CUTS).min(CUTS),
+                None => CUTS,
+            };
+            print_scan(folder, cuts)
+        }
+        Some(word) => window::show(word, CUTS),
+        None => window::show("C:\\", CUTS),
+    }
 }

@@ -2,24 +2,23 @@
 
 A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. It only reads: it can't delete or change a file.
 
-The same sources are built by two compilers, Rust and [Rattle](https://github.com/anthropics/rattle), to compare speed and memory.
+It is written in [Rattle](https://github.com/anthropics/rattle), a language whose promises are proved. An older version in Rust is kept to compare with.
 
 ```powershell
-out\diskmap-rust.exe "C:\Program Files"      # without a folder, it opens C:\
-out\diskmap-rattle.exe "C:\Program Files"
+out\diskmap-rattle.exe "C:\Program Files"             # without a folder, it opens C:\
+out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 ```
 
-## What is shared
+## How it is built
 
-| Part | Rust | Rattle |
+| Part | Where | Proved |
 |---|---|---|
-| `src/`: reading the disk, the tree, the window | the same files | the same files |
-| Cutting the window into rectangles | `layout/src/lib.rs` | `rattle/layout/src/lib.rt`, with the same bodies |
-| Calling Windows | `windows/src/lib.rs` | the crate `windows` of the Rattle port |
-
-Both end the process on a panic, and need a processor with AVX2. In the shared files both check integer overflow and indices at run time.
-
-The layout differs in that. Rust checks there too, but `lib.rt` is plain Rattle, which has no such checks because proofs replace them. So the times of `--layout` compare Rust with checks to Rattle without them.
+| Reading the disk on 64 threads, and the tree of folders | `rattle/scan`, `rattle/disk` | yes |
+| Tiles, clicks and what is drawn | `rattle/map`, `rattle/layout`, `rattle/words` | yes |
+| What the numbers of Windows mean | `rattle/translate` | yes |
+| Every function of Windows that the program calls | `rattle/lent` | no. A handle, a font or a bitmap that is not given back doesn't compile |
+| The program, which only passes things on between these | `rattle/diskmap` | no |
+| The older version in Rust, not updated any more | `src`, `layout`, `windows` | no |
 
 ## Build
 
@@ -46,7 +45,8 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
 | `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 22 of 22 |
 | `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window | 40 of 40 |
-| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread | 14 of 14 |
+| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads are those of the tree at that moment | 17 of 17 |
+| `rattle/translate` | what the numbers of Windows mean: which event a message is, and which entry a found file. Links are never followed | 13 of 13 |
 | `rattle/words` | numbers and sizes as text. The digits read as the number, and a size is rounded down and has the right unit | 10 of 10 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
@@ -54,7 +54,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 
 In a Bazel workspace with the Rattle rules, `bazel run //CRATE:NAME.dev` lists the open goals, and `bazel build //CRATE:NAME` gives the verdict. A crate's `bugs.toml` has its deliberate bugs. The verdicts come from the official compiler, built from its sources. They are about the Linux build, so they don't cover `diskmap-rattle.exe`, which the port's compiler makes.
 
-The disk map is becoming the first program of a GUI engine. [Its parts and promises](docs/engine.md) say what is proved and what is planned.
+The disk map is the first program of a GUI engine. [Its parts and promises](docs/engine.md) say what is proved and what is planned.
 
 ## Compare
 

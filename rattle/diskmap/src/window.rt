@@ -1,0 +1,88 @@
+//! The window: passes events to the map, and draws the commands that it gives.
+
+#![dialect(Rust)]
+
+use crate::reader::{Shared, long_path, read_all};
+use layout::Rect;
+use lent::{Files, Font, Screen};
+use map::{Command, Map, Picture, draw_reading};
+use std::sync::Arc;
+use translate::{event_of, look_of};
+use windows::wide;
+
+const WM_PAINT: u32 = 0x000f;
+const WM_TIMER: u32 = 0x0113;
+
+/// How often the window shows how much was read, in milliseconds.
+const TOLD_EACH: u32 = 100;
+
+fn corners(area: Rect) -> [u32; 4] {
+    [area.x, area.y, area.x + area.width, area.y + area.height]
+}
+
+fn paint(screen: &Screen, shared: &Shared, map: Option<&Map>, picture: &mut Picture, large: &Font, small: &Font) {
+    let (width, height) = screen.size();
+    match map {
+        Some(map) => map.draw(picture),
+        None => {
+            let progress = shared.progress();
+            draw_reading(width, height, progress.files, progress.folders, progress.bytes, picture);
+        }
+    }
+    let paint = screen.begin();
+    let canvas = screen.canvas(&paint, width, height, large);
+    for &command in &picture.commands {
+        match command {
+            Command::Fill { area, colour } => screen.fill(&canvas, &corners(area), colour),
+            Command::Write { area, style, from, to } => {
+                let look = look_of(style);
+                let font = if look.is_large { large } else { small };
+                screen.write(&canvas, &corners(area), &picture.texts[from..to], font, look.colour, look.place);
+            }
+        }
+    }
+    screen.show(&paint, &canvas, width, height);
+    screen.give_back_canvas(canvas);
+    screen.end(paint);
+}
+
+/// Opens the window, reads the folder in the background, and returns when the window is closed.
+pub fn show(folder: &str, cuts: u32) {
+    let files = Files::open();
+    let shared = Arc::new(Shared::new());
+    let root = long_path(&files, &wide(folder));
+    let theirs = shared.clone();
+    std::thread::spawn(move || {
+        let mut scan = read_all(files, &theirs, &root, cuts);
+        scan.tree.roll_up();
+        theirs.finish(scan);
+    });
+    let screen = Screen::open("Disk map").expect("Windows opened no window");
+    let large = screen.font(15 * screen.dpi / 96);
+    let small = screen.font(12 * screen.dpi / 96);
+    screen.start_timer(TOLD_EACH);
+    let mut picture = Picture::new();
+    let mut map: Option<Map> = None;
+    while screen.wait() {
+        while let Some(event) = screen.event() {
+            if event.message == WM_PAINT {
+                paint(&screen, &shared, map.as_ref(), &mut picture, &large, &small);
+            } else if let Some(map) = &mut map {
+                if let Some(event) = event_of(event.message, event.wparam, event.lparam, screen.dpi) {
+                    if map.update(event) {
+                        screen.repaint();
+                    }
+                }
+            } else if event.message == WM_TIMER {
+                if let Some(scan) = shared.take() {
+                    screen.stop_timer();
+                    let (width, height) = screen.size();
+                    map = Some(Map::new(scan.tree, scan.unreadable, width, height, screen.dpi));
+                }
+                screen.repaint();
+            }
+        }
+    }
+    screen.give_back_font(large);
+    screen.give_back_font(small);
+}

@@ -14,7 +14,7 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 | 1 | Layout: cuts a window into rectangles | proved, 25 of 25 deliberate bugs are refused |
 | 2 | Tree of elements with handles that go stale safely | `rattle/tree` keeps the elements, `rattle/scene` the window as a list with depths |
 | 3 | Events, focus, modal windows, password field | `rattle/window` puts them together: `update(event)` and `draw`. `rattle/layers` and `rattle/field` stand alone so far |
-| 4 | Window and renderer, the disk map on top of the engine | in work |
+| 4 | Window and renderer, the disk map on top of the engine | the disk map runs on the proved libraries, with GDI. Its pictures equal those of the old one |
 
 What comes after that, with what each step has to give, is in [todo.md](todo.md).
 
@@ -37,6 +37,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event says "draw again" exactly when something changed | proved in `rattle/map` |
 | Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names. Nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `rattle/map` |
 | Reading the disk | several threads give the tree that one thread would: each folder is listed once, in order and by its own path, and the scan ends. This holds for any answers that the disk gives | proved in `rattle/scan` |
+| Edge | a message of Windows is the right event, a found file the right entry, and a link is never followed | proved in `rattle/translate` |
+| Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
 
