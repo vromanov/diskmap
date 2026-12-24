@@ -1,6 +1,6 @@
 # An exe made from what was proved
 
-An experiment for step "One compiler" in [todo.md](todo.md). Nothing here was tried yet. All facts were read in the sources on 2026-12-24.
+An experiment for step "One compiler" in [todo.md](todo.md). Steps 1 to 3 were tried on 2026-12-24. The disk map was not tried.
 
 ## Goal
 
@@ -75,3 +75,11 @@ Never "the exe is proved".
 - WSL has 15 GB of memory. The tool lets three checks run at a time, and one `build`. Don't go around its locks.
 - From Git Bash write a script file and run it with `MSYS_NO_PATHCONV=1 wsl ... bash FILE`. In `bash -c "..."` a `$VAR` gets lost.
 - Never run `wsl --shutdown`, and never change `.wslconfig`.
+
+## Result on 2026-12-24
+
+- `rattle/search` passed `check build`. The official `verdict --mir` wrote MIR, and the port `compile` made Windows and Linux programs.
+- On input `5 1 3 5`, both programs printed `2 looks at 3 items` and `5 is at index 2`. The usual Bazel build printed the same two lines.
+- A temporary layout probe passed `check build`. Its MIR made both targets, and all 64 triples of sizes from 0 to 3 gave equal output.
+- A deliberate wrong `bool` identity was refused by `check build`. No `bug.mir` appeared.
+- The disk map was not tried. Its Windows-only calls still need a separate experiment.
