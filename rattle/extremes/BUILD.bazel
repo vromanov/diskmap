@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "extremes",
+    proved = False,
+    o3 = True,
+    whole_program = True,
+    deps = [
+        "//crates/field",
+        "//crates/layers",
+        "//crates/layout",
+        "//crates/scene",
+        "//crates/tree",
+        "@rattle//library/std",
+    ],
+)
