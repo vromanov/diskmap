@@ -12,8 +12,8 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 | Step | Part | State |
 |---|---|---|
 | 1 | Layout: cuts a window into rectangles | proved, 11 of 11 deliberate bugs are refused |
-| 2 | Tree of elements with handles that go stale safely | next |
-| 3 | Events, focus, modal windows | planned |
+| 2 | Tree of elements with handles that go stale safely | `rattle/tree` keeps the elements, `rattle/scene` the window as a list with depths |
+| 3 | Events, focus, modal windows, password field | `rattle/scene`, `rattle/layers` and `rattle/field`. The state of a whole window is planned |
 | 4 | Window and renderer, the disk map on top of the engine | planned |
 
 ## Promises
@@ -24,10 +24,10 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 | Layout | they keep the items' order, and each cut gives space by weight | proved |
 | Layout | the item under the mouse is the right one | proved |
 | Tree | a handle to a removed element gives "gone", never another element | planned |
-| Focus | it is only on an element that exists, is visible and is enabled | planned |
-| Focus | Tab reaches each active element exactly once | planned |
-| Modal window | no click reaches what is under it | planned |
-| Password field | its text never gets into the list of drawing commands | planned |
+| Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
+| Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
+| Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
+| Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
 
 ## Speed
 
