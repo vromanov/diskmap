@@ -9,6 +9,7 @@ mod probe;
 use app::{App, Event as AppEvent};
 use disk::{Entry, Kind, Tree};
 use field::Field;
+use flow::{Direction as FlowDirection, Node as FlowNode, Placement as FlowPlacement};
 use layers::Layer;
 use layout::Rect;
 use map::{Event, Map};
@@ -42,6 +43,32 @@ fn node(shape: &str, i: usize, n: usize) -> Node {
         visible: shape != "hidden",
         enabled: shape != "only-the-last" || i == n - 1,
     }
+}
+
+/// A flat tree with `n` nodes. `deep` makes a chain, and `overflow` uses the same flat shape.
+fn flow_tree(shape: &str, n: usize) -> Vec<FlowNode> {
+    let mut nodes = Vec::new();
+    for i in 0..n {
+        let deep = shape == "deep";
+        let count = if i + 1 < n && (deep || i == 0) {
+            if deep { 1 } else { n - 1 }
+        } else {
+            0
+        };
+        let first = if count == 0 { 0 } else if deep { i + 1 } else { 1 };
+        let direction = if deep { FlowDirection::Column } else { FlowDirection::Row };
+        nodes.push(FlowNode {
+            direction,
+            gap: 1,
+            margin: 1,
+            min_width: 1,
+            min_height: 1,
+            weight: 1,
+            first_child: first,
+            child_count: count,
+        });
+    }
+    nodes
 }
 
 /// A folder with `n` things in it, or `n` folders, each inside the last. Each name is one unit.
@@ -135,6 +162,9 @@ fn main() -> u8 {
             println!("tile:{shape} nlog 0");
             println!("find_down:{shape} log 0");
         }
+        println!("flow_arrange:flat n 0");
+        println!("flow_arrange:deep n 0");
+        println!("flow_arrange:overflow n 0");
         for shape in ["flat", "each-inside-the-last", "only-the-last", "hidden"] {
             println!("tab:{shape} n 0");
             println!("top_at:{shape} n 0");
@@ -193,6 +223,19 @@ fn main() -> u8 {
                     }
                 }),
             }
+        }
+        "flow_arrange" => {
+            let nodes = flow_tree(shape, n);
+            let blank = FlowPlacement { rect: Rect { x: 0, y: 0, width: 0, height: 0 }, overflow: None };
+            let mut out = vec![blank; n];
+            let outer = if shape == "overflow" {
+                Rect { x: 0, y: 0, width: 0, height: 0 }
+            } else {
+                Rect { x: 0, y: 0, width: 1920, height: 1080 }
+            };
+            probe::measure(1, || {
+                black_box(flow::arrange_into(black_box(&nodes), outer, black_box(&mut out)));
+            });
         }
         "tab" | "top_at" | "draw" => {
             let mut elements = Scene::new();

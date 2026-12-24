@@ -9,6 +9,7 @@ rattle_binary(
         "//crates/app",
         "//crates/disk",
         "//crates/field",
+        "//crates/flow",
         "//crates/layers",
         "//crates/layout",
         "//crates/map",
