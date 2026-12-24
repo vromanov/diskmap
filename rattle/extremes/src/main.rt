@@ -9,6 +9,7 @@ mod probe;
 use field::Field;
 use layers::Layer;
 use layout::Rect;
+use pictures::{Picture, Table};
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
 use tree::{Element, Elements};
@@ -54,6 +55,10 @@ fn main() -> u8 {
         }
         println!("tile_new:equal nlog n");
         println!("clicked:all-beside n 0");
+        println!("compare:same n 0");
+        println!("compare:all-differ n 0");
+        println!("colours:all-differ n 0");
+        println!("bmp:one-row n n");
         println!("tree:remove-and-add 1 0");
         println!("field:insert-at-the-start n n");
         println!("field:insert-at-the-end 1 n");
@@ -93,6 +98,19 @@ fn main() -> u8 {
         "clicked" => {
             let layers = vec![Layer { left: 0, top: 0, right: 5, bottom: 5, modal: false }; n];
             probe::measure(1, || { black_box(layers::clicked(black_box(&layers), 7, 7)); });
+        }
+        "compare" | "colours" | "bmp" => {
+            let old = Picture::new(n as u32, 1, (0..n).map(|i| i as u32).collect()).unwrap();
+            let other = if shape == "same" { 0 } else { 1 };
+            let new = Picture::new(n as u32, 1, (0..n).map(|i| i as u32 ^ other).collect()).unwrap();
+            let mut table = Table::new();
+            // The pages of the table are the caller's, so they are there before the measurement.
+            black_box(old.colours(&mut table));
+            match what {
+                "compare" => probe::measure(1, || { black_box(black_box(&old).compare(black_box(&new))); }),
+                "colours" => probe::measure(1, || { black_box(black_box(&old).colours(&mut table)); }),
+                _ => probe::measure(1, || { black_box(black_box(&old).bmp()); }),
+            }
         }
         "tree" => {
             let one = Element { kind: 0, visible: true, enabled: true };

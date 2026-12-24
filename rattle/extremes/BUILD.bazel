@@ -9,6 +9,7 @@ rattle_binary(
         "//crates/field",
         "//crates/layers",
         "//crates/layout",
+        "//crates/pictures",
         "//crates/scene",
         "//crates/tree",
         "@rattle//library/std",

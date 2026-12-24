@@ -27,6 +27,7 @@ The layout differs in that. Rust checks there too, but `lib.rt` is plain Rattle,
 |---|---|---|
 | Rust | from this folder, `cargo build --release`, then copy `target\release\diskmap.exe` to `out\diskmap-rust.exe` | Rust with the MSVC linker |
 | Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and the kit of [rattle-windows](https://github.com/qubitpage/rattle-windows) |
+| `out\compare.exe`, which compares two versions | the same with `compare` in place of `diskmap` | the same |
 
 Set `RATTLE_KIT` to the kit's folder. The kit used here has the SHA-256 `bc4b1a10dc8bf529768a8beedb5c72deb04bb012f43435c7094ba996c297a651`.
 
@@ -42,6 +43,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/window` | what a click, Tab and Enter do. The focus is always on something that one can press. With nothing changed there is nothing to draw | 13 of 13 |
 | `rattle/layers` | no click and no key reaches a window beneath a modal one | 10 of 10 |
 | `rattle/field` | what is drawn for a password depends only on its length. Editing at a caret, with a limit, can be undone exactly | 20 of 20 |
+| `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
 | `rattle/patterns` | one small example for each kind of promise: undo, saving and loading, a list with a limit, a pure state and its view | 12 of 12 |
@@ -55,7 +57,7 @@ The disk map is becoming the first program of a GUI engine. [Its parts and promi
 | Command | What it does |
 |---|---|
 | `py tools/bench.py 5` | runs both on the same work in turns, prints time and memory, and says so if their answers differ |
-| `uv run --no-project --with pillow python tools/compare_windows.py` | opens both windows, does the same clicks, and compares the pictures pixel by pixel |
+| `out\compare.exe out\diskmap-rust.exe out\diskmap-rattle.exe FOLDER` | opens both programs on the folder, does the same clicks in each, and compares six pictures pixel by pixel. It saves them as BMP files in `out\`, and ends with 0 if all are the same, 1 if some differ, 2 if it could not compare |
 
 ## Compare the languages alone
 
