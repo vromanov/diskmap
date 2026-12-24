@@ -34,7 +34,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 
 | Command | What it does |
 |---|---|
-| `py tools/bench.py 5` | runs both on the same work in turns, prints time and memory, and stops trusting them if their answers differ |
+| `py tools/bench.py 5` | runs both on the same work in turns, prints time and memory, and says so if their answers differ |
 | `uv run --no-project --with pillow python tools/compare_windows.py` | opens both windows, does the same clicks, and compares the pictures pixel by pixel |
 
 ## Limits
