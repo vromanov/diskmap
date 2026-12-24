@@ -1,7 +1,7 @@
 -- Adding a node to its parent, from the last node to the second.
 from Prim.Native.Nat use ℕ, min, suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, drop_at, has_some, same_or_not
-from Rattle.disk.specs use ChildrenInside, Holds, Named, ParentsFirst, RolledFrom, SamePlace, held
+from Rattle.disk.specs use ChildrenInside, Families, Holds, Named, ParentsFirst, RolledFrom, SamePlace, held
 from Rattle.disk.types use Node
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, set
@@ -64,6 +64,23 @@ pub still_inside : (i : ℕ) (old now : List Node) → RolledFrom i old now → 
 still_inside i old now rolled inside k node at_k =
   let (one, at_old, (_, first_child, children, _, _, _)) = was i old now k node rolled at_k in
   omega (inside k one at_old, first_child, children, rolled.0)
+
+pub still_families : (i : ℕ) (old now : List Node) → RolledFrom i old now → Families old → Families now
+still_families i old now rolled (up, down) =
+  ( (λ k child late at_k.
+      let (one, at_old, place) = was i old now k child rolled at_k in
+      let (folder, at_folder, low, high) = up k one late at_old in
+      let (after, at_after) = has_some now child.parent
+        (omega (at_bound old one.parent at_folder, rolled.0, place.0)) in
+      let (_, first_child, children, _, _, _) = (rolled.1 child.parent folder after
+        (ap (get_elem? old) place.0 ∙ at_folder) at_after).0 in
+      (after, at_after, omega (low, first_child), omega (high, first_child, children)))
+  , (λ j k folder child at_folder low high at_child.
+      let (one, at_one, (_, first_child, children, _, _, _)) = was i old now j folder rolled at_folder in
+      let (two, at_two, place) = was i old now k child rolled at_child in
+      let (late, is_parent) = down j k one two at_one (omega (low, first_child)) (omega (high, first_child, children)) at_two in
+      (late, place.0 ∙ is_parent))
+  )
 
 -- One more node is added to its parent.
 pub one_more : (i p : ℕ) (old now : List Node) (node above added : Node)

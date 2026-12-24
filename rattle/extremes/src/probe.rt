@@ -2,6 +2,8 @@
 
 use std::time::Instant;
 
+pub const ROUNDS: usize = 5;
+
 /// A line of /proc/self/status in KB: `VmRSS` is what the process holds now, `VmHWM` the most since `forget_peak`.
 #[unconfined]
 #[partial]
@@ -22,24 +24,25 @@ fn forget_peak() {
 }
 
 /// Does the work five times. Prints the median time of one of its `parts` in ns, the most memory that it took at once in KB,
-/// and how much more the process holds after the last round than after the first.
+/// and how much more the process holds after the last round than after the middle one. The allocator keeps a reserve for
+/// itself, which stops growing after a round or two. A leak grows with each round.
 #[unconfined]
 #[partial]
 pub fn measure<F: FnMut() + Drop>(parts: u128, mut work: F) {
     let mut times: Vec<u128> = Vec::with_capacity(8);
     let before = kilobytes("VmRSS:");
     forget_peak();
-    let mut after_first = 0;
-    for round in 0..5 {
+    let mut after_middle = 0;
+    for round in 0..ROUNDS {
         let start = Instant::now();
         work();
         times.push(start.elapsed().as_nanos() / parts);
-        if round == 0 {
-            after_first = kilobytes("VmRSS:");
+        if round == ROUNDS / 2 {
+            after_middle = kilobytes("VmRSS:");
         }
     }
     let peak = kilobytes("VmHWM:");
     let after_last = kilobytes("VmRSS:");
     times.sort();
-    println!("{} {} {}", times[2], peak.saturating_sub(before), after_last.saturating_sub(after_first));
+    println!("{} {} {}", times[ROUNDS / 2], peak.saturating_sub(before), after_last.saturating_sub(after_middle));
 }

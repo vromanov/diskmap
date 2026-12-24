@@ -1,10 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌<◌, ◌≤◌
-from Rattle.disk.crate.given use impl-Tree-roll_up-given
-from Rattle.disk.specs use RolledFrom
-from native.List use length
+from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
+  impl-Tree-path_into-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
+from Rattle.disk.specs use EntriesNamed, NoFolder, RolledFrom, all_placed, large_from, path, small_sum
+from native.List use drop, length
+from std.List use ◌++◌
 from std.Path use ◌≡◌
 
 -- The nodes from `i` on were added to their parents, and won't change any more.
@@ -13,6 +15,49 @@ impl-Tree-roll_up = record {
   loop-i = λ now.
     (1 ≤ now.i) × (now.i ≤ length now.args.self.old.nodes)
     × RolledFrom now.i now.args.self.old.nodes now.self.old.nodes
-    × (now.self.old.names ≡ now.args.self.old.names);
+    × (now.self.old.names ≡ now.args.self.old.names) × (now.self.old.next ≡ now.args.self.old.next);
   loop-i-measure = λ now. now.i;
+}
+
+-- If the entries that are left have their names inside, all have.
+abbrev pub are_named {𝓁} : are_named-given {𝓁, _}
+are_named = record {
+  loop-entry = λ now. (EntriesNamed now.count now.entry-iterator → EntriesNamed now.count now.entries.now)
+    × (EntriesNamed now.count now.entries.now → EntriesNamed now.count now.entry-iterator);
+}
+
+-- The nodes so far and those for the entries that are left are what the nodes will be.
+abbrev pub impl-Tree-add_children {𝓁} : impl-Tree-add_children-given {𝓁, _}
+impl-Tree-add_children = record {
+  loop-entry = λ now.
+    (now.self.old.nodes ++ all_placed now.folder now.base now.entry-iterator
+      ≡ now.self-initial.old.nodes ++ all_placed now.folder now.base now.entries.now)
+    × EntriesNamed (length now.names.now) now.entry-iterator;
+}
+
+abbrev pub impl-Tree-take_folder {𝓁} : impl-Tree-take_folder-given {𝓁, _}
+impl-Tree-take_folder = record {
+  loop-self = λ now. (now.self.old.nodes ≡ now.args.self.old.nodes) × (now.self.old.names ≡ now.args.self.old.names)
+    × (now.args.self.old.next ≤ now.self.old.next) × (now.self.old.next ≤ length now.args.self.old.nodes)
+    × NoFolder now.args.self.old.next now.self.old.next now.args.self.old.nodes;
+  loop-self-measure = λ now. length now.self.nodes - now.self.next;
+}
+
+-- The path is that of the folder that is reached so far, and then what is written.
+abbrev pub impl-Tree-path_into {𝓁} : impl-Tree-path_into-given {𝓁, _}
+impl-Tree-path_into = record {
+  up = λ now. (now.at < length now.self.now.nodes) × (now.end ≤ length now.out.old) × (length now.out.old ≡ length now.args.out.old)
+    × (path now.self.now.nodes now.self.now.names now.args.i
+      ≡ path now.self.now.nodes now.self.now.names now.at ++ drop now.end now.out.old);
+  up-measure = λ now. now.at;
+}
+
+-- What was found and what the children that are left will give is what all children give.
+abbrev pub impl-Tree-largest {𝓁} : impl-Tree-largest-given {𝓁, _}
+impl-Tree-largest = record {
+  loop-node = λ now.
+    (now.large ++ large_from now.least now.at now.node-iterator ≡ large_from now.least now.first now.node-iterator-initial)
+    × (min (2 ^ 64 - 1) (now.rest + small_sum now.least now.node-iterator)
+      ≡ min (2 ^ 64 - 1) (small_sum now.least now.node-iterator-initial))
+    × (now.at + length now.node-iterator ≤ 4294967295) × (now.rest ≤ 2 ^ 64 - 1);
 }

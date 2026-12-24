@@ -1,0 +1,146 @@
+-- Adding what a folder holds behind all nodes that were there.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.disk.specs use ChildrenInside, EntriesNamed, Families, Named, ParentsFirst, all_placed, placed
+from Rattle.disk.types use Entry, Node
+from native.List use get_elem?, length, length-append, length-set, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub named_head : (count : ℕ) (entry : Entry) (rest : List Entry) → EntriesNamed count (entry ∷ rest)
+  → entry.name_at + entry.name_length ≤ count
+named_head _ entry _ all = all 0 entry refl
+
+pub named_tail : (count : ℕ) (entry : Entry) (rest : List Entry) → EntriesNamed count (entry ∷ rest) → EntriesNamed count rest
+named_tail _ _ _ all i one at_i = all (suc i) one at_i
+
+pub named_both : (count : ℕ) (entry : Entry) (rest : List Entry) → entry.name_at + entry.name_length ≤ count
+  → EntriesNamed count rest → EntriesNamed count (entry ∷ rest)
+named_both _ entry _ first _ zero one at_i =
+  let same : one ≡ entry = grind only at_i in
+  omega (first, ap (λ e. e.name_at) same, ap (λ e. e.name_length) same)
+named_both _ _ _ _ others (suc i) one at_i = others i one at_i
+
+length_placed : (folder base : ℕ) (entries : List Entry) → length (all_placed folder base entries) ≡ length entries
+length_placed _ _ [] = refl
+length_placed folder base (_ ∷ rest) = omega (length_placed folder base rest)
+
+at_placed : (folder base : ℕ) (entries : List Entry) (j : ℕ) (node : Node) → get_elem? (all_placed folder base entries) j ≡ some node
+  → (entry : Entry) × (get_elem? entries j ≡ some entry) × (node ≡ placed folder base entry)
+at_placed _ _ [] _ _ found = absurd (grind only found)
+at_placed _ _ (entry ∷ _) zero _ found = (entry, refl, grind only found)
+at_placed folder base (_ ∷ rest) (suc j) node found = at_placed folder base rest j node found
+
+-- The folder at `folder` was `node` and had no children. Now it is `above`, and its children stand behind all other nodes.
+mod _ (old : List Node) (folder base count : ℕ) (entries : List Entry) (node above : Node)
+  (at_folder : get_elem? old folder ≡ some node) (childless : node.children ≡ 0)
+  (is_parent : above.parent ≡ node.parent) (is_first : above.first_child ≡ length old) (is_children : above.children ≡ length entries)
+  (is_name_at : above.name_at ≡ node.name_at) (is_name_length : above.name_length ≡ node.name_length) where
+
+  abbrev grown : List Node
+  grown = set old folder above ++ all_placed folder base entries
+
+  same_length : length (set old folder above) ≡ length old
+  same_length = length-set old folder above
+
+  pub length_grown : length grown ≡ length old + length entries
+  length_grown = grind (length-append (set old folder above) (all_placed folder base entries), same_length, length_placed folder base entries)
+
+  -- A node now is the folder, or one that was there, or a new one.
+  who : (k : ℕ) (it : Node) → get_elem? grown k ≡ some it
+    → ((k ≡ folder) × (it ≡ above)) ⊎ ((k ≢ folder) × (get_elem? old k ≡ some it))
+      ⊎ ((j : ℕ) × (entry : Entry) × (k ≡ length old + j) × (get_elem? entries j ≡ some entry) × (it ≡ placed folder base entry))
+  who k it found =
+    let cases : (k < length old) ⊎ (length old ≤ k) = omega in
+    elim cases [
+      | inl low ↦ elim (at_set old folder k above
+          (sym (at_front (set old folder above) (all_placed folder base entries) k (omega (low, same_length))) ∙ found)) [
+          | inl is_folder ↦ inl is_folder
+          | inr other ↦ inr (inl other)
+        ]
+      | inr high ↦
+        let behind = sym (at_back (set old folder above) (all_placed folder base entries) k (k - length old) (omega (high, same_length)))
+          ∙ found in
+        let (entry, at_entry, is) = at_placed folder base entries (k - length old) it behind in
+        inr (inr (k - length old, entry, omega high, at_entry, is))
+    ]
+
+  now_folder : get_elem? grown folder ≡ some above
+  now_folder = at_front (set old folder above) (all_placed folder base entries) folder (omega (at_bound old folder at_folder, same_length))
+    ∙ at_set_same old folder above (at_bound old folder at_folder)
+
+  now_other : (k : ℕ) (it : Node) → k ≢ folder → get_elem? old k ≡ some it → get_elem? grown k ≡ some it
+  now_other k it other at_k = at_front (set old folder above) (all_placed folder base entries) k (omega (at_bound old k at_k, same_length))
+    ∙ at_set_other old folder k above other ∙ at_k
+
+  pub grown_parents_first : ParentsFirst old → ParentsFirst grown
+  grown_parents_first first k it late at_k = elim (who k it at_k) [
+    | inl (is_folder, is) ↦ omega (ap (λ n. n.parent) is, is_parent, is_folder, first folder node (omega (late, is_folder)) at_folder)
+    | inr (inl (_, was)) ↦ first k it late was
+    | inr (inr (j, entry, is_k, _, is)) ↦ omega (ap (λ n. n.parent) is, is_k, at_bound old folder at_folder)
+  ]
+
+  pub grown_named : Named old base → EntriesNamed count entries → Named grown (base + count)
+  grown_named named entries_named k it at_k = elim (who k it at_k) [
+    | inl (_, is) ↦ omega (ap (λ n. n.name_at) is, ap (λ n. n.name_length) is, is_name_at, is_name_length, named folder node at_folder)
+    | inr (inl (_, was)) ↦ omega (named k it was)
+    | inr (inr (j, entry, _, at_entry, is)) ↦
+      omega (ap (λ n. n.name_at) is, ap (λ n. n.name_length) is, entries_named j entry at_entry)
+  ]
+
+  pub grown_inside : ChildrenInside old → ChildrenInside grown
+  grown_inside inside k it at_k = elim (who k it at_k) [
+    | inl (_, is) ↦ omega (ap (λ n. n.first_child) is, ap (λ n. n.children) is, is_first, is_children, length_grown)
+    | inr (inl (_, was)) ↦ omega (inside k it was, length_grown)
+    | inr (inr (_, _, _, _, is)) ↦ omega (ap (λ n. n.first_child) is, ap (λ n. n.children) is)
+  ]
+
+  pub grown_families : ParentsFirst old → ChildrenInside old → Families old → Families grown
+  grown_families first inside (up, down) =
+    ( (λ k child late at_k. elim (who k child at_k) [
+        | inl (is_folder, is) ↦
+          let late_folder : 0 < folder = omega (late, is_folder) in
+          let (its, at_its, low, high) = up folder node late_folder at_folder in
+          let same : child.parent ≡ node.parent = ap (λ n. n.parent) is ∙ is_parent in
+          let before = first folder node late_folder at_folder in
+          (its, now_other child.parent its (λ e. absurd (omega (e, same, before))) (ap (get_elem? old) same ∙ at_its),
+            omega (low, is_folder), omega (high, is_folder))
+        | inr (inl (_, was)) ↦
+          let (its, at_its, low, high) = up k child late was in
+          elim (same_or_not child.parent folder) [
+            | inl is_child ↦
+              let same : some node ≡ some its = sym at_folder ∙ ap (get_elem? old) (sym is_child) ∙ at_its in
+              let is_node : its ≡ node = grind only same in
+              absurd (omega (low, high, childless, ap (λ n. n.children) is_node))
+            | inr other ↦ (its, now_other child.parent its other at_its, low, high)
+          ]
+        | inr (inr (j, entry, is_k, at_entry, is)) ↦
+          ( above
+          , ap (get_elem? grown) (ap (λ n. n.parent) is) ∙ now_folder
+          , omega (is_first, is_k)
+          , omega (is_first, is_children, is_k, at_bound entries j at_entry)
+          )
+      ])
+    , (λ i k its child at_its low high at_child. elim (who i its at_its) [
+        | inl (is_folder, is) ↦
+          let from : length old ≤ k = omega (low, is_first, ap (λ n. n.first_child) is) in
+          elim (who k child at_child) [
+            | inl (k_folder, _) ↦ absurd (omega (k_folder, from, at_bound old folder at_folder))
+            | inr (inl (_, was)) ↦ absurd (omega (from, at_bound old k was))
+            | inr (inr (_, _, _, _, is_new)) ↦
+              (omega (from, at_bound old folder at_folder), ap (λ n. n.parent) is_new ∙ sym is_folder)
+          ]
+        | inr (inl (_, was)) ↦
+          let bound : k < length old = omega (inside i its was, high) in
+          elim (who k child at_child) [
+            | inl (k_folder, is_child) ↦
+              let (late, its_parent) = down i folder its node was (omega (low, k_folder)) (omega (high, k_folder)) at_folder in
+              (omega (late, k_folder), ap (λ n. n.parent) is_child ∙ is_parent ∙ its_parent)
+            | inr (inl (_, child_was)) ↦ down i k its child was low high child_was
+            | inr (inr (_, _, is_k, _, _)) ↦ absurd (omega (bound, is_k))
+          ]
+        | inr (inr (_, _, _, _, is)) ↦ absurd (omega (high, ap (λ n. n.first_child) is, ap (λ n. n.children) is))
+      ])
+    )

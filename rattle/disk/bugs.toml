@@ -1,0 +1,121 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "sum_not_saturated"
+meaning = "the sum of a folder's sizes starts again at 0 when it is too large"
+old = "size: above.size.saturating_add(node.size),"
+new = "size: above.size.wrapping_add(node.size),"
+
+[[bug]]
+name = "root_misses_first"
+meaning = "the second node is never added to the folder that was scanned"
+old = "while i > 1 {"
+new = "while i > 2 {"
+
+[[bug]]
+name = "files_not_summed"
+meaning = "folders keep a count of 0 files"
+old = "files: above.files.saturating_add(node.files),"
+new = "files: above.files,"
+
+[[bug]]
+name = "forwards"
+meaning = "a folder is added to its parent before it is complete"
+old = "let node = self.nodes[i];\n            let parent"
+new = "let node = self.nodes[self.nodes.len() - i];\n            let parent"
+
+[[bug]]
+name = "name_outside"
+meaning = "a name that ends one unit behind the listing's names is accepted"
+old = "> count as u64 {"
+new = "> count as u64 + 1 {"
+
+[[bug]]
+name = "base_forgotten"
+meaning = "the names of a second listing are read from the start of all names"
+old = "name_at: base as u32 + entry.name_at,"
+new = "name_at: entry.name_at,"
+
+[[bug]]
+name = "listed_twice"
+meaning = "a folder that has children gets others, and the first ones are lost"
+old = "if above.children != 0 || counted"
+new = "if counted"
+
+[[bug]]
+name = "children_of_file"
+meaning = "a file gets children"
+old = "above.children != 0 || counted(above.kind) != 0 ||"
+new = "above.children != 0 ||"
+
+[[bug]]
+name = "refuses_empty"
+meaning = "an empty folder can't be added, and is shown as one that can't be read"
+old = "if index >= first || entries"
+new = "if index >= first || entries.len() == 0 || entries"
+
+[[bug]]
+name = "names_lost"
+meaning = "adding a listing wipes out all names that were there"
+old = "self.nodes[index] = Node { first_child"
+new = "self.names.truncate(0);\n        self.nodes[index] = Node { first_child"
+
+[[bug]]
+name = "folder_skipped"
+meaning = "after each folder one node is passed over, so some folders are never read"
+old = "return Some(i as u32);\n            }\n        }\n        None"
+new = "self.next = if self.next < self.nodes.len() { self.next + 1 } else { self.next };\n                return Some(i as u32);\n            }\n        }\n        None"
+
+[[bug]]
+name = "folder_again"
+meaning = "the same folder is given again and again"
+old = "self.next += 1;\n            if counted(self.nodes[i].kind) == 0 {"
+new = "if counted(self.nodes[i].kind) != 0 {\n                self.next += 1;\n            } else {"
+
+[[bug]]
+name = "double_backslash"
+meaning = "the path of what is in C:\\ has two backslashes"
+old = "if above.len() == 0 || above[above.len() - 1] != BACKSLASH {"
+new = "if above.len() < 4294967296 {"
+
+[[bug]]
+name = "path_without_room"
+meaning = "a path that fits exactly is called too long"
+old = "if name.len() > end {"
+new = "if name.len() >= end {"
+
+[[bug]]
+name = "path_copied"
+meaning = "the path is collected in a list of its own first"
+old = "let mut at = i;"
+new = "let copy = self.names.clone();\n        drop(copy);\n        let mut at = i;"
+
+[[bug]]
+name = "smallest_first"
+meaning = "the smallest child comes first"
+old = "(18446744073709551615 - child.size) as u128"
+new = "child.size as u128"
+
+[[bug]]
+name = "equal_ones_turned"
+meaning = "of two equal children the later one comes first, so pictures differ from those before"
+old = "* 4294967296 + child.node as u128"
+new = "* 4294967296 + (4294967295 - child.node) as u128"
+
+[[bug]]
+name = "exact_one_lost"
+meaning = "a child of exactly the least size is not shown"
+old = "if node.size >= least {"
+new = "if node.size > least {"
+
+[[bug]]
+name = "rest_forgotten"
+meaning = "the space of the small children is not shown at all"
+old = "rest = rest.saturating_add(node.size);"
+new = "rest = rest.saturating_add(0);"
+
+[[bug]]
+name = "lazy_new"
+meaning = "each root is refused"
+old = "if root.len() > 65535 {"
+new = "if root.len() < 65536 || root.len() > 65535 {"

@@ -6,6 +6,7 @@
 
 mod probe;
 
+use disk::{Entry, Kind, Tree};
 use field::Field;
 use layers::Layer;
 use layout::Rect;
@@ -39,6 +40,24 @@ fn node(shape: &str, i: usize, n: usize) -> Node {
     }
 }
 
+/// A folder with `n` things in it, or `n` folders, each inside the last. Each name is one unit.
+#[unconfined]
+#[partial]
+fn disk(shape: &str, n: usize) -> Tree {
+    let mut tree = Tree::new(&[67]).unwrap();
+    let kind = if shape == "deep" { Kind::Folder } else { Kind::File };
+    let size = |i: usize| if shape == "small" { 1 } else { 1000 + i as u64 % 7 };
+    if shape == "deep" {
+        for i in 0..n {
+            tree.add_children(i as u32, &[Entry { name_at: 0, name_length: 1, kind, size: 0 }], &[97]).unwrap();
+        }
+    } else {
+        let entries: Vec<Entry> = (0..n).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: size(i) }).collect();
+        tree.add_children(0, &entries, &vec![97; n]).unwrap();
+    }
+    tree
+}
+
 #[unconfined]
 #[partial]
 fn main() -> u8 {
@@ -55,6 +74,13 @@ fn main() -> u8 {
         }
         println!("tile_new:equal nlog n");
         println!("clicked:all-beside n 0");
+        println!("roll_up:flat n 0");
+        println!("roll_up:deep n 0");
+        println!("take_folder:flat n 0");
+        println!("path_into:deep n 0");
+        println!("largest:flat nlog n");
+        println!("largest:small n 0");
+        println!("add_children:flat n n");
         println!("compare:same n 0");
         println!("compare:all-differ n 0");
         println!("colours:all-differ n 0");
@@ -99,6 +125,33 @@ fn main() -> u8 {
             let layers = vec![Layer { left: 0, top: 0, right: 5, bottom: 5, modal: false }; n];
             probe::measure(1, || { black_box(layers::clicked(black_box(&layers), 7, 7)); });
         }
+        "roll_up" => {
+            let mut tree = disk(shape, n);
+            probe::measure(1, || black_box(&mut tree).roll_up());
+        }
+        "take_folder" => {
+            // Each round needs a new tree, because the mark only moves on. Making it takes longer than what is measured.
+            let mut trees: Vec<Tree> = (0..probe::ROUNDS).map(|_| disk(shape, n)).collect();
+            probe::measure(1, || {
+                let mut tree = trees.pop().unwrap();
+                while let Some(folder) = tree.take_folder() {
+                    black_box(folder);
+                }
+            });
+        }
+        "path_into" => {
+            let tree = disk(shape, n);
+            let mut out = vec![0u16; 2 * n + 1];
+            // The pages of the buffer are the caller's, so they are there before the measurement.
+            tree.path_into(n as u32, &mut out);
+            probe::measure(1, || { black_box(black_box(&tree).path_into(n as u32, &mut out)); });
+        }
+        "largest" => {
+            let mut tree = disk(shape, n);
+            tree.roll_up();
+            probe::measure(1, || { black_box(black_box(&tree).largest(0, 2)); });
+        }
+        "add_children" => probe::measure(1, || { black_box(disk(shape, n)); }),
         "compare" | "colours" | "bmp" => {
             let old = Picture::new(n as u32, 1, (0..n).map(|i| i as u32).collect()).unwrap();
             let other = if shape == "same" { 0 } else { 1 };

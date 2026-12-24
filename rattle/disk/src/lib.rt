@@ -4,6 +4,7 @@
 //! The folders and files that a scan found, in one list. Each stands after the folder that holds it, so no path is endless.
 
 ghost { from native.List use get_elem? as item_at };
+ghost { from std.List use Perm };
 
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -13,11 +14,16 @@ pub enum Kind {
     Link,
 }
 
+const BACKSLASH: u16 = 92;
+
+/// Nodes and units of names have numbers below this.
+const LIMIT: usize = 4294967295;
+
 /// What the listing of a folder gives. The name is a range of the listing's names.
 #[derive(Clone, Copy)]
 pub struct Entry {
     pub name_at: u32,
-    pub name_length: u32,
+    pub name_length: u16,
     pub kind: Kind,
     pub size: u64,
 }
@@ -31,22 +37,171 @@ pub struct Node {
     pub first_child: u32,
     pub children: u32,
     pub name_at: u32,
-    pub name_length: u32,
+    pub name_length: u16,
     pub kind: Kind,
 }
 
-/// The first node is the folder that was scanned.
+/// The first node is the folder that was scanned. The folders from `next` on still have to be read.
 #[derive(Drop)]
 pub struct Tree {
     nodes: Vec<Node>,
     names: Vec<u16>,
+    next: usize,
     ghost some_root: { 0 < length nodes },
+    ghost few: { (length nodes ≤ 4294967295) × (length names ≤ 4294967295) × (next ≤ length nodes) },
     ghost parents_first: { specs.ParentsFirst nodes },
     ghost named: { specs.Named nodes (length names) },
     ghost children_inside: { specs.ChildrenInside nodes },
+    ghost families: { specs.Families nodes },
+}
+
+/// A child of a folder that is large enough to be shown.
+#[derive(Clone, Copy)]
+pub struct Child {
+    pub size: u64,
+    pub node: u32,
+}
+
+/// The large children of a folder, from the largest to the smallest, and what all the others have together.
+#[derive(Drop)]
+pub struct Shares {
+    pub large: Vec<Child>,
+    pub rest: u64,
+}
+
+/// A smaller key comes first: the larger child, and of two equal ones the one that the listing had first.
+/// Steps: constant.
+fn place_of(child: &Child) -> u128
+    ensures { result ≡ specs.place_of child.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    (18446744073709551615 - child.size) as u128 * 4294967296 + child.node as u128
+}
+
+/// How many files a node counts as before `roll_up`. A link counts as one, because it is shown as one.
+/// Steps: constant.
+fn counted(kind: Kind) -> u32
+    ensures { result ≡ specs.counted kind }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match kind {
+        Kind::Folder => 0,
+        Kind::File => 1,
+        Kind::Link => 1,
+    }
+}
+
+/// Says whether each name is a part of the names, of which there are `count`.
+/// Steps: one for each entry.
+fn are_named(entries: &[Entry], count: usize) -> bool
+    ensures yes { result ≡ true → specs.EntriesNamed count entries.now }
+    ensures no { result ≡ false → specs.EntriesNamed count entries.now → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    for &entry in entries {
+        if entry.name_at as u64 + entry.name_length as u64 > count as u64 {
+            return false;
+        }
+    }
+    true
 }
 
 impl Tree {
+    /// A tree of one folder that was not read yet. Nothing if its name is longer than a name can be.
+    /// Memory: the name and one node.
+    pub fn new(root: &[u16]) -> Option<Tree>
+        ensures made {
+            (tree : types.Tree) → result ≡ Some tree
+            → (tree.names ≡ root.now) × (tree.next ≡ 0) × (tree.nodes ≡ [ specs.alone (length root.now) ])
+        }
+        ensures refused { result ≡ None → 2 ^ 16 ≤ length root.now }
+    {
+        if root.len() > 65535 {
+            return None;
+        }
+        let mut names = Vec::new();
+        names.extend_from_slice(root);
+        let mut nodes = Vec::new();
+        nodes.push(Node {
+            size: 0,
+            files: 0,
+            parent: 0,
+            first_child: 0,
+            children: 0,
+            name_at: 0,
+            name_length: root.len() as u16,
+            kind: Kind::Folder,
+        });
+        Some(Tree { nodes, names, next: 0 })
+    }
+
+    /// Adds what a folder holds, and gives the number of the first of them. Nothing changes and the answer is `None` if there is no
+    /// room, if a name is outside of `names`, or if `folder` is no folder or has children already.
+    /// Steps: two for each entry, and one for each unit of the names.
+    /// Memory: a node for each entry, and the names.
+    pub fn add_children(&mut self, folder: u32, entries: &[Entry], names: &[u16]) -> Option<u32>
+        ensures added {
+            (first : ℕ) → result ≡ Some first
+            → (first ≡ length self.old.nodes) × specs.Fits self.old.nodes self.old.names folder entries.now names.now
+              × (self.new.names ≡ self.old.names ++ names.now)
+              × specs.Grown folder entries.now (length self.old.names) self.old.nodes self.new.nodes
+        }
+        ensures refused {
+            result ≡ None → (self.new ≡ self.old) × (specs.Fits self.old.nodes self.old.names folder entries.now names.now → ⊥)
+        }
+        ensures same_next { self.new.next ≡ self.old.next }
+    {
+        let first = self.nodes.len();
+        let base = self.names.len();
+        let index = folder as usize;
+        if index >= first || entries.len() > LIMIT - first || names.len() > LIMIT - base {
+            return None;
+        }
+        let above = self.nodes[index];
+        if above.children != 0 || counted(above.kind) != 0 || !are_named(entries, names.len()) {
+            return None;
+        }
+        self.nodes[index] = Node { first_child: first as u32, children: entries.len() as u32, ..above };
+        self.names.extend_from_slice(names);
+        for &entry in entries {
+            self.nodes.push(Node {
+                size: entry.size,
+                files: counted(entry.kind),
+                parent: folder,
+                first_child: 0,
+                children: 0,
+                name_at: base as u32 + entry.name_at,
+                name_length: entry.name_length,
+                kind: entry.kind,
+            });
+        }
+        Some(first as u32)
+    }
+
+    /// The next folder to read, or `None` if each folder so far was given. No folder is given twice, because `next` only grows.
+    /// Steps: one for each node that was passed, so all calls together take one for each node.
+    pub fn take_folder(&mut self) -> Option<u32>
+        ensures found {
+            (i : ℕ) → result ≡ Some i
+            → (self.old.next ≤ i) × specs.FolderAt self.old.nodes i × specs.NoFolder self.old.next i self.old.nodes × (self.new.next ≡ i + 1)
+        }
+        ensures none {
+            result ≡ None → specs.NoFolder self.old.next (length self.old.nodes) self.old.nodes × (self.new.next ≡ length self.old.nodes)
+        }
+        ensures same { (self.new.nodes ≡ self.old.nodes) × (self.new.names ≡ self.old.names) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        while self.next < self.nodes.len() {
+            let i = self.next;
+            self.next += 1;
+            if counted(self.nodes[i].kind) == 0 {
+                return Some(i as u32);
+            }
+        }
+        None
+    }
+
+    /// Steps: constant.
     pub fn len(&self) -> usize
         ensures { (result ≡ length self.now.nodes) × (0 < result) }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
@@ -67,7 +222,7 @@ impl Tree {
     /// Steps: one for each node.
     pub fn roll_up(&mut self)
         ensures sizes { specs.RolledUp self.old.nodes self.new.nodes }
-        ensures same_names { self.new.names ≡ self.old.names }
+        ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
         let mut i = self.nodes.len();
@@ -82,5 +237,82 @@ impl Tree {
                 ..above
             };
         }
+    }
+
+    /// The name alone, as the listing gave it.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn name(&self, i: u32) -> &[u16]
+        requires { i < length self.now.nodes }
+        ensures { result.now ≡ specs.name self.now.nodes self.now.names i }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let node = self.nodes[i as usize];
+        let start = node.name_at as usize;
+        &self.names[start..start + node.name_length as usize]
+    }
+
+    /// Writes the path of a node to the end of `out`, and says where it starts. `None` if `out` is too short.
+    /// Steps: one for each folder above, and one for each unit of the path.
+    /// Memory: none.
+    pub fn path_into(&self, i: u32, out: &mut [u16]) -> Option<usize>
+        requires { i < length self.now.nodes }
+        ensures written {
+            (start : ℕ) → result ≡ Some start
+            → (start ≤ length out.new) × (drop start out.new ≡ specs.path self.now.nodes self.now.names i)
+        }
+        ensures too_short { result ≡ None → length out.old < length (specs.path self.now.nodes self.now.names i) }
+        ensures same_length { length out.new ≡ length out.old }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let mut at = i;
+        let mut end = out.len();
+        'up: loop {
+            let name = self.name(at);
+            if name.len() > end {
+                return None;
+            }
+            end -= name.len();
+            out[end..end + name.len()].copy_from_slice(name);
+            if at == 0 {
+                return Some(end);
+            }
+            at = self.nodes[at as usize].parent;
+            let above = self.name(at);
+            if above.len() == 0 || above[above.len() - 1] != BACKSLASH {
+                if end == 0 {
+                    return None;
+                }
+                end -= 1;
+                out[end] = BACKSLASH;
+            }
+        }
+    }
+
+    /// The children of at least `least` bytes, from the largest to the smallest, and what the others have together.
+    /// Equal ones keep the order of the listing, so the same tree always gives the same picture.
+    /// Steps: one for each child, and `n log n` for the `n` large ones.
+    /// Memory: 16 bytes for each large child.
+    pub fn largest(&self, folder: u32, least: u64) -> Shares
+        requires { folder < length self.now.nodes }
+        ensures all { Perm (specs.large_of self.now.nodes folder least) result.large }
+        ensures descending { specs.Descending result.large }
+        ensures rest { result.rest ≡ min (2 ^ 64 - 1) (specs.rest_of self.now.nodes folder least) }
+    {
+        let above = self.nodes[folder as usize];
+        let first = above.first_child as usize;
+        let mut large = Vec::new();
+        let mut rest: u64 = 0;
+        let mut at = first;
+        for &node in &self.nodes[first..first + above.children as usize] {
+            if node.size >= least {
+                large.push(Child { size: node.size, node: at as u32 });
+            } else {
+                rest = rest.saturating_add(node.size);
+            }
+            at += 1;
+        }
+        large.sort_unstable_by_key(place_of);
+        Shares { large, rest }
     }
 }

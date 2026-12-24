@@ -30,6 +30,7 @@ The proved part is made of pure functions. `update(state, event)` gives the next
 | Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
+| Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
 
 ## Speed
@@ -54,7 +55,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | A frame takes no new memory | the caller owns the buffers, and the frame's functions have `no_effects` | proved for the layout (`tile_into`), Tab, clicks and drawing a field |
 | Memory grows only when an element is added | the tree reuses the places of removed elements. After 4 billion removals a place is given up, so that no old handle works again | proved in `rattle/tree` |
 
-`check.py extremes rattle/extremes` measures it too. With a million items, 31 of 35 cases take under 10 KB, which is noise. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
+`check.py extremes rattle/extremes` measures it too. With a million items, 36 of 42 cases take under 10 KB, which is noise. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
 
 `no_effects` also bans panics, system calls and threads. It can't bound the stack, so the depth of the tree gets its own limit.
 

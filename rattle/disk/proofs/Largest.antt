@@ -1,0 +1,61 @@
+-- The large children of a folder, and what the small ones have together.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Greater, IsSorted, by_tests, nat_cmp
+from Rattle.disk.specs use Descending, large_from, place_of, small_sum
+from Rattle.disk.types use Child, Node
+from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+child_of : ℕ → Node → Child
+child_of at node = record { size = node.size; node = at; }
+
+pub passed : (least at : ℕ) (node : Node) (rest : List Node) → node.size < least
+  → large_from least at (node ∷ rest) ≡ large_from least (at + 1) rest
+passed least at node rest small =
+  ap (λ yes. cond yes [ record { size = node.size; node = at; } ] [] ++ large_from least (at + 1) rest)
+    ((leb-eq-false_iff least node.size).1 small)
+
+pub took : (least at : ℕ) (node : Node) (rest : List Node) (large : List Child) → least ≤ node.size
+  → (large ++ [ record { size = node.size; node = at; } ]) ++ large_from least (at + 1) rest
+    ≡ large ++ large_from least at (node ∷ rest)
+took least at node rest large enough =
+  append_assoc large [ record { size = node.size; node = at; } ] (large_from least (at + 1) rest)
+    ∙ ap (λ yes. large ++ (cond yes [ record { size = node.size; node = at; } ] [] ++ large_from least (at + 1) rest))
+        (sym ((leb-eq-true_iff least node.size).1 enough))
+
+pub small : (least : ℕ) (node : Node) (rest : List Node) → node.size < least
+  → small_sum least (node ∷ rest) ≡ node.size + small_sum least rest
+small least node rest low = ap (λ yes. cond yes 0 node.size + small_sum least rest) ((leb-eq-false_iff least node.size).1 low)
+
+pub not_small : (least : ℕ) (node : Node) (rest : List Node) → least ≤ node.size
+  → small_sum least (node ∷ rest) ≡ small_sum least rest
+not_small least node rest enough =
+  let zero_more : small_sum least (node ∷ rest) ≡ 0 + small_sum least rest =
+    ap (λ yes. cond yes 0 node.size + small_sum least rest) ((leb-eq-true_iff least node.size).1 enough) in
+  omega zero_more
+
+not_greater : (a b : ℕ) → nat_cmp a b ≢ Greater → a ≤ b
+not_greater a b not_so =
+  let cases : (a ≤ b) ⊎ (b < a) = omega in
+  elim cases [
+    | inl fine ↦ fine
+    | inr more ↦ absurd (not_so (grind (more, nat_cmp, by_tests)))
+  ]
+
+-- The key puts a larger size first, and then a smaller number.
+pub descending : (children : List Child) → ((i : ℕ) (child : Child) → get_elem? children i ≡ some child → child.size < 2 ^ 64)
+  → ((i : ℕ) (child : Child) → get_elem? children i ≡ some child → child.node < 2 ^ 32)
+  → IsSorted (λ x y. nat_cmp (place_of x) (place_of y)) children → Descending children
+descending children sizes nodes sorted i j one other before at_i at_j =
+  let ordered = not_greater (place_of one) (place_of other) (sorted i j one other before at_i at_j) in
+  let cases : (other.size < one.size) ⊎ (other.size ≡ one.size) ⊎ (one.size < other.size) = omega in
+  elim cases [
+    | inl larger ↦ inl larger
+    | inr (inl same) ↦ inr (same, omega (ordered, same))
+    | inr (inr smaller) ↦ absurd (omega (ordered, smaller, sizes j other at_j, nodes i one at_i, nodes j other at_j))
+  ]

@@ -1,10 +1,12 @@
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.disk.types use Node
-from native.Bool use eqb
-from native.List use drop, get_elem?, length
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.types use Child, Entry, File, Folder, Kind, Link, Node
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, length, set
 from std.Bool use cond
-from std.List use List, [], ◌∷◌
-from std.Option use some
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- Each node but the first one stands after its parent.
@@ -45,3 +47,122 @@ RolledFrom i old new = (length new ≡ length old)
 -- The size of a folder is its own and those of its children, or the largest number if that is too much.
 abbrev pub RolledUp : List Node → List Node → Type 0
 RolledUp old new = RolledFrom 1 old new
+
+-- The children that a folder names are those whose parent it is, and none of them is the root.
+abbrev pub Families : List Node → Type 0
+Families nodes = ((k : ℕ) (child : Node) → 0 < k → get_elem? nodes k ≡ some child
+    → (folder : Node) × (get_elem? nodes child.parent ≡ some folder)
+      × (folder.first_child ≤ k) × (k < folder.first_child + folder.children))
+  × ((i k : ℕ) (folder child : Node) → get_elem? nodes i ≡ some folder → folder.first_child ≤ k
+    → k < folder.first_child + folder.children → get_elem? nodes k ≡ some child → (0 < k) × (child.parent ≡ i))
+
+-- How many files a node counts as before the sums are made.
+abbrev pub counted : Kind → ℕ
+counted Folder = 0
+counted File = 1
+counted Link = 1
+
+-- The folder that is scanned, before it was read.
+abbrev pub alone : ℕ → Node
+alone name_length = record {
+  size = 0; files = 0; parent = 0; first_child = 0; children = 0; name_at = 0; name_length = name_length; kind = Folder;
+}
+
+-- Each entry's name is a part of the names, of which there are `count`.
+abbrev pub EntriesNamed : ℕ → List Entry → Type 0
+EntriesNamed count entries = (i : ℕ) (entry : Entry) → get_elem? entries i ≡ some entry
+  → entry.name_at + entry.name_length ≤ count
+
+abbrev pub FolderAt : List Node → ℕ → Type 0
+FolderAt nodes i = (node : Node) × (get_elem? nodes i ≡ some node) × (counted node.kind ≡ 0)
+
+-- From `low` on and before `high` there is no folder.
+abbrev pub NoFolder : ℕ → ℕ → List Node → Type 0
+NoFolder low high nodes = (k : ℕ) (node : Node) → low ≤ k → k < high → get_elem? nodes k ≡ some node → 0 < counted node.kind
+
+-- What a listing needs so that it can be added.
+abbrev pub Fits : List Node → List ℕ → ℕ → List Entry → List ℕ → Type 0
+Fits nodes names folder entries more = (length nodes + length entries ≤ 4294967295) × (length names + length more ≤ 4294967295)
+  × EntriesNamed (length more) entries
+  × ((node : Node) × (get_elem? nodes folder ≡ some node) × (counted node.kind ≡ 0) × (node.children ≡ 0))
+
+-- The node for an entry. Its name stands behind the names that were there.
+abbrev pub placed : ℕ → ℕ → Entry → Node
+placed folder base entry = record {
+  size = entry.size; files = counted entry.kind; parent = folder; first_child = 0; children = 0;
+  name_at = base + entry.name_at; name_length = entry.name_length; kind = entry.kind;
+}
+
+abbrev pub all_placed : ℕ → ℕ → List Entry → List Node
+all_placed folder base [] = []
+all_placed folder base (entry ∷ rest) = placed folder base entry ∷ all_placed folder base rest
+
+-- The folder got its children behind all other nodes, in the order of the entries, and no other node changed.
+abbrev pub Grown : ℕ → List Entry → ℕ → List Node → List Node → Type 0
+Grown folder entries base old new = (node : Node) → get_elem? old folder ≡ some node
+  → new ≡ set old folder (record {
+      size = node.size; files = node.files; parent = node.parent; first_child = length old; children = length entries;
+      name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+    }) ++ all_placed folder base entries
+
+-- The name of a node, cut out of all names.
+abbrev pub name_in : List ℕ → Option Node → List ℕ
+name_in names none = []
+name_in names (some node) = between names node.name_at (node.name_at + node.name_length)
+
+abbrev pub name : List Node → List ℕ → ℕ → List ℕ
+name nodes names i = name_in names (get_elem? nodes i)
+
+-- What stands between a folder's name and the next one: a backslash, or nothing if the name ends with one, as `C:\` does.
+abbrev pub separator : List ℕ → List ℕ
+separator [] = [ 92 ]
+separator (unit ∷ []) = cond (eqb unit 92) [] [ 92 ]
+separator (_ ∷ unit ∷ rest) = separator (unit ∷ rest)
+
+abbrev pub parent_in : Option Node → ℕ
+parent_in none = 0
+parent_in (some node) = node.parent
+
+-- The path of a node that has fewer than `depth` folders above it.
+abbrev pub path_within : ℕ → List Node → List ℕ → ℕ → List ℕ
+path_within zero _ _ _ = []
+path_within (suc depth) nodes names i = cond (eqb i 0) (name nodes names 0)
+  (path_within depth nodes names (parent_in (get_elem? nodes i))
+    ++ (separator (name nodes names (parent_in (get_elem? nodes i))) ++ name nodes names i))
+
+-- A parent stands before its node, so node `i` has at most `i` folders above it.
+abbrev pub path : List Node → List ℕ → ℕ → List ℕ
+path nodes names i = path_within (suc i) nodes names i
+
+abbrev pub children_in : List Node → Option Node → List Node
+children_in nodes none = []
+children_in nodes (some node) = between nodes node.first_child (node.first_child + node.children)
+
+abbrev pub first_in : Option Node → ℕ
+first_in none = 0
+first_in (some node) = node.first_child
+
+-- Those of at least `least` bytes, when the list starts at the node `at`.
+abbrev pub large_from : ℕ → ℕ → List Node → List Child
+large_from least at [] = []
+large_from least at (node ∷ rest) =
+  cond (leb least node.size) [ record { size = node.size; node = at; } ] [] ++ large_from least (at + 1) rest
+
+-- What those below `least` bytes have together.
+abbrev pub small_sum : ℕ → List Node → ℕ
+small_sum least [] = 0
+small_sum least (node ∷ rest) = cond (leb least node.size) 0 node.size + small_sum least rest
+
+abbrev pub large_of : List Node → ℕ → ℕ → List Child
+large_of nodes folder least = large_from least (first_in (get_elem? nodes folder)) (children_in nodes (get_elem? nodes folder))
+
+abbrev pub rest_of : List Node → ℕ → ℕ → ℕ
+rest_of nodes folder least = small_sum least (children_in nodes (get_elem? nodes folder))
+
+abbrev pub place_of : Child → ℕ
+place_of child = (2 ^ 64 - 1 - child.size) * 2 ^ 32 + child.node
+
+-- From the largest to the smallest, and of two equal ones the one with the smaller number first.
+abbrev pub Descending : List Child → Type 0
+Descending children = (i j : ℕ) (one other : Child) → i < j → get_elem? children i ≡ some one → get_elem? children j ≡ some other
+  → (other.size < one.size) ⊎ ((other.size ≡ one.size) × (one.node ≤ other.node))
