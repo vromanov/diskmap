@@ -3,10 +3,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌≤◌
 from Rattle.scan.crate.given use read-closure-1-FnOnce-call_once-size-type, read-closure-2-FnOnce-call_once-size-type, read-size-type, read_some-given,
-  add_all-given, scan-given, take_some-given
-from Rattle.scan.specs use Added, AllKnown, Answered, Taken
+  add_all-given, count-given, scan-given, take_some-given
+from Rattle.scan.specs use Added, AllKnown, Answered, Counts, Taken, nothing
 from Rattle.disk.types use Node
-from Rattle.scan.types use Listing
+from Rattle.scan.types use Listing, Progress
 from native.List use drop, length
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
@@ -46,6 +46,14 @@ add_all = record {
   loop-i-measure = λ now. length now.folders - now.i;
 }
 
+-- Whatever the nodes that are left lead to, all nodes lead to it from the start.
+abbrev pub count {𝓁} : count-given {𝓁, _}
+count = record {
+  loop-i = λ now. (now.from ≤ now.i)
+    × ((end : Progress) → Counts (drop now.i now.tree.now.nodes) now.now end → Counts (drop now.from now.tree.now.nodes) now.before end);
+  loop-i-measure = λ now. length now.tree.nodes - now.i;
+}
+
 -- All folders before `next` were listed by their paths in the tree as it is now.
 abbrev pub scan {𝓁} : (generics : _) → scan-given {𝓁, _} generics
 scan generics = record {
@@ -53,6 +61,6 @@ scan generics = record {
     × Taken now.tree.nodes now.args.tree.next folders now.tree.next
     × Answered generics.F-Folders.lists now.from.now now.tree.nodes now.tree.names folders listings
     × Added folders listings now.args.tree.nodes now.args.tree.names 0 now.tree.nodes now.tree.names now.unreadable
-    × (now.unreadable ≤ now.tree.next);
+    × (now.unreadable ≤ now.tree.next) × Counts now.tree.nodes nothing now.progress;
   loop-folders-measure = λ now. 4294967296 - now.tree.next;
 }

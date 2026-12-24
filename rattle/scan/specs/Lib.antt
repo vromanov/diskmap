@@ -1,8 +1,9 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.disk.specs use Fits, FolderAt, Grown, NoFolder, path
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.specs use counted, Fits, FolderAt, Grown, NoFolder, path
 from Rattle.disk.types use Node, Tree
-from Rattle.scan.types use Listing
+from Rattle.scan.types use Listing, Progress
 from RattleGenerated.Prelude use ⊤
+pub from native.List use drop
 from native.List use get_elem?, length
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -36,6 +37,27 @@ Added (_ ∷ _) [] _ _ _ _ _ _ = ⊥
 Added (folder ∷ folders) (listing ∷ listings) nodes names bad nodes' names' bad' =
   (middle : List Node) × (some_names : List ℕ) × (some_bad : ℕ) × Adds folder listing nodes names bad middle some_names some_bad
     × Added folders listings middle some_names some_bad nodes' names' bad'
+
+abbrev pub total : (Node → ℕ) → List Node → ℕ
+total amount [] = 0
+total amount (node ∷ nodes) = amount node + total amount nodes
+
+abbrev pub as_folder : Node → ℕ
+as_folder node = 1 - counted node.kind
+
+abbrev pub as_file : Node → ℕ
+as_file node = counted node.kind
+
+abbrev pub as_bytes : Node → ℕ
+as_bytes node = node.size
+
+abbrev pub nothing : Progress
+nothing = record { files = 0; folders = 0; bytes = 0; }
+
+-- These nodes were added to what was found, and a number that is too large stays at the largest one.
+abbrev pub Counts : List Node → Progress → Progress → Type 0
+Counts nodes old new = (new.folders ≡ min (2 ^ 64 - 1) (old.folders + total as_folder nodes))
+  × (new.files ≡ min (2 ^ 64 - 1) (old.files + total as_file nodes)) × (new.bytes ≡ min (2 ^ 64 - 1) (old.bytes + total as_bytes nodes))
 
 mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from : Disk) where
   -- The disk gave this answer for a path. A path that is too long gets no answer, and counts as not read.

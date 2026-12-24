@@ -1,11 +1,11 @@
 -- The tree grows, and what was said of its nodes stays true.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_set_other, at_set_same
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use FolderAt, Grown, Named, NoFolder, ParentsFirst, counted, name, name_in, parent_in, path, path_within, separator
 from Rattle.disk.types use Node
-from Rattle.scan.specs use Added, Adds, AllKnown, Answer, Answered, Taken
-from Rattle.scan.types use Listing
+from Rattle.scan.specs use Added, Adds, AllKnown, Answer, Answered, Counts, Taken, as_bytes, as_file, as_folder, nothing, total
+from Rattle.scan.types use Listing, Progress
 from native.Bool use eqb-eq-false_iff
 from native.List use drop, get_elem?, length, length-set, set, take-append_of_le
 from std.Bool use cond
@@ -14,10 +14,10 @@ from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- A node keeps its parent, its name and its kind.
+-- A node keeps its parent, its name, its kind and its size.
 abbrev SameName : Node → Node → Type 0
 SameName one other = (other.parent ≡ one.parent) × (other.name_at ≡ one.name_at) × (other.name_length ≡ one.name_length)
-  × (other.kind ≡ one.kind)
+  × (other.kind ≡ one.kind) × (other.size ≡ one.size)
 
 abbrev pub Extends : List Node → (names : List ℕ) → List Node → (names' : List ℕ) → Type 0
 Extends nodes names nodes' names' =
@@ -25,14 +25,14 @@ Extends nodes names nodes' names' =
   × ((more : List ℕ) × (names' ≡ names ++ more))
 
 unchanged : (nodes : List Node) (names : List ℕ) → Extends nodes names nodes names
-unchanged nodes names = ((λ k one at_k. (one, at_k, (refl, refl, refl, refl))), ([], sym (append-nil names)))
+unchanged nodes names = ((λ k one at_k. (one, at_k, (refl, refl, refl, refl, refl))), ([], sym (append-nil names)))
 
 further : (a : List Node) (x : List ℕ) (b : List Node) (y : List ℕ) (c : List Node) (z : List ℕ) → Extends a x b y → Extends b y c z → Extends a x c z
 further a x b y c z (first, (more, is_y)) (second, (others, is_z)) =
   ( (λ k one at_k.
-      let (two, at_two, (p, n, l, d)) = first k one at_k in
-      let (three, at_three, (p2, n2, l2, d2)) = second k two at_two in
-      (three, at_three, (p2 ∙ p, n2 ∙ n, l2 ∙ l, d2 ∙ d)))
+      let (two, at_two, (p, n, l, d, s)) = first k one at_k in
+      let (three, at_three, (p2, n2, l2, d2, s2)) = second k two at_two in
+      (three, at_three, (p2 ∙ p, n2 ∙ n, l2 ∙ l, d2 ∙ d, s2 ∙ s)))
   , (more ++ others, is_z ∙ ap (λ list. list ++ others) is_y ∙ append_assoc x more others))
 
 adds_extends : (folder : ℕ) (listing : Listing) (nodes : List Node) (names : List ℕ) (bad : ℕ) (nodes' : List Node) (names' : List ℕ) (bad' : ℕ)
@@ -49,12 +49,13 @@ adds_extends folder listing nodes names bad nodes' names' bad' (inl (_, (_, _, _
           ( _
           , ap (λ list. get_elem? list k) is_nodes ∙ at_front (set nodes folder _) _ k (omega (low, length-set nodes folder _))
               ∙ ap (get_elem? (set nodes folder _)) here ∙ at_set_same nodes folder _ (omega (low, here))
-          , (ap (λ n. n.parent) (sym same), ap (λ n. n.name_at) (sym same), ap (λ n. n.name_length) (sym same), ap (λ n. n.kind) (sym same)))
+          , (ap (λ n. n.parent) (sym same), ap (λ n. n.name_at) (sym same), ap (λ n. n.name_length) (sym same), ap (λ n. n.kind) (sym same),
+              ap (λ n. n.size) (sym same)))
         | inr other ↦
           ( one
           , ap (λ list. get_elem? list k) is_nodes ∙ at_front (set nodes folder _) _ k (omega (low, length-set nodes folder _))
               ∙ at_set_other nodes folder k _ other ∙ at_k
-          , (refl, refl, refl, refl))
+          , (refl, refl, refl, refl, refl))
       ])
   , (listing.names, is_names))
 
@@ -77,7 +78,7 @@ no_folder_same : (nodes : List Node) (names : List ℕ) (nodes' : List Node) (na
   → high ≤ length nodes → NoFolder low high nodes → NoFolder low high nodes'
 no_folder_same nodes names nodes' names' low high (keeps, _) inside none k now late below at_now =
   let (one, at_one) = there nodes k (omega (below, inside)) in
-  let (other, at_other, (_, _, _, same_kind)) = keeps k one at_one in
+  let (other, at_other, (_, _, _, same_kind, _)) = keeps k one at_one in
   let same : other ≡ now = grind only (at_other, at_now) in
   subst (λ kind. 0 < counted kind) (sym same_kind ∙ ap (λ n. n.kind) same) (none k one late below at_one)
 
@@ -86,7 +87,7 @@ pub taken_same : (nodes : List Node) (names : List ℕ) (nodes' : List Node) (na
 taken_same nodes names nodes' names' low [] high more inside (order, none) =
   (order, no_folder_same nodes names nodes' names' low high more inside none)
 taken_same nodes names nodes' names' low (folder ∷ folders) high more inside (late, (node, at_folder, is_folder), none, others) =
-  let (other, at_other, (_, _, _, same_kind)) = more.0 folder node at_folder in
+  let (other, at_other, (_, _, _, same_kind, _)) = more.0 folder node at_folder in
   ( late
   , (other, at_other, ap counted same_kind ∙ is_folder)
   , no_folder_same nodes names nodes' names' low folder more (omega (at_bound nodes folder at_folder)) none
@@ -138,7 +139,7 @@ same_name : (nodes : List Node) (names : List ℕ) (nodes' : List Node) (names' 
   → Extends nodes names nodes' names' → (k : ℕ) → k < length nodes → name nodes' names' k ≡ name nodes names k
 same_name nodes names nodes' names' named (keeps, (more, is_names)) k low =
   let (one, at_one) = there nodes k low in
-  let (other, at_other, (_, same_at, same_length, _)) = keeps k one at_one in
+  let (other, at_other, (_, same_at, same_length, _, _)) = keeps k one at_one in
   let end = one.name_at + one.name_length in
   ap (name_in names') at_other
     ∙ ap (λ at. between names' at (at + other.name_length)) same_at
@@ -161,7 +162,7 @@ same_within _ _ _ _ _ _ _ zero _ _ = refl
 same_within nodes names nodes' names' first named more (suc depth) zero low = same_name nodes names nodes' names' named more 0 low
 same_within nodes names nodes' names' first named more (suc depth) (suc i) low =
   let (one, at_one) = there nodes (suc i) low in
-  let (other, at_other, (same_parent, _, _, _)) = more.0 (suc i) one at_one in
+  let (other, at_other, (same_parent, _, _, _, _)) = more.0 (suc i) one at_one in
   let p = one.parent in
   let is_p : parent_in (get_elem? nodes (suc i)) ≡ p = ap parent_in at_one in
   let is_p' : parent_in (get_elem? nodes' (suc i)) ≡ p = ap parent_in at_other ∙ same_parent in
@@ -204,3 +205,43 @@ as_many lists from nodes names (_ ∷ folders) (_ ∷ listings) (_, others) =
 -- No folder is behind the last one that was taken.
 pub none_between : (nodes : List Node) (at : ℕ) → NoFolder at at nodes
 none_between nodes at k node late below _ = absurd (omega (late, below))
+
+pub one_counted : (node : Node) (nodes : List Node) (now after end : Progress)
+  → after.folders ≡ min (2 ^ 64 - 1) (now.folders + (1 - counted node.kind)) → after.files ≡ min (2 ^ 64 - 1) (now.files + counted node.kind)
+  → after.bytes ≡ min (2 ^ 64 - 1) (now.bytes + node.size) → Counts nodes after end → Counts (node ∷ nodes) now end
+one_counted node nodes now after end folders files bytes (more_folders, more_files, more_bytes) =
+  (omega (folders, more_folders), omega (files, more_files), omega (bytes, more_bytes))
+
+-- The old nodes have what they had, so a sum over all nodes is the old one and that of the new nodes.
+abbrev Keeps : (Node → ℕ) → List Node → List Node → Type 0
+Keeps amount nodes nodes' = (k : ℕ) (one : Node) → get_elem? nodes k ≡ some one
+  → (other : Node) × (get_elem? nodes' k ≡ some other) × (amount other ≡ amount one)
+
+total_grown : (amount : Node → ℕ) (nodes nodes' : List Node) → Keeps amount nodes nodes'
+  → total amount nodes' ≡ total amount nodes + total amount (drop (length nodes) nodes')
+total_grown amount [] nodes' _ = let same : drop 0 nodes' ≡ nodes' = refl in omega (ap (total amount) same)
+total_grown amount (node ∷ nodes) [] keeps = let (_, found, _) = keeps 0 node refl in absurd (grind only found)
+total_grown amount (node ∷ nodes) (node' ∷ nodes') keeps =
+  let (other, found, same) = keeps 0 node refl in
+  let is_first : node' ≡ other = grind only found in
+  let rest = total_grown amount nodes nodes' (λ k one at_k. keeps (suc k) one at_k) in
+  let first : amount node' ≡ amount node = ap amount is_first ∙ same in
+  omega (first, rest)
+
+pub counted_again : (nodes : List Node) (names : List ℕ) (nodes' : List Node) (names' : List ℕ) (now after : Progress)
+  → Extends nodes names nodes' names' → Counts nodes nothing now → Counts (drop (length nodes) nodes') now after → Counts nodes' nothing after
+counted_again nodes names nodes' names' now after (keeps, _) (folders, files, bytes) (more_folders, more_files, more_bytes) =
+  let all_folders = total_grown as_folder nodes nodes' (λ k one at_k.
+    let (other, at_other, (_, _, _, kind, _)) = keeps k one at_k in (other, at_other, ap (λ n. 1 - counted n) kind)) in
+  let all_files = total_grown as_file nodes nodes' (λ k one at_k.
+    let (other, at_other, (_, _, _, kind, _)) = keeps k one at_k in (other, at_other, ap counted kind)) in
+  let all_bytes = total_grown as_bytes nodes nodes' (λ k one at_k.
+    let (other, at_other, (_, _, _, _, size)) = keeps k one at_k in (other, at_other, size)) in
+  (omega (folders, more_folders, all_folders), omega (files, more_files, all_files), omega (bytes, more_bytes, all_bytes))
+
+pub told : (folders : List ℕ) (listings : List Listing) (nodes : List Node) (names : List ℕ) (bad : ℕ) (nodes' : List Node)
+  (names' : List ℕ) (bad' count : ℕ) (now after : Progress) → Added folders listings nodes names bad nodes' names' bad' → count ≡ length nodes
+  → Counts nodes nothing now → Counts (drop count nodes') now after → Counts nodes' nothing after
+told folders listings nodes names bad nodes' names' bad' count now after added is_count before more =
+  counted_again nodes names nodes' names' now after (added_extends folders listings nodes names bad nodes' names' bad' added) before
+    (subst (λ n. Counts (drop n nodes') now after) is_count more)

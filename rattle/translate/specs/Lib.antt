@@ -1,0 +1,73 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Rattle.disk.types use Entry, File, Folder, Kind, Link
+from Rattle.map.types use Back, Caption, Centre, Event, Hint, Moved, Pressed, Sized, Style, Title, TitleRight
+from Rattle.scan.types use Listing
+from Rattle.translate.types use Look
+from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub from native.List use take
+
+-- 16 bits as a number that can be below 0.
+abbrev pub signed : ℕ → ℤ
+signed half = cond (ltb half 32768) (pos half) (pos half -ℤ pos 65536)
+
+abbrev pub sized : (width height dpi : ℕ) → Event
+sized width height dpi = Sized width height dpi
+
+abbrev pub moved : ℤ → ℤ → Event
+moved x y = Moved x y
+
+abbrev pub pressed : ℤ → ℤ → Event
+pressed x y = Pressed x y
+
+-- WM_SIZE, WM_MOUSEMOVE, WM_LBUTTONDOWN, and then WM_RBUTTONDOWN, or WM_KEYDOWN with the key Back or Escape.
+abbrev pub event_of : (message wparam low high dpi : ℕ) → Option Event
+event_of message wparam low high dpi = cond (eqb message 0x0005) (some (sized low high dpi))
+  (cond (eqb message 0x0200) (some (moved (signed low) (signed high)))
+  (cond (eqb message 0x0201) (some (pressed (signed low) (signed high)))
+  (cond (eqb message 0x0204 || (eqb message 0x0100 && (eqb wparam 0x08 || eqb wparam 0x1b))) (some Back) none)))
+
+abbrev pub look_of : Style → Look
+look_of Title = record { is_large = true; colour = 0xf0f0f0; place = 0x8824; }
+look_of TitleRight = record { is_large = true; colour = 0xf0f0f0; place = 0x8826; }
+look_of Caption = record { is_large = false; colour = 0xf0f0f0; place = 0x8824; }
+look_of Hint = record { is_large = false; colour = 0xa8a29c; place = 0x8824; }
+look_of Centre = record { is_large = true; colour = 0xf0f0f0; place = 0x8825; }
+
+-- There is no zero before `count`, and there is one at `count` unless the text ends there.
+abbrev pub EndsAt : List ℕ → ℕ → Type 0
+EndsAt text count = ((i unit : ℕ) → i < count → get_elem? text i ≡ some unit → unit ≢ 0)
+  × ((unit : ℕ) → get_elem? text count ≡ some unit → unit ≡ 0)
+
+-- FILE_ATTRIBUTE_DIRECTORY is 0x10, and FILE_ATTRIBUTE_REPARSE_POINT is 0x400.
+abbrev pub kind_of : ℕ → Kind
+kind_of attributes = cond (eqb (attributes / 0x10 % 2) 0) File (cond (eqb (attributes / 0x400 % 2) 0) Folder Link)
+
+abbrev pub size_of : Kind → ℕ → ℕ
+size_of File size = size
+size_of Folder size = 0
+size_of Link size = 0
+
+-- `.` is the folder itself, and `..` the one above.
+abbrev pub is_dots : List ℕ → Bool
+is_dots [] = false
+is_dots (one ∷ []) = eqb one 46
+is_dots (one ∷ two ∷ []) = eqb one 46 && eqb two 46
+is_dots (_ ∷ _ ∷ _ ∷ _) = false
+
+abbrev pub entry_of : (attributes size : ℕ) → (name names : List ℕ) → Entry
+entry_of attributes size name names = record {
+  name_at = length names; name_length = length name; kind = kind_of attributes; size = size_of (kind_of attributes) size;
+}
+
+-- The entry and its name stand behind all others.
+abbrev pub Adds : (attributes size : ℕ) → (name : List ℕ) → Listing → Listing → Type 0
+Adds attributes size name old new = (is_dots name ≡ true → new ≡ old)
+  × (is_dots name ≡ false → (new.entries ≡ old.entries ++ [ entry_of attributes size name old.names ]) × (new.names ≡ old.names ++ name))

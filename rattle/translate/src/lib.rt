@@ -1,0 +1,141 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What the numbers of Windows mean for the disk map. The edge passes them on and decides nothing.
+
+use disk::{Entry, Kind};
+use map::{Event, Style};
+use scan::Listing;
+
+const WM_SIZE: u32 = 0x0005;
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_RBUTTONDOWN: u32 = 0x0204;
+const KEY_BACK: usize = 0x08;
+const KEY_ESCAPE: usize = 0x1b;
+
+const DIRECTORY: u32 = 0x10;
+const REPARSE_POINT: u32 = 0x400;
+const DOT: u16 = 46;
+
+/// A listing has room for so many units of names.
+const LIMIT: usize = 4294967295;
+
+/// Half of a message's number, which can be below 0: the mouse can be left of the window.
+/// Steps: constant.
+/// Memory: none.
+fn signed(half: usize) -> i32
+    requires { half < 65536 }
+    ensures { result ≡ specs.signed half }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if half < 32768 { half as i32 } else { half as i32 - 65536 }
+}
+
+/// What a message to the window means. `None` if the map has nothing to do with it.
+/// Steps: constant.
+/// Memory: none.
+pub fn event_of(message: u32, wparam: usize, lparam: usize, dpi: u32) -> Option<Event>
+    ensures { result ≡ specs.event_of message wparam (lparam % 65536) (lparam / 65536 % 65536) dpi }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let (low, high) = (lparam % 65536, lparam / 65536 % 65536);
+    if message == WM_SIZE {
+        Some(Event::Sized { width: low as u32, height: high as u32, dpi })
+    } else if message == WM_MOUSEMOVE {
+        Some(Event::Moved { x: signed(low), y: signed(high) })
+    } else if message == WM_LBUTTONDOWN {
+        Some(Event::Pressed { x: signed(low), y: signed(high) })
+    } else if message == WM_RBUTTONDOWN || message == WM_KEYDOWN && (wparam == KEY_BACK || wparam == KEY_ESCAPE) {
+        Some(Event::Back)
+    } else {
+        None
+    }
+}
+
+/// How a text is written.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub is_large: bool,
+    /// Blue comes first.
+    pub colour: u32,
+    /// The flags of `DrawTextW`: one line in the middle of its height, with dots if it is too long, and its side.
+    pub place: u32,
+}
+
+/// Steps: constant.
+/// Memory: none.
+pub fn look_of(style: Style) -> Look
+    ensures { result ≡ specs.look_of style }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match style {
+        Style::Title => Look { is_large: true, colour: 0xf0f0f0, place: 0x8824 },
+        Style::TitleRight => Look { is_large: true, colour: 0xf0f0f0, place: 0x8826 },
+        Style::Caption => Look { is_large: false, colour: 0xf0f0f0, place: 0x8824 },
+        Style::Hint => Look { is_large: false, colour: 0xa8a29c, place: 0x8824 },
+        Style::Centre => Look { is_large: true, colour: 0xf0f0f0, place: 0x8825 },
+    }
+}
+
+/// The units before the first zero, or all if there is none.
+/// Steps: one for each unit.
+/// Memory: none.
+fn before_zero(name: &[u16]) -> usize
+    ensures { (result ≤ length name.now) × specs.EndsAt name.now result }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut length = 0;
+    while length < name.len() && name[length] != 0 {
+        length += 1;
+    }
+    length
+}
+
+/// A folder that is a link is not followed, or a scan could go in circles.
+/// Steps: constant.
+/// Memory: none.
+fn kind_of(attributes: u32) -> Kind
+    ensures { result ≡ specs.kind_of attributes }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if attributes / DIRECTORY % 2 == 0 {
+        Kind::File
+    } else if attributes / REPARSE_POINT % 2 == 0 {
+        Kind::Folder
+    } else {
+        Kind::Link
+    }
+}
+
+/// Adds what Windows found to a listing. `name` ends at its first zero. The entries `.` and `..`, which every folder has, are left out.
+/// `false` if the listing has no room for the name, and then nothing changes.
+/// Steps: one for each unit of the name.
+/// Memory: an entry and its name.
+pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_low: u32, name: &[u16]) -> bool
+    requires { length name.now < 65536 }
+    ensures added {
+        result ≡ true → (count : ℕ) × (count ≤ length name.now) × specs.EndsAt name.now count
+        × specs.Adds attributes (size_high * 4294967296 + size_low) (specs.take count name.now) listing.old listing.new
+    }
+    ensures refused { result ≡ false → listing.new ≡ listing.old }
+    ensures same { listing.new.is_read ≡ listing.old.is_read }
+{
+    let count = before_zero(name);
+    if count == 1 && name[0] == DOT || count == 2 && name[0] == DOT && name[1] == DOT {
+        return true;
+    }
+    if count > LIMIT || listing.names.len() > LIMIT - count {
+        return false;
+    }
+    let kind = kind_of(attributes);
+    let size = match kind {
+        Kind::File => size_high as u64 * 4294967296 + size_low as u64,
+        Kind::Folder => 0,
+        Kind::Link => 0,
+    };
+    listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });
+    listing.names.extend_from_slice(&name[..count]);
+    true
+}

@@ -83,3 +83,21 @@ name = "one_folder_again"
 meaning = "each listing goes to the first folder of the round"
 old = "folders[i], &listings"
 new = "folders[0], &listings"
+
+[[bug]]
+name = "links_are_folders"
+meaning = "a link is told as a folder"
+old = "Kind::Link => now.files = now.files.saturating_add(1),"
+new = "Kind::Link => now.folders = now.folders.saturating_add(1),"
+
+[[bug]]
+name = "counted_again"
+meaning = "each round counts all rounds before it again"
+old = "progress = count(&tree, old, progress);"
+new = "progress = count(&tree, 0, progress);"
+
+[[bug]]
+name = "told_too_late"
+meaning = "the window shows the numbers of the round before"
+old = "progress = count(&tree, old, progress);\n        from.tell(&tree, progress);"
+new = "from.tell(&tree, progress);\n        progress = count(&tree, old, progress);"

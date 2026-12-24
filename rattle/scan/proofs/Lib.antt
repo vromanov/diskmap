@@ -4,9 +4,9 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Growing
 pub mod Reading
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
-from Rattle.disk.specs use path
-from Rattle.scan.crate.needs use add_all-loop-i-preserved-goal, scan-add_all-unreadable-requires-goal, scan-loop-folders-init-goal,
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.specs use counted, path
+from Rattle.scan.crate.needs use add_all-loop-i-preserved-goal, scan-tell-requires-goal, count-loop-i-preserved-goal, count-returns-goal, scan-tell-allowed-goal, scan-add_all-unreadable-requires-goal, scan-loop-folders-init-goal,
   scan-loop-folders-preserved-goal, scan-loop-folders-smaller-goal, scan-read-listings-requires-goal,
   scan-returns-then-is_empty-clause-read-goal, take_some-loop-folders-preserved-goal, take_some-returns-clause-taken-goal,
   read-join-first-requires-goal, read-returns-goal, read_some-list-allowed-goal, read_some-loop-folder-preserved-goal, read_some-path_into-requires-goal, read_some-returns-goal
@@ -14,9 +14,10 @@ use Rattle.scan.crate.proofs.Growing as growing
 use Rattle.scan.crate.proofs.Reading as reading
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.disk.types use Node, Tree
-from Rattle.scan.specs use Added, AllKnown, Answer, Answered, Taken
+from Rattle.scan.specs use Added, AllKnown, Answer, Answered, Counts, Taken, nothing
+from Rattle.scan.types use Progress
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use drop, length, length-drop, take, take-append-drop
+from native.List use drop, drop_of_length-le, length, length-drop, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -171,7 +172,7 @@ add_all-loop-i-preserved known =
 pub scan-loop-folders-init {𝓁} : scan-loop-folders-init-goal {𝓁}
 scan-loop-folders-init generics known =
   let tree = known.args.tree in
-  ([], [], (omega, growing.none_between tree.nodes tree.next), tt, (refl, refl, refl), omega)
+  ([], [], (omega, growing.none_between tree.nodes tree.next), tt, (refl, refl, refl), omega, known.count-progress.ensures.value)
 
 pub scan-read-listings-requires {𝓁} : scan-read-listings-requires-goal {𝓁}
 scan-read-listings-requires generics known =
@@ -183,7 +184,7 @@ pub scan-add_all-unreadable-requires {𝓁} : scan-add_all-unreadable-requires-g
 scan-add_all-unreadable-requires generics known =
   let tree = known.borrow-take_some.new in
   let folders = known.take_some-folders.result in
-  let (_, _, _, _, _, few) = known.loop-folders.invariant in
+  let (_, _, _, _, _, few, _) = known.loop-folders.invariant in
   let many = growing.as_many generics.F-Folders.lists known.args.from.now tree.nodes tree.names known.deref.result.now known.read-listings.result
     known.read-listings.ensures.value in
   let least = growing.taken_least tree.nodes known.loop-folders.tree.next folders tree.next known.take_some-folders.ensures.taken in
@@ -200,7 +201,7 @@ scan-returns-then-is_empty-clause-read generics known =
   let tree = known.borrow-take_some.new in
   let bad = known.loop-folders.unreadable in
   let last = known.take_some-folders in
-  let (folders, listings, taken, answered, added, _) = known.loop-folders.invariant in
+  let (folders, listings, taken, answered, added, _, _) = known.loop-folders.invariant in
   let (same_nodes, same_names) = last.ensures.same in
   let nothing : last.result ≡ [] = growing.no_items last.result
     ((eqb-eq-true_iff (length last.result) 0).0 (sym known.is_empty.ensures.value ∙ known.if-is_empty.is)) in
@@ -229,7 +230,7 @@ scan-loop-folders-preserved generics known =
   let bad_now = known.add_all-unreadable.result in
   let some_folders = known.take_some-folders.result in
   let some_listings = known.read-listings.result in
-  let (folders, listings, taken, answered, added, few) = known.loop-folders.invariant in
+  let (folders, listings, taken, answered, added, few, counts) = known.loop-folders.invariant in
   let (same_nodes, same_names) = known.take_some-folders.ensures.same in
   let whole = known.ranges-returned-tree.tree-invariant in
   let adds = known.add_all-unreadable.ensures in
@@ -260,6 +261,11 @@ scan-loop-folders-preserved generics known =
       (subst (λ nodes. Added some_folders some_listings nodes old.names bad new.nodes new.names bad_now) same_nodes
         (subst (λ names. Added some_folders some_listings tree.nodes names bad new.nodes new.names bad_now) same_names some_added))
   , omega (few, least, adds.few, adds.same_next, ap length known.deref-2.ensures.value)
+  , growing.told known.deref-2.result.now known.deref-3.result.now tree.nodes tree.names known.loop-folders.unreadable known.borrow-add_all.new.nodes
+      known.borrow-add_all.new.names known.add_all-unreadable.result known.len-old.result known.loop-folders.progress known.count-progress-2.result
+      known.add_all-unreadable.ensures.added known.len-old.ensures.value.0
+      (subst (λ nodes. Counts nodes nothing known.loop-folders.progress) (sym known.take_some-folders.ensures.same.0) counts)
+      known.count-progress-2.ensures.value
   )
 
 pub scan-loop-folders-smaller {𝓁} : scan-loop-folders-smaller-goal {𝓁}
@@ -270,3 +276,54 @@ scan-loop-folders-smaller generics known ends =
   let least = growing.taken_least tree.nodes old.next folders tree.next known.take_some-folders.ensures.taken in
   let some_left = (eqb-eq-false_iff (length folders) 0).0 (sym known.is_empty.ensures.value ∙ known.if-is_empty.is) in
   omega (least, some_left, known.add_all-unreadable.ensures.same_next, known.ranges-returned-tree.tree-invariant.few)
+
+pub count-loop-i-preserved {𝓁} : count-loop-i-preserved-goal {𝓁}
+count-loop-i-preserved known =
+  let nodes = known.args.tree.now.nodes in
+  let i = known.loop-i.i in
+  let node = known.node-node.result in
+  let now : Progress = record { files = known.loop-i.now-files; folders = known.loop-i.now-folders; bytes = known.loop-i.now-bytes; } in
+  let after : Progress =
+    record { files = known.match-kind.now-files; folders = known.match-kind.now-folders; bytes = known.saturating_add-bytes.result; } in
+  let (late, leads) = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let range = known.ranges-loop-i in
+  let numbers : (after.folders ≡ min (2 ^ 64 - 1) (now.folders + (1 - counted node.kind)))
+      × (after.files ≡ min (2 ^ 64 - 1) (now.files + counted node.kind)) = elim known.match-kind.branch [
+      | inl way ↦
+        let kind : counted node.kind ≡ 0 = ap counted way.in-Folder.is in
+        (omega (kind, way.now-folders-is, way.saturating_add-folders.ensures.value), omega (kind, way.now-files-is, range.now-files))
+      | inr (inl way) ↦
+        let kind : counted node.kind ≡ 1 = ap counted way.in-File.is in
+        (omega (kind, way.now-folders-is, range.now-folders), omega (kind, way.now-files-is, way.saturating_add-files.ensures.value))
+      | inr (inr way) ↦
+        let kind : counted node.kind ≡ 1 = ap counted way.in-Link.is in
+        (omega (kind, way.now-folders-is, range.now-folders), omega (kind, way.now-files-is, way.saturating_add-files-in-Link.ensures.value))
+    ] in
+  ( omega (next, late)
+  , (λ end others. leads end (subst (λ list. Counts list now end) (sym (drop_next nodes i known.node-node.ensures.value))
+      (growing.one_counted node (drop (i + 1) nodes) now after end numbers.0 numbers.1 (omega known.saturating_add-bytes.ensures.value)
+        (subst (λ n. Counts (drop n nodes) after end) next others)))))
+
+pub count-returns {𝓁} : count-returns-goal {𝓁}
+count-returns known =
+  let nodes = known.args.tree.now.nodes in
+  let i = known.loop-i.i in
+  let now : Progress = record { files = known.loop-i.now-files; folders = known.loop-i.now-folders; bytes = known.loop-i.now-bytes; } in
+  let range = known.ranges-loop-i in
+  let nothing : drop i nodes ≡ [] = drop_of_length-le nodes (omega (known.loop-i-test.is, known.len.ensures.value.0)) in
+  known.loop-i.invariant.1 now (subst (λ list. Counts list now now) (sym nothing)
+    (omega range.now-folders, omega range.now-files, omega range.now-bytes))
+
+pub scan-tell-allowed {𝓁} : scan-tell-allowed-goal {𝓁}
+scan-tell-allowed generics known allows = inr (known.this-call, known.args.from, record { now = known.borrow-add_all.new; }, known.count-progress-2.result, allows)
+
+pub scan-tell-requires {𝓁} : scan-tell-requires-goal {𝓁}
+scan-tell-requires generics known =
+  let tree = known.borrow-take_some.new in
+  let (_, _, _, _, _, _, counts) = known.loop-folders.invariant in
+  growing.told known.deref-2.result.now known.deref-3.result.now tree.nodes tree.names known.loop-folders.unreadable known.borrow-add_all.new.nodes
+    known.borrow-add_all.new.names known.add_all-unreadable.result known.len-old.result known.loop-folders.progress known.count-progress-2.result
+    known.add_all-unreadable.ensures.added known.len-old.ensures.value.0
+    (subst (λ nodes. Counts nodes nothing known.loop-folders.progress) (sym known.take_some-folders.ensures.same.0) counts)
+    known.count-progress-2.ensures.value

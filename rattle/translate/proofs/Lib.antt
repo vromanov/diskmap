@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.translate.crate.needs use before_zero-returns-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.translate.crate.needs use before_zero-returns-goal
+from std.Logic use inl, inr
+from std.Path use ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub before_zero-returns {𝓁} : before_zero-returns-goal {𝓁}
+before_zero-returns known =
+  let name = known.args.name.now in
+  let length = known.loop-length.length in
+  let (inside, others) = known.loop-length.invariant in
+  ( inside
+  , ( others
+    , (λ unit at_end. elim known.not-then-length-len.branch [
+        | inl way ↦ absurd (omega (at_bound name length at_end, way.if-length-len.is, known.len.ensures.value))
+        | inr way ↦ let same : unit ≡ 0 = grind only (at_end, way.element-name.is, way.if-name-ne0.is) in same
+      ])))

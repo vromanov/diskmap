@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.translate.crate.given use before_zero-given
+from native.List use get_elem?, length
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub before_zero {𝓁} : before_zero-given {𝓁, _}
+before_zero = record {
+  loop-length = λ now. (now.length ≤ length now.name.now)
+    × ((i unit : ℕ) → i < now.length → get_elem? now.name.now i ≡ some unit → unit ≢ 0);
+  loop-length-measure = λ now. length now.name - now.length;
+}

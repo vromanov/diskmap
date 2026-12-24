@@ -1,0 +1,79 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "left_of_the_window"
+meaning = "a mouse left of the window seems to be far right of it"
+old = "if half < 32768 { half as i32 } else { half as i32 - 65536 }"
+new = "half as i32"
+
+[[bug]]
+name = "x_is_y"
+meaning = "a click lands at the mirrored point"
+old = "Some(Event::Pressed { x: signed(low), y: signed(high) })"
+new = "Some(Event::Pressed { x: signed(high), y: signed(low) })"
+
+[[bug]]
+name = "escape_does_nothing"
+meaning = "Escape no longer goes back"
+old = "(wparam == KEY_BACK || wparam == KEY_ESCAPE)"
+new = "wparam == KEY_BACK"
+
+[[bug]]
+name = "each_key_goes_back"
+meaning = "any key goes back"
+old = "message == WM_KEYDOWN && ("
+new = "message == WM_KEYDOWN || ("
+
+[[bug]]
+name = "hint_as_bright_as_a_title"
+meaning = "the hint has the colour of the title"
+old = "colour: 0xa8a29c"
+new = "colour: 0xf0f0f0"
+
+[[bug]]
+name = "follows_links"
+meaning = "a junction is read as a folder, and a scan can go in circles"
+old = "        Kind::Link\n    }\n}"
+new = "        Kind::Folder\n    }\n}"
+
+[[bug]]
+name = "link_to_a_file"
+meaning = "a file in the cloud, which is a reparse point too, has no size"
+old = "if attributes / DIRECTORY % 2 == 0 {"
+new = "if attributes / DIRECTORY % 2 == 0 && attributes / REPARSE_POINT % 2 == 0 {"
+
+[[bug]]
+name = "large_file_is_small"
+meaning = "a file of 4 GB or more shows only the rest over 4 GB"
+old = "size_high as u64 * 4294967296 + size_low as u64"
+new = "size_low as u64"
+
+[[bug]]
+name = "file_named_dot"
+meaning = "a file whose name begins with a dot is left out"
+old = "count == 1 && name[0] == DOT"
+new = "count >= 1 && name[0] == DOT"
+
+[[bug]]
+name = "folder_above_is_read"
+meaning = "`..` is taken for a child, so the scan reads the folder above again and again"
+old = " || count == 2 && name[0] == DOT && name[1] == DOT"
+new = ""
+
+[[bug]]
+name = "zero_in_the_name"
+meaning = "each name ends with a zero, which the path then has in its middle"
+old = "extend_from_slice(&name[..count])"
+new = "extend_from_slice(&name[..name.len()])"
+
+[[bug]]
+name = "name_of_another"
+meaning = "each entry has the name of the one behind it"
+old = "    listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });\n    listing.names.extend_from_slice(&name[..count]);"
+new = "    listing.names.extend_from_slice(&name[..count]);\n    listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });"
+
+[[bug]]
+name = "full_listing_not_told"
+meaning = "a listing without room for a name seems to be whole"
+old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return false;"
+new = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return true;"
