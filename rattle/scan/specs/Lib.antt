@@ -1,0 +1,26 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use path
+from Rattle.disk.types use Node
+from Rattle.scan.types use Listing
+from RattleGenerated.Prelude use ⊤
+from native.List use get_elem?, length
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Each of these is the number of a node, of which there are `count`.
+abbrev pub AllKnown : (count : ℕ) → List ℕ → Type 0
+AllKnown count folders = (i folder : ℕ) → get_elem? folders i ≡ some folder → folder < count
+
+mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from : Disk) where
+  -- The disk gave this answer for a path. A path that is too long gets no answer, and counts as not read.
+  abbrev pub Answer : List ℕ → Listing → Type 0
+  Answer path listing = (length path ≤ 32768 → lists from path listing) × (32768 < length path → listing.is_read ≡ false)
+
+  -- There is one answer for each folder, in the same order.
+  abbrev pub Answered : List Node → (names : List ℕ) → List ℕ → List Listing → Type 0
+  Answered nodes names [] [] = ⊤
+  Answered nodes names [] (_ ∷ _) = ⊥
+  Answered nodes names (_ ∷ _) [] = ⊥
+  Answered nodes names (folder ∷ folders) (listing ∷ listings) = Answer (path nodes names folder) listing × Answered nodes names folders listings

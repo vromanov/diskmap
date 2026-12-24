@@ -1,0 +1,99 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Reading
+
+from Prim.Native.Nat use ℕ, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use path
+from Rattle.scan.crate.needs use read-join-first-requires-goal, read-returns-goal, read_some-list-allowed-goal, read_some-loop-folder-preserved-goal, read_some-path_into-requires-goal, read_some-returns-goal
+use Rattle.scan.crate.proofs.Reading as reading
+from Rattle.scan.specs use AllKnown, Answer, Answered
+from native.List use drop, length, length-drop, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub read_some-path_into-requires {𝓁} : read_some-path_into-requires-goal {𝓁}
+read_some-path_into-requires generics known =
+  let folder = known.in-Some.field-0.now in
+  let count = length known.args.tree.now.nodes in
+  let is_next : known.loop-folder.folder-iterator ≡ (folder ∷ known.borrow-next.new) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  (reading.first_known count folder known.borrow-next.new (subst (AllKnown count) is_next known.loop-folder.invariant.1)).0
+
+pub read_some-loop-folder-preserved {𝓁} : read_some-loop-folder-preserved-goal {𝓁}
+read_some-loop-folder-preserved generics known =
+  let folder = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let nodes = known.args.tree.now.nodes in
+  let names = known.args.tree.now.names in
+  let lists = generics.F-Folders.lists in
+  let from = known.args.from.now in
+  let whole = path nodes names folder in
+  let is_next : known.loop-folder.folder-iterator ≡ (folder ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let (room, all, leads) = known.loop-folder.invariant in
+  let same_room : length known.deref_mut.result.old ≡ 32768 = omega (ap length known.deref_mut.ensures.before, room) in
+  let room_now : length known.borrow-deref_mut.new ≡ 32768 =
+    omega (ap length known.deref_mut.ensures.after, same_room, known.path_into.ensures.same_length) in
+  let answer : Answer lists from whole known.match-path_into.value = elim known.match-path_into.branch [
+      | inl way ↦
+        let start = way.in-Some-path_into.field-0 in
+        let (inside, is_path) = known.path_into.ensures.written start way.in-Some-path_into.is in
+        let is_text : way.index.result.now ≡ whole =
+          way.index.ensures.value ∙ ap (drop start) (way.deref.ensures.value ∙ sym known.deref_mut.ensures.after) ∙ is_path in
+        ( (λ _. subst (lists from whole) (sym way.value-is) (subst (λ text. lists from text way.list.result) is_text way.list.ensures.value))
+        , (λ long. absurd (omega (long, ap length is_path, length-drop start known.deref_mut.result.new, known.path_into.ensures.same_length, same_room))))
+      | inr way ↦
+        ( (λ short. absurd (omega (short, known.path_into.ensures.too_short way.in-None.is, same_room)))
+        , (λ _. ap (λ listing. listing.is_read) way.value-is))
+    ] in
+  ( room_now
+  , (reading.first_known (length nodes) folder rest (subst (AllKnown (length nodes)) is_next all)).1
+  , (λ more others.
+      let value = known.match-path_into.value in
+      subst (Answered lists from nodes names known.args.folders.now)
+        (sym (ap (λ list. list ++ more) known.push.ensures.value ∙ append_assoc known.loop-folder.listings [ value ] more))
+        (leads (value ∷ more) (subst (λ list. Answered lists from nodes names list (value ∷ more)) (sym is_next) (answer, others))))
+  )
+
+pub read_some-returns {𝓁} : read_some-returns-goal {𝓁}
+read_some-returns generics known =
+  let lists = generics.F-Folders.lists in
+  let from = known.args.from.now in
+  let nodes = known.args.tree.now.nodes in
+  let names = known.args.tree.now.names in
+  let is_end : known.loop-folder.folder-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None-next.is) in
+  subst (Answered lists from nodes names known.args.folders.now) (append-nil known.loop-folder.listings)
+    (known.loop-folder.invariant.2 [] (subst (λ list. Answered lists from nodes names list []) (sym is_end) tt))
+
+pub read-join-first-requires {𝓁} : read-join-first-requires-goal {𝓁}
+read-join-first-requires generics known =
+  let count = length known.args.tree.now.nodes in
+  let parts = known.split_at-left.ensures in
+  let (one, two) = reading.halves_known count (known.len.result / 2) known.args.folders.now known.requires in
+  ( record { lower = subst (AllKnown count) (sym parts.front) one; }
+  , record { lower = subst (AllKnown count) (sym parts.rest) two; })
+
+pub read-returns {𝓁} : read-returns-goal {𝓁}
+read-returns generics known =
+  let lists = generics.F-Folders.lists in
+  let from = known.args.from.now in
+  let nodes = known.args.tree.now.nodes in
+  let names = known.args.tree.now.names in
+  let parts = known.split_at-left.ensures in
+  let middle = known.len.result / 2 in
+  let folders = known.args.folders.now in
+  let (one, two) = known.split_at-left.result in
+  let whole : one.now ++ two.now ≡ folders =
+    ap (λ list. list ++ two.now) parts.front ∙ ap (λ list. take middle folders ++ list) parts.rest ∙ take-append-drop middle folders in
+  let (first, second) = known.join-first.result in
+  subst (Answered lists from nodes names folders) (sym known.append.ensures.elements)
+    (subst (λ list. Answered lists from nodes names list (first ++ second)) whole
+      (reading.joined lists from nodes names one.now two.now first second
+        (known.join-first.ensures.value.0).lower (known.join-first.ensures.value.1).lower))
+
+pub read_some-list-allowed {𝓁} : read_some-list-allowed-goal {𝓁}
+read_some-list-allowed generics known allows = (known.this-call, known.args.from, known.index.result, allows)

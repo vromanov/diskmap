@@ -1,0 +1,84 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Reads all folders of a disk on several threads. The threads share no lock: each round lists some folders side by side, and then
+//! one thread adds what they found, folder by folder. So the tree is that of a single thread that reads one folder after the other.
+
+use disk::{Entry, Tree};
+use std::thread;
+
+ghost { from native.List use get_elem? as item_at };
+ghost { from std.List use List };
+
+/// The longest path that Windows can have, in units.
+const LONGEST_PATH: usize = 32768;
+
+/// What a folder holds. Each entry names a part of `names`.
+#[derive(Drop)]
+pub struct Listing {
+    pub is_read: bool,
+    pub entries: Vec<Entry>,
+    pub names: Vec<u16>,
+}
+
+/// Whoever can list a folder: Windows in the program, or a made-up disk in a test.
+pub trait Folders {
+    /// Whether this can be the answer for a path. A disk changes while it is read, so there can be more than one.
+    ghost lists: { Self → List ℕ → types.Listing → Type 0 };
+
+    fn list(&self, path: &[u16]) -> Listing
+        ensures { lists self.now path.now result };
+}
+
+/// Lists folders one after the other. A path that is longer than Windows can have is not read.
+/// Steps: those of `path_into` and `list` for each folder.
+/// Memory: 64 KB for a path, and the listings.
+fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> Vec<Listing>
+    requires { specs.AllKnown (length tree.now.nodes) folders.now }
+    ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names folders.now result }
+    total_if { (call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path }
+    panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
+{
+    let mut room = vec![0u16; LONGEST_PATH];
+    let mut listings = Vec::new();
+    for &folder in folders {
+        listings.push(match tree.path_into(folder, &mut room) {
+            Some(start) => from.list(&room[start..]),
+            None => Listing { is_read: false, entries: Vec::new(), names: Vec::new() },
+        });
+    }
+    listings
+}
+
+/// Lists folders on several threads: each cut gives half of the folders to a new one, so 5 cuts make 32 threads. The answers stand in
+/// the order of the folders, whichever thread is the first to end.
+/// Steps: those of `read_some`, shared by the threads.
+/// Memory: that of `read_some` for each thread.
+fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) -> Vec<Listing>
+    requires { specs.AllKnown (length tree.now.nodes) folders.now }
+    ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names folders.now result }
+    total_if { (cuts + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
+    panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
+{
+    if cuts == 0 {
+        return read_some(from, tree, folders);
+    }
+    let less = cuts - 1;
+    let (left, right) = folders.split_at(folders.len() / 2);
+    let (mut first, mut second) = thread::join(
+        move ||
+            requires { specs.AllKnown (length tree.now.nodes) left.now }
+            ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names left.now result }
+            total_if { (less + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
+            panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
+        { read(from, tree, left, less) },
+        move ||
+            requires { specs.AllKnown (length tree.now.nodes) right.now }
+            ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names right.now result }
+            total_if { (less + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
+            panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
+        { read(from, tree, right, less) },
+    );
+    first.append(&mut second);
+    first
+}
