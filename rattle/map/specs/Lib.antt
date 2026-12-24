@@ -3,7 +3,8 @@ from Rattle.disk.specs use Descending, IsChild, counted, large_of, others_of, re
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
 from Rattle.layout.types use Rect
-from Rattle.map.types use Back, Event, Map, Moved, Place, Pressed, Sized, Tile
+from Rattle.map.types use Back, Command, Event, Fill, Map, Moved, Place, Pressed, Sized, Style, Tile, Write
+from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb, ltb
 from native.List use get_elem?, get_or, length
@@ -211,3 +212,17 @@ Does (Moved x y) old new = Under old.tiles x y new.hovered × (new.folder ≡ ol
 Does (Pressed x y) old new = (under : Option ℕ) × Under old.tiles x y under × Opens under old new
 Does Back old new = (old.folder ≡ 0 → new ≡ old)
   × (0 < old.folder → Shows (parent_as 0 (get_elem? old.tree.nodes old.folder)) old new)
+
+abbrev pub filled : Rect → (colour : ℕ) → Command
+filled area colour = Fill area colour
+
+abbrev pub written : Rect → Style → (from to : ℕ) → Command
+written area style from to = Write area style from to
+
+-- A text that is written is a part of the texts, of which there are `count` units.
+abbrev pub Sound : ℕ → Command → Type 0
+Sound count (Fill area colour) = ⊤
+Sound count (Write area style from to) = (from ≤ to) × (to ≤ count)
+
+abbrev pub AllSound : ℕ → List Command → Type 0
+AllSound count commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → Sound count command

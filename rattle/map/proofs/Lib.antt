@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Drawing
 pub mod Filling
 pub mod Opening
 
@@ -13,11 +14,14 @@ from Rattle.map.crate.needs use arrange-loop-i-preserved-goal, arrange-loop-leve
   fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
   fill-returns-clause-filled-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal,
-  impl-Map-update-invariant_of-self-goal,
+  impl-Map-update-invariant_of-self-goal, impl-Picture-fill-invariant_of-self-goal, impl-Picture-write-invariant_of-self-goal,
+  impl-Picture-say-invariant_of-self-goal, impl-Picture-say_number-invariant_of-self-goal,
+  impl-Picture-say_size-invariant_of-self-goal, impl-Picture-say_name-invariant_of-self-goal,
   tile_for-returns-then-i-len-goal
+use Rattle.map.crate.proofs.Drawing as drawing
 use Rattle.map.crate.proofs.Filling as filling
 use Rattle.map.crate.proofs.Opening as opening
-from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, tile_of, tiles_from
+from Rattle.map.specs use AllInside, CutBySize, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, filled, tile_of, tiles_from, written
 from Rattle.map.types use Tile
 from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
@@ -227,4 +231,47 @@ impl-Map-update-invariant_of-self known =
     standing = was.standing;
     full = was.full;
     hovered_there = λ i is. found_there known.args.self.old.tiles _ _ known.tile_at-under.result i known.tile_at-under.ensures.value is;
+  }
+
+pub impl-Picture-fill-invariant_of-self {𝓁} : impl-Picture-fill-invariant_of-self-goal {𝓁}
+impl-Picture-fill-invariant_of-self known = record {
+    sound = drawing.one_command (length known.args.self.old.texts) known.args.self.old.commands _ (filled known.args.area known.args.colour) known.push.ensures.value
+      tt known.ranges.self-invariant.sound;
+    path_room = known.ranges.self-invariant.path_room;
+  }
+
+pub impl-Picture-write-invariant_of-self {𝓁} : impl-Picture-write-invariant_of-self-goal {𝓁}
+impl-Picture-write-invariant_of-self known = record {
+    sound = drawing.one_command (length known.args.self.old.texts) known.args.self.old.commands _ (written known.args.area known.args.style known.args.from known.len-to.result) known.push.ensures.value
+      (omega (known.requires, known.len-to.ensures.value), omega known.len-to.ensures.value) known.ranges.self-invariant.sound;
+    path_room = known.ranges.self-invariant.path_room;
+  }
+
+pub impl-Picture-say-invariant_of-self {𝓁} : impl-Picture-say-invariant_of-self-goal {𝓁}
+impl-Picture-say-invariant_of-self known = record {
+    sound = drawing.more_text (length known.args.self.old.texts) _ known.args.self.old.commands
+      (omega (ap length known.push_ascii.ensures.value, length-append known.args.self.old.texts known.args.words.now)) known.ranges.self-invariant.sound;
+    path_room = known.ranges.self-invariant.path_room;
+  }
+
+pub impl-Picture-say_number-invariant_of-self {𝓁} : impl-Picture-say_number-invariant_of-self-goal {𝓁}
+impl-Picture-say_number-invariant_of-self known = record {
+    sound = drawing.more_text (length known.args.self.old.texts) _ known.args.self.old.commands
+      ((let (text, is, _) = known.push_number.ensures.value in omega (ap length is, length-append known.args.self.old.texts text))) known.ranges.self-invariant.sound;
+    path_room = known.ranges.self-invariant.path_room;
+  }
+
+pub impl-Picture-say_size-invariant_of-self {𝓁} : impl-Picture-say_size-invariant_of-self-goal {𝓁}
+impl-Picture-say_size-invariant_of-self known = record {
+    sound = drawing.more_text (length known.args.self.old.texts) _ known.args.self.old.commands
+      (drawing.size_grows known.args.bytes known.args.self.old.texts _ known.push_size.ensures.value) known.ranges.self-invariant.sound;
+    path_room = known.ranges.self-invariant.path_room;
+  }
+
+pub impl-Picture-say_name-invariant_of-self {𝓁} : impl-Picture-say_name-invariant_of-self-goal {𝓁}
+impl-Picture-say_name-invariant_of-self known = record {
+    sound = drawing.more_text (length known.args.self.old.texts) _ known.args.self.old.commands
+      ((let same : known.borrow-extend_from_slice.new ≡ known.args.self.old.texts ++ known.args.name.now =
+        grind (default_tactic, known.extend_from_slice.ensures.value) in omega (ap length same, length-append known.args.self.old.texts known.args.name.now))) known.ranges.self-invariant.sound;
+    path_room = known.ranges.self-invariant.path_room;
   }

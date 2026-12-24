@@ -1,0 +1,42 @@
+-- The list of commands, and the texts that they name.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.map.specs use AllSound, Sound
+from Rattle.map.types use Command, Fill, Write
+from Rattle.words.specs use AddsSize
+from native.List use get_elem?, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- An item of a list with one more item is one of the list, or the new one.
+pub one_more : {A : Type 0} (list : List A) (new : A) (i : ℕ) (item : A) → get_elem? (list ++ [ new ]) i ≡ some item
+  → (get_elem? list i ≡ some item) ⊎ (item ≡ new)
+one_more list new i item found =
+  let cases : (i < length list) ⊎ (length list ≤ i) = omega in elim cases [
+    | inl low ↦ inl (sym (at_front list [ new ] i low) ∙ found)
+    | inr high ↦
+      let there = sym (at_back list [ new ] i (i - length list) (omega high)) ∙ found in
+      let first : i - length list ≡ 0 = omega (at_bound [ new ] (i - length list) there) in
+      inr (let same : item ≡ new = grind only (sym (ap (get_elem? [ new ]) first) ∙ there) in same)
+  ]
+
+pub one_command : (count : ℕ) (commands now : List Command) (new : Command) → now ≡ commands ++ [ new ] → Sound count new
+  → AllSound count commands → AllSound count now
+one_command count commands now new is_now sound all i command at_i =
+  elim (one_more commands new i command (sym (ap (λ list. get_elem? list i) is_now) ∙ at_i)) [
+    | inl was ↦ all i command was
+    | inr is_new ↦ subst (Sound count) (sym is_new) sound
+  ]
+
+still_sound : (count more : ℕ) (command : Command) → count ≤ more → Sound count command → Sound more command
+still_sound _ _ (Fill _ _) _ _ = tt
+still_sound _ _ (Write _ _ _ _) room (some_text, fits) = (some_text, omega (room, fits))
+
+pub more_text : (count more : ℕ) (commands : List Command) → count ≤ more → AllSound count commands → AllSound more commands
+more_text count more commands room all i command at_i = still_sound count more command room (all i command at_i)
+
+pub size_grows : (bytes : ℕ) (old new : List ℕ) → AddsSize bytes old new → length old ≤ length new
+size_grows bytes old new (tenths, unit, whole, _, _, is_new) =
+  omega (ap length is_new, length-append ((old ++ whole) ++ _) _, length-append (old ++ whole) _, length-append old whole)
