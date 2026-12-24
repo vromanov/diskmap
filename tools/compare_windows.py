@@ -14,6 +14,7 @@ from PIL import Image, ImageChops
 
 OUT = Path(__file__).resolve().parent.parent / "out"
 SIZE = (1280, 800)
+READING_LIMIT = 90
 WM_KEYDOWN, WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_CLOSE = 0x100, 0x200, 0x201, 0x204, 0x10
 user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
 for function in (user32.GetDC, gdi32.CreateCompatibleDC, gdi32.CreateCompatibleBitmap, gdi32.SelectObject):
@@ -62,13 +63,26 @@ def send(window: int, message: int, x: int = 0, y: int = 0, key: int = 0) -> Non
     time.sleep(0.4)
 
 
+def settled(window: int) -> Image.Image:
+    """The picture once it has stayed the same for a second. While the program reads the folder, its numbers change."""
+    end = time.monotonic() + READING_LIMIT
+    last, since = picture(window), time.monotonic()
+    while time.monotonic() - since < 1:
+        if time.monotonic() > end:
+            raise TimeoutError(f"the window still changes after {READING_LIMIT} s")
+        time.sleep(0.2)
+        now = picture(window)
+        if ImageChops.difference(last.convert("RGB"), now.convert("RGB")).getbbox():
+            last, since = now, time.monotonic()
+    return last
+
+
 def session(version: str, folder: str) -> dict[str, Image.Image]:
     process = subprocess.Popen([OUT / f"diskmap-{version}.exe", folder])
     try:
         window = window_of(process.pid)
         user32.SetWindowPos(wintypes.HWND(window), None, 80, 80, *SIZE, 0x14)
-        time.sleep(6)
-        pictures = {"1-whole": picture(window)}
+        pictures = {"1-whole": settled(window)}
         send(window, WM_MOUSEMOVE, 300, 400)
         pictures["2-hover"] = picture(window)
         send(window, WM_LBUTTONDOWN, 300, 400)
