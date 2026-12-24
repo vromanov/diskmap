@@ -26,9 +26,10 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Layout | rectangles stay in the window, none overlap, and they leave no gap | proved |
 | Layout | they keep the items' order, and each cut gives space by weight | proved |
 | Layout | the item under the mouse is the right one | proved |
-| General layout | direct children keep their order, stay inside the container, and do not overlap | proved for `place_children` in `rattle/flow` |
-| General layout | each child gets its minimum or its weighted share | proved for `place_children` in `rattle/flow` |
-| General layout | a placement that is too small carries its needed and available sizes | proved for `with_overflow` in `rattle/flow` |
+| General layout | direct children keep their order, stay inside the container, and do not overlap | proved for `place_children` and `arrange_into` in `rattle/flow` |
+| General layout | each child gets its minimum or its weighted share | proved for `place_children` and `arrange_into` in `rattle/flow` |
+| General layout | a placement that is too small carries its needed and available sizes | proved for `with_overflow`, `mark_overflows` and `arrange_into` in `rattle/flow` |
+| General layout | a flat tree is laid out in fixed passes without recursion | proved for `arrange_into` in `rattle/flow` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
