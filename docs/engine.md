@@ -30,6 +30,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | General layout | each child gets its minimum or its weighted share | proved for `place_children` and `arrange_into` in `rattle/flow` |
 | General layout | a placement that is too small carries its needed and available sizes | proved for `with_overflow`, `mark_overflows` and `arrange_into` in `rattle/flow` |
 | General layout | a flat tree is laid out in fixed passes without recursion | proved for `arrange_into` in `rattle/flow` |
+| Text | UTF-16 encoding keeps every scalar and uses a pair above `0xFFFF` | proved for `encode` in `rattle/text` |
+| Text | fitting returns the whole text or a prefix ending in one ellipsis | proved for `fit` and `whole` in `rattle/text` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
