@@ -28,8 +28,8 @@ pub struct Tile {
     pub area: Rect,
     /// How many tiles lie under it.
     pub depth: u32,
-    /// The tile that it lies on, if there is one.
-    pub holder: u32,
+    /// The number of the tile that it lies on, if there is one.
+    pub holder: usize,
     /// The colour of the outermost tile, before it is mixed with the background.
     pub base: u32,
     pub colour: u32,
@@ -41,7 +41,7 @@ struct Place {
     folder: u32,
     area: Rect,
     depth: u32,
-    holder: u32,
+    holder: usize,
     base: u32,
 }
 
@@ -124,6 +124,7 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>)
     requires room { specs.InWindow place.area }
     requires shallow { place.depth < 3 }
     ensures filled { specs.Filled tree.now.nodes place tiles.old tiles.new }
+    ensures group { specs.Group tree.now.nodes place tiles.old tiles.new }
 {
     let (width, height) = (place.area.width, place.area.height);
     if width < 4 || height < 4 {
@@ -144,4 +145,33 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>)
         tiles.push(tile_for(tree, &shares.large, shares.others, place, i, cut));
         i += 1;
     }
+}
+
+/// Where the content of a tile's folder goes: beneath its label, with 3 pixels free on the other sides. `None` for a file, for a
+/// folder without enough room, and for one that lies too deep.
+/// Steps: constant.
+fn opened(tree: &Tree, label: u32, tile: Tile, i: usize) -> Option<Place>
+    requires label { (3 ≤ label) × (label < 2 ^ 16) }
+    requires room { specs.InWindow tile.area }
+    requires shallow { tile.depth < 3 }
+    requires known { (n : ℕ) → tile.node ≡ Some n → n < length tree.now.nodes }
+    ensures { result ≡ specs.opened tree.now.nodes label tile i }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let Some(folder) = tile.node else { return None };
+    match tree.node(folder).kind {
+        Kind::Folder => {}
+        Kind::File => return None,
+        Kind::Link => return None,
+    }
+    if tile.depth + 1 >= DEEPEST || tile.area.width <= label * 3 || tile.area.height <= label * 2 {
+        return None;
+    }
+    let area = Rect {
+        x: tile.area.x + 3,
+        y: tile.area.y + label,
+        width: tile.area.width - 6,
+        height: tile.area.height - label - 3,
+    };
+    Some(Place { folder, area, depth: tile.depth + 1, holder: i, base: tile.base })
 }

@@ -1,14 +1,14 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use Descending, IsChild, counted, large_of, others_of, rest_of
 from Rattle.disk.types use Child, Node
-from Rattle.layout.specs use AllApart, Tiled, areas, sum_to, window
+from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
 from Rattle.layout.types use Rect
 from Rattle.map.types use Place, Tile
-from native.Bool use eqb
+from native.Bool use eqb, ltb
 from native.List use get_elem?, get_or, length
-from std.Bool use cond
+from std.Bool use Bool, cond, false, ◌&&◌
 from std.List use List, Perm, [], ◌++◌, ◌∷◌
-from std.Logic use ◌⊎◌
+from std.Logic use ◌≢◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -93,3 +93,42 @@ Filled nodes place old new = (place.area.width < 4 → new ≡ old) × (place.ar
        × Descending large
        × CutBySize place.area.width place.area.height (sizes_from large (min (2 ^ 64 - 1) (rest_of nodes place.folder least))) cuts
        × (new ≡ old ++ tiles_from nodes place large (others_of nodes place.folder least) 0 cuts))
+
+-- `r` lies in `area`.
+abbrev pub Inside : Rect → Rect → Type 0
+Inside area r = (area.x ≤ r.x) × (r.x + r.width ≤ area.x + area.width) × (area.y ≤ r.y) × (r.y + r.height ≤ area.y + area.height)
+
+-- A tile's node is one of the tree.
+abbrev pub IsKnown : List Node → Tile → Type 0
+IsKnown nodes tile = (n : ℕ) → tile.node ≡ some n → n < length nodes
+
+-- The new tiles lie in the place, apart from each other, and say so.
+abbrev pub Group : List Node → Place → List Tile → List Tile → Type 0
+Group nodes place old new = (made : List Tile) × (new ≡ old ++ made)
+  × ((i : ℕ) (tile : Tile) → get_elem? made i ≡ some tile → Inside place.area tile.area × (tile.depth ≡ place.depth)
+     × (tile.holder ≡ place.holder) × (tile.inside ≡ place.folder) × IsKnown nodes tile)
+  × ((i j : ℕ) (one other : Tile) → i ≢ j → get_elem? made i ≡ some one → get_elem? made j ≡ some other → Apart one.area other.area)
+
+-- Whether a node is a folder.
+abbrev pub is_folder : Option Node → Bool
+is_folder none = false
+is_folder (some node) = eqb (counted node.kind) 0
+
+-- The place for the content of a tile that has room for its label and more, and does not lie too deep.
+abbrev pub place_in : (label : ℕ) → Tile → (i folder : ℕ) → Place
+place_in label tile i folder = record {
+  folder = folder;
+  area = record { x = tile.area.x + 3; y = tile.area.y + label; width = tile.area.width - 6; height = tile.area.height - label - 3; };
+  depth = tile.depth + 1; holder = i; base = tile.base;
+}
+
+abbrev pub has_room : (label : ℕ) → Tile → Bool
+has_room label tile = ltb (tile.depth + 1) 3 && ltb (label * 3) tile.area.width && ltb (label * 2) tile.area.height
+
+abbrev pub opened_as : List Node → (label : ℕ) → Tile → ℕ → Option ℕ → Option Place
+opened_as nodes label tile i none = none
+opened_as nodes label tile i (some folder) =
+  cond (is_folder (get_elem? nodes folder) && has_room label tile) (some (place_in label tile i folder)) none
+
+abbrev pub opened : List Node → (label : ℕ) → Tile → ℕ → Option Place
+opened nodes label tile i = opened_as nodes label tile i tile.node

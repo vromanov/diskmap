@@ -1,11 +1,16 @@
 -- One more item of a list of sizes or of cuts.
-from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
-from Rattle.disk.types use Child
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.disk.types use Child, Node
+from Rattle.layout.specs use AllApart, Apart
 from Rattle.layout.types use Rect
-from Rattle.map.specs use AllInside, sizes_from
+from Rattle.map.specs use AllChildren, AllInside, Group, Inside, IsKnown, moved, sizes_from, tile_for, tile_of, tiles_from
+from Rattle.map.types use Place, Tile
 from native.List use get_elem?
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub inside_first : (width height : ℕ) (cut : Rect) (rest : List Rect) → AllInside width height (cut ∷ rest)
   → (cut.x + cut.width ≤ width) × (cut.y + cut.height ≤ height)
@@ -17,3 +22,60 @@ inside_rest _ _ _ _ all i one at_i = all (suc i) one at_i
 pub one_size : (sizes : List ℕ) (child : Child) (children : List Child) (rest : ℕ)
   → (sizes ++ [ child.size ]) ++ sizes_from children rest ≡ sizes ++ sizes_from (child ∷ children) rest
 one_size sizes child children rest = append_assoc sizes [ child.size ] (sizes_from children rest)
+
+-- Each tile is that of a cut.
+at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
+  → get_elem? (tiles_from nodes place large others i cuts) j ≡ some tile
+  → (cut : Rect) × (get_elem? cuts j ≡ some cut) × (tile ≡ tile_for nodes place large others (i + j) cut)
+at_tiles _ _ _ _ _ [] _ _ found = absurd (grind only found)
+at_tiles nodes place large others i (cut ∷ _) zero tile found =
+  (cut, refl, (let same : tile ≡ tile_for nodes place large others i cut = grind only found in same)
+    ∙ ap (λ n. tile_for nodes place large others n cut) (let same : i ≡ i + 0 = omega in same))
+at_tiles nodes place large others i (_ ∷ rest) (suc j) tile found =
+  let (cut, at_j, is) = at_tiles nodes place large others (i + 1) rest j tile found in
+  (cut, at_j, is ∙ ap (λ n. tile_for nodes place large others n cut) (let same : i + 1 + j ≡ i + suc j = omega in same))
+
+-- What every tile of a group has, whichever item it is for.
+Same : List Node → Place → Rect → Tile → Type 0
+Same nodes place cut tile = (tile.area ≡ moved place.area cut) × (tile.depth ≡ place.depth) × (tile.holder ≡ place.holder)
+  × (tile.inside ≡ place.folder) × IsKnown nodes tile
+
+same_for : (nodes : List Node) (place : Place) (large : List Child) (others i : ℕ) (cut : Rect) → AllChildren nodes place.folder large
+  → Same nodes place cut (tile_for nodes place large others i cut)
+unfolding Same
+same_for nodes place large others i cut real = by_item (get_elem? large i) refl
+  where
+  by_item : (item : Option Child) → get_elem? large i ≡ item → Same nodes place cut (tile_of nodes place others i cut item)
+  by_item none _ = (refl, refl, refl, refl, λ n found. absurd (grind only found))
+  by_item (some child) at_i =
+    let (node, at_node, _, _) = real i child at_i in
+    (refl, refl, refl, refl, λ n found.
+      let same : child.node ≡ n = grind only found in omega (at_bound nodes child.node at_node, same))
+
+pub group : (nodes : List Node) (place : Place) (large : List Child) (others : ℕ) (cuts : List Rect) (old new : List Tile)
+  → AllChildren nodes place.folder large → AllInside place.area.width place.area.height cuts → AllApart cuts
+  → new ≡ old ++ tiles_from nodes place large others 0 cuts → Group nodes place old new
+unfolding Same
+group nodes place large others cuts old new real inside apart is_new =
+  ( tiles_from nodes place large others 0 cuts
+  , is_new
+  , (λ i tile at_i.
+      let (cut, at_cut, is) = at_tiles nodes place large others 0 cuts i tile at_i in
+      let (area, depth, holder, folder, known) = subst (Same nodes place cut) (sym is) (same_for nodes place large others (0 + i) cut real) in
+      let (wide, high) = inside i cut at_cut in
+      ( ( omega (ap (λ r. r.x) area), omega (ap (λ r. r.x) area, ap (λ r. r.width) area, wide)
+        , omega (ap (λ r. r.y) area), omega (ap (λ r. r.y) area, ap (λ r. r.height) area, high))
+      , depth, holder, folder, known))
+  , (λ i j one other differ at_i at_j.
+      let (cut, at_cut, is) = at_tiles nodes place large others 0 cuts i one at_i in
+      let (cut2, at_cut2, is2) = at_tiles nodes place large others 0 cuts j other at_j in
+      let area = (subst (Same nodes place cut) (sym is) (same_for nodes place large others (0 + i) cut real)).0 in
+      let area2 = (subst (Same nodes place cut2) (sym is2) (same_for nodes place large others (0 + j) cut2 real)).0 in
+      let free = apart i j cut cut2 differ at_cut at_cut2 in
+      omega (free, ap (λ r. r.x) area, ap (λ r. r.width) area, ap (λ r. r.y) area, ap (λ r. r.height) area,
+        ap (λ r. r.x) area2, ap (λ r. r.width) area2, ap (λ r. r.y) area2, ap (λ r. r.height) area2))
+  )
+
+pub no_group : (nodes : List Node) (place : Place) (old new : List Tile) → new ≡ old → Group nodes place old new
+no_group nodes place old new is_old =
+  ( [], is_old ∙ sym (append-nil old), (λ i tile found. absurd (grind only found)), (λ i j one other _ found _. absurd (grind only found)))

@@ -8,7 +8,8 @@ from Rattle.disk.specs use rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.types use Rect
 from Rattle.map.crate.needs use fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
-  fill-returns-clause-filled-goal, fill-tile_for-requires-clause-inside-goal,
+  fill-returns-clause-filled-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
+  fill-tile_for-requires-clause-inside-goal,
   tile_for-returns-then-i-len-goal
 use Rattle.map.crate.proofs.Filling as filling
 from Rattle.map.specs use AllInside, CutBySize, IsLeast, sizes_from, tile_for, tile_of, tiles_from
@@ -122,3 +123,18 @@ fill-returns-clause-filled known =
           ∙ ap (λ n. known.args.tiles.old ++ tiles_from nodes place shares.large n 0 known.tile-cuts.result) known.largest-shares.ensures.others
       ))
   )
+
+pub fill-returns-then-height-lt4-clause-group {𝓁} : fill-returns-then-height-lt4-clause-group-goal {𝓁}
+fill-returns-then-height-lt4-clause-group known =
+  filling.no_group known.args.tree.now.nodes known.args.place known.args.tiles.old known.args.tiles.new known.end-tiles
+
+pub fill-returns-clause-group {𝓁} : fill-returns-clause-group-goal {𝓁}
+fill-returns-clause-group known =
+  let shares = known.largest-shares.result in
+  let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
+  filling.group known.args.tree.now.nodes known.args.place shares.large shares.others known.tile-cuts.result known.args.tiles.old
+    known.args.tiles.new known.largest-shares.ensures.real known.tile-cuts.ensures.inside known.tile-cuts.ensures.apart
+    (known.end-tiles ∙ sym (append-nil known.loop-cut.tiles)
+      ∙ ap (λ list. known.loop-cut.tiles
+          ++ tiles_from known.args.tree.now.nodes known.args.place shares.large shares.others known.loop-cut.i list) (sym is_end)
+      ∙ known.loop-cut.invariant.0)
