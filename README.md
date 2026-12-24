@@ -26,10 +26,10 @@ The layout differs in that. Rust checks there too, but `lib.rt` is plain Rattle,
 | Version | Command | Needs |
 |---|---|---|
 | Rust | from this folder, `cargo build --release`, then copy `target\release\diskmap.exe` to `out\diskmap-rust.exe` | Rust with the MSVC linker |
-| Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and the kit of [rattle-windows](https://github.com/qubitpage/rattle-windows) |
+| Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and a compiler for Windows, built here from the sources of [rattle-windows](https://github.com/qubitpage/rattle-windows) v0.3.0 |
 | `out\compare.exe`, which compares two versions | the same with `compare` in place of `diskmap` | the same |
 
-Set `RATTLE_KIT` to the kit's folder. The kit used here has the SHA-256 `bc4b1a10dc8bf529768a8beedb5c72deb04bb012f43435c7094ba996c297a651`.
+The compiler is `~/lab/port/kit/rattle`, SHA-256 `a955941dc9bced106a4b99d7ddbd74ab9dd7c9ed9b5f43bede9011adc23f87cb`. It is byte by byte the one in the port's own release. `RATTLE_KIT` names the folder of another kit.
 
 The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` runs its compiler with no network and no access to Windows drives.
 
@@ -44,7 +44,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/layers` | no click and no key reaches a window beneath a modal one | 10 of 10 |
 | `rattle/field` | what is drawn for a password depends only on its length. Editing at a caret, with a limit, can be undone exactly | 20 of 20 |
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
-| `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 20 of 20 |
+| `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 22 of 22 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
 | `rattle/patterns` | one small example for each kind of promise: undo, saving and loading, a list with a limit, a pure state and its view | 12 of 12 |
