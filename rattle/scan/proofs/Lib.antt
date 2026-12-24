@@ -6,7 +6,7 @@ pub mod Reading
 
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use counted, path
-from Rattle.scan.crate.needs use add_all-loop-i-preserved-goal, scan-tell-requires-goal, count-loop-i-preserved-goal, count-returns-goal, scan-tell-allowed-goal, scan-add_all-unreadable-requires-goal, scan-loop-folders-init-goal,
+from Rattle.scan.crate.needs use add_all-loop-i-preserved-goal, scan-tell-requires-goal, count-loop-i-preserved-goal, count-returns-goal, heard-loop-i-preserved-goal, scan-tell-allowed-goal, scan-add_all-unreadable-requires-goal, scan-loop-folders-init-goal,
   scan-loop-folders-preserved-goal, scan-loop-folders-smaller-goal, scan-read-listings-requires-goal,
   scan-returns-then-is_empty-clause-read-goal, take_some-loop-folders-preserved-goal, take_some-returns-clause-taken-goal,
   read-join-first-requires-goal, read-returns-goal, read_some-list-allowed-goal, read_some-loop-folder-preserved-goal, read_some-path_into-requires-goal, read_some-returns-goal
@@ -14,12 +14,13 @@ use Rattle.scan.crate.proofs.Growing as growing
 use Rattle.scan.crate.proofs.Reading as reading
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.disk.types use Node, Tree
-from Rattle.scan.specs use Added, AllKnown, Answer, Answered, Counts, Taken, nothing
+from Rattle.scan.specs use Added, AllKnown, Answer, Answered, Counts, Hears, Taken, nothing
 from Rattle.scan.types use Progress
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use drop, drop_of_length-le, length, length-drop, take, take-append-drop
+from native.List use drop, drop_of_length-le, get_elem?, length, length-drop, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
+from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
@@ -282,38 +283,32 @@ count-loop-i-preserved known =
   let nodes = known.args.tree.now.nodes in
   let i = known.loop-i.i in
   let node = known.node-node.result in
-  let now : Progress = record { files = known.loop-i.now-files; folders = known.loop-i.now-folders; bytes = known.loop-i.now-bytes; } in
-  let after : Progress =
-    record { files = known.match-kind.now-files; folders = known.match-kind.now-folders; bytes = known.saturating_add-bytes.result; } in
   let (late, leads) = known.loop-i.invariant in
   let next : known.i.result ≡ i + 1 = known.i.is in
-  let range = known.ranges-loop-i in
-  let numbers : (after.folders ≡ min (2 ^ 64 - 1) (now.folders + (1 - counted node.kind)))
-      × (after.files ≡ min (2 ^ 64 - 1) (now.files + counted node.kind)) = elim known.match-kind.branch [
-      | inl way ↦
-        let kind : counted node.kind ≡ 0 = ap counted way.in-Folder.is in
-        (omega (kind, way.now-folders-is, way.saturating_add-folders.ensures.value), omega (kind, way.now-files-is, range.now-files))
-      | inr (inl way) ↦
-        let kind : counted node.kind ≡ 1 = ap counted way.in-File.is in
-        (omega (kind, way.now-folders-is, range.now-folders), omega (kind, way.now-files-is, way.saturating_add-files.ensures.value))
-      | inr (inr way) ↦
-        let kind : counted node.kind ≡ 1 = ap counted way.in-Link.is in
-        (omega (kind, way.now-folders-is, range.now-folders), omega (kind, way.now-files-is, way.saturating_add-files-in-Link.ensures.value))
-    ] in
   ( omega (next, late)
-  , (λ end others. leads end (subst (λ list. Counts list now end) (sym (drop_next nodes i known.node-node.ensures.value))
-      (growing.one_counted node (drop (i + 1) nodes) now after end numbers.0 numbers.1 (omega known.saturating_add-bytes.ensures.value)
-        (subst (λ n. Counts (drop n nodes) after end) next others)))))
+  , (λ end others. leads end (subst (λ list. Counts list known.loop-i.now end) (sym (drop_next nodes i known.node-node.ensures.value))
+      (growing.one_counted node (drop (i + 1) nodes) known.loop-i.now known.one_more-now.result end known.one_more-now.ensures.value
+        (subst (λ n. Counts (drop n nodes) known.one_more-now.result end) next others)))))
 
 pub count-returns {𝓁} : count-returns-goal {𝓁}
 count-returns known =
   let nodes = known.args.tree.now.nodes in
-  let i = known.loop-i.i in
-  let now : Progress = record { files = known.loop-i.now-files; folders = known.loop-i.now-folders; bytes = known.loop-i.now-bytes; } in
+  let now = known.loop-i.now in
   let range = known.ranges-loop-i in
-  let nothing : drop i nodes ≡ [] = drop_of_length-le nodes (omega (known.loop-i-test.is, known.len.ensures.value.0)) in
+  let nothing : drop known.loop-i.i nodes ≡ [] = drop_of_length-le nodes (omega (known.loop-i-test.is, known.len.ensures.value.0)) in
   known.loop-i.invariant.1 now (subst (λ list. Counts list now now) (sym nothing)
     (omega range.now-folders, omega range.now-files, omega range.now-bytes))
+
+pub heard-loop-i-preserved {𝓁} : heard-loop-i-preserved-goal {𝓁}
+heard-loop-i-preserved known end others =
+  let entries = known.args.listing.now.entries in
+  let i = known.loop-i.i in
+  let entry = known.element-value.value in
+  let found : get_elem? entries i ≡ some entry = subst (λ list. get_elem? list i ≡ some entry) known.deref-entry.ensures.value known.element-value.is in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  known.loop-i.invariant end (subst (λ list. Hears list known.loop-i.now end) (sym (drop_next entries i found))
+    (growing.one_heard entry (drop (i + 1) entries) known.loop-i.now known.one_more-now.result end known.one_more-now.ensures.value
+      (subst (λ n. Hears (drop n entries) known.one_more-now.result end) next others)))
 
 pub scan-tell-allowed {𝓁} : scan-tell-allowed-goal {𝓁}
 scan-tell-allowed generics known allows = inr (known.this-call, known.args.from, record { now = known.borrow-add_all.new; }, known.count-progress-2.result, allows)

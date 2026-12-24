@@ -3,8 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌≤◌
 from Rattle.scan.crate.given use read-closure-1-FnOnce-call_once-size-type, read-closure-2-FnOnce-call_once-size-type, read-size-type, read_some-given,
-  add_all-given, count-given, scan-given, take_some-given
-from Rattle.scan.specs use Added, AllKnown, Answered, Counts, Taken, nothing
+  add_all-given, count-given, heard-given, scan-given, take_some-given
+from Rattle.scan.specs use Added, AllKnown, Answered, Counts, Hears, Taken, nothing
 from Rattle.disk.types use Node
 from Rattle.scan.types use Listing, Progress
 from native.List use drop, length
@@ -52,6 +52,12 @@ count = record {
   loop-i = λ now. (now.from ≤ now.i)
     × ((end : Progress) → Counts (drop now.i now.tree.now.nodes) now.now end → Counts (drop now.from now.tree.now.nodes) now.before end);
   loop-i-measure = λ now. length now.tree.nodes - now.i;
+}
+
+abbrev pub heard {𝓁} : heard-given {𝓁, _}
+heard = record {
+  loop-i = λ now. (end : Progress) → Hears (drop now.i now.listing.now.entries) now.now end → Hears now.listing.now.entries now.before end;
+  loop-i-measure = λ now. length now.listing.entries - now.i;
 }
 
 -- All folders before `next` were listed by their paths in the tree as it is now.

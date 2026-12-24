@@ -3,8 +3,8 @@ from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_set_other, at_set_same
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use FolderAt, Grown, Named, NoFolder, ParentsFirst, counted, name, name_in, parent_in, path, path_within, separator
-from Rattle.disk.types use Node
-from Rattle.scan.specs use Added, Adds, AllKnown, Answer, Answered, Counts, Taken, as_bytes, as_file, as_folder, nothing, total
+from Rattle.disk.types use Entry, Node
+from Rattle.scan.specs use Added, Adds, AllKnown, Answer, Answered, Counts, Hears, OneMore, Taken, as_bytes, as_file, as_folder, nothing, total
 from Rattle.scan.types use Listing, Progress
 from native.Bool use eqb-eq-false_iff
 from native.List use drop, get_elem?, length, length-set, set, take-append_of_le
@@ -207,9 +207,13 @@ pub none_between : (nodes : List Node) (at : ℕ) → NoFolder at at nodes
 none_between nodes at k node late below _ = absurd (omega (late, below))
 
 pub one_counted : (node : Node) (nodes : List Node) (now after end : Progress)
-  → after.folders ≡ min (2 ^ 64 - 1) (now.folders + (1 - counted node.kind)) → after.files ≡ min (2 ^ 64 - 1) (now.files + counted node.kind)
-  → after.bytes ≡ min (2 ^ 64 - 1) (now.bytes + node.size) → Counts nodes after end → Counts (node ∷ nodes) now end
-one_counted node nodes now after end folders files bytes (more_folders, more_files, more_bytes) =
+  → OneMore node.kind node.size now after → Counts nodes after end → Counts (node ∷ nodes) now end
+one_counted node nodes now after end (folders, files, bytes) (more_folders, more_files, more_bytes) =
+  (omega (folders, more_folders), omega (files, more_files), omega (bytes, more_bytes))
+
+pub one_heard : (entry : Entry) (entries : List Entry) (now after end : Progress)
+  → OneMore entry.kind entry.size now after → Hears entries after end → Hears (entry ∷ entries) now end
+one_heard entry entries now after end (folders, files, bytes) (more_folders, more_files, more_bytes) =
   (omega (folders, more_folders), omega (files, more_files), omega (bytes, more_bytes))
 
 -- The old nodes have what they had, so a sum over all nodes is the old one and that of the new nodes.

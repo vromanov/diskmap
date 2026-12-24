@@ -13,7 +13,7 @@ out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 
 | Part | Where | Proved |
 |---|---|---|
-| Reading the disk on 64 threads, and the tree of folders | `rattle/scan`, `rattle/disk` | yes |
+| Reading the disk on 8 threads, and the tree of folders | `rattle/scan`, `rattle/disk` | yes |
 | Tiles, clicks and what is drawn | `rattle/map`, `rattle/layout`, `rattle/words` | yes |
 | What the numbers of Windows mean | `rattle/translate` | yes |
 | Every function of Windows that the program calls | `rattle/lent` | no. A handle, a font or a bitmap that is not given back doesn't compile |
@@ -26,7 +26,7 @@ out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 |---|---|---|
 | Rust | from this folder, `cargo build --release`, then copy `target\release\diskmap.exe` to `out\diskmap-rust.exe` | Rust with the MSVC linker |
 | Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and a compiler for Windows, built here from the sources of [rattle-windows](https://github.com/qubitpage/rattle-windows) v0.3.0 |
-| `out\compare.exe`, which compares two versions | the same with `compare` in place of `diskmap` | the same |
+| `out\compare.exe` and `out\bench.exe`, which compare two versions | the same with `compare` or `bench` in place of `diskmap` | the same |
 
 The compiler is `~/lab/port/kit/rattle`, SHA-256 `a955941dc9bced106a4b99d7ddbd74ab9dd7c9ed9b5f43bede9011adc23f87cb`. It is byte by byte the one in the port's own release. `RATTLE_KIT` names the folder of another kit.
 
@@ -45,9 +45,10 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
 | `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 22 of 22 |
 | `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window | 40 of 40 |
-| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads are those of the tree at that moment | 17 of 17 |
+| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 21 of 21 |
 | `rattle/translate` | what the numbers of Windows mean: which event a message is, and which entry a found file. Links are never followed | 13 of 13 |
 | `rattle/words` | numbers and sizes as text. The digits read as the number, and a size is rounded down and has the right unit | 10 of 10 |
+| `rattle/measure` | the least, the middle and the largest of several measurements | 7 of 7 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
 | `rattle/patterns` | one small example for each kind of promise: undo, saving and loading, a list with a limit, a pure state and its view | 12 of 12 |
@@ -60,7 +61,7 @@ The disk map is the first program of a GUI engine. [Its parts and promises](docs
 
 | Command | What it does |
 |---|---|
-| `py tools/bench.py 5` | runs both on the same work in turns, prints time and memory, and says so if their answers differ |
+| `out\bench.exe out\diskmap-rattle-reference.exe out\diskmap-rattle.exe FOLDER 9` | runs both on the same work in turns, 9 times each, and prints the time and the memory of reading and of a frame. It ends with 0 if both gave the same answers, 1 if they differ, 2 if it could not measure |
 | `out\compare.exe out\diskmap-rust.exe out\diskmap-rattle.exe FOLDER` | opens both programs on the folder, does the same clicks in each, and compares six pictures pixel by pixel. It saves them as BMP files in `out\`, and ends with 0 if all are the same, 1 if some differ, 2 if it could not compare |
 
 ## Compare the languages alone

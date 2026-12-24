@@ -18,8 +18,11 @@ use std::sync::Arc;
 use std::time::Instant;
 use windows::wide;
 
-/// 64 threads: `docs/handoff.md` has the measured times.
-const CUTS: u32 = 6;
+/// 8 threads. More of them cost processor time and win nothing: `docs/handoff.md` has the measured times.
+const CUTS: u32 = 3;
+
+/// The most cuts that `--scan` takes, for measuring: 64 threads.
+const MOST_CUTS: u32 = 6;
 
 fn print_scan(folder: &str, cuts: u32) {
     let files = Files::open();
@@ -48,7 +51,7 @@ fn main() {
                 None => ".",
             };
             let cuts = match words.get(2) {
-                Some(cuts) => cuts.parse::<u32>().unwrap_or(CUTS).min(CUTS),
+                Some(cuts) => cuts.parse::<u32>().unwrap_or(CUTS).min(MOST_CUTS),
                 None => CUTS,
             };
             print_scan(folder, cuts)

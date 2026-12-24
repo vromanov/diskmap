@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use counted, Fits, FolderAt, Grown, NoFolder, path
-from Rattle.disk.types use Node, Tree
+from Rattle.disk.types use Entry, Kind, Node, Tree
 from Rattle.scan.types use Listing, Progress
 from RattleGenerated.Prelude use ⊤
 pub from native.List use drop
@@ -38,9 +38,9 @@ Added (folder ∷ folders) (listing ∷ listings) nodes names bad nodes' names' 
   (middle : List Node) × (some_names : List ℕ) × (some_bad : ℕ) × Adds folder listing nodes names bad middle some_names some_bad
     × Added folders listings middle some_names some_bad nodes' names' bad'
 
-abbrev pub total : (Node → ℕ) → List Node → ℕ
+abbrev pub total : {A : Type 0} → (A → ℕ) → List A → ℕ
 total amount [] = 0
-total amount (node ∷ nodes) = amount node + total amount nodes
+total amount (item ∷ items) = amount item + total amount items
 
 abbrev pub as_folder : Node → ℕ
 as_folder node = 1 - counted node.kind
@@ -53,6 +53,17 @@ as_bytes node = node.size
 
 abbrev pub nothing : Progress
 nothing = record { files = 0; folders = 0; bytes = 0; }
+
+-- One thing was added to what was found.
+abbrev pub OneMore : Kind → (size : ℕ) → Progress → Progress → Type 0
+OneMore kind size old new = (new.folders ≡ min (2 ^ 64 - 1) (old.folders + (1 - counted kind)))
+  × (new.files ≡ min (2 ^ 64 - 1) (old.files + counted kind)) × (new.bytes ≡ min (2 ^ 64 - 1) (old.bytes + size))
+
+-- These entries were added to what was found.
+abbrev pub Hears : List Entry → Progress → Progress → Type 0
+Hears entries old new = (new.folders ≡ min (2 ^ 64 - 1) (old.folders + total (λ entry. 1 - counted entry.kind) entries))
+  × (new.files ≡ min (2 ^ 64 - 1) (old.files + total (λ entry. counted entry.kind) entries))
+  × (new.bytes ≡ min (2 ^ 64 - 1) (old.bytes + total (λ entry. entry.size) entries))
 
 -- These nodes were added to what was found, and a number that is too large stays at the largest one.
 abbrev pub Counts : List Node → Progress → Progress → Type 0

@@ -159,6 +159,41 @@ fn add_all(tree: &mut Tree, unreadable: u64, folders: &[u32], listings: &[Listin
     unreadable
 }
 
+/// Adds one thing to what was found. A number that is too large stays at the largest one.
+/// Steps: a fixed number.
+/// Memory: none.
+fn one_more(before: Progress, kind: Kind, size: u64) -> Progress
+    ensures { specs.OneMore kind size before result }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut now = before;
+    match kind {
+        Kind::Folder => now.folders = now.folders.saturating_add(1),
+        Kind::File => now.files = now.files.saturating_add(1),
+        Kind::Link => now.files = now.files.saturating_add(1),
+    }
+    now.bytes = now.bytes.saturating_add(size);
+    now
+}
+
+/// Adds what one folder holds to what was found. A round can take long, so whoever lists the folders can show this before it ends.
+/// `tell` then gives the numbers of the tree itself.
+/// Steps: one for each entry.
+/// Memory: none.
+pub fn heard(before: Progress, listing: &Listing) -> Progress
+    ensures { specs.Hears listing.now.entries before result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut now = before;
+    let mut i = 0;
+    while i < listing.entries.len() {
+        let entry = listing.entries[i];
+        now = one_more(now, entry.kind, entry.size);
+        i += 1;
+    }
+    now
+}
+
 /// Adds the nodes from `from` on to what was found.
 /// Steps: one for each of these nodes.
 /// Memory: none.
@@ -170,12 +205,7 @@ fn count(tree: &Tree, from: usize, before: Progress) -> Progress
     let mut i = from;
     while i < tree.len() {
         let node = tree.node(i as u32);
-        match node.kind {
-            Kind::Folder => now.folders = now.folders.saturating_add(1),
-            Kind::File => now.files = now.files.saturating_add(1),
-            Kind::Link => now.files = now.files.saturating_add(1),
-        }
-        now.bytes = now.bytes.saturating_add(node.size);
+        now = one_more(now, node.kind, node.size);
         i += 1;
     }
     now

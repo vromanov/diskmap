@@ -101,3 +101,27 @@ name = "told_too_late"
 meaning = "the window shows the numbers of the round before"
 old = "progress = count(&tree, old, progress);\n        from.tell(&tree, progress);"
 new = "from.tell(&tree, progress);\n        progress = count(&tree, old, progress);"
+
+[[bug]]
+name = "bytes_not_heard"
+meaning = "the size of what is found is not added"
+old = "now.bytes = now.bytes.saturating_add(size);"
+new = "now.bytes = now.bytes.saturating_add(0);"
+
+[[bug]]
+name = "first_entry_not_heard"
+meaning = "each folder counts one thing less while the disk is read"
+old = "let mut i = 0;\n    while i < listing.entries.len() {"
+new = "let mut i = 1;\n    while i < listing.entries.len() {"
+
+[[bug]]
+name = "same_entry_heard"
+meaning = "the first entry of a folder is counted for all others"
+old = "let entry = listing.entries[i];"
+new = "let entry = listing.entries[0];"
+
+[[bug]]
+name = "files_wrap_around"
+meaning = "a number that is too large starts again at 0"
+old = "Kind::File => now.files = now.files.saturating_add(1),"
+new = "Kind::File => now.files = now.files.wrapping_add(1),"
