@@ -145,6 +145,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | List of elements | the next element that can have the focus takes at most one step for each element, Tab at most two. What is at a point and the drawing commands take exactly one for each element | proved in `rattle/scene` |
 | Window | Tab and a change of an element take at most two steps for each element. A click and the drawing commands take exactly one | proved in `rattle/window` |
 | Windows on top of each other | a click takes at most one step for each window, a key at most one for each window above the focused one | proved in `rattle/layers` |
+| Text field | a click takes at most one step for each letter before the caret and one more. Putting a letter in and taking it out are calls of `std`, which no bound counts | proved in `rattle/field` |
 | Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout has one cut fewer than the items | proved in `rattle/layout` |
 | Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
 | General layout | exactly `5 * nodes - 3` steps: one for each parent, three for each child and one for each node | proved in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
