@@ -2,16 +2,18 @@
 
 #![dialect(Rust)]
 
-use lent::volume::{Volume, VolumeHandle};
+use lent::volume::{Block, Volume, VolumeHandle};
 use ntfs::{self, Boot, Job, MftLayout, OpenAnswer, Part, Run, Way};
 use scan::Scan;
 use steps::Steps;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Instant;
 use windows::wide;
 
 const THREAD_CUTS: u32 = 3;
+/// The table is read in at most this many pieces. A thread that is done takes the next one, so none waits for a slow one.
+const PIECES: usize = 1024;
 
 pub struct TableScan {
     pub scan: Scan,
@@ -69,69 +71,86 @@ fn extension_list(handle: &VolumeHandle, layout: &MftLayout, cluster: u64) -> Op
     read_runs(handle, &layout.list, cluster, layout.list_size)
 }
 
-fn parse_open(
-    handle: &VolumeHandle, jobs: &[Job], boot: Boot, bitmap: &[u8], count: u32,
-    sizes: &[AtomicU64], kinds: &[AtomicU8],
-) -> Option<Part> {
-    let mut part = Part::new();
-    for job in jobs {
-        let mut bytes = handle.read_at(job.offset, job.length)?;
-        let mut at = 0;
-        while at + boot.record_size <= bytes.len() {
-            let number = job.first as usize + at / boot.record_size;
-            if number >= count as usize {
-                break;
-            }
-            if ntfs::used(bitmap, number as u32) {
-                if let Some(update) = forget(ntfs::parse_record(
-                    &mut bytes[at..at + boot.record_size], number as u32, count, &mut part,
-                )) {
-                    if let Some(size) = update.size {
-                        sizes[update.owner as usize].store(size, Ordering::Relaxed);
-                    }
-                    if update.kind != 0 {
-                        kinds[update.owner as usize].fetch_or(update.kind, Ordering::Relaxed);
+/// What every thread reads, and the queue of the pieces.
+struct Table<'a> {
+    volume: Volume,
+    path: &'a [u16],
+    no_buffering: bool,
+    boot: Boot,
+    bitmap: &'a [u8],
+    count: u32,
+    sizes: &'a [AtomicU64],
+    kinds: &'a [AtomicU8],
+    pieces: Vec<&'a [Job]>,
+    next: AtomicUsize,
+}
+
+impl<'a> Table<'a> {
+    fn parse_piece(&self, handle: &VolumeHandle, block: &mut Block, jobs: &[Job]) -> Option<Part> {
+        let record_size = self.boot.record_size;
+        let mut part = Part::new();
+        for job in jobs {
+            let bytes = handle.read_into(block, job.offset, job.length)?;
+            let mut at = 0;
+            while at + record_size <= bytes.len() {
+                let number = job.first as usize + at / record_size;
+                if number >= self.count as usize {
+                    break;
+                }
+                if ntfs::used(self.bitmap, number as u32) {
+                    if let Some(update) = forget(ntfs::parse_record(
+                        &mut bytes[at..at + record_size], number as u32, self.count, &mut part,
+                    )) {
+                        if let Some(size) = update.size {
+                            self.sizes[update.owner as usize].store(size, Ordering::Relaxed);
+                        }
+                        if update.kind != 0 {
+                            self.kinds[update.owner as usize].fetch_or(update.kind, Ordering::Relaxed);
+                        }
                     }
                 }
+                at += record_size;
             }
-            at += boot.record_size;
+        }
+        Some(part)
+    }
+
+    fn take_pieces(&self, handle: &VolumeHandle) -> Option<Vec<(usize, Part)>> {
+        let mut block = Block::new(0)?;
+        let mut parts = Vec::new();
+        loop {
+            let index = self.next.fetch_add(1, Ordering::Relaxed);
+            let Some(jobs) = self.pieces.get(index) else { return Some(parts) };
+            match self.parse_piece(handle, &mut block, jobs) {
+                Some(part) => parts.push((index, part)),
+                None => {
+                    // The table can't be read, so the other threads need not go on.
+                    self.next.store(self.pieces.len(), Ordering::Relaxed);
+                    return None;
+                }
+            }
         }
     }
-    Some(part)
+
+    fn parse(&self, cuts: u32) -> Option<Vec<(usize, Part)>> {
+        if cuts == 0 {
+            let handle = self.volume.open_path(self.path, self.no_buffering)?;
+            let parts = self.take_pieces(&handle);
+            handle.close();
+            return parts;
+        }
+        let (first, second) = thread::join(move || self.parse(cuts - 1), move || self.parse(cuts - 1));
+        let mut parts = first?;
+        parts.append(&mut second?);
+        Some(parts)
+    }
 }
 
-fn parse_jobs(
-    volume: Volume, path: &[u16], jobs: &[Job], boot: Boot, bitmap: &[u8], count: u32,
-    no_buffering: bool, sizes: &[AtomicU64], kinds: &[AtomicU8],
-) -> Option<Part> {
-    let handle = volume.open_path(path, no_buffering)?;
-    let result = parse_open(&handle, jobs, boot, bitmap, count, sizes, kinds);
-    handle.close();
-    result
-}
-
-fn parse_split(
-    volume: Volume, path: &[u16], jobs: &[Job], boot: Boot, bitmap: &[u8], count: u32,
-    cuts: u32, no_buffering: bool, sizes: &[AtomicU64], kinds: &[AtomicU8],
-) -> Option<Vec<Part>> {
-    if jobs.is_empty() {
-        return Some(Vec::new());
-    }
-    if cuts == 0 || jobs.len() < 2 {
-        return parse_jobs(volume, path, jobs, boot, bitmap, count, no_buffering, sizes, kinds)
-            .map(|part| vec![part]);
-    }
-    let less = cuts - 1;
-    let (left, right) = jobs.split_at(jobs.len() / 2);
-    let left_path = path.to_vec();
-    let right_path = path.to_vec();
-    let (mut first, mut second) = thread::join(
-        move || parse_split(volume, &left_path, left, boot, bitmap, count, less, no_buffering, sizes, kinds),
-        move || parse_split(volume, &right_path, right, boot, bitmap, count, less, no_buffering, sizes, kinds),
-    );
-    let mut all = first?;
-    all.append(&mut second?);
-    Some(all)
+/// The parts in the order of the table, whichever thread read them, so two runs give the same tree.
+fn parse_all(table: &Table) -> Option<Vec<Part>> {
+    let mut parts = table.parse(THREAD_CUTS)?;
+    parts.sort_by_key(|(index, _)| *index);
+    Some(parts.into_iter().map(|(_, part)| part).collect())
 }
 
 fn read_open(
@@ -179,7 +198,10 @@ fn read_open(
     let read_start = Instant::now();
     let parts = at_step(
         "record read",
-        parse_split(volume, path, &jobs, boot, &bitmap, count, THREAD_CUTS, no_buffering, &sizes, &kinds),
+        parse_all(&Table {
+            volume, path, no_buffering, boot, bitmap: &bitmap, count, sizes: &sizes, kinds: &kinds,
+            pieces: jobs.chunks(jobs.len().div_ceil(PIECES).max(1)).collect(), next: AtomicUsize::new(0),
+        }),
     )?;
     let read_us = read_start.elapsed().as_micros();
     let tree_start = Instant::now();
