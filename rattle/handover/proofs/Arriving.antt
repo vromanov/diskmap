@@ -1,0 +1,627 @@
+-- The walk over a whole tree: the listings, one folder after another, give the receiver the nodes and names of the tree.
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use all_placed, alone, counted, name, name_in, placed
+from Rattle.disk.types use File, Folder, Kind, Link, Node
+from Rattle.handover.specs use
+    Shape, State, all_named, all_under, body, counted_of, end_bytes, family, feed, first_folder, fits, folder_bytes, found_in,
+    free, grown, head, is_folder, kids_of, listing_bytes, marked, moved_to, name_units, next_after, opened, reports_bytes,
+    root_bytes, root_ok, root_shape, sendable, sent, start_state, taken_shape, tight, tree_bytes, units_total, walked
+from Rattle.handover.types use Done, Progress
+from Rattle.handover.crate.proofs.Lists use drop-head
+from Rattle.handover.crate.proofs.Receiving use and-true, bool-cases, cut-both, drop-more
+from Rattle.handover.crate.proofs.Returning use
+    close-read, end-read, entries_of, feed-then, head-read, listing-read, reported, reports-read, root-read, tagged, texts,
+    unread-read
+from Rattle.handover.crate.proofs.Sending use folder-kind
+from RattleGenerated.Prelude use Bool
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use drop, elements, get_elem?, length, lengths, set, take
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Lists
+
+pub take-all : {A : Type 0} (items : List A) → take (length items) items ≡ items
+take-all [] = refl
+take-all (item ∷ rest) = ap (λ more. item ∷ more) (take-all rest)
+
+pub take-added : {A : Type 0} (items : List A) (first second : ℕ)
+  → take (first + second) items ≡ take first items ++ take second (drop first items)
+take-added items zero second =
+  let same : zero + second ≡ second = omega in
+  ap (λ n. take n items) same
+take-added [] (suc first) second = grind (elements)
+take-added (item ∷ rest) (suc first) second =
+  let next : suc first + second ≡ suc (first + second) = omega in
+  ap (λ n. take n (item ∷ rest)) next ∙ ap (λ more. item ∷ more) (take-added rest first second)
+
+pub cut-nodes : (nodes : List Node) (count : ℕ) → nodes ≡ take count nodes ++ drop count nodes
+cut-nodes [] zero = refl
+cut-nodes [] (suc count) = refl
+cut-nodes (node ∷ rest) zero = refl
+cut-nodes (node ∷ rest) (suc count) = ap (λ more. node ∷ more) (cut-nodes rest count)
+
+pub set-behind : (before : List Node) (node other : Node) (after : List Node)
+  → set (before ++ (node ∷ after)) (length before) other ≡ before ++ (other ∷ after)
+set-behind [] node other after = refl
+set-behind (first ∷ before) node other after = ap (λ more. first ∷ more) (set-behind before node other after)
+
+pub get-behind : (before : List Node) (node : Node) (after : List Node)
+  → get_elem? (before ++ (node ∷ after)) (length before) ≡ some node
+get-behind [] node after = refl
+get-behind (first ∷ before) node after = get-behind before node after
+
+pub drop-behind : (before after : List Node) (more : ℕ) → drop (length before + more) (before ++ after) ≡ drop more after
+drop-behind [] after more =
+  let same : 0 + more ≡ more = omega in
+  ap (λ n. drop n after) same
+drop-behind (first ∷ before) after more =
+  let next : suc (length before) + more ≡ suc (length before + more) = omega in
+  ap (λ n. drop n (first ∷ (before ++ after))) next ∙ drop-behind before after more
+
+pub joined-nodes : (before : List Node) (node : Node) (held kids : List Node)
+  → (before ++ (node ∷ held)) ++ kids ≡ (before ++ [ node ]) ++ (held ++ kids)
+joined-nodes before node held kids =
+  append_assoc before (node ∷ held) kids ∙ sym (append_assoc before [ node ] (held ++ kids))
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- A tight list: its names stand one behind the other
+
+pub units-added : (first second : List Node) → name_units (first ++ second) ≡ name_units first + name_units second
+units-added [] second = omega
+units-added (node ∷ first) second =
+  let more = units-added first second in
+  omega more
+
+pub texts-added : (names : List ℕ) (first second : List Node) → texts names (first ++ second) ≡ texts names first ++ texts names second
+texts-added names [] second = refl
+texts-added names (node ∷ first) second =
+  ap (λ more. name_in names (some node) ++ more) (texts-added names first second)
+    ∙ sym (append_assoc (name_in names (some node)) (texts names first) (texts names second))
+
+pub counted-same : (kind : Kind) → counted_of kind ≡ counted kind
+counted-same File = refl
+counted-same Folder = refl
+counted-same Link = refl
+
+-- What `tight` says of the first node.
+pub tight-first : (at : ℕ) (node : Node) (nodes : List Node) → tight at (node ∷ nodes) ≡ true
+  → (node.name_at ≡ at) × (node.files ≡ counted node.kind) × (tight (at + node.name_length) nodes ≡ true)
+tight-first at node nodes all =
+  let here = eqb node.name_at at in
+  let same = eqb node.files (counted_of node.kind) in
+  let outer = and-true (here && same) (tight (at + node.name_length) nodes) all in
+  let inner = and-true here same outer.0 in
+  ((eqb-eq-true_iff node.name_at at).0 inner.0,
+   (eqb-eq-true_iff node.files (counted_of node.kind)).0 inner.1 ∙ counted-same node.kind,
+   outer.1)
+
+pub tight-split : (at : ℕ) (first second : List Node) → tight at (first ++ second) ≡ true
+  → (tight at first ≡ true) × (tight (at + name_units first) second ≡ true)
+tight-split at [] second all =
+  let same : at + 0 ≡ at = omega in
+  (refl, subst (λ n. tight n second ≡ true) (sym same) all)
+tight-split at (node ∷ first) second all =
+  let outer = and-true (eqb node.name_at at && eqb node.files (counted_of node.kind))
+        (tight (at + node.name_length) (first ++ second)) all in
+  let rest = tight-split (at + node.name_length) first second outer.1 in
+  let same : (at + node.name_length) + name_units first ≡ at + (node.name_length + name_units first) = omega in
+  (grind (outer.0, rest.0), subst (λ n. tight n second ≡ true) same rest.1)
+
+pub tight-joined : (at : ℕ) (first second : List Node) → tight at first ≡ true
+  → tight (at + name_units first) second ≡ true → tight at (first ++ second) ≡ true
+tight-joined at [] second one other =
+  let same : at + 0 ≡ at = omega in
+  subst (λ n. tight n second ≡ true) same other
+tight-joined at (node ∷ first) second one other =
+  let outer = and-true (eqb node.name_at at && eqb node.files (counted_of node.kind))
+        (tight (at + node.name_length) first) one in
+  let same : at + (node.name_length + name_units first) ≡ (at + node.name_length) + name_units first = omega in
+  let rest = tight-joined (at + node.name_length) first second outer.1 (subst (λ n. tight n second ≡ true) same other) in
+  grind (outer.0, rest)
+
+pub name-long : (names : List ℕ) (node : Node) → node.name_at + node.name_length ≤ length names
+  → length (name_in names (some node)) ≡ node.name_length
+name-long names node inside-names = grind (lengths, elements, inside-names)
+
+-- Names that stand one behind the other are a piece of all names.
+pub texts-tight : (names : List ℕ) (at : ℕ) (nodes : List Node) → tight at nodes ≡ true
+  → at + name_units nodes ≤ length names
+  → (texts names nodes ≡ take (name_units nodes) (drop at names))
+    × (length (texts names nodes) ≡ name_units nodes) × (units_total names nodes ≡ name_units nodes)
+texts-tight names at [] all room = (grind (elements), refl, refl)
+texts-tight names at (node ∷ nodes) all room =
+  let first = tight-first at node nodes all in
+  let inside-names : node.name_at + node.name_length ≤ length names = omega (first.0, room) in
+  let long : length (name_in names (some node)) ≡ node.name_length = name-long names node inside-names in
+  let later : (at + node.name_length) + name_units nodes ≤ length names = omega room in
+  let others = texts-tight names (at + node.name_length) nodes first.2 later in
+  let cut : name_in names (some node) ≡ take node.name_length (drop at names) =
+    ap (λ from. drop from (take (from + node.name_length) names)) first.0 ∙ cut-both names at node.name_length in
+  let joined : take node.name_length (drop at names) ++ take (name_units nodes) (drop (at + node.name_length) names)
+      ≡ take (node.name_length + name_units nodes) (drop at names) =
+    ap (λ back. take node.name_length (drop at names) ++ take (name_units nodes) back)
+        (sym (drop-more names at node.name_length))
+      ∙ sym (take-added (drop at names) node.name_length (name_units nodes)) in
+  ( ap (λ front. front ++ texts names nodes) cut
+      ∙ ap (λ back. take node.name_length (drop at names) ++ back) others.0 ∙ joined
+  , grind (lengths, long, others.1)
+  , grind (long, others.2) )
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- A listing's nodes come out as they were
+
+-- A node before its own listing: without children.
+abbrev pub fresh : Node → Node
+fresh node = opened node 0 0
+
+abbrev pub all_fresh : List Node → List Node
+all_fresh [] = []
+all_fresh (node ∷ rest) = fresh node ∷ all_fresh rest
+
+pub fresh-added : (first second : List Node) → all_fresh (first ++ second) ≡ all_fresh first ++ all_fresh second
+fresh-added [] second = refl
+fresh-added (node ∷ first) second = ap (λ more. fresh node ∷ more) (fresh-added first second)
+
+pub fresh-long : (nodes : List Node) → length (all_fresh nodes) ≡ length nodes
+fresh-long [] = refl
+fresh-long (node ∷ nodes) = ap suc (fresh-long nodes)
+
+pub entries-long : (names : List ℕ) (at : ℕ) (nodes : List Node) → length (entries_of names at nodes) ≡ length nodes
+entries-long names at [] = refl
+entries-long names at (node ∷ nodes) = ap suc (entries-long names (at + length (name_in names (some node))) nodes)
+
+pub entries-named : (names : List ℕ) (at : ℕ) (nodes : List Node)
+  → all_named (at + length (texts names nodes)) (entries_of names at nodes) ≡ true
+entries-named names at [] = refl
+entries-named names at (node ∷ nodes) =
+  let text = name_in names (some node) in
+  let all = at + length (texts names (node ∷ nodes)) in
+  let total : all ≡ (at + length text) + length (texts names nodes) = grind (lengths) in
+  let first : leb (at + length text) all ≡ true = (leb-eq-true_iff (at + length text) all).1 (grind (lengths)) in
+  let others : all_named all (entries_of names (at + length text) nodes) ≡ true =
+    ap (λ n. all_named n (entries_of names (at + length text) nodes)) total
+      ∙ entries-named names (at + length text) nodes in
+  grind (first, others)
+
+pub placed-fresh : (names : List ℕ) (folder base at : ℕ) (nodes : List Node) → all_under folder nodes ≡ true
+  → tight (base + at) nodes ≡ true → base + at + name_units nodes ≤ length names
+  → all_placed folder base (entries_of names at nodes) ≡ all_fresh nodes
+placed-fresh names folder base at [] under all room = refl
+placed-fresh names folder base at (node ∷ nodes) under all room =
+  let parts = and-true (eqb node.parent folder) (all_under folder nodes) under in
+  let parent : node.parent ≡ folder = (eqb-eq-true_iff node.parent folder).0 parts.0 in
+  let first = tight-first (base + at) node nodes all in
+  let inside-names : node.name_at + node.name_length ≤ length names = omega (first.0, room) in
+  let long : length (name_in names (some node)) ≡ node.name_length = name-long names node inside-names in
+  let next-at = at + length (name_in names (some node)) in
+  let one : placed folder base
+        (record { name_at = at; name_length = length (name_in names (some node)); kind = node.kind; size = node.size; })
+      ≡ fresh node =
+    λ i. record {
+      size = node.size; files = sym first.1 i; parent = sym parent i; first_child = 0; children = 0;
+      name_at = sym first.0 i; name_length = long i; kind = node.kind;
+    } in
+  let next : base + next-at ≡ base + at + node.name_length = omega long in
+  let tight-rest : tight (base + next-at) nodes ≡ true = subst (λ n. tight n nodes ≡ true) (sym next) first.2 in
+  let others = placed-fresh names folder base next-at nodes parts.1 tight-rest (omega (room, long)) in
+  ap (λ head. head ∷ all_placed folder base (entries_of names next-at nodes)) one
+    ∙ ap (λ more. fresh node ∷ more) others
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The folders that were taken
+
+-- The folders among `before` were all taken: the search from `next` passes them.
+abbrev pub Seek : List Node → ℕ → Type 0
+Seek before next = (more : List Node) → first_folder (drop next (before ++ more)) next ≡ first_folder more (length before)
+
+pub seek-file : (before : List Node) (node : Node) (next : ℕ) → is_folder node.kind ≡ false → Seek before next
+  → Seek (before ++ [ node ]) next
+seek-file before node next file seen more =
+  let joined : (before ++ [ node ]) ++ more ≡ before ++ (node ∷ more) = append_assoc before [ node ] more in
+  let long : length (before ++ [ node ]) ≡ length before + 1 = grind (lengths) in
+  let passed : first_folder (node ∷ more) (length before) ≡ first_folder more (length before + 1) =
+    ap (λ folder. cond folder (some (length before)) (first_folder more (length before + 1))) file in
+  ap (λ all. first_folder (drop next all) next) joined ∙ seen (node ∷ more) ∙ passed
+    ∙ ap (λ n. first_folder more n) (sym long)
+
+pub seek-taken : (before : List Node) (node : Node) → Seek (before ++ [ node ]) (length before + 1)
+seek-taken before node more =
+  let joined : (before ++ [ node ]) ++ more ≡ before ++ (node ∷ more) = append_assoc before [ node ] more in
+  let long : length (before ++ [ node ]) ≡ length before + 1 = grind (lengths) in
+  let gone : drop (length before + 1) (before ++ (node ∷ more)) ≡ more = drop-behind before (node ∷ more) 1 in
+  ap (λ all. first_folder (drop (length before + 1) all) (length before + 1)) joined
+    ∙ ap (λ left. first_folder left (length before + 1)) gone
+    ∙ ap (λ n. first_folder more n) (sym long)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- One node of the walk
+
+-- The receiver's tree when the listings of the folders before `before` are in, and `waiting` nodes have their place behind.
+abbrev pub shape_at : List ℕ → List Node → List Node → ℕ → Shape
+shape_at names before waiting next = record {
+  nodes = before ++ all_fresh waiting; names = texts names (before ++ waiting); next = next;
+}
+
+abbrev pub whole : List ℕ → List Node → ℕ → Shape
+whole names nodes next = record { nodes = nodes; names = names; next = next; }
+
+pub fresh-same : (node : Node) → node.first_child ≡ 0 → node.children ≡ 0 → fresh node ≡ node
+fresh-same node first empty =
+  λ i. record {
+    size = node.size; files = node.files; parent = node.parent; first_child = sym first i; children = sym empty i;
+    name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+  }
+
+-- A node without a listing of its own moves from those that wait to those that are done.
+pub passed-node : (names : List ℕ) (before : List Node) (node : Node) (held : List Node) (next : ℕ) → fresh node ≡ node
+  → shape_at names before (node ∷ held) next ≡ shape_at names (before ++ [ node ]) held next
+passed-node names before node held next kept =
+  let joined : before ++ (node ∷ held) ≡ (before ++ [ node ]) ++ held = sym (append_assoc before [ node ] held) in
+  let nodes : before ++ (fresh node ∷ all_fresh held) ≡ (before ++ [ node ]) ++ all_fresh held =
+    ap (λ head. before ++ (head ∷ all_fresh held)) kept ∙ sym (append_assoc before [ node ] (all_fresh held)) in
+  λ i. record { nodes = nodes i; names = texts names (joined i); next = next; }
+
+pub file-silent : (names : List ℕ) (all : List Node) (node : Node) → is_folder node.kind ≡ false
+  → folder_bytes names all node ≡ []
+file-silent names all node file = grind (file)
+
+pub unread-silent : (names : List ℕ) (all : List Node) (node : Node) → is_folder node.kind ≡ true
+  → eqb node.first_child 0 ≡ true → folder_bytes names all node ≡ [ 3 ]
+unread-silent names all node folder unread = grind (folder-kind node.kind folder, unread)
+
+pub read-listed : (names : List ℕ) (all : List Node) (node : Node) → is_folder node.kind ≡ true
+  → eqb node.first_child 0 ≡ false → folder_bytes names all node ≡ listing_bytes names (kids_of all node)
+read-listed names all node folder read = grind (folder-kind node.kind folder, read)
+
+-- What `family` asks of a folder that was read, and of a node without a listing.
+abbrev pub listed_checks : List Node → ℕ → ℕ → Node → List Node → Bool
+listed_checks all at end node left = eqb node.first_child end && leb (end + node.children) (length all)
+  && all_under at (take node.children (drop end all)) && family all (at + 1) (end + node.children) left
+
+abbrev pub unread_checks : List Node → ℕ → ℕ → Node → List Node → Bool
+unread_checks all at end node left = eqb node.children 0 && family all (at + 1) end left
+
+abbrev pub file_checks : List Node → ℕ → ℕ → Node → List Node → Bool
+file_checks all at end node left = eqb node.first_child 0 && eqb node.children 0 && family all (at + 1) end left
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The walk
+
+-- What holds when the listings of the folders before `before` are in: `waiting` more nodes have their place, and `left`
+-- are all that don't come before.
+abbrev pub Arrives : List ℕ → List Node → List Node → Option Progress → List Node → ℕ → ℕ → Type 0
+Arrives names all before progress left waiting next = (later : ℕ)
+  × (feed (tagged (some (shape_at names before (take waiting left) next)) progress) (body names all left)
+      ≡ tagged (some (whole names all later)) progress)
+  × Seek all later
+
+-- A file, a link or a folder that wasn't read: its listing is empty, so only the byte of an unread folder reaches the receiver.
+pub over : (names : List ℕ) (all before left : List Node) (node : Node) (fewer next after : ℕ) (progress : Option Progress)
+  (bytes : List ℕ) → fresh node ≡ node → body names all (node ∷ left) ≡ bytes ++ body names all left
+  → feed (tagged (some (shape_at names before (node ∷ take fewer left) next)) progress) bytes
+      ≡ tagged (some (shape_at names (before ++ [ node ]) (take fewer left) after)) progress
+  → Arrives names all (before ++ [ node ]) progress left fewer after
+  → (waiting : ℕ) → waiting ≡ suc fewer → Arrives names all before progress (node ∷ left) waiting next
+over names all before left node fewer next after progress bytes kept message one-step others waiting one =
+  let start = tagged (some (shape_at names before (node ∷ take fewer left) next)) progress in
+  let held : take waiting (node ∷ left) ≡ node ∷ take fewer left = ap (λ n. take n (node ∷ left)) one in
+  (others.0,
+   ap (λ nodes. feed (tagged (some (shape_at names before nodes next)) progress) (body names all (node ∷ left))) held
+     ∙ ap (λ rest. feed start rest) message
+     ∙ feed-then start (tagged (some (shape_at names (before ++ [ node ]) (take fewer left) after)) progress) bytes
+         (body names all left) one-step
+     ∙ others.1,
+   others.2)
+
+pub walk : (names : List ℕ) (all before left : List Node) (waiting next : ℕ) (progress : Option Progress)
+  → all ≡ before ++ left → family all (length before) (length before + waiting) left ≡ true
+  → tight 0 before ≡ true → tight (name_units before) left ≡ true
+  → name_units before + name_units left ≡ length names → Seek before next
+  → length all ≤ 4294967295 → length names ≤ 4294967295
+  → Arrives names all before progress left waiting next
+walk names all before [] waiting next progress split kin done rest units seen short short-names =
+  let same : all ≡ before = split ∙ append-nil before in
+  let ends : length before + waiting ≡ length all = (eqb-eq-true_iff (length before + waiting) (length all)).0 kin in
+  let none-waiting : waiting ≡ 0 = omega (ends, ap length same) in
+  let tight-all : tight 0 all ≡ true = subst (λ nodes. tight 0 nodes ≡ true) (sym same) done in
+  let total : name_units all ≡ length names = ap name_units same ∙ omega units in
+  let room : 0 + name_units all ≤ length names = omega total in
+  let text : texts names all ≡ names =
+    (texts-tight names 0 all tight-all room).0 ∙ ap (λ n. take n names) total ∙ take-all names in
+  let nobody : List Node = [] in
+  let held : take waiting nobody ≡ nobody = grind (elements) in
+  let shape : shape_at names before (take waiting []) next ≡ whole names all next =
+    ap (λ nodes. shape_at names before nodes next) held
+      ∙ (λ i. record {
+          nodes = (append-nil before ∙ sym same) i;
+          names = (ap (texts names) (append-nil before ∙ sym same) ∙ text) i;
+          next = next;
+        }) in
+  (next, ap (λ s. tagged (some s) progress) shape, subst (λ nodes. Seek nodes next) (sym same) seen)
+walk names all before (node ∷ left) waiting next progress split kin done rest units seen short short-names =
+  let at = length before in
+  let end = at + waiting in
+  let outer = and-true (ltb at end)
+        (cond (is_folder node.kind)
+          (cond (eqb node.first_child 0) (unread_checks all at end node left) (listed_checks all at end node left))
+          (file_checks all at end node left)) kin in
+  let placed-here : at < end = (ltb-eq-true_iff at end).0 outer.0 in
+  let fewer = waiting - 1 in
+  let one : waiting ≡ suc fewer = omega placed-here in
+  let tight-node = tight-first (name_units before) node left rest in
+  let before-next = before ++ [ node ] in
+  let split-next : all ≡ before-next ++ left = split ∙ sym (append_assoc before [ node ] left) in
+  let at-next : length before-next ≡ at + 1 = grind (lengths) in
+  let units-next : name_units before-next ≡ name_units before + node.name_length = units-added before [ node ] ∙ omega in
+  let start-units : name_units before ≡ 0 + name_units before = omega in
+  let done-next : tight 0 before-next ≡ true =
+    tight-joined 0 before [ node ] done
+      (subst (λ n. tight n [ node ] ≡ true) start-units (tight-split (name_units before) [ node ] left rest).0) in
+  let rest-next : tight (name_units before-next) left ≡ true =
+    subst (λ n. tight n left ≡ true) (sym units-next) tight-node.2 in
+  let total-next : name_units before-next + name_units left ≡ length names = omega (units-next, units) in
+  -- The walk from the next node, when this one added no nodes.
+  let same-end = λ (checked : family all (at + 1) end left ≡ true) (after : ℕ) (passed : Seek before-next after).
+    let ends : length before-next + fewer ≡ end = omega (at-next, one) in
+    let kin-next : family all (length before-next) (length before-next + fewer) left ≡ true =
+      ap (λ n. family all n (length before-next + fewer) left) at-next ∙ ap (λ n. family all (at + 1) n left) ends ∙ checked in
+    walk names all before-next left fewer after progress split-next kin-next done-next rest-next total-next passed short
+      short-names in
+  elim (bool-cases (is_folder node.kind)) [
+    | inr file ↦
+      let branch : file_checks all at end node left ≡ true =
+        sym (ap (λ folder. cond folder
+            (cond (eqb node.first_child 0) (unread_checks all at end node left) (listed_checks all at end node left))
+            (file_checks all at end node left)) file) ∙ outer.1 in
+      let parts = and-true (eqb node.first_child 0 && eqb node.children 0) (family all (at + 1) end left) branch in
+      let zeros = and-true (eqb node.first_child 0) (eqb node.children 0) parts.0 in
+      let kept : fresh node ≡ node = fresh-same node ((eqb-eq-true_iff node.first_child 0).0 zeros.0)
+          ((eqb-eq-true_iff node.children 0).0 zeros.1) in
+      let message : body names all (node ∷ left) ≡ [] ++ body names all left =
+        ap (λ bytes. bytes ++ body names all left) (file-silent names all node file) in
+      let one-step : feed (tagged (some (shape_at names before (node ∷ take fewer left) next)) progress) []
+          ≡ tagged (some (shape_at names before-next (take fewer left) next)) progress =
+        ap (λ s. tagged (some s) progress) (passed-node names before node (take fewer left) next kept) in
+      over names all before left node fewer next next progress [] kept message one-step
+        (same-end parts.1 next (seek-file before node next file seen)) waiting one
+    | inl folder ↦
+      let branch : cond (eqb node.first_child 0) (unread_checks all at end node left) (listed_checks all at end node left)
+          ≡ true =
+        sym (ap (λ is-one. cond is-one
+            (cond (eqb node.first_child 0) (unread_checks all at end node left) (listed_checks all at end node left))
+            (file_checks all at end node left)) folder) ∙ outer.1 in
+      let shape = shape_at names before (node ∷ take fewer left) next in
+      let found : found_in shape ≡ some at =
+        seen (all_fresh (node ∷ take fewer left))
+          ∙ ap (λ is-one. cond is-one (some at) (first_folder (all_fresh (take fewer left)) (at + 1))) folder in
+      elim (bool-cases (eqb node.first_child 0)) [
+        | inl unread ↦
+          let checked : unread_checks all at end node left ≡ true =
+            sym (ap (λ zero-first. cond zero-first (unread_checks all at end node left) (listed_checks all at end node left))
+                unread) ∙ branch in
+          let parts = and-true (eqb node.children 0) (family all (at + 1) end left) checked in
+          let kept : fresh node ≡ node = fresh-same node ((eqb-eq-true_iff node.first_child 0).0 unread)
+              ((eqb-eq-true_iff node.children 0).0 parts.0) in
+          let message : body names all (node ∷ left) ≡ [ 3 ] ++ body names all left =
+            ap (λ bytes. bytes ++ body names all left) (unread-silent names all node folder unread) in
+          let one-step : feed (tagged (some shape) progress) [ 3 ]
+              ≡ tagged (some (shape_at names before-next (take fewer left) (at + 1))) progress =
+            let moved : taken_shape shape ≡ shape_at names before (node ∷ take fewer left) (at + 1) =
+              ap (λ at-found. record {
+                  nodes = shape.nodes; names = shape.names; next = next_after at-found (length shape.nodes); }) found in
+            unread-read shape progress at found
+              ∙ ap (λ s. tagged (some s) progress)
+                  (moved ∙ passed-node names before node (take fewer left) (at + 1) kept) in
+          over names all before left node fewer next (at + 1) progress [ 3 ] kept message one-step
+            (same-end parts.1 (at + 1) (seek-taken before node)) waiting one
+        | inr read ↦
+          let count = node.children in
+          let checked : listed_checks all at end node left ≡ true =
+            sym (ap (λ zero-first. cond zero-first (unread_checks all at end node left) (listed_checks all at end node left))
+                read) ∙ branch in
+          let cases = and-true ((eqb node.first_child end && leb (end + count) (length all))
+                  && all_under at (take count (drop end all)))
+                (family all (at + 1) (end + count) left) checked in
+          let three = and-true (eqb node.first_child end && leb (end + count) (length all))
+                (all_under at (take count (drop end all))) cases.0 in
+          let two = and-true (eqb node.first_child end) (leb (end + count) (length all)) three.0 in
+          let first-is : node.first_child ≡ end = (eqb-eq-true_iff node.first_child end).0 two.0 in
+          let room : end + count ≤ length all = (leb-eq-true_iff (end + count) (length all)).0 two.1 in
+          let held = take fewer left in
+          let dropped-tail = drop fewer left in
+          let kids = take count dropped-tail in
+          let tail = drop count dropped-tail in
+          let at-end : end ≡ length before + suc fewer = omega one in
+          let all-kids : drop end all ≡ dropped-tail =
+            ap (λ n. drop n all) at-end ∙ ap (λ nodes. drop (length before + suc fewer) nodes) split
+              ∙ drop-behind before (node ∷ left) (suc fewer) in
+          let same-kids : kids_of all node ≡ kids = ap (λ n. take count (drop n all)) first-is ∙ ap (take count) all-kids in
+          let under : all_under at kids ≡ true = sym (ap (λ nodes. all_under at (take count nodes)) all-kids) ∙ three.1 in
+          let long-all : length all ≡ at + suc (length left) = ap length split ∙ grind (lengths) in
+          let kids-long : length kids ≡ count = grind (lengths, long-all, room, at-end) in
+          let held-long : length held ≡ fewer = grind (lengths, long-all, room, at-end) in
+          let longer : take (fewer + count) left ≡ held ++ kids = take-added left fewer count in
+          let in-place = before ++ (node ∷ held) in
+          -- The names of all that have their place are a tight front of all names.
+          let left-split : left ≡ held ++ (kids ++ tail) =
+            cut-nodes left fewer ∙ ap (λ back. held ++ back) (cut-nodes dropped-tail count) in
+          let behind = name_units before + node.name_length in
+          let tight-left : tight behind (held ++ (kids ++ tail)) ≡ true =
+            subst (λ nodes. tight behind nodes ≡ true) left-split tight-node.2 in
+          let held-tight = tight-split behind held (kids ++ tail) tight-left in
+          let kids-tight = tight-split (behind + name_units held) kids tail held-tight.1 in
+          let units-split : name_units left ≡ name_units held + (name_units kids + name_units tail) =
+            ap name_units left-split ∙ units-added held (kids ++ tail)
+              ∙ ap (λ n. name_units held + n) (units-added kids tail) in
+          let place-units : name_units in-place ≡ behind + name_units held = units-added before (node ∷ held) ∙ omega in
+          let tight-behind : tight (name_units before) (node ∷ held) ≡ true =
+            (tight-split (name_units before) (node ∷ held) (kids ++ tail)
+              (subst (λ nodes. tight (name_units before) (node ∷ nodes) ≡ true) left-split rest)).0 in
+          let tight-place : tight 0 in-place ≡ true =
+            tight-joined 0 before (node ∷ held) done
+              (subst (λ n. tight n (node ∷ held) ≡ true) start-units tight-behind) in
+          let place-room : 0 + name_units in-place ≤ length names = omega (place-units, units-split, units) in
+          let place-texts = texts-tight names 0 in-place tight-place place-room in
+          let kids-room : behind + name_units held + name_units kids ≤ length names = omega (units-split, units) in
+          let kid-texts = texts-tight names (behind + name_units held) kids kids-tight.0 kids-room in
+          let entries = entries_of names 0 kids in
+          let text = texts names kids in
+          let started = taken_shape shape in
+          let listed = listing-read names shape progress at kids found
+                (omega (kid-texts.2, kids-room, short-names)) (omega (kids-long, room, short)) in
+          let shape-nodes : started.nodes ≡ before ++ (fresh node ∷ all_fresh held) = refl in
+          let shape-names : started.names ≡ texts names in-place = refl in
+          let spot : get_elem? started.nodes at ≡ some (fresh node) = get-behind before (fresh node) (all_fresh held) in
+          let nodes-long : length started.nodes ≡ end = grind (lengths, fresh-long held, held-long, one) in
+          let fit-nodes : leb (length started.nodes + length entries) 4294967295 ≡ true =
+            (leb-eq-true_iff (length started.nodes + length entries) 4294967295).1
+              (omega (nodes-long, entries-long names 0 kids, kids-long, room, short)) in
+          let fit-units : leb (length started.names + length text) 4294967295 ≡ true =
+            (leb-eq-true_iff (length started.names + length text) 4294967295).1
+              (omega (ap length shape-names, place-texts.1, kid-texts.1, place-units, kids-room, short-names)) in
+          let own-units : length text ≡ 0 + length text = omega in
+          let fit-named : all_named (length text) entries ≡ true =
+            ap (λ n. all_named n entries) own-units ∙ entries-named names 0 kids in
+          let fit-free : free (get_elem? started.nodes at) ≡ true = ap free spot ∙ grind (folder) in
+          let fitting : fits started at entries text ≡ true = grind (fit-nodes, fit-units, fit-named, fit-free) in
+          let closed = close-read started progress at entries text fitting in
+          let base : length started.names ≡ behind + name_units held =
+            ap length shape-names ∙ omega (place-texts.1, place-units) in
+          let shifted : length started.names + 0 ≡ behind + name_units held = omega base in
+          let placed-kids : all_placed at (length started.names) entries ≡ all_fresh kids =
+            placed-fresh names at (length started.names) 0 kids under
+              (subst (λ n. tight n kids ≡ true) (sym shifted) kids-tight.0) (omega (base, kids-room)) in
+          let was : opened (fresh node) (length started.nodes) (length entries) ≡ node =
+            let first-back : length started.nodes ≡ node.first_child = nodes-long ∙ sym first-is in
+            let kids-back : length entries ≡ node.children = entries-long names 0 kids ∙ kids-long in
+            λ i. record {
+              size = node.size; files = node.files; parent = node.parent; first_child = first-back i; children = kids-back i;
+              name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+            } in
+          let marked-nodes : marked started.nodes at (length entries) (get_elem? started.nodes at)
+              ≡ before ++ (node ∷ all_fresh held) =
+            ap (marked started.nodes at (length entries)) spot
+              ∙ set-behind before (fresh node) (opened (fresh node) (length started.nodes) (length entries)) (all_fresh held)
+              ∙ ap (λ head. before ++ (head ∷ all_fresh held)) was in
+          let new-nodes : (grown started at entries text).nodes ≡ before-next ++ all_fresh (take (fewer + count) left) =
+            ap (λ front. front ++ all_placed at (length started.names) entries) marked-nodes
+              ∙ ap (λ back. (before ++ (node ∷ all_fresh held)) ++ back) placed-kids
+              ∙ joined-nodes before node (all_fresh held) (all_fresh kids)
+              ∙ ap (λ back. before-next ++ back) (sym (fresh-added held kids))
+              ∙ ap (λ nodes. before-next ++ all_fresh nodes) (sym longer) in
+          let new-names : (grown started at entries text).names ≡ texts names (before-next ++ take (fewer + count) left) =
+            sym (texts-added names in-place kids)
+              ∙ ap (texts names) (joined-nodes before node held kids)
+              ∙ ap (λ nodes. texts names (before-next ++ nodes)) (sym longer) in
+          let new-next : started.next ≡ at + 1 = ap (λ at-found. next_after at-found (length shape.nodes)) found in
+          let made : grown started at entries text ≡ shape_at names before-next (take (fewer + count) left) (at + 1) =
+            λ i. record { nodes = new-nodes i; names = new-names i; next = new-next i; } in
+          let ends : length before-next + (fewer + count) ≡ end + count = omega (at-next, one) in
+          let kin-next : family all (length before-next) (length before-next + (fewer + count)) left ≡ true =
+            ap (λ n. family all n (length before-next + (fewer + count)) left) at-next
+              ∙ ap (λ n. family all (at + 1) n left) ends ∙ cases.1 in
+          let others = walk names all before-next left (fewer + count) (at + 1) progress split-next kin-next done-next
+                rest-next total-next (seek-taken before node) short short-names in
+          let message : body names all (node ∷ left) ≡ listing_bytes names kids ++ body names all left =
+            ap (λ bytes. bytes ++ body names all left)
+              (read-listed names all node folder read ∙ ap (listing_bytes names) same-kids) in
+          let waiting-split : take waiting (node ∷ left) ≡ node ∷ held = ap (λ n. take n (node ∷ left)) one in
+          (others.0,
+           ap (λ nodes. feed (tagged (some (shape_at names before nodes next)) progress) (body names all (node ∷ left)))
+               waiting-split
+             ∙ ap (λ bytes. feed (tagged (some shape) progress) bytes) message
+             ∙ feed-then (tagged (some shape) progress) (tagged (some (grown started at entries text)) progress)
+                 (listing_bytes names kids) (body names all left) (listed ∙ closed)
+             ∙ ap (λ s. feed (tagged (some s) progress) (body names all left)) made
+             ∙ others.1,
+           others.2)
+      ]
+  ]
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- A whole stream
+
+-- The stream of a tree that can be sent ends in that tree: the receiver is done, and holds its nodes and names.
+pub arrival : (nodes : List Node) (names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ)) → sendable nodes names ≡ true
+  → (progress : Option Progress)
+    × (feed start_state (sent nodes names unreadable reports)
+       ≡ moved_to (Done unreadable) (tagged (some (whole names nodes (length nodes))) progress))
+arrival [] names unreadable reports good = absurd (grind (good))
+arrival (root ∷ others) names unreadable reports good =
+  let nodes = root ∷ others in
+  let limit : ℕ = 4294967295 in
+  let short-names = and-true (root_ok (some root) && walked nodes names 0 1 0 && leb (length nodes) limit)
+        (leb (length names) limit) good in
+  let short = and-true (root_ok (some root) && walked nodes names 0 1 0) (leb (length nodes) limit) short-names.0 in
+  let walking = and-true (root_ok (some root)) (walked nodes names 0 1 0) short.0 in
+  let few : length nodes ≤ limit = (leb-eq-true_iff (length nodes) limit).0 short.1 in
+  let few-units : length names ≤ limit = (leb-eq-true_iff (length names) limit).0 short-names.1 in
+  let named-part = and-true (is_folder root.kind && eqb root.parent 0 && eqb root.size 0) (leb root.name_length 65535)
+        walking.0 in
+  let sized = and-true (is_folder root.kind && eqb root.parent 0) (eqb root.size 0) named-part.0 in
+  let parented = and-true (is_folder root.kind) (eqb root.parent 0) sized.0 in
+  let root-short : root.name_length ≤ 65535 = (leb-eq-true_iff root.name_length 65535).0 named-part.1 in
+  let totals = and-true (family nodes 0 1 nodes && tight 0 nodes) (eqb (0 + name_units nodes) (length names)) walking.1 in
+  let both = and-true (family nodes 0 1 nodes) (tight 0 nodes) totals.0 in
+  let units : name_units nodes ≡ length names =
+    let added : 0 + name_units nodes ≡ length names = (eqb-eq-true_iff (0 + name_units nodes) (length names)).0 totals.1 in
+    omega added in
+  let first = tight-first 0 root others both.1 in
+  let root-inside : root.name_at + root.name_length ≤ length names = omega (first.0, units) in
+  let root-name = name_in names (some root) in
+  let name-is : name nodes names 0 ≡ root-name = refl in
+  let name-length : length root-name ≡ root.name_length = name-long names root root-inside in
+  let name-short : length root-name ≤ 65535 = omega (name-length, root-short) in
+  let progress = reported none reports in
+  let begun = tagged (some (root_shape root-name)) progress in
+  let root-same : root_shape root-name ≡ shape_at names [] [ root ] 0 =
+    let nodes-same : [ alone (length root-name) ] ≡ [ fresh root ] =
+      let kind : root.kind ≡ Folder = folder-kind root.kind parented.0 in
+      let size : root.size ≡ 0 = (eqb-eq-true_iff root.size 0).0 sized.1 in
+      let parent : root.parent ≡ 0 = (eqb-eq-true_iff root.parent 0).0 parented.1 in
+      let files : root.files ≡ 0 = first.1 ∙ ap counted kind in
+      λ i. [ record {
+        size = sym size i; files = sym files i; parent = sym parent i; first_child = 0; children = 0;
+        name_at = sym first.0 i; name_length = name-length i; kind = sym kind i;
+      } ] in
+    let text : root-name ≡ texts names [ root ] = sym (append-nil root-name) in
+    λ i. record { nodes = nodes-same i; names = text i; next = 0; } in
+  let start : Seek [] 0 = λ more. refl in
+  let nothing : List Node = [] in
+  let clean : tight 0 nothing ≡ true = refl in
+  let total : name_units nothing + name_units nodes ≡ length names = omega units in
+  let walked-all = walk names nodes [] nodes 1 0 progress refl both.0 clean both.1 total start few few-units in
+  let later = walked-all.0 in
+  let arrived = tagged (some (whole names nodes later)) progress in
+  let ended : found_in (whole names nodes later) ≡ none =
+    let searched : first_folder (drop later (nodes ++ [])) later ≡ first_folder [] (length nodes) = walked-all.2 [] in
+    sym (ap (λ all. first_folder (drop later all) later) (append-nil nodes)) ∙ searched in
+  let taken : taken_shape (whole names nodes later) ≡ whole names nodes (length nodes) =
+    ap (λ at-found. record { nodes = nodes; names = names; next = next_after at-found (length nodes); }) ended in
+  let done = end-read (whole names nodes later) progress unreadable ended
+        ∙ ap (λ s. moved_to (Done unreadable) (tagged (some s) progress)) taken in
+  let root-bytes = root_bytes nodes names in
+  let listings = body names nodes nodes in
+  let ending = end_bytes unreadable in
+  let asked = tagged none progress in
+  let step-root : feed asked root-bytes ≡ begun = root-read progress root-name name-short in
+  let step-body : feed begun listings ≡ arrived =
+    ap (λ s. feed (tagged (some s) progress) listings) root-same ∙ walked-all.1 in
+  let after-body : feed begun (listings ++ ending) ≡ moved_to (Done unreadable)
+        (tagged (some (whole names nodes (length nodes))) progress) =
+    feed-then begun arrived listings ending step-body ∙ done in
+  let tree : feed asked (root-bytes ++ (listings ++ ending)) ≡ moved_to (Done unreadable)
+        (tagged (some (whole names nodes (length nodes))) progress) =
+    feed-then asked begun root-bytes (listings ++ ending) step-root ∙ after-body in
+  let reported-all : feed (tagged none none) (reports_bytes reports ++ tree_bytes nodes names unreadable) ≡ moved_to (Done unreadable)
+        (tagged (some (whole names nodes (length nodes))) progress) =
+    feed-then (tagged none none) asked (reports_bytes reports) (tree_bytes nodes names unreadable)
+      (reports-read none none reports) ∙ tree in
+  (progress,
+   feed-then start_state (tagged none none) head (reports_bytes reports ++ tree_bytes nodes names unreadable) head-read
+     ∙ reported-all)

@@ -248,7 +248,7 @@ pub fn sendable(tree: &Tree) -> (bool, Steps)
         Kind::Folder => true,
         Kind::File | Kind::Link => false,
     };
-    if !folder || root.parent != 0 {
+    if !folder || root.parent != 0 || root.size != 0 {
         return (false, steps);
     }
     let mut at: u64 = 0;
@@ -889,6 +889,7 @@ impl Receiver {
     /// Memory: none.
     pub fn finish(self) -> Result<Received, Refusal>
         ensures verdict { specs.told result ≡ specs.outcome (specs.view self) }
+        ensures same_tree { specs.SameTree (specs.view self) (specs.told result) }
     {
         let Receiver { held: _, machine } = self;
         let Machine { phase, tree, entries: _, names: _, progress: _ } = machine;

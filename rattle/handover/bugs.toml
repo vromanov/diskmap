@@ -1,0 +1,104 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "allocates_by_claimed_length"
+meaning = "the listing is filled with as many entries as its header claims, before their bytes are there"
+old = "self.phase = Phase::AtEntry(Open { folder, left: count, units });"
+new = """self.entries = vec![Entry { name_at: 0, name_length: 0, kind: Kind::File, size: 0 }; count as usize];
+                self.phase = Phase::AtEntry(Open { folder, left: count, units });"""
+
+[[bug]]
+name = "last_byte_of_a_block_lost"
+meaning = "the last byte of a block is never taken"
+old = "'bytes: while at < block.len() {"
+new = "'bytes: while at + 1 < block.len() {"
+
+[[bug]]
+name = "bytes_after_the_end_accepted"
+meaning = "whatever comes after the end is thrown away"
+old = "Phase::Done(_) => self.phase = Phase::Refused(Refusal::Trailing),"
+new = "Phase::Done(_) => {}"
+
+[[bug]]
+name = "always_refuses"
+meaning = "a whole stream is refused too"
+old = "Some(tree) => Ok(Received { tree, unreadable }),"
+new = "Some(_) => Err(Refusal::Unfinished),"
+
+[[bug]]
+name = "folders_in_another_order"
+meaning = "the sender gives the listings from the last node to the first"
+old = "let node = tree.node(self.at as u32);"
+new = "let node = tree.node((count as usize - 1 - self.at) as u32);"
+
+[[bug]]
+name = "halves_of_a_size_swapped"
+meaning = "the sender writes the high half of a 64 bit number first"
+old = """    put32(out, (value % 4294967296) as u32);
+    put32(out, (value / 4294967296) as u32);"""
+new = """    put32(out, (value / 4294967296) as u32);
+    put32(out, (value % 4294967296) as u32);"""
+
+[[bug]]
+name = "name_past_the_claimed_units"
+meaning = "a name may be one unit longer than what its listing has left"
+old = "if length as u32 > part.units {"
+new = "if length as u32 > part.units.saturating_add(1) {"
+
+[[bug]]
+name = "units_left_over_accepted"
+meaning = "a listing that claims more units than its names have is taken"
+old = "if units != 0 {"
+new = "if units > 65535 {"
+
+[[bug]]
+name = "end_before_the_last_folder"
+meaning = "a stream that lost a listing still gives a tree"
+old = "self.phase = if folder.is_some() { Phase::Refused(Refusal::Unfinished) } else { Phase::Done(unreadable) };"
+new = "self.phase = Phase::Done(unreadable);"
+
+[[bug]]
+name = "half_of_the_mark_is_enough"
+meaning = "the last byte of the mark is not compared"
+old = "self.phase = if at < 8 && byte == MARK[at as usize] {"
+new = "self.phase = if at < 8 && (byte == MARK[at as usize] || at == 7) {"
+
+[[bug]]
+name = "second_root_accepted"
+meaning = "a second root replaces the tree"
+old = "ROOT => self.phase = if self.tree.is_some() { Phase::Refused(Refusal::SecondRoot) } else { Phase::AtRootLength },"
+new = "ROOT => self.phase = Phase::AtRootLength,"
+
+[[bug]]
+name = "group_kept"
+meaning = "the bytes of a group that was taken stay, so memory grows with the stream"
+old = """                    steps.add(more);
+                    self.held.clear();"""
+new = "                    steps.add(more);"
+
+[[bug]]
+name = "every_tree_is_sendable"
+meaning = "the check says yes without looking at the end of the walk"
+old = "(end == count && at == units as u64, steps)"
+new = "(true, steps)"
+
+[[bug]]
+name = "parents_not_checked"
+meaning = "children that name another folder pass the check"
+old = "if tree.node((first + i) as u32).parent as usize != parent {"
+new = "if parent != parent {"
+
+[[bug]]
+name = "a_round_counted_twice"
+meaning = "the units of a listing take twice the steps"
+old = """        steps.one();
+        let length = tree.name((first + i) as u32).len() as u64;"""
+new = """        steps.one();
+        steps.one();
+        let length = tree.name((first + i) as u32).len() as u64;"""
+
+[[bug]]
+name = "progress_swapped"
+meaning = "the done and the total count of the progress change places"
+old = "self.progress = Some(Progress { done: u64_at(group, 0), total: u64_at(group, 8) });"
+new = "self.progress = Some(Progress { done: u64_at(group, 8), total: u64_at(group, 0) });"

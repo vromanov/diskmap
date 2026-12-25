@@ -5,6 +5,8 @@ pub mod Lists
 pub mod Sending
 pub mod Receiving
 pub mod Walking
+pub mod Returning
+pub mod Arriving
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
 from std.List use append-nil, append_assoc
@@ -18,9 +20,15 @@ from Rattle.handover.crate.needs use push_units-loop-group-preserved-goal, push_
     impl-Receiver-take-bytes-preserved-goal,
     all_under-loop-i-preserved-goal, all_under-returns-then-parent-parent-goal,
     sendable-returns-then-i-end-goal, sendable-returns-then-children-count-goal, sendable-returns-then-not-under-goal,
-    sendable-returns-then-children-ne0-2-goal, sendable-nodes-preserved-goal
+    sendable-returns-then-children-ne0-2-goal, sendable-nodes-preserved-goal,
+    sendable-returns-goal,
+    impl-Receiver-finish-returns-clause-same_tree-goal
 from Rattle.handover.crate.proofs.Walking use take-from, tight-false, family-false, walked-next
-from Rattle.handover.specs use all_under, counted_of, family, walked, is_folder
+from Rattle.handover.crate.proofs.Arriving use arrival
+from Rattle.handover.specs use shape_in, view
+from Rattle.handover.types use Done
+from std.Option use some
+from Rattle.handover.specs use all_under, counted_of, family, walked, is_folder, tight, name_units
 from Rattle.disk.types use Node
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use get_elem?
@@ -37,7 +45,7 @@ from Rattle.handover.specs use body, claimed, entry_bytes, folder_bytes, kids_of
 from Rattle.disk.specs use name
 from Rattle.handover.specs use folder_bytes
 from native.Bool use eqb
-from std.Bool use false
+from std.Bool use false, ◌&&◌
 from Rattle.handover.crate.proofs.Lists use units-next, units-none, units-step, units-long, drop-head, drop-past, name-short
 from native.List use drop, elements, length, lengths, take
 from std.Logic use inl, inr, ◌⊎◌
@@ -564,3 +572,36 @@ sendable-nodes-preserved known =
   , grind (units, next, onward, known.nodes.invariant.5)
   , known.nodes.invariant.6
   , grind (own.2, next, known.nodes.invariant.7) )
+
+pub sendable-returns {𝓁} : sendable-returns-goal {𝓁}
+sendable-returns known =
+  let names = known.args.tree.now.names in
+  let nodes = known.args.tree.now.nodes in
+  let i = known.nodes.i in
+  let end = known.nodes.end in
+  let at = known.nodes.at in
+  let done : i ≡ length nodes = omega (known.nodes-test.is, known.nodes.invariant.0, known.nodes.invariant.1, known.count.is) in
+  let gone : drop i nodes ≡ [] = drop-past nodes i (omega done) in
+  let rest : walked nodes names i end at ≡ (eqb end (length nodes) && eqb at (length names)) =
+    ap (λ left. family nodes i end left && tight at left && eqb (at + name_units left) (length names)) gone
+      ∙ grind in
+  grind (rest, known.after-if-end-count.branch, known.nodes.invariant.2, known.nodes.invariant.5, known.nodes.invariant.6)
+
+pub impl-Receiver-finish-returns-clause-same_tree {𝓁} : impl-Receiver-finish-returns-clause-same_tree-goal {𝓁}
+impl-Receiver-finish-returns-clause-same_tree known nodes names unreadable reports good fed =
+  let came = arrival nodes names unreadable reports good in
+  let same = fed ∙ came.1 in
+  let machine = known.args.self.machine in
+  let phase : machine.phase ≡ Done unreadable = ap (λ s. s.phase) same in
+  let shape : shape_in machine.tree ≡ some (record { nodes = nodes; names = names; next = length nodes; }) =
+    ap (λ s. s.shape) same in
+  elim known.match-phase.branch [
+    | inl way ↦
+      let number : way.in-Done.field-0 ≡ unreadable = grind (way.in-Done.is, phase) in
+      elim way.match-tree.branch [
+        | inl got ↦ grind (got.in-Some.is, got.value-is, way.value-is, number, shape)
+        | inr lost ↦ absurd (grind (lost.in-None.is, shape))
+      ]
+    | inr (inl way) ↦ absurd (grind (way.in-Refused.is, phase))
+    | inr (inr way) ↦ absurd (grind (way.in_default.is, phase))
+  ]

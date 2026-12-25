@@ -188,11 +188,12 @@ walked nodes names i end at =
 
 abbrev pub root_ok : Option Node → Bool
 root_ok none = false
-root_ok (some root) = is_folder root.kind && eqb root.parent 0 && leb root.name_length 65535
+root_ok (some root) = is_folder root.kind && eqb root.parent 0 && eqb root.size 0 && leb root.name_length 65535
 
 -- A tree that `take_folder` and `add_children` built in their order, with packed names, and that wasn't summed up.
 abbrev pub sendable : List Node → List ℕ → Bool
 sendable nodes names = root_ok (get_elem? nodes 0) && walked nodes names 0 1 0
+  && leb (length nodes) 4294967295 && leb (length names) 4294967295
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- What the receiver reads
@@ -489,6 +490,17 @@ feed s [] = s
 feed s (byte ∷ rest) = feed (step s byte) rest
 
 ----------------------------------------------------------------------------------------------------------------------------------
+-- A whole stream, from the sender to the receiver
+
+abbrev pub reports_bytes : List (ℕ × ℕ) → List ℕ
+reports_bytes [] = []
+reports_bytes (report ∷ rest) = progress_bytes report.0 report.1 ++ reports_bytes rest
+
+-- The head, any number of progress messages, and all blocks of the sender.
+abbrev pub sent : List Node → List ℕ → ℕ → List (ℕ × ℕ) → List ℕ
+sent nodes names unreadable reports = head ++ (reports_bytes reports ++ tree_bytes nodes names unreadable)
+
+----------------------------------------------------------------------------------------------------------------------------------
 -- What the receiver says
 
 abbrev pub refusal_of : Phase → Option Refusal
@@ -517,3 +529,9 @@ outcome s = elim s.phase [
 
 abbrev pub told : Result Received Refusal → Result (Shape × ℕ) Refusal
 told result = elim result [ | Ok got ↦ Ok (shape_of got.tree, got.unreadable) | Err reason ↦ Err reason ]
+
+-- What a stream of the sender ends in: the very tree that was sent, and the number that came with it.
+abbrev pub SameTree : State → Result (Shape × ℕ) Refusal → Type 0
+SameTree fed said = (nodes : List Node) (names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ))
+  → sendable nodes names ≡ true → fed ≡ feed start_state (sent nodes names unreadable reports)
+  → said ≡ Ok (record { nodes = nodes; names = names; next = length nodes; }, unreadable)
