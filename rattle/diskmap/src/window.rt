@@ -1,9 +1,10 @@
 //! The start of the window: reads the folder in the background, and gives the engine the program of the disk map, `map`, with
-//! the thread's news.
+//! the thread's news. It reads the file table of an NTFS volume or image where it can, and lists the folders where it can't.
 
 #![dialect(Rust)]
 
 use crate::reader::{Shared, long_path, read_all};
+use crate::table::read_table;
 use lent::Files;
 use map::program::{Browser, News};
 use std::sync::Arc;
@@ -16,7 +17,14 @@ pub fn show(folder: &str, cuts: u32) {
     let root = long_path(&files, &wide(folder));
     let theirs = shared.clone();
     std::thread::spawn(move || {
-        let mut scan = read_all(files, &theirs, &root, cuts);
+        let mut scan = match read_table(&root, &theirs) {
+            Ok(table) => table.scan,
+            // Why the table was refused doesn't matter to the window: `--table` says it.
+            Err(_) => {
+                theirs.table_given_up();
+                read_all(files, &theirs, &root, cuts)
+            }
+        };
         scan.tree.roll_up().forget();
         theirs.finish(scan);
     });
@@ -28,6 +36,9 @@ pub fn show(folder: &str, cuts: u32) {
         if let Some(scan) = shared.take() {
             is_done = true;
             return Some(News::Done { tree: scan.tree, unreadable: scan.unreadable });
+        }
+        if let Some(pieces) = shared.table() {
+            return Some(News::Table { read: pieces.read, pieces: pieces.all });
         }
         let found = shared.progress();
         Some(News::Found { files: found.files, folders: found.folders, bytes: found.bytes })

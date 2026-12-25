@@ -16,15 +16,46 @@ const QUESTION_MARK: u16 = 63;
 /// fastest. The listings of a round take memory until they are added to the tree.
 const ROUND: usize = 4096;
 
+/// How many pieces of a volume's file table are read, and how many it has. Both are 0 until the pieces are known.
+#[derive(Clone, Copy)]
+pub struct Pieces {
+    pub read: u32,
+    pub all: u32,
+}
+
 /// What the thread that reads tells the window.
 pub struct Shared {
     progress: Mutex<Progress>,
+    /// There while the file table of a volume is read, and not while folders are listed.
+    table: Mutex<Option<Pieces>>,
     done: Mutex<Option<Scan>>,
 }
 
 impl Shared {
     pub fn new() -> Shared {
-        Shared { progress: Mutex::new(Progress { files: 0, folders: 0, bytes: 0 }), done: Mutex::new(None) }
+        let progress = Mutex::new(Progress { files: 0, folders: 0, bytes: 0 });
+        Shared { progress, table: Mutex::new(None), done: Mutex::new(None) }
+    }
+
+    pub fn table(&self) -> Option<Pieces> {
+        *self.table.lock().unwrap()
+    }
+
+    /// A table is read from now on, with this many of its pieces.
+    pub fn table_has(&self, all: u32) {
+        *self.table.lock().unwrap() = Some(Pieces { read: 0, all });
+    }
+
+    pub fn piece_read(&self) {
+        let mut table = self.table.lock().unwrap();
+        if let Some(pieces) = *table {
+            *table = Some(Pieces { read: pieces.read.saturating_add(1), all: pieces.all });
+        }
+    }
+
+    /// The table can't be read: the folders are listed.
+    pub fn table_given_up(&self) {
+        *self.table.lock().unwrap() = None;
     }
 
     pub fn progress(&self) -> Progress {

@@ -2,6 +2,7 @@
 
 #![dialect(Rust)]
 
+use crate::reader::Shared;
 use lent::volume::{Block, Volume, VolumeHandle};
 use ntfs::{self, Boot, Job, MftLayout, OpenAnswer, Part, Run, Way};
 use scan::Scan;
@@ -9,7 +10,6 @@ use steps::Steps;
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Instant;
-use windows::wide;
 
 const THREAD_CUTS: u32 = 3;
 /// The table is read in at most this many pieces. A thread that is done takes the next one, so none waits for a slow one.
@@ -83,6 +83,8 @@ struct Table<'a> {
     kinds: &'a [AtomicU8],
     pieces: Vec<&'a [Job]>,
     next: AtomicUsize,
+    /// Told of each piece that is read.
+    shared: &'a Shared,
 }
 
 impl<'a> Table<'a> {
@@ -122,7 +124,10 @@ impl<'a> Table<'a> {
             let index = self.next.fetch_add(1, Ordering::Relaxed);
             let Some(jobs) = self.pieces.get(index) else { return Some(parts) };
             match self.parse_piece(handle, &mut block, jobs) {
-                Some(part) => parts.push((index, part)),
+                Some(part) => {
+                    parts.push((index, part));
+                    self.shared.piece_read();
+                }
                 None => {
                     // The table can't be read, so the other threads need not go on.
                     self.next.store(self.pieces.len(), Ordering::Relaxed);
@@ -154,7 +159,7 @@ fn parse_all(table: &Table) -> Option<Vec<Part>> {
 }
 
 fn read_open(
-    volume: Volume, handle: &VolumeHandle, path: &[u16], root: &[u16], no_buffering: bool,
+    volume: Volume, handle: &VolumeHandle, path: &[u16], root: &[u16], no_buffering: bool, shared: &Shared,
 ) -> Result<TableScan, String> {
     let head_start = Instant::now();
     let header = at_step("head read", handle.read_at(0, 512))?;
@@ -194,13 +199,15 @@ fn read_open(
     let jobs = at_step("job list", forget(ntfs::make_jobs(&layout.data, boot, &bitmap, count)))?;
     let sizes: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
     let kinds: Vec<AtomicU8> = (0..count as usize).map(|_| AtomicU8::new(0)).collect();
+    let pieces: Vec<&[Job]> = jobs.chunks(jobs.len().div_ceil(PIECES).max(1)).collect();
+    shared.table_has(pieces.len() as u32);
     let head_us = head_start.elapsed().as_micros();
     let read_start = Instant::now();
     let parts = at_step(
         "record read",
         parse_all(&Table {
             volume, path, no_buffering, boot, bitmap: &bitmap, count, sizes: &sizes, kinds: &kinds,
-            pieces: jobs.chunks(jobs.len().div_ceil(PIECES).max(1)).collect(), next: AtomicUsize::new(0),
+            pieces, next: AtomicUsize::new(0), shared,
         }),
     )?;
     let read_us = read_start.elapsed().as_micros();
@@ -227,16 +234,16 @@ fn read_open(
     })
 }
 
-/// Reads a volume or an image. Every failure carries the step that refused it.
-pub fn read_table(path: &str) -> Result<TableScan, String> {
+/// Reads a volume or an image. Every failure carries the step that refused it. `root` is the path in the form of `long_path`,
+/// which the tree keeps as its name, as the tree of the listed folders does. While the table is read, `shared` says how far it is.
+pub fn read_table(root: &[u16], shared: &Shared) -> Result<TableScan, String> {
     let volume = Volume::open();
-    let units = wide(path);
-    let mut root = units.clone();
-    root.pop();
-    let device = forget(ntfs::volume_path(&root));
+    // The path without `\\?\`.
+    let path = &root[4..];
+    let device = forget(ntfs::volume_path(path));
     let no_buffering = device.is_some();
     let answer = if no_buffering { OpenAnswer::Volume } else { OpenAnswer::Image };
-    match forget(ntfs::choose(&root, answer)) {
+    match forget(ntfs::choose(path, answer)) {
         Way::Scan => return Err("choose: ordinary scan required".into()),
         Way::Table => {}
     }
@@ -246,13 +253,25 @@ pub fn read_table(path: &str) -> Result<TableScan, String> {
             None => return Err("choose: no volume device path".into()),
         }
     } else {
-        units
+        root.to_vec()
     };
+    if no_buffering {
+        // A volume of another file system is not opened: its first raw read can take seconds.
+        let mut name = [0u16; 16];
+        let length = volume.file_system(path, &mut name);
+        if !ntfs::named_ntfs(&name[..length]) {
+            return Err("choose: not an NTFS volume".into());
+        }
+    }
     let handle = match volume.open_path(&open_path, no_buffering) {
         Some(handle) => handle,
-        None => return Err(format!("open: cannot open {path}")),
+        None => return Err(format!("open: cannot open {}", String::from_utf16_lossy(path))),
     };
-    let result = read_open(volume, &handle, &open_path, &root, no_buffering);
+    // The first read of a volume can take seconds, so the window hears of the table before it.
+    if no_buffering {
+        shared.table_has(0);
+    }
+    let result = read_open(volume, &handle, &open_path, root, no_buffering, shared);
     handle.close();
     result
 }

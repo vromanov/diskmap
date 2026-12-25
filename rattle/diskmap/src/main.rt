@@ -46,8 +46,9 @@ fn print_scan(folder: &str, cuts: u32) {
 }
 
 fn print_table(folder: &str) -> Result<(), String> {
+    let files = Files::open();
     let start = Instant::now();
-    let mut done = table::read_table(folder)?;
+    let mut done = table::read_table(&long_path(&files, &wide(folder)), &Shared::new())?;
     let scan_us = start.elapsed().as_micros();
     let head_us = done.head_us;
     let read_us = done.read_us;
