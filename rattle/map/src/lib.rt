@@ -5,10 +5,13 @@
 
 use disk::{Child, Kind, Shares, Tree};
 use draw::{Picture, Style, BACKGROUND, MARKED};
+use engine::Zoom;
 use layout::Rect;
 use steps::Steps;
 
 pub mod program;
+
+ghost { from Rattle.engine.types use Zoom as EngineZoom };
 
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.buffer.specs use frame_items };
@@ -345,9 +348,9 @@ fn fill_tile(tile: Tile, hovered: bool, out: &mut Picture)
     if area.width == 0 || area.height == 0 {
         return;
     }
-    out.fill(area, if hovered { MARKED } else { BACKGROUND }, hovered);
+    out.fill(area, if hovered { MARKED } else { BACKGROUND }, BACKGROUND);
     if area.width > 2 && area.height > 2 {
-        out.fill(Rect { x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2 }, tile.colour, hovered);
+        out.fill(Rect { x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2 }, tile.colour, tile.colour);
     }
 }
 
@@ -479,6 +482,56 @@ impl Map {
         (None, steps)
     }
 
+    /// The tile of a node, if the map has one.
+    fn tile_of(&self, node: u32) -> (Option<usize>, Steps)
+        ensures { specs.TileOf self.now.tiles node result.0 }
+        ensures fast { result.1 ≤ length self.now.tiles }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let mut steps = Steps::none();
+        let mut i = 0;
+        while i < self.tiles.len() {
+            steps.one();
+            if let Some(found) = self.tiles[i].node {
+                if found == node {
+                    return (Some(i), steps);
+                }
+            }
+            i += 1;
+        }
+        (None, steps)
+    }
+
+    /// The zoom between a tile and all that is under the header.
+    /// Steps: constant.
+    fn zoom_of(&self, tile: Tile, opens: bool) -> Zoom
+        requires inside { specs.Inside (specs.under_header self.now.width self.now.height self.now.dpi) tile.area }
+        ensures { result ≡ specs.zoom_of self.now tile.area opens }
+        ensures fits { specs.ZoomFits result.tile result.area }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        Zoom { area: under_header(self.width, self.height, self.dpi), tile: tile.area, opens }
+    }
+
+    /// The tile of the folder that a click on the tile `i` opens: that tile itself, or the one it lies on.
+    /// Steps: constant.
+    fn opened_tile(&self, i: usize, folder: u32) -> (usize, Tile)
+        requires there { i < length self.now.tiles }
+        requires opens { (tile : types.Tile) → item_at self.now.tiles i ≡ Some tile → folder ≡ specs.folder_of self.now.tree.nodes tile }
+        requires other { folder ≡ self.now.folder → ⊥ }
+        ensures found { (item_at self.now.tiles result.0 ≡ Some result.1) × (result.1.node ≡ Some folder) }
+        ensures inside { specs.Inside (specs.under_header self.now.width self.now.height self.now.dpi) result.1.area }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let tile = self.tiles[i];
+        if let Some(node) = tile.node {
+            if node == folder {
+                return (i, tile);
+            }
+        }
+        (tile.holder, self.tiles[tile.holder])
+    }
+
     /// Shows a folder in a window of this size.
     /// Memory: that of `arrange`.
     fn show(&mut self, folder: u32, width: u32, height: u32, dpi: u32) -> Steps
@@ -506,50 +559,63 @@ impl Map {
         Some(Rect { x: 0, y: 0, width: self.width, height: self.height })
     }
 
-    /// Does what the event asks for, and gives the area that has to be drawn again.
+    /// Does what the event asks for, and gives the area that has to be drawn again. If another folder is shown, it also says from
+    /// where to where the screen zooms.
     /// Memory: that of `arrange`, if another folder or another size is shown.
-    pub fn update(&mut self, event: Event) -> (Option<Rect>, Steps)
+    pub fn update(&mut self, event: Event) -> (Option<Rect>, Option<Zoom>, Steps)
         ensures does { specs.Does event self.old self.new }
         ensures no_redraw { result.0 ≡ None → self.new ≡ self.old }
         ensures redraw_needed { (area : MapRect) → result.0 ≡ Some area → self.new ≡ self.old → ⊥ }
         ensures area { (area : MapRect) → result.0 ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
+        ensures zooms { specs.Zooms event self.old self.new result.1 }
+        ensures fits { (zoom : EngineZoom) → result.1 ≡ Some zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) }
-        ensures fast { result.1 ≤ length self.old.tiles + specs.rearranged self.old self.new }
+        ensures fast { result.2 ≤ length self.old.tiles + specs.rearranged self.old self.new }
     {
         match event {
             Event::Sized { width, height, dpi } => {
                 if width == self.width && height == self.height && dpi == self.dpi {
-                    return (None, Steps::none());
+                    return (None, None, Steps::none());
                 }
                 let steps = self.show(self.folder, width, height, dpi);
-                (self.changed_area(), steps)
+                (self.changed_area(), None, steps)
             }
             Event::Moved { x, y } => {
                 let (under, steps) = self.tile_at(x, y);
                 if under == self.hovered {
-                    return (None, steps);
+                    return (None, None, steps);
                 }
                 self.hovered = under;
-                (self.changed_area(), steps)
+                (self.changed_area(), None, steps)
             }
             Event::Pressed { x, y } => {
                 let (under, mut steps) = self.tile_at(x, y);
-                let Some(i) = under else { return (None, steps) };
-                let folder = self.folder_of(self.tiles[i]);
+                let Some(i) = under else { return (None, None, steps) };
+                let tile = self.tiles[i];
+                let folder = self.folder_of(tile);
                 if folder == self.folder {
-                    return (None, steps);
+                    return (None, None, steps);
                 }
+                let (_, of) = self.opened_tile(i, folder);
+                let zoom = self.zoom_of(of, true);
                 let shown = self.show(folder, self.width, self.height, self.dpi);
                 steps.add(shown);
-                (self.changed_area(), steps)
+                (self.changed_area(), Some(zoom), steps)
             }
             Event::Back => {
                 if self.folder == 0 {
-                    return (None, Steps::none());
+                    return (None, None, Steps::none());
                 }
-                let above = self.tree.node(self.folder).parent;
-                let steps = self.show(above, self.width, self.height, self.dpi);
-                (self.changed_area(), steps)
+                let left = self.folder;
+                let above = self.tree.node(left).parent;
+                let mut steps = self.show(above, self.width, self.height, self.dpi);
+                let (found, searched) = self.tile_of(left);
+                steps.add(searched);
+                let zoom = match found {
+                    Some(i) => Some(self.zoom_of(self.tiles[i], false)),
+                    None => None,
+                };
+                (self.changed_area(), zoom, steps)
             }
         }
     }
@@ -652,13 +718,15 @@ impl Map {
 
     /// Moves the keyboard focus through the tiles, or opens the folder of the focused one.
     /// Memory: that of `arrange`, if another folder is shown.
-    pub fn keyboard(&mut self, event: KeyboardEvent) -> (Option<Rect>, Steps)
+    pub fn keyboard(&mut self, event: KeyboardEvent) -> (Option<Rect>, Option<Zoom>, Steps)
         ensures does { specs.KeyDoes event self.old self.new }
         ensures no_redraw { result.0 ≡ None → self.new ≡ self.old }
         ensures redraw_needed { (area : MapRect) → result.0 ≡ Some area → self.new ≡ self.old → ⊥ }
         ensures area { (area : MapRect) → result.0 ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
+        ensures zooms { specs.KeyZooms event self.old self.new result.1 }
+        ensures fits { (zoom : EngineZoom) → result.1 ≡ Some zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) }
-        ensures fast { result.1 ≤ specs.rearranged self.old self.new }
+        ensures fast { result.2 ≤ specs.rearranged self.old self.new }
     {
         let count = self.tiles.len();
         let next = match event {
@@ -671,20 +739,23 @@ impl Map {
                 Some(i) => if i == 0 { count - 1 } else { i - 1 },
             },
             KeyboardEvent::Select => {
-                let Some(i) = self.hovered else { return (None, Steps::none()) };
-                let folder = self.folder_of(self.tiles[i]);
+                let Some(i) = self.hovered else { return (None, None, Steps::none()) };
+                let tile = self.tiles[i];
+                let folder = self.folder_of(tile);
                 if folder == self.folder {
-                    return (None, Steps::none());
+                    return (None, None, Steps::none());
                 }
+                let (_, of) = self.opened_tile(i, folder);
+                let zoom = self.zoom_of(of, true);
                 let steps = self.show(folder, self.width, self.height, self.dpi);
-                return (self.changed_area(), steps);
+                return (self.changed_area(), Some(zoom), steps);
             }
         };
         if count == 0 || is_at(self.hovered, next) {
-            return (None, Steps::none());
+            return (None, None, Steps::none());
         }
         self.hovered = Some(next);
-        (self.changed_area(), Steps::none())
+        (self.changed_area(), None, Steps::none())
     }
 
     /// Whether a tile is under the mouse, or has the focus of the keyboard.
@@ -820,6 +891,7 @@ impl Map {
         requires texts { specs.draw_units self.now ≤ out.old.texts.capacity }
         ensures drawn { specs.Draws self.now out.new }
         ensures inside { specs.AllWithin self.now.width self.now.height out.new.commands.items }
+        ensures marks { specs.OneMark self.now out.new.commands.items }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
@@ -829,7 +901,7 @@ impl Map {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         out.clear();
-        out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND, false);
+        out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND, BACKGROUND);
         let label = scaled(LABEL, self.dpi);
         let mut steps = Steps::none();
         let mut i = 0;
@@ -873,7 +945,7 @@ pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u6
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
-    out.fill(whole, BACKGROUND, false);
+    out.fill(whole, BACKGROUND, BACKGROUND);
     let mut steps = out.say(b"Reading: ");
     let counted = out.say_number(files);
     steps.add(counted);
@@ -923,7 +995,7 @@ pub fn draw_table(width: u32, height: u32, percent: u32, out: &mut Picture) -> S
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
-    out.fill(whole, BACKGROUND, false);
+    out.fill(whole, BACKGROUND, BACKGROUND);
     let mut steps = out.say(b"Reading the file table: ");
     let number = out.say_number(percent as u64);
     steps.add(number);
@@ -950,7 +1022,7 @@ pub fn draw_building(width: u32, height: u32, out: &mut Picture) -> Steps
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
-    out.fill(whole, BACKGROUND, false);
+    out.fill(whole, BACKGROUND, BACKGROUND);
     let steps = out.say(b"Building the map...");
     out.write(whole, Style::Centre, 0);
     steps

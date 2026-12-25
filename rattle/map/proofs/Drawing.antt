@@ -33,28 +33,28 @@ no_fill hovered tile none =
       | inl w ↦ inl ((ltb-eq-false_iff 0 tile.area.width).1 (omega w))
       | inr h ↦ inr ((ltb-eq-false_iff 0 tile.area.height).1 (omega h))
     ]) in
-  ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []) []) empty
+  ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour tile.colour ] []) []) empty
 
 some_fill : (hovered : Bool) (tile : Tile) → 1 ≤ tile.area.width → 1 ≤ tile.area.height → tile_fills hovered tile
-  ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []
-some_fill hovered tile w h = ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []) [])
+  ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour tile.colour ] []
+some_fill hovered tile w h = ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour tile.colour ] []) [])
   (both_true _ _ ((ltb-eq-true_iff 0 tile.area.width).1 (omega w)) ((ltb-eq-true_iff 0 tile.area.height).1 (omega h)))
 
 pub edge_fill : (hovered : Bool) (tile : Tile) → 1 ≤ tile.area.width → 1 ≤ tile.area.height
-  → (tile.area.width ≤ 2) ⊎ (tile.area.height ≤ 2) → tile_fills hovered tile ≡ [ filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ]
-edge_fill hovered tile w h thin = some_fill hovered tile w h ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ∷ cond b [ filled (inner tile.area) tile.colour hovered ] [])
+  → (tile.area.width ≤ 2) ⊎ (tile.area.height ≤ 2) → tile_fills hovered tile ≡ [ filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18 ]
+edge_fill hovered tile w h thin = some_fill hovered tile w h ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18 ∷ cond b [ filled (inner tile.area) tile.colour tile.colour ] [])
   (both_false _ _ (elim thin [
       | inl w ↦ inl ((ltb-eq-false_iff 2 tile.area.width).1 w)
       | inr h ↦ inr ((ltb-eq-false_iff 2 tile.area.height).1 h)
     ]))
 
 pub whole_fill : (hovered : Bool) (tile : Tile) → 2 < tile.area.width → 2 < tile.area.height
-  → tile_fills hovered tile ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ∷ [ filled (inner tile.area) tile.colour hovered ]
+  → tile_fills hovered tile ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18 ∷ [ filled (inner tile.area) tile.colour tile.colour ]
 whole_fill hovered tile w h = some_fill hovered tile (omega w) (omega h)
-  ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ∷ cond b [ filled (inner tile.area) tile.colour hovered ] [])
+  ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18 ∷ cond b [ filled (inner tile.area) tile.colour tile.colour ] [])
     (both_true _ _ ((ltb-eq-true_iff 2 tile.area.width).1 w) ((ltb-eq-true_iff 2 tile.area.height).1 h))
 
 pub no_caption : (label : ℕ) (area : Rect) → (area.width ≤ label * 2) ⊎ (area.height < label) → has_caption label area ≡ false

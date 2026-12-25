@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.map.specs use drawing, fill_steps, looking, room_steps
-from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-draw-given, impl-Map-tile_at-given
+from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-draw-given, impl-Map-tile_at-given, impl-Map-tile_of-given
 from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, scaled, sizes_from, tiles_from, under_header, PictureView,
   header_units, tiles_units, draw_units
 from Rattle.map.crate.given use impl-Map-text_room-given
@@ -48,6 +48,15 @@ impl-Map-tile_at = record {
     × ((k : ℕ) (tile : Tile) → now.i ≤ k → get_elem? now.self.now.tiles k ≡ some tile → Covers tile now.x now.y → ⊥)
     × (now.steps + now.i ≡ length now.self.now.tiles);
   loop-i-measure = λ now. now.i;
+}
+
+-- No tile before `i` is that of the node.
+abbrev pub impl-Map-tile_of {𝓁} : impl-Map-tile_of-given {𝓁, _}
+impl-Map-tile_of = record {
+  loop-i = λ now. (now.i ≤ length now.self.now.tiles)
+    × ((k : ℕ) (tile : Tile) → k < now.i → get_elem? now.self.now.tiles k ≡ some tile → tile.node ≡ some now.node → ⊥)
+    × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.self.tiles - now.i;
 }
 
 -- Whatever picture the tiles that are left lead to, all tiles lead to it from the blank one.

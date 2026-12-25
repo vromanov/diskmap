@@ -48,8 +48,8 @@ tile_fits w h dpi area (left, right, top, bottom) some_height = (omega right, om
 
 fills_fit : (w h dpi : ℕ) (hovered : Bool) (tile : Tile) → Inside (under_header w h dpi) tile.area → AllWithin w h (tile_fills hovered tile)
 fills_fit w h dpi hovered tile inside =
-  let edge = filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered in
-  let middle = filled (inner tile.area) tile.colour hovered in
+  let edge = filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18 in
+  let middle = filled (inner tile.area) tile.colour tile.colour in
   let has_middle = ltb 2 tile.area.width && ltb 2 tile.area.height in
   if_so w h (ltb 0 tile.area.width && ltb 0 tile.area.height) (edge ∷ cond has_middle [ middle ] []) λ some_pixels.
     let (_, high) = both_yes (ltb 0 tile.area.width) (ltb 0 tile.area.height) some_pixels in
@@ -124,4 +124,4 @@ within map new all (blank, tiled, (is_blank, _), tiles, header) =
   header_within map tiled new header
     (tiles_within map.tree.nodes map.tree.names map.width map.height map.dpi map.hovered 0 map.tiles blank tiled all tiles
       (subst (AllWithin map.width map.height) (sym is_blank)
-        (just map.width map.height (filled (whole map.width map.height) 0x1e1a18 false) (omega, omega))))
+        (just map.width map.height (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) (omega, omega))))

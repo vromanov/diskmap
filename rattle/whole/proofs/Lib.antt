@@ -36,7 +36,8 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.whole.crate.proofs.View use background, seen, small, Passed
 from std.List use List, [], ◌∷◌
 from native.List use get_elem?
-from std.Option use some
+from std.Option use Option, none, some
+from std.Bool use Bool, cond, ◌||◌
 from std.Logic use inl, inr
 from RattleGenerated.Prelude use Some, true, false
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -147,8 +148,8 @@ view-show-in_bounds-value-3 known =
   let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
   let first_is = background map known.borrow-frame-2.new pictured.0 in
-  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false) =
-    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) =
+    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18))
       (sym known.as_slice-map_background.ensures.value) first_is in
   at_bound known.as_slice-map_background.result.now 0 at_first
 
@@ -168,12 +169,16 @@ view-show-returns-else-as_slice-2 known =
   let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
   let first_is = background map known.borrow-frame-2.new pictured.0 in
-  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false) =
-    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) =
+    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18))
       (sym known.as_slice-map_background.ensures.value) first_is in
-  let same : known.element-value-3.value ≡ filled (whole map.width map.height) 0x1e1a18 false =
+  let same : known.element-value-3.value ≡ filled (whole map.width map.height) 0x1e1a18 0x1e1a18 =
     grind only (at_first, known.element-value-3.is) in
   absurd (grind only (same, known.in-Write-as_slice.is))
+
+either_none : {A : Type 0} → (yes : Bool) (nothing : Option A) → nothing ≡ none → cond yes nothing nothing ≡ nothing
+either_none true nothing is_none = refl
+either_none false nothing is_none = refl
 
 -- The window has its new size, the reading line has a background, a text, and the number of files as one digit, and the map
 -- begins with its background.
@@ -193,22 +198,35 @@ view-show-returns known =
   let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
   let first_is = background map known.borrow-frame-2.new pictured.0 in
-  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false) =
-    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) =
+    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18))
       (sym known.as_slice-map_background.ensures.value) first_is in
-  let (_, _, _, follows) = passed.2 in
+  -- The driver of this input has no zoom, and the answer asks for none, so the program's area is what is drawn again.
+  let (_, _, _, _, zoomed, _, _, _, follows) = passed.2 in
+  let old_none : known.new-still.result.zoom ≡ none = known.new-still.ensures.value.2 in
+  let new_none : known.borrow-step-2.new.zoom ≡ none =
+    zoomed ∙ ap (λ a. Rattle.engine.specs.zoom_after a.animate known.new-still.result.zoom (Rattle.engine.specs.answered {N = Rattle.map.types.program-News}
+        (Rattle.engine.types.Input.Sized known.args.width 600 96) passed.0 known.new-still.result passed.2.0)) anew
+      ∙ ap (λ z. Rattle.engine.specs.zoom_after Rattle.engine.types.Animate.Nothing z (Rattle.engine.specs.answered {N = Rattle.map.types.program-News}
+        (Rattle.engine.types.Input.Sized known.args.width 600 96) passed.0 known.new-still.result passed.2.0)) old_none
+      ∙ either_none _ none refl in
   let area_is : known.in-Area.field-0 ≡ whole known.args.width 600 =
     let given =
-      subst (λ a. Rattle.engine.specs.Redrawn a.redraw known.borrow-feed-2.new known.borrow-step-2.new known.step-orders.result.0.redraw)
+      subst (λ a. Rattle.engine.specs.Redrawn a.redraw known.new-still.result known.borrow-step-2.new known.step-orders.result.0.redraw)
         anew follows in
-    grind only (given, known.in-Area.is) in
+    let here : known.step-orders.result.0.redraw ≡ Rattle.engine.types.Redraw.Area (whole known.args.width 600) =
+      given ∙ ap (λ z. cond (Rattle.engine.specs.is_some {A = Rattle.engine.types.Zoom} z || Rattle.engine.specs.is_some {A = Rattle.engine.types.Zoom} known.borrow-step-2.new.zoom)
+          Rattle.engine.types.Redraw.All (Rattle.engine.types.Redraw.Area (whole known.args.width 600))) old_none
+        ∙ ap (λ z. cond (Rattle.engine.specs.is_some {A = Rattle.engine.types.Zoom} none || Rattle.engine.specs.is_some {A = Rattle.engine.types.Zoom} z)
+          Rattle.engine.types.Redraw.All (Rattle.engine.types.Redraw.Area (whole known.args.width 600))) new_none in
+    grind only (here, known.in-Area.is) in
   let reading = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame.new) at_two
     (known.frame-drawn.ensures.drawn known.if-not-drawn.is) in
   let (_, _, files_added, _, _) = reading.1 in
   let (text, one_is, number) = files_added in
   let digit_is : text ≡ [ 48 + files ] = one_digit files text known.requires.0 number in
   let map_colour : known.in-Fill-as_slice.colour ≡ 0x1e1a18 =
-    let same : known.element-value-3.value ≡ filled (whole map.width map.height) 0x1e1a18 false =
+    let same : known.element-value-3.value ≡ filled (whole map.width map.height) 0x1e1a18 0x1e1a18 =
       grind only (at_first, known.element-value-3.is) in
     grind only (same, known.in-Fill-as_slice.is, filled) in
   grind (Rattle.whole.specs.shown)

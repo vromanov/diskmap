@@ -117,14 +117,14 @@ new = "            Kind::Folder => tile.inside,"
 [[bug]]
 name = "back_to_the_start"
 meaning = "back always goes to the folder that was scanned"
-old = "let above = self.tree.node(self.folder).parent;"
+old = "let above = self.tree.node(left).parent;"
 new = "let above = 0;"
 
 [[bug]]
 name = "always_redraws"
 meaning = "each move of the mouse draws the window again"
-old = "if under == self.hovered {\n                    return (None, steps);"
-new = "if under == self.hovered {\n                    return (self.changed_area(), steps);"
+old = "if under == self.hovered {\n                    return (None, None, steps);"
+new = "if under == self.hovered {\n                    return (self.changed_area(), None, steps);"
 
 [[bug]]
 name = "scale_ignored"
@@ -245,8 +245,8 @@ new = "let whole = self.tree.node(0);"
 [[bug]]
 name = "keyboard_no_redraw"
 meaning = "a move of the focus is not drawn"
-old = "        self.hovered = Some(next);\n        (self.changed_area(), Steps::none())"
-new = "        self.hovered = Some(next);\n        (None, Steps::none())"
+old = "        self.hovered = Some(next);\n        (self.changed_area(), None, Steps::none())"
+new = "        self.hovered = Some(next);\n        (None, None, Steps::none())"
 
 [[bug]]
 name = "keyboard_never_moves"
@@ -269,8 +269,8 @@ new = "Some(i) => if i == 0 { 0 } else { i - 1 },"
 [[bug]]
 name = "select_does_nothing"
 meaning = "Enter opens nothing"
-old = "                let steps = self.show(folder, self.width, self.height, self.dpi);\n                return (self.changed_area(), steps);"
-new = "                return (None, Steps::none());"
+old = "                let steps = self.show(folder, self.width, self.height, self.dpi);\n                return (self.changed_area(), Some(zoom), steps);"
+new = "                return (None, None, Steps::none());"
 
 [[bug]]
 name = "room_for_no_text"
@@ -316,21 +316,21 @@ new = "if false {"
 name = "moved_not_animated"
 meaning = "a move to a tile is not animated"
 file = "src/program.rt"
-old = "Some(_) => (self.changed(is_move && marked), steps),"
-new = "Some(_) => (self.changed(false), steps),"
+old = "Some(_) => (self.changed(animation_of(zoom, is_move && marked)), steps),"
+new = "Some(_) => (self.changed(animation_of(zoom, false)), steps),"
 
 [[bug]]
 name = "move_off_animated"
 meaning = "a move off all tiles is animated"
 file = "src/program.rt"
-old = "Some(_) => (self.changed(is_move && marked), steps),"
-new = "Some(_) => (self.changed(is_move), steps),"
+old = "Some(_) => (self.changed(animation_of(zoom, is_move && marked)), steps),"
+new = "Some(_) => (self.changed(animation_of(zoom, is_move)), steps),"
 
 [[bug]]
 name = "click_not_drawn"
 meaning = "a change is not drawn"
 file = "src/program.rt"
-old = "Some(_) => (self.changed(is_move && marked), steps),"
+old = "Some(_) => (self.changed(animation_of(zoom, is_move && marked)), steps),"
 new = "Some(_) => (nothing(), steps),"
 
 [[bug]]
@@ -412,8 +412,8 @@ new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothin
 [[bug]]
 name = "move_changes_the_dpi"
 meaning = "a move of the mouse sets the scale back"
-old = "                self.hovered = under;\n                (self.changed_area(), steps)\n"
-new = "                self.hovered = under;\n                if self.dpi == 96 {\n                    self.dpi = 0;\n                }\n                (self.changed_area(), steps)\n"
+old = "                self.hovered = under;\n                (self.changed_area(), None, steps)\n"
+new = "                self.hovered = under;\n                if self.dpi == 96 {\n                    self.dpi = 0;\n                }\n                (self.changed_area(), None, steps)\n"
 
 [[bug]]
 name = "folder_sorted_twice"
@@ -449,8 +449,8 @@ new = "        let (hint, walked) = self.hint_room(room);\n        steps.add(wal
 name = "event_handled_twice"
 meaning = "the right map, but each event of the mouse is handled twice"
 file = "src/program.rt"
-old = "        let (area, steps) = map.update(event);\n"
-new = "        let (_, first) = map.update(event);\n        let (area, mut steps) = map.update(event);\n        steps.add(first);\n"
+old = "        let (area, zoom, steps) = map.update(event);\n"
+new = "        let (_, _, first) = map.update(event);\n        let (area, zoom, mut steps) = map.update(event);\n        steps.add(first);\n"
 
 [[bug]]
 name = "view_drawn_twice"
@@ -537,6 +537,57 @@ name = "table_drawn_as_folders"
 meaning = "while the table is read the header counts 0 files"
 old = "Stage::Table { percent } => draw_table(self.width, self.height, *percent, out),"
 new = "Stage::Table { .. } => draw_reading(self.width, self.height, 0, 0, 0, out),"
+
+[[bug]]
+name = "inside_from_background"
+meaning = "the inside of a marked tile comes out of the background, so the tile under the mouse vanishes first"
+old = "width: area.width - 2, height: area.height - 2 }, tile.colour, tile.colour);"
+new = "width: area.width - 2, height: area.height - 2 }, tile.colour, BACKGROUND);"
+
+[[bug]]
+name = "edge_without_start"
+meaning = "the white edge is there at once"
+old = "out.fill(area, if hovered { MARKED } else { BACKGROUND }, BACKGROUND);"
+new = "out.fill(area, if hovered { MARKED } else { BACKGROUND }, if hovered { MARKED } else { BACKGROUND });"
+
+# From where to where the screen zooms.
+
+[[bug]]
+name = "click_without_zoom"
+meaning = "another folder is there at once, with no zoom"
+file = "src/program.rt"
+old = "Some(zoom) => Animate::Moves(zoom),"
+new = "Some(_) => Animate::Nothing,"
+
+[[bug]]
+name = "zoom_from_the_whole_area"
+meaning = "the zoom starts from all under the header and not from the tile"
+old = "Zoom { area: under_header(self.width, self.height, self.dpi), tile: tile.area, opens }"
+new = "Zoom { area: under_header(self.width, self.height, self.dpi), tile: under_header(self.width, self.height, self.dpi), opens }"
+
+[[bug]]
+name = "back_grows"
+meaning = "going back grows out of the tile as opening does"
+old = "Some(i) => Some(self.zoom_of(self.tiles[i], false)),"
+new = "Some(i) => Some(self.zoom_of(self.tiles[i], true)),"
+
+[[bug]]
+name = "opens_out_of_the_file"
+meaning = "a click on a file in a folder grows the folder out of the file's tile"
+old = "        (tile.holder, self.tiles[tile.holder])"
+new = "        (i, tile)"
+
+[[bug]]
+name = "opens_out_of_the_tile_around"
+meaning = "a click on a folder's tile grows the folder out of the tile around it"
+old = "                return (i, tile);"
+new = "                return (tile.holder, self.tiles[tile.holder]);"
+
+[[bug]]
+name = "no_tile_has_the_folder"
+meaning = "a lazy answer: going back never zooms"
+old = "                    return (Some(i), steps);\n                }\n            }\n            i += 1;"
+new = "                    return (None, steps);\n                }\n            }\n            i += 1;"
 
 [[bug]]
 name = "records_called_folders"

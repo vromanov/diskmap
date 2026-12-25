@@ -4,12 +4,13 @@
 use crate::{draw_building, draw_reading, draw_table, percent_read, Event, KeyboardEvent, Map, Unread};
 use disk::Tree;
 use draw::Picture;
-use engine::{Answer, Input, Key, Program};
+use engine::{Animate, Answer, Input, Key, Program, Zoom};
 use layout::Rect;
 use steps::Steps;
 
 ghost { from Rattle.draw.types use Picture as Shown_picture };
 ghost { from Rattle.layout.types use Rect as ScreenRect };
+ghost { from Rattle.engine.types use Moves, Zoom as EngineZoom };
 
 /// What the thread that reads the disk tells.
 #[derive(Drop)]
@@ -51,7 +52,18 @@ fn nothing() -> Answer
     ensures { result ≡ specs.quiet }
     spec { λ run. limited_to (λ _. no_effects) this-clauses run }
 {
-    Answer { redraw: None, animate: false }
+    Answer { redraw: None, animate: Animate::Nothing }
+}
+
+/// What comes into view with a change of the map: the zoom into another folder, or else the mark of a tile.
+fn animation_of(zoom: Option<Zoom>, is_marked: bool) -> Animate
+    ensures { result ≡ specs.animation_of zoom is_marked }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match zoom {
+        Some(zoom) => Animate::Moves(zoom),
+        None => if is_marked { Animate::Mark } else { Animate::Nothing },
+    }
 }
 
 impl Browser {
@@ -64,7 +76,7 @@ impl Browser {
     }
 
     /// The whole window is drawn again after a change.
-    fn changed(&self, animate: bool) -> Answer
+    fn changed(&self, animate: Animate) -> Answer
         ensures { result ≡ specs.drawn_anew self.now.width self.now.height animate }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
@@ -74,6 +86,7 @@ impl Browser {
     /// Memory: that of `Map::update`.
     fn resize(&mut self, width: u32, height: u32, dpi: u32) -> (Answer, Steps)
         ensures does { specs.Resizes width height dpi self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
         if width == self.width && height == self.height && dpi == self.dpi {
@@ -81,41 +94,43 @@ impl Browser {
         }
         let mut steps = Steps::none();
         if let Stage::Shown(map) = &mut self.stage {
-            let (_, updated) = map.update(Event::Sized { width, height, dpi });
+            let (_, _, updated) = map.update(Event::Sized { width, height, dpi });
             steps.add(updated);
         }
         self.width = width;
         self.height = height;
         self.dpi = dpi;
-        (self.changed(false), steps)
+        (self.changed(Animate::Nothing), steps)
     }
 
-    /// Passes a pointer's event on to the map. A move of the mouse that marks a tile is animated.
+    /// Passes a pointer's event on to the map. A move of the mouse that marks a tile is animated, and so is another folder.
     /// Memory: that of `Map::update`.
     fn point(&mut self, event: Event, is_move: bool) -> (Answer, Steps)
         requires { specs.KeepsSize event }
         ensures does { specs.Points event is_move self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
         let Stage::Shown(map) = &mut self.stage else { return (nothing(), Steps::none()) };
-        let (area, steps) = map.update(event);
+        let (area, zoom, steps) = map.update(event);
         let marked = map.is_marked();
         match area {
-            Some(_) => (self.changed(is_move && marked), steps),
+            Some(_) => (self.changed(animation_of(zoom, is_move && marked)), steps),
             None => (nothing(), steps),
         }
     }
 
-    /// Passes a key on to the map. A step of the focus is animated.
+    /// Passes a key on to the map. A step of the focus is animated, and so is another folder.
     /// Memory: that of `Map::keyboard`.
     fn steer(&mut self, event: KeyboardEvent, is_step: bool) -> (Answer, Steps)
         ensures does { specs.Steers event is_step self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
         let Stage::Shown(map) = &mut self.stage else { return (nothing(), Steps::none()) };
-        let (area, steps) = map.keyboard(event);
+        let (area, zoom, steps) = map.keyboard(event);
         match area {
-            Some(_) => (self.changed(is_step), steps),
+            Some(_) => (self.changed(animation_of(zoom, is_step)), steps),
             None => (nothing(), steps),
         }
     }
@@ -125,6 +140,7 @@ impl Browser {
     fn hear(&mut self, news: News) -> (Answer, Steps)
         ensures does { specs.Hears news self.old self.new result.0 }
         ensures never_falls { specs.NeverFalls self.old.stage self.new.stage }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
         if let Stage::Shown(_) = self.stage {
@@ -138,7 +154,7 @@ impl Browser {
                     }
                 }
                 self.stage = Stage::Waiting { files: found, folders: seen, bytes: size };
-                (self.changed(false), Steps::none())
+                (self.changed(Animate::Nothing), Steps::none())
             }
             News::Table { read, pieces } => {
                 let before = match self.stage {
@@ -158,12 +174,12 @@ impl Browser {
                         self.stage = Stage::Table { percent: now };
                     }
                 }
-                (self.changed(false), Steps::none())
+                (self.changed(Animate::Nothing), Steps::none())
             }
             News::Done { tree, unreadable } => {
                 let (map, steps) = Map::new(tree, unreadable, self.width, self.height, self.dpi);
                 self.stage = Stage::Shown(map);
-                (self.changed(false), steps)
+                (self.changed(Animate::Nothing), steps)
             }
         }
     }
@@ -198,7 +214,7 @@ impl Program<News> for Browser {
             Input::News(news) => self.hear(news),
             Input::Theme(_) => (nothing(), Steps::none()),
             Input::LessMotion(_) => (nothing(), Steps::none()),
-            Input::Tick => (nothing(), Steps::none()),
+            Input::Tick { .. } => (nothing(), Steps::none()),
         }
     }
 

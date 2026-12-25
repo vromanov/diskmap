@@ -39,7 +39,9 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Sh
         Input::News(News::Found { files, folders, bytes }),
     ]);
     steps.add(first);
-    let (orders, stepped) = driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 });
+    // A driver with no zoom, so the new size repaints the area that the program names.
+    let mut still = Driver::new(false, draw::palette(Theme::Dark, 0));
+    let (orders, stepped) = still.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 });
     steps.add(stepped);
     let Redraw::Area(area) = orders.redraw else {
         return (nothing, steps);
@@ -51,7 +53,7 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Sh
         return (nothing, steps);
     }
     let commands = picture.commands.len();
-    let Command::Fill { area: _, colour: background, fades: _ } = picture.commands.as_slice()[0] else {
+    let Command::Fill { area: _, colour: background, unmarked: _ } = picture.commands.as_slice()[0] else {
         return (nothing, steps);
     };
     let digit = picture.texts.as_slice()[9];
@@ -59,7 +61,7 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Sh
         Input::News(News::Done { tree, unreadable: Unread::Folders(0) }),
         Input::Key(Key::Escape),
         Input::Moved { x: -1, y: -1 },
-        Input::Tick,
+        Input::Tick { passed: 15 },
     ]);
     steps.add(last);
     let mut finished = Picture::new(0, 0);
@@ -68,7 +70,7 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Sh
     if !drawn {
         return (nothing, steps);
     }
-    let Command::Fill { area: _, colour: map_background, fades: _ } = finished.commands.as_slice()[0] else {
+    let Command::Fill { area: _, colour: map_background, unmarked: _ } = finished.commands.as_slice()[0] else {
         return (nothing, steps);
     };
     (Shown { width: area.width, height: area.height, commands, background, digit, map_background }, steps)

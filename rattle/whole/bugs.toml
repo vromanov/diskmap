@@ -39,8 +39,8 @@ new = "size: 40"
 file = "src/view.rt"
 name = "size_not_passed_on"
 meaning = "the window never hears of its new size"
-old = "driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 })"
-new = "driver.step(&mut browser, Input::Tick)"
+old = "still.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 })"
+new = "still.step(&mut browser, Input::Tick { passed: 15 })"
 
 [[bug]]
 file = "src/view.rt"

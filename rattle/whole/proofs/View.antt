@@ -6,7 +6,7 @@ from Rattle.disk.specs use name, path
 from Rattle.disk.types use Node, Tree
 from Rattle.draw.specs use filled
 from Rattle.draw.types use Command, Picture
-from Rattle.engine.types use Answer, Escape, Input, Key, LessMotion, Moved as Mouse-moved, News as News-of, Sized as Window-sized, Tick
+from Rattle.engine.types use Answer, Escape, Input, Key, LessMotion, Nothing, Moved as Mouse-moved, News as News-of, Sized as Window-sized, Tick
 from Rattle.map.specs use count_of, browser, caption_units, click_hint, draw_units, drawn_anew, header_units, scaled, under_header, Full, Made, hint_units, path_text,
   tiles_units, total_units, unread, whole, without_mark, Blank, Browses, Draws, DrawsHeader, DrawsTiles, Under
 from Rattle.map.types use Folders, program-Browser, program-News, program-Stage, Map, Tile
@@ -52,7 +52,7 @@ waiting files folders bytes old middle new no_width no_height dpi nothing_read f
 -- Another height, so all of the window is drawn again.
 pub resized : (files folders bytes width : ℕ) (new : program-Browser) (answer : Answer)
   → Browses (Window-sized width 600 96) (browser (program-Stage.Waiting files folders bytes) 640 480 96) new answer
-  → (new ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 false)
+  → (new ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 Nothing)
 resized files folders bytes width new answer step = elim step [
   | inl (_, height, _, _, _) ↦ absurd (omega only height)
   | inr (_, wide, high, scale, given, stage) ↦
@@ -77,17 +77,17 @@ pub finished : (tree : Tree) (files folders bytes width : ℕ) (one two three ne
   → Browses (News-of (program-News.Done tree (Folders 0))) (browser (program-Stage.Waiting files folders bytes) width 600 96) one first
   → Browses (Key Escape) one two second
   → Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) two three third
-  → Browses Tick three new fourth
+  → Browses (Tick 15) three new fourth
   → Finished tree width new
 finished tree files folders bytes width one two three new first second third fourth done escaped moved ticked =
   let (map, tree_is, unreadable, folder, hovered, full, one_is, _) = done in
   let back = subst (λ b. Browses (Key Escape) b two second) one_is escaped in
-  let (next, does, two_is, _, _) = back in
+  let (next, _, (does, _), two_is, _, _) = back in
   let unchanged : next ≡ map = does.0 folder in
   let two_shown : two ≡ browser (program-Stage.Shown map) width 600 96 =
     two_is ∙ ap (λ m. browser (program-Stage.Shown m) width 600 96) unchanged in
   let move = subst (λ b. Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) b three third) two_shown moved in
-  let (last, pointed, three_is, _, (same_tree, same_count)) = move in
+  let (last, _, (pointed, _), three_is, _, (same_tree, same_count)) = move in
   let (under, same_folder, same_tiles, _, _, _) = pointed in
   let kept : Full last.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length last.tiles) last.tiles =
     subst (λ l. Full last.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length l) l) (sym same_tiles)
@@ -186,24 +186,24 @@ head_of list items more x y z first starts is =
 
 -- The map's picture begins with its background.
 pub background : (map : Map) (picture : Rattle.map.specs.PictureView) → Draws map picture
-  → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false)
+  → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18)
 background map picture (blank, tiled, (first, _), tiles, header) =
-  let bg : Command = filled (whole map.width map.height) 0x1e1a18 false in
+  let bg : Command = filled (whole map.width map.height) 0x1e1a18 0x1e1a18 in
   let (more, tiled_is) = keeps_first _ _ _ _ _ map.tiles blank tiled tiles in
   let starts : tiled.commands.items ≡ bg ∷ more = tiled_is ∙ ap (λ l. l ++ more) first in
   let has : Bool = Rattle.map.specs.has_header map.width map.height map.dpi in
   head has refl more starts
   where
     head : (has : Bool) → Rattle.map.specs.has_header map.width map.height map.dpi ≡ has → (more : List Command)
-      → tiled.commands.items ≡ filled (whole map.width map.height) 0x1e1a18 false ∷ more
-      → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false)
+      → tiled.commands.items ≡ filled (whole map.width map.height) 0x1e1a18 0x1e1a18 ∷ more
+      → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18)
     head false absent more starts =
       let same : picture ≡ tiled = header.0 absent in
-      subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+      subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18))
         (sym (ap (λ p. p.commands.items) same ∙ starts)) refl
     head true present more starts =
       let (_, _, _, _, _, commands) = header.1 present in
-      head_of picture.commands.items tiled.commands.items more _ _ _ (filled (whole map.width map.height) 0x1e1a18 false) starts
+      head_of picture.commands.items tiled.commands.items more _ _ _ (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) starts
         commands
 
 -- All the inputs of `view::show`, in their order.
@@ -218,8 +218,8 @@ pub seen : (tree : Tree) (files folders bytes width : ℕ) (start middle shown e
   → (three : program-Browser) × Passed shown (News-of (program-News.Done tree (Folders 0))) three
       × ((four : program-Browser) × Passed three (Key Escape) four
         × ((five : program-Browser) × Passed four (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) five
-          × ((six : program-Browser) × Passed five Tick six × (six ≡ end))))
-  → (shown ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 false)
+          × ((six : program-Browser) × Passed five (Tick 15) six × (six ≡ end))))
+  → (shown ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 Nothing)
     × Finished tree width end
 seen tree files folders bytes width start middle shown end no_width no_height dpi nothing_read
   (one, (first, sized), (two, (second, told), two_is)) answer step
