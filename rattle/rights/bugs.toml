@@ -206,7 +206,7 @@ meaning = "a map that is done is thrown away when the switch goes back"
 old = """                    Walk::Walking | Walk::Walked => Order::Keep,
                 };
                 self.chosen = Way::ByFolders;
-                self.table = Table::Unasked;"""
+                // A finished fast map"""
 new = """                    Walk::Walking => Order::Keep,
                     Walk::Walked => {
                         self.walk = Walk::Walking;
@@ -215,7 +215,7 @@ new = """                    Walk::Walking => Order::Keep,
                     }
                 };
                 self.chosen = Way::ByFolders;
-                self.table = Table::Unasked;"""
+                // A finished fast map"""
 
 [[bug]]
 name = "stopped_run_keeps_its_number"
@@ -257,3 +257,39 @@ name = "opened_is_remembered"
 meaning = "opening a folder turns the fast way off for the next start"
 old = "Orders { walk: Order::Keep, table: Order::Stop, remember: None }"
 new = "Orders { walk: Order::Keep, table: Order::Stop, remember: Some(Way::ByFolders) }"
+
+[[bug]]
+name = "turn_back_reads_again"
+meaning = "a turn back to a finished fast map reads the table again"
+old = "                if let Table::Tabled = self.table {\n                    // The fast map waits"
+new = "                if false {\n                    // The fast map waits"
+
+[[bug]]
+name = "fast_map_dropped_at_a_turn"
+meaning = "a turn away from the fast map forgets it"
+old = "match self.table {\n                    Table::Tabled => {}\n                    _ => self.table = Table::Unasked,\n                }"
+new = "self.table = Table::Unasked;"
+
+[[bug]]
+name = "paused_scan_lost"
+meaning = "a turn back to the fast map throws away what the ordinary scan has"
+old = "self.walk = Walk::Paused;\n                            Order::Pause"
+new = "self.walk = Walk::NotWalking;\n                            Order::Stop"
+
+[[bug]]
+name = "both_maps_kept"
+meaning = "the fast map is kept beside the finished ordinary one"
+old = "Way::ByFolders => self.table = Table::Unasked,"
+new = "Way::ByFolders => {}"
+
+[[bug]]
+name = "ordinary_map_beside_a_shown_fast_one"
+meaning = "an ordinary scan that ends late keeps its map beside the fast one"
+old = "Way::ByTable => {\n                            self.walk = Walk::NotWalking;\n                            return Orders { walk: Order::Stop, table: Order::Keep, remember: None };\n                        }"
+new = "Way::ByTable => {}"
+
+[[bug]]
+name = "late_ordinary_map_counts"
+meaning = "an ordinary scan that ends late takes the place of the fast map that is shown"
+old = "(Way::ByTable, Table::Tabled) => false,"
+new = "(Way::ByTable, Table::Tabled) => true,"

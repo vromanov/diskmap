@@ -509,7 +509,8 @@ impl Ways {
         (ways, Orders { walk: Order::Begin(0), table: order, remember: None })
     }
 
-    /// The person turns the switch. The other way reads the disk, and it is remembered.
+    /// The person turns the switch, and the new position is remembered. A finished map of that way that still waits comes
+    /// back, and nothing is read. Else that way reads the disk.
     /// Steps: constant.
     /// Memory: none.
     fn turn(&mut self) -> Orders
@@ -522,6 +523,17 @@ impl Ways {
         match self.chosen {
             Way::ByFolders => {
                 self.chosen = Way::ByTable;
+                if let Table::Tabled = self.table {
+                    // The fast map waits: nothing is read, and the ordinary scan waits in its turn.
+                    let walk = match self.walk {
+                        Walk::Walking => {
+                            self.walk = Walk::Paused;
+                            Order::Pause
+                        }
+                        _ => Order::Keep,
+                    };
+                    return Orders { walk, table: Order::Keep, remember: Some(Way::ByTable) };
+                }
                 self.table = Table::Asking;
                 self.table_turn = next_turn(self.table_turn);
                 Orders { walk: Order::Keep, table: Order::Begin(self.table_turn), remember: Some(Way::ByTable) }
@@ -541,7 +553,11 @@ impl Ways {
                     Walk::Walking | Walk::Walked => Order::Keep,
                 };
                 self.chosen = Way::ByFolders;
-                self.table = Table::Unasked;
+                // A finished fast map stays until the ordinary one is done, so that a turn back shows it at once.
+                match self.table {
+                    Table::Tabled => {}
+                    _ => self.table = Table::Unasked,
+                }
                 Orders { walk, table, remember: Some(Way::ByFolders) }
             }
         }
@@ -562,6 +578,21 @@ impl Ways {
             specs.walk_turn_of self.new ≢ specs.walk_turn_of self.old → specs.walk_of self.old ≡ types.NotWalking
         }
         ensures one_reads { specs.walk_of self.new ≡ types.Walking → specs.table_of self.new ≡ types.Reading → ⊥ }
+        ensures one_map { specs.walk_of self.new ≡ types.Walked → specs.table_of self.new ≡ types.Tabled → ⊥ }
+        ensures fast_map_waits {
+            event ≡ types.Happened.Turned → specs.table_of self.old ≡ types.Tabled
+            → (specs.table_of self.new ≡ types.Tabled) × (result.table ≡ types.Order.Keep) × (result.walk ≡ types.Order.Stop → ⊥)
+        }
+        ensures fast_map_back {
+            event ≡ types.Happened.Turned → specs.table_of self.old ≡ types.Tabled
+            → specs.chosen_of self.old ≡ types.Way.ByFolders → specs.both_of self.old ≡ true
+            → (specs.shown (specs.state self.new) ≡ types.View.MapOf types.Way.ByTable)
+              × ((turn : ℕ) → result.walk ≡ types.Order.Begin turn → ⊥)
+        }
+        ensures ordinary_map_waits {
+            event ≡ types.Happened.Turned → specs.walk_of self.old ≡ types.Walked
+            → (specs.walk_of self.new ≡ types.Walked) × (result.walk ≡ types.Order.Keep)
+        }
         ensures given_up {
             (turn : ℕ) → event ≡ types.Happened.Opened → specs.walk_of self.old ≡ types.Walked
             → specs.stale (specs.state self.new) (types.Happened.Arrived turn) ≡ true
@@ -644,6 +675,16 @@ impl Ways {
                 if turn != self.walk_turn || !is_at_it {
                     return idle;
                 }
+                // Never two finished maps: the one of the chosen way stays.
+                if let Table::Tabled = self.table {
+                    match self.chosen {
+                        Way::ByTable => {
+                            self.walk = Walk::NotWalking;
+                            return Orders { walk: Order::Stop, table: Order::Keep, remember: None };
+                        }
+                        Way::ByFolders => self.table = Table::Unasked,
+                    }
+                }
                 self.walk = Walk::Walked;
                 idle
             }
@@ -672,12 +713,12 @@ impl Ways {
         }
     }
 
-    /// Whether this news is of the run that is under way, so what came with it counts. The edge asks before `on`.
+    /// Whether what came with this news counts: it is of the run that is under way, and the folders' map isn't done while
+    /// the person looks at the fast one. The edge asks before `on`.
     /// Steps: constant.
     /// Memory: none.
     pub fn current(&self, event: Happened) -> bool
-        ensures yes { result ≡ true → specs.stale (specs.state self.now) event ≡ false }
-        ensures no { result ≡ false → specs.stale (specs.state self.now) event ≡ true }
+        ensures { result ≡ specs.counts (specs.state self.now) event }
     {
         match event {
             Happened::Turned | Happened::Opened => true,
@@ -688,7 +729,10 @@ impl Ways {
             Happened::Arrived(turn) => turn == self.table_turn && is_at_work(self.table),
             Happened::Failed { turn, why: _ } => turn == self.table_turn && is_at_work(self.table),
             Happened::Finished(turn) => turn == self.walk_turn && match self.walk {
-                Walk::Walking | Walk::Paused => true,
+                Walk::Walking | Walk::Paused => match (self.chosen, self.table) {
+                    (Way::ByTable, Table::Tabled) => false,
+                    _ => true,
+                },
                 Walk::NotWalking | Walk::Walked => false,
             },
         }

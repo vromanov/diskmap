@@ -10,7 +10,7 @@ from Rattle.rights.types use
     Pause, Paused, ProgressOf, Reading, Resume, Stop, Table, Tabled, Turned, Unasked, View, Walk, Walked, Walking, Way, Ways
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -128,6 +128,12 @@ state ways = record {
   walk_turn = ways.walk_turn; table_turn = ways.table_turn;
 }
 
+abbrev pub both_of : Ways → Bool
+both_of ways = ways.both
+
+abbrev pub chosen_of : Ways → Way
+chosen_of ways = ways.chosen
+
 abbrev pub walk_of : Ways → Walk
 walk_of ways = ways.walk
 
@@ -157,15 +163,22 @@ abbrev pub under_way : Walk → Bool
 under_way walk = elim walk [ | NotWalking ↦ false | Walking ↦ true | Paused ↦ true | Walked ↦ false ]
 
 -- The states that there are. With the folders chosen they are walked or done. With the table chosen it is asked for while the
--- folders go on, reads while they wait, or is there and they are dropped. Without both ways the table is never asked.
+-- folders go on, reads while they wait, or is there and they are dropped or wait. A finished fast map also waits while the
+-- folders are read again for the other way. Without both ways the table is never asked.
 abbrev pub consistent : Bool → Way → Walk → Table → Bool
 consistent both chosen walk table = elim chosen [
-  | ByFolders ↦ is_off table && walks_or_done walk
+  | ByFolders ↦ elim table [
+      | Unasked ↦ walks_or_done walk
+      | Asking ↦ false
+      | Reading ↦ false
+      | Tabled ↦ elim walk [ | NotWalking ↦ false | Walking ↦ true | Paused ↦ false | Walked ↦ false ]
+      | Lost why ↦ walks_or_done walk
+    ]
   | ByTable ↦ both && elim table [
       | Unasked ↦ false
       | Asking ↦ walks_or_done walk
       | Reading ↦ elim walk [ | NotWalking ↦ false | Walking ↦ false | Paused ↦ true | Walked ↦ true ]
-      | Tabled ↦ elim walk [ | NotWalking ↦ true | Walking ↦ false | Paused ↦ false | Walked ↦ false ]
+      | Tabled ↦ elim walk [ | NotWalking ↦ true | Walking ↦ false | Paused ↦ true | Walked ↦ false ]
       | Lost why ↦ false
     ]
 ]
@@ -195,15 +208,19 @@ gone_on_turn walk turn = elim walk [ | NotWalking ↦ next_turn turn | Walking �
 abbrev pub paused : Walk → Walk
 paused walk = elim walk [ | NotWalking ↦ NotWalking | Walking ↦ Paused | Paused ↦ Paused | Walked ↦ Walked ]
 
+abbrev pub is_tabled : Table → Bool
+is_tabled table = elim table [ | Unasked ↦ false | Asking ↦ false | Reading ↦ false | Tabled ↦ true | Lost why ↦ false ]
+
 abbrev pub turned : State → State
 turned s = cond s.both
   (elim s.chosen [
     | ByFolders ↦ record {
-        both = s.both; chosen = ByTable; walk = s.walk; table = Asking;
-        walk_turn = s.walk_turn; table_turn = next_turn s.table_turn;
+        both = s.both; chosen = ByTable; walk = cond (is_tabled s.table) (paused s.walk) s.walk;
+        table = cond (is_tabled s.table) Tabled Asking;
+        walk_turn = s.walk_turn; table_turn = cond (is_tabled s.table) s.table_turn (next_turn s.table_turn);
       }
     | ByTable ↦ record {
-        both = s.both; chosen = ByFolders; walk = gone_on s.walk; table = Unasked;
+        both = s.both; chosen = ByFolders; walk = gone_on s.walk; table = cond (is_tabled s.table) Tabled Unasked;
         walk_turn = gone_on_turn s.walk s.walk_turn; table_turn = s.table_turn;
       }
   ])
@@ -219,6 +236,10 @@ stale s event = elim event [
   | Finished turn ↦ cond (eqb turn s.walk_turn && under_way s.walk) false true
   | Opened ↦ false
 ]
+
+-- Whether the fast map is what the person looks at.
+abbrev pub shows_fast : State → Bool
+shows_fast s = elim s.chosen [ | ByTable ↦ is_tabled s.table | ByFolders ↦ false ]
 
 -- A folder opened in the finished ordinary map, while the fast run is behind it, gives that run up.
 abbrev pub opened : State → State
@@ -246,13 +267,26 @@ taken s event = elim event [
       walk_turn = gone_on_turn s.walk s.walk_turn; table_turn = s.table_turn;
     }
   | Finished turn ↦ record {
-      both = s.both; chosen = s.chosen; walk = Walked; table = s.table; walk_turn = s.walk_turn; table_turn = s.table_turn;
+      both = s.both; chosen = s.chosen; walk = cond (shows_fast s) NotWalking Walked;
+      table = cond (is_tabled s.table && not (shows_fast s)) Unasked s.table;
+      walk_turn = s.walk_turn; table_turn = s.table_turn;
     }
   | Opened ↦ opened s
 ]
 
 abbrev pub after : State → Happened → State
 after s event = cond (stale s event) s (taken s event)
+
+-- Whether what came with the news counts: not of an old run, and no ordinary map under a fast one that is shown.
+abbrev pub counts : State → Happened → Bool
+counts s event = not (stale s event) && elim event [
+  | Turned ↦ true
+  | Accepted turn ↦ true
+  | Arrived turn ↦ true
+  | Failed turn why ↦ true
+  | Finished turn ↦ not (shows_fast s)
+  | Opened ↦ true
+]
 
 -- What turns the old ordinary run into the new one.
 abbrev pub walk_order : State → State → Order
