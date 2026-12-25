@@ -77,17 +77,22 @@ pub fn use_window() -> Used
     ensures { result ≡ specs.used }
 {
     let mut window = Window::new(panel());
-    let _ = window.update(Event::Tab);
+    window.update(Event::Tab).1.forget();
     let tabbed = window.focus();
-    let entered = window.update(Event::Press).pressed;
-    let clicked = window.update(Event::Click { x: 3, y: 3 }).pressed;
+    let (press, steps) = window.update(Event::Press);
+    steps.forget();
+    let entered = press.pressed;
+    let (click, steps) = window.update(Event::Click { x: 3, y: 3 });
+    steps.forget();
+    let clicked = click.pressed;
     let empty = Command {
         index: 0,
         node: Node { depth: 0, id: 0, area: Area { left: 0, top: 0, right: 0, bottom: 0 }, visible: false, enabled: false },
         has_focus: false,
     };
     let mut commands = [empty; 2];
-    let drawn = window.draw(&mut commands);
+    let (drawn, steps) = window.draw(&mut commands);
+    steps.forget();
     Used { tabbed, entered, clicked, drawn }
 }
 
@@ -132,8 +137,10 @@ pub fn join() -> Joined
     let mut app = App::new();
     app.add_window(Layer { left: 0, top: 0, right: 20, bottom: 10, modal: false }, Window::new(panel()));
     app.add_field(Field::new(false, 8));
-    let press = app.update(AppEvent::Press, &[]);
-    let click = app.update(AppEvent::Click { x: 3, y: 3 }, &[]);
+    let (press, steps) = app.update(AppEvent::Press, &[]);
+    steps.forget();
+    let (click, steps) = app.update(AppEvent::Click { x: 3, y: 3 }, &[]);
+    steps.forget();
     let elsewhere = match click.target {
         Some((w, i)) => w != 0 || i != 1,
         None => false,
@@ -162,7 +169,7 @@ pub fn arrange() -> Laid
     let nodes = [root, leaf, leaf];
     let empty = Placement { rect: Rect { x: 0, y: 0, width: 0, height: 0 }, overflow: None };
     let mut out = [empty; 3];
-    flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out);
+    flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out).forget();
     Laid { first_x: out[1].rect.x, first_width: out[1].rect.width, second_x: out[2].rect.x, second_width: out[2].rect.width }
 }
 

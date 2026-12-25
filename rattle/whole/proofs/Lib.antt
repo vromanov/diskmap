@@ -170,10 +170,10 @@ view-show-returns known =
 -- Nothing reaches the window beneath a modal one.
 pub small-reach-returns {𝓁} : small-reach-returns-goal {𝓁}
 small-reach-returns known =
-  let beneath = beneath_gets_nothing known.clicked-beneath.result known.clicked-beneath.ensures.there
+  let beneath = beneath_gets_nothing known.clicked-beneath.result.0 known.clicked-beneath.ensures.there
     known.clicked-beneath.ensures.not_beneath in
-  let above = above_gets_its_click known.clicked-above.result known.clicked-above.ensures.there known.clicked-above.ensures.none in
-  let keys = keys_go_up known.typed.result known.typed.ensures.not_beneath known.typed.ensures.never_lower.1 in
+  let above = above_gets_its_click known.clicked-above.result.0 known.clicked-above.ensures.there known.clicked-above.ensures.none in
+  let keys = keys_go_up known.typed-keys.result.0 known.typed-keys.ensures.not_beneath known.typed-keys.ensures.never_lower.1 in
   grind (Rattle.whole.specs.reached, beneath, above, keys)
 
 -- The digit, then the size with its unit, then the mark.
@@ -202,23 +202,23 @@ small-picture-returns known =
     grind (first_picture, one_width, one_height, one_pixels, known.vec!from_array.ensures.value) in
   let other_is : other ≡ second_picture =
     grind (second_picture, other_width, other_height, other_pixels, known.vec!from_array-2.ensures.value) in
-  let difference = second_pixel_differs known.compare.result
+  let difference = second_pixel_differs known.compare-difference.result.0
     (λ same. subst (λ a. Rattle.pictures.specs.Same a second_picture) one_is
-      (subst (Rattle.pictures.specs.Same one) other_is (known.compare.ensures.same same)))
-    (λ size equal. known.compare.ensures.size size
+      (subst (Rattle.pictures.specs.Same one) other_is (known.compare-difference.ensures.same same)))
+    (λ size equal. known.compare-difference.ensures.size size
       (subst (λ a. Rattle.pictures.specs.SameSize a other) (sym one_is)
         (subst (Rattle.pictures.specs.SameSize first_picture) (sym other_is) equal)))
     (λ area inside. subst (λ b. (i : ℕ) × Rattle.pictures.specs.Differs [ 1, 2 ] b i) (ap (λ p. p.pixels) other_is)
       (subst (λ a. (i : ℕ) × Rattle.pictures.specs.Differs a other.pixels i) (ap (λ p. p.pixels) one_is)
-        (known.compare.ensures.differs area inside)))
+        (known.compare-difference.ensures.differs area inside)))
     (λ area inside. subst (λ b. Rattle.pictures.specs.HoldsAll 2 [ 1, 2 ] b 2 area) (ap (λ p. p.pixels) other_is)
       (subst (λ a. Rattle.pictures.specs.HoldsAll a.width a.pixels other.pixels (length a.pixels) area) one_is
-        (known.compare.ensures.holds area inside)))
-    (λ area any inside fits. known.compare.ensures.smallest area any inside
+        (known.compare-difference.ensures.holds area inside)))
+    (λ area any inside fits. known.compare-difference.ensures.smallest area any inside
       (subst (λ a. Rattle.pictures.specs.HoldsAll a.width a.pixels other.pixels (length a.pixels) any) (sym one_is)
         (subst (λ b. Rattle.pictures.specs.HoldsAll 2 [ 1, 2 ] b 2 any) (sym (ap (λ p. p.pixels) other_is)) fits))) in
-  let colours = two_colours known.colours.result
-    (subst (λ a. Rattle.pictures.specs.CountsColours a.pixels (length a.pixels) known.colours.result) one_is known.colours.ensures.value) in
+  let colours = two_colours known.colours-colours.result.0
+    (subst (λ a. Rattle.pictures.specs.CountsColours a.pixels (length a.pixels) known.colours-colours.result.0) one_is known.colours-colours.ensures.value) in
   grind (Rattle.whole.specs.pictured, difference, colours, known.len.ensures.value, known.bmp-file.ensures.size,
     one_width, one_height)
 
@@ -232,17 +232,17 @@ elements-use_window-returns known =
   let at_start : start.elements.nodes ≡ panel =
     ap (λ s. s.nodes) known.new-window.ensures.value.0 ∙ known.panel.ensures.value in
   let at_one : one.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update.ensures.same_elements ∙ at_start in
-  let at_two : two.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-entered.ensures.same_elements ∙ at_one in
-  let at_three : three.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-clicked.ensures.same_elements ∙ at_two in
+  let at_two : two.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-press.ensures.same_elements ∙ at_one in
+  let at_three : three.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-click.ensures.same_elements ∙ at_two in
   let (_, _, _, _, some_focus) = known.update.ensures.does in
   let tabbed : one.focus ≡ Some 1 = focus_is_the_button one.focus
     (λ i is. subst (λ nodes. Rattle.scene.specs.Active nodes i) at_one
       (known.ranges-returned-window.window-invariant.focused i is))
     (λ j is active. some_focus j is (subst (λ nodes. Rattle.scene.specs.Active nodes j) (sym at_start) active)) in
-  let entered = known.update-entered.ensures.does in
-  let clicked_does = known.update-clicked.ensures.does in
-  let clicked : known.update-clicked.result.pressed ≡ Some 1 =
-    click_presses_the_button known.update-clicked.result.pressed
+  let entered = known.update-press.ensures.does in
+  let clicked_does = known.update-click.ensures.does in
+  let clicked : known.update-click.result.0.pressed ≡ Some 1 =
+    click_presses_the_button known.update-click.result.0.pressed
       (λ i is. subst (λ nodes. Rattle.scene.specs.Active nodes i) at_two (clicked_does.0 i is).0)
       (λ i is active there.
         let (j, high, seen, at) = clicked_does.1 i is
@@ -250,7 +250,7 @@ elements-use_window-returns known =
           (subst (λ nodes. Rattle.scene.specs.IsAt nodes i _ _) (sym at_two) there) in
         ( j, high, subst (λ nodes. Seen nodes j) at_two seen
         , subst (λ nodes. Rattle.scene.specs.IsAt nodes j _ _) at_two at )) in
-  let count = known.draw-drawn.result in
+  let count = known.draw-drawn.result.0 in
   let (k, one_drawn, k_in, k_at, k_index) = known.draw-drawn.ensures.none_missing 0
     (subst (λ nodes. Seen nodes 0) (sym at_three) seen_back) in
   let (l, other_drawn, l_in, l_at, l_index) = known.draw-drawn.ensures.none_missing 1

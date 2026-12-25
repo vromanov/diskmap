@@ -130,7 +130,7 @@ fn app_keyed(n: usize) -> App {
         let layer = Layer { left: 100, top: 0, right: 110, bottom: 10, modal: false };
         let _ = app.add_window(layer, Window::new(Scene::new()));
     }
-    let _ = app.update(AppEvent::Click { x: 5, y: 5 }, &[]);
+    app.update(AppEvent::Click { x: 5, y: 5 }, &[]).1.forget();
     app
 }
 
@@ -291,34 +291,60 @@ fn main() -> u8 {
                 Rect { x: 0, y: 0, width: 1920, height: 1080 }
             };
             probe::measure(1, || {
-                black_box(flow::arrange_into(black_box(&nodes), outer, black_box(&mut out)));
+                flow::arrange_into(black_box(&nodes), outer, black_box(&mut out)).forget();
             });
         }
         "text_encode" => {
             let text = vec![0x1F600u32; n];
-            probe::measure(1, || { black_box(encode(black_box(&text))); });
+            probe::measure(1, || {
+                let (answer, steps) = encode(black_box(&text));
+                steps.forget();
+                black_box(answer);
+            });
         }
         "text_ends" => {
             let text = vec![97u32; n];
             let units = rising(n);
-            probe::measure(1, || { black_box(Ends::of(black_box(&text), black_box(&units))); });
+            probe::measure(1, || {
+                let (answer, steps) = Ends::of(black_box(&text), black_box(&units));
+                steps.forget();
+                black_box(answer);
+            });
         }
         "text_caret" => {
             let text = vec![97u32; n];
-            if let Some(ends) = Ends::of(&text, &rising(n)) {
-                probe::measure(1, || { black_box(ends.caret_at(black_box(u32::MAX))); });
+            let (ends, steps) = Ends::of(&text, &rising(n));
+            steps.forget();
+            if let Some(ends) = ends {
+                probe::measure(1, || {
+                    let (answer, steps) = ends.caret_at(black_box(u32::MAX));
+                    steps.forget();
+                    black_box(answer);
+                });
             }
         }
         "text_fit" => {
             let text = vec![97u32; n];
-            if let Some(ends) = Ends::of(&text, &rising(n)) {
-                probe::measure(1, || { black_box(fit(black_box(&text), &ends, (n / 2 + 1) as u32, 1)); });
+            let (ends, steps) = Ends::of(&text, &rising(n));
+            steps.forget();
+            if let Some(ends) = ends {
+                probe::measure(1, || {
+                    let (answer, steps) = fit(black_box(&text), &ends, (n / 2 + 1) as u32, 1);
+                    steps.forget();
+                    black_box(answer);
+                });
             }
         }
         "text_wrap" => {
             let text = vec![97u32; n];
-            if let Some(ends) = Ends::of(&text, &rising(n)) {
-                probe::measure(1, || { black_box(wrap(black_box(&text), &ends, 1)); });
+            let (ends, steps) = Ends::of(&text, &rising(n));
+            steps.forget();
+            if let Some(ends) = ends {
+                probe::measure(1, || {
+                    let (answer, steps) = wrap(black_box(&text), &ends, 1);
+                    steps.forget();
+                    black_box(answer);
+                });
             }
         }
         "text_ime" => {
@@ -334,7 +360,11 @@ fn main() -> u8 {
             let visible = if shape == "fixed" { 10 } else { n };
             let total = if shape == "fixed" { n } else { 1_000_000 };
             let state = Scroll { offset: 0, visible, total };
-            probe::measure(1, || { black_box(visible_rows(black_box(state))); });
+            probe::measure(1, || {
+                let (answer, steps) = visible_rows(black_box(state));
+                steps.forget();
+                black_box(answer);
+            });
         }
         "list_focus" => {
             let state = Scroll { offset: 0, visible: 10, total: n + 1 };
@@ -348,14 +378,30 @@ fn main() -> u8 {
             let blank = Command { index: 0, node: elements.node(0), has_focus: false };
             let mut out = vec![blank; n];
             match what {
-                "tab" => probe::measure(1, || { black_box(elements.after(n - 1)); }),
-                "top_at" => probe::measure(1, || { black_box(elements.top_at(5, 5)); }),
-                _ => probe::measure(1, || { black_box(elements.draw(Some(0), &mut out)); }),
+                "tab" => probe::measure(1, || {
+                    let (answer, steps) = elements.after(n - 1);
+                    steps.forget();
+                    black_box(answer);
+                }),
+                "top_at" => probe::measure(1, || {
+                    let (answer, steps) = elements.top_at(5, 5);
+                    steps.forget();
+                    black_box(answer);
+                }),
+                _ => probe::measure(1, || {
+                    let (answer, steps) = elements.draw(Some(0), &mut out);
+                    steps.forget();
+                    black_box(answer);
+                }),
             }
         }
         "clicked" => {
             let layers = vec![Layer { left: 0, top: 0, right: 5, bottom: 5, modal: false }; n];
-            probe::measure(1, || { black_box(layers::clicked(black_box(&layers), 7, 7)); });
+            probe::measure(1, || {
+                let (answer, steps) = layers::clicked(black_box(&layers), 7, 7);
+                steps.forget();
+                black_box(answer);
+            });
         }
         "roll_up" => {
             let mut tree = disk(shape, n);
@@ -532,32 +578,64 @@ fn main() -> u8 {
             let new = Picture::new(n as u32, 1, (0..n).map(|i| i as u32 ^ other).collect()).unwrap();
             let mut table = Table::new();
             // The pages of the table are the caller's, so they are there before the measurement.
-            black_box(old.colours(&mut table));
+            old.colours(&mut table).1.forget();
             match what {
-                "compare" => probe::measure(1, || { black_box(black_box(&old).compare(black_box(&new))); }),
-                "colours" => probe::measure(1, || { black_box(black_box(&old).colours(&mut table)); }),
-                _ => probe::measure(1, || { black_box(black_box(&old).bmp()); }),
+                "compare" => probe::measure(1, || {
+                    let (answer, steps) = black_box(&old).compare(black_box(&new));
+                    steps.forget();
+                    black_box(answer);
+                }),
+                "colours" => probe::measure(1, || {
+                    let (answer, steps) = black_box(&old).colours(&mut table);
+                    steps.forget();
+                    black_box(answer);
+                }),
+                _ => probe::measure(1, || {
+                    let (answer, steps) = black_box(&old).bmp();
+                    steps.forget();
+                    black_box(answer);
+                }),
             }
         }
         "app_click" => {
             let mut app = app_click(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Click { x: 5, y: 5 }, &[])); });
+            probe::measure(1, || {
+                let (answer, steps) = app.update(AppEvent::Click { x: 5, y: 5 }, &[]);
+                steps.forget();
+                black_box(answer);
+            });
         }
         "app_key" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Key(97), &[])); });
+            probe::measure(1, || {
+                let (answer, steps) = app.update(AppEvent::Key(97), &[]);
+                steps.forget();
+                black_box(answer);
+            });
         }
         "app_backspace" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Backspace, &[])); });
+            probe::measure(1, || {
+                let (answer, steps) = app.update(AppEvent::Backspace, &[]);
+                steps.forget();
+                black_box(answer);
+            });
         }
         "app_tab" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Tab, &[])); });
+            probe::measure(1, || {
+                let (answer, steps) = app.update(AppEvent::Tab, &[]);
+                steps.forget();
+                black_box(answer);
+            });
         }
         "app_press" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Press, &[])); });
+            probe::measure(1, || {
+                let (answer, steps) = app.update(AppEvent::Press, &[]);
+                steps.forget();
+                black_box(answer);
+            });
         }
         "tree" => {
             let one = Element { kind: 0, visible: true, enabled: true };
