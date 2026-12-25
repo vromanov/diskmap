@@ -1,0 +1,66 @@
+-- Facts about lists alone.
+from Prim.Native.Nat use ℕ, min, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use name
+from Rattle.disk.types use Node
+from Rattle.handover.specs use kids_of, records, u16_of, units_bytes, units_of, units_total
+from native.List use drop, elements, get_elem?, length, lengths, take
+from std.Option use some
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+-- Two bytes make the next unit.
+pub units-next : (bytes : List ℕ) (at : ℕ) → at + 2 ≤ length bytes
+  → units_of (drop at bytes) ≡ u16_of bytes at ∷ units_of (drop (at + 2) bytes)
+units-next [] at room = absurd omega
+units-next (low ∷ []) zero room = absurd omega
+units-next (low ∷ high ∷ rest) zero room = refl
+units-next (byte ∷ bytes) (suc at) room =
+  grind (elements, lengths, units-next bytes at (omega room))
+
+-- Fewer than two bytes make no unit.
+pub units-none : (bytes : List ℕ) (at : ℕ) → length bytes - at < 2 → units_of (drop at bytes) ≡ []
+units-none [] zero short = refl
+units-none [] (suc at) short = refl
+units-none (byte ∷ []) zero short = refl
+units-none (low ∷ high ∷ rest) zero short = absurd omega
+units-none (byte ∷ bytes) (suc at) short = units-none bytes at (omega short)
+
+-- The names of the next `count + 1` nodes are that of the first one and those of the others.
+pub units-step : (names : List ℕ) (nodes : List Node) (at count : ℕ) → at < length nodes
+  → units_total names (take (suc count) (drop at nodes))
+    ≡ length (name nodes names at) + units_total names (take count (drop (suc at) nodes))
+units-step names [] at count inside = absurd omega
+units-step names (node ∷ rest) zero count inside = refl
+units-step names (node ∷ rest) (suc at) count inside = units-step names rest at count (omega inside)
+
+pub units-long : (units : List ℕ) → length (units_bytes units) ≡ 2 * length units
+units-long [] = refl
+units-long (unit ∷ rest) =
+  let more = units-long rest in
+  omega more
+
+-- A name is no longer than its node says.
+pub name-short : (names : List ℕ) (nodes : List Node) (at : ℕ) (node : Node) → get_elem? nodes at ≡ some node
+  → length (name nodes names at) ≤ node.name_length
+name-short names nodes at node found = grind (lengths, elements, found)
+
+pub drop-head : {A : Type 0} (items : List A) (at : ℕ) (item : A) → get_elem? items at ≡ some item
+  → drop at items ≡ item ∷ drop (suc at) items
+drop-head [] at item found = grind (found)
+drop-head (first ∷ rest) zero item found = grind (found)
+drop-head (first ∷ rest) (suc at) item found = drop-head rest at item found
+
+pub drop-past : {A : Type 0} (items : List A) (at : ℕ) → length items ≤ at → drop at items ≡ []
+drop-past [] zero past = refl
+drop-past [] (suc at) past = refl
+drop-past (first ∷ rest) zero past = absurd omega
+drop-past (first ∷ rest) (suc at) past = drop-past rest at (omega past)
+
+pub take-clipped : {A : Type 0} (count : ℕ) (items : List A) → take (min count (length items)) items ≡ take count items
+take-clipped zero items =
+  let none : min zero (length items) ≡ zero = omega in
+  ap (λ n. take n items) none
+take-clipped (suc count) [] = grind (elements)
+take-clipped (suc count) (first ∷ rest) =
+  let next : min (suc count) (suc (length rest)) ≡ suc (min count (length rest)) = omega in
+  ap (λ n. take n (first ∷ rest)) next ∙ ap (λ more. first ∷ more) (take-clipped count rest)

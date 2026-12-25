@@ -1,0 +1,474 @@
+-- What the bytes of a stream mean, and what the sender writes for a tree.
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.disk.specs use EntriesNamed, all_placed, alone, name, name_in
+from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node, Tree
+from Rattle.handover.types use
+    AtEnd, AtEntry, AtFailure, AtListing, AtMark, AtName, AtProgress, AtRootLength, AtRootName, AtTag, AtVersion,
+    BadKind, Done, Head, MissingFolder, NameOutside, NotOurs, Open, OtherVersion, Phase, Progress, Received, Receiver,
+    Records, Refusal, Refused, Reported, Root, SecondRoot, Sender, Stage, TooLarge, Trailing, Truncated, Unfinished,
+    UnknownMessage, Machine, AtNode
+from RattleGenerated.Prelude use Err, Ok, Result, ⊤
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, get_or, length, set, take
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Numbers and names, all little-endian
+
+abbrev pub le16 : ℕ → List ℕ
+le16 value = [ value % 256, value / 256 ]
+
+abbrev pub le32 : ℕ → List ℕ
+le32 value = le16 (value % 65536) ++ le16 (value / 65536)
+
+abbrev pub le64 : ℕ → List ℕ
+le64 value = le32 (value % 4294967296) ++ le32 (value / 4294967296)
+
+abbrev pub u16_of : List ℕ → ℕ → ℕ
+u16_of bytes at = get_or bytes at 0 + get_or bytes (at + 1) 0 * 256
+
+abbrev pub u32_of : List ℕ → ℕ → ℕ
+u32_of bytes at = u16_of bytes at + u16_of bytes (at + 2) * 65536
+
+abbrev pub u64_of : List ℕ → ℕ → ℕ
+u64_of bytes at = u32_of bytes at + u32_of bytes (at + 4) * 4294967296
+
+abbrev pub units_bytes : List ℕ → List ℕ
+units_bytes [] = []
+units_bytes (unit ∷ rest) = le16 unit ++ units_bytes rest
+
+abbrev pub units_of : List ℕ → List ℕ
+units_of [] = []
+units_of (_ ∷ []) = []
+units_of (low ∷ high ∷ rest) = (low + high * 256) ∷ units_of rest
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- What the sender writes
+
+-- "DMAPTREE".
+abbrev pub mark : List ℕ
+mark = [ 68, 77, 65, 80, 84, 82, 69, 69 ]
+
+-- The mark and version 1.
+abbrev pub head : List ℕ
+head = mark ++ [ 1 ]
+
+abbrev pub progress_bytes : ℕ → ℕ → List ℕ
+progress_bytes done total = 1 ∷ (le64 done ++ le64 total)
+
+abbrev pub failure_bytes : ℕ → List ℕ
+failure_bytes reason = 5 ∷ le32 reason
+
+abbrev pub end_bytes : ℕ → List ℕ
+end_bytes unreadable = 4 ∷ le32 unreadable
+
+abbrev pub code_of : Kind → ℕ
+code_of File = 0
+code_of Folder = 1
+code_of Link = 2
+
+abbrev pub entry_bytes : Kind → ℕ → List ℕ → List ℕ
+entry_bytes kind size text = code_of kind ∷ (le64 size ++ (le16 (length text) ++ units_bytes text))
+
+-- The entries of a listing, for these nodes.
+abbrev pub records : List ℕ → List Node → List ℕ
+records names [] = []
+records names (node ∷ rest) = entry_bytes node.kind node.size (name_in names (some node)) ++ records names rest
+
+abbrev pub units_total : List ℕ → List Node → ℕ
+units_total names [] = 0
+units_total names (node ∷ rest) = length (name_in names (some node)) + units_total names rest
+
+-- The units that a listing claims for the names of these nodes.
+abbrev pub claimed : List ℕ → List Node → ℕ
+claimed names nodes = min 4294967295 (units_total names nodes)
+
+-- The listing of a folder: how many entries, how many units, and the entries.
+abbrev pub listing_bytes : List ℕ → List Node → List ℕ
+listing_bytes names kids = 2 ∷ (le32 (length kids) ++ (le32 (claimed names kids) ++ records names kids))
+
+abbrev pub kids_of : List Node → Node → List Node
+kids_of all node = take node.children (drop node.first_child all)
+
+-- The message of a node: none for a file or a link, a tag alone for a folder that was not read.
+abbrev pub folder_bytes : List ℕ → List Node → Node → List ℕ
+folder_bytes names all node = elim node.kind [
+  | File ↦ []
+  | Folder ↦ cond (eqb node.first_child 0) [ 3 ] (listing_bytes names (kids_of all node))
+  | Link ↦ []
+]
+
+abbrev pub body : List ℕ → List Node → List Node → List ℕ
+body names all [] = []
+body names all (node ∷ rest) = folder_bytes names all node ++ body names all rest
+
+abbrev pub root_bytes : List Node → List ℕ → List ℕ
+root_bytes nodes names = 6 ∷ (le16 (length (name nodes names 0)) ++ units_bytes (name nodes names 0))
+
+-- All that the sender writes for a tree, after the head.
+abbrev pub tree_bytes : List Node → List ℕ → ℕ → List ℕ
+tree_bytes nodes names unreadable = root_bytes nodes names ++ (body names nodes nodes ++ end_bytes unreadable)
+
+-- What a sender has still to write.
+abbrev pub rest : Sender → List Node → List ℕ → List ℕ
+rest sender nodes names = elim sender.stage [
+  | Root ↦ root_bytes nodes names ++ (body names nodes (drop sender.at nodes) ++ end_bytes sender.unreadable)
+  | AtNode ↦ body names nodes (drop sender.at nodes) ++ end_bytes sender.unreadable
+  | Records ↦ records names (take sender.left (drop sender.child nodes))
+      ++ (body names nodes (drop (sender.at + 1) nodes) ++ end_bytes sender.unreadable)
+  | Done ↦ []
+]
+
+abbrev pub weight : Stage → ℕ
+weight stage = elim stage [ | Root ↦ 3 | AtNode ↦ 1 | Records ↦ 2 | Done ↦ 0 ]
+
+-- It gets smaller with each message of a block, so a block ends.
+abbrev pub left_to_fill : List Node → Sender → ℕ → ℕ
+left_to_fill nodes sender written = 4 * (1048576 - written) + (length nodes - sender.at) + weight sender.stage
+
+-- One message: it isn't too long for a block, and the sender is nearer to its end or to a full block.
+abbrev pub Moved : List Node → Sender → Sender → ℕ → ℕ → Type 0
+Moved nodes old new before after = (after ≤ before + 131081) × (new.unreadable ≡ old.unreadable)
+  × (before < 1048576 → left_to_fill nodes new after < left_to_fill nodes old before)
+
+abbrev pub pending : Sender → List Node → ℕ
+pending sender nodes = elim sender.stage [
+  | Root ↦ 0 | AtNode ↦ 0 | Records ↦ min sender.left (length nodes - sender.child) | Done ↦ 0
+]
+
+abbrev pub passed : Stage → ℕ
+passed stage = elim stage [ | Root ↦ 0 | AtNode ↦ 1 | Records ↦ 0 | Done ↦ 1 ]
+
+-- What the sender's steps are counted against: twice the bytes written and the way through the tree.
+abbrev pub paid : Sender → List Node → ℕ → ℕ
+paid sender nodes written = 2 * written + 2 * sender.at + passed sender.stage + pending sender nodes
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- What the receiver reads
+
+-- What a tree is to the receiver.
+pub record Shape : Type 0 where
+  pub nodes : List Node
+  pub names : List ℕ
+  pub next : ℕ
+
+pub record State : Type 0 where
+  pub phase : Phase
+  pub held : List ℕ
+  pub shape : Option Shape
+  pub entries : List Entry
+  pub names : List ℕ
+  pub progress : Option Progress
+
+abbrev pub shape_of : Tree → Shape
+shape_of tree = record { nodes = tree.nodes; names = tree.names; next = tree.next; }
+
+abbrev pub shape_in : Option Tree → Option Shape
+shape_in none = none
+shape_in (some tree) = some (shape_of tree)
+
+abbrev pub state : Machine → State
+state machine = record {
+  phase = machine.phase; held = []; shape = shape_in machine.tree; entries = machine.entries; names = machine.names;
+  progress = machine.progress;
+}
+
+abbrev pub view : Receiver → State
+view receiver = record {
+  phase = receiver.machine.phase; held = receiver.held; shape = shape_in receiver.machine.tree;
+  entries = receiver.machine.entries; names = receiver.machine.names; progress = receiver.machine.progress;
+}
+
+abbrev pub start_state : State
+start_state = record { phase = AtMark 0; held = []; shape = none; entries = []; names = []; progress = none; }
+
+abbrev pub moved_to : Phase → State → State
+moved_to phase s = record {
+  phase = phase; held = s.held; shape = s.shape; entries = s.entries; names = s.names; progress = s.progress;
+}
+
+abbrev pub refuse : Refusal → State → State
+refuse reason s = moved_to (Refused reason) s
+
+abbrev pub holding : List ℕ → State → State
+holding held s = record {
+  phase = s.phase; held = held; shape = s.shape; entries = s.entries; names = s.names; progress = s.progress;
+}
+
+abbrev pub with_shape : Option Shape → State → State
+with_shape shape s = record {
+  phase = s.phase; held = s.held; shape = shape; entries = s.entries; names = s.names; progress = s.progress;
+}
+
+abbrev pub with_listing : List Entry → List ℕ → State → State
+with_listing entries names s = record {
+  phase = s.phase; held = s.held; shape = s.shape; entries = entries; names = names; progress = s.progress;
+}
+
+abbrev pub is_folder : Kind → Bool
+is_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Link ↦ false ]
+
+-- The first folder of these nodes, of which the first has the number `at`.
+abbrev pub first_folder : List Node → ℕ → Option ℕ
+first_folder [] _ = none
+first_folder (node ∷ rest) at = cond (is_folder node.kind) (some at) (first_folder rest (at + 1))
+
+abbrev pub found_in : Shape → Option ℕ
+found_in shape = first_folder (drop shape.next shape.nodes) shape.next
+
+abbrev pub next_after : Option ℕ → ℕ → ℕ
+next_after none length = length
+next_after (some i) _ = i + 1
+
+-- The tree after it took its next folder.
+abbrev pub taken_shape : Shape → Shape
+taken_shape shape = record {
+  nodes = shape.nodes; names = shape.names; next = next_after (found_in shape) (length shape.nodes);
+}
+
+abbrev pub took_in : Option Shape → Option Shape
+took_in none = none
+took_in (some shape) = some (taken_shape shape)
+
+abbrev pub found_of : Option Shape → Option ℕ
+found_of none = none
+found_of (some shape) = found_in shape
+
+abbrev pub after_take : State → State
+after_take s = with_shape (took_in s.shape) s
+
+abbrev pub takes : State → Option ℕ
+takes s = found_of s.shape
+
+abbrev pub next_in : Option Shape → ℕ
+next_in none = 0
+next_in (some shape) = shape.next
+
+abbrev pub next_of : State → ℕ
+next_of s = next_in s.shape
+
+-- What the receiver keeps besides the tree, counted so that each step can be paid.
+abbrev pub stored : State → ℕ
+stored s = 3 * length s.held + 2 * length s.entries
+
+abbrev pub need : Phase → ℕ
+need phase = elim phase [
+  | AtMark _ ↦ 1
+  | AtVersion ↦ 1
+  | AtTag ↦ 1
+  | AtProgress ↦ 16
+  | AtRootLength ↦ 2
+  | AtRootName units ↦ cond (eqb units 0) 1 (units * 2)
+  | AtListing _ ↦ 8
+  | AtEntry _ ↦ 11
+  | AtName _ head ↦ cond (eqb head.length 0) 1 (head.length * 2)
+  | AtEnd ↦ 4
+  | AtFailure ↦ 4
+  | Done _ ↦ 1
+  | Refused _ ↦ 1
+]
+
+abbrev pub on_mark : State → ℕ → ℕ → State
+on_mark s at byte = moved_to
+  (cond (ltb at 8 && eqb byte (get_or mark at 0)) (cond (ltb at 7) (AtMark (at + 1)) AtVersion) (Refused NotOurs)) s
+
+abbrev pub listed_phase : Option ℕ → Phase
+listed_phase none = Refused MissingFolder
+listed_phase (some folder) = AtListing folder
+
+abbrev pub unread_phase : Option ℕ → Phase
+unread_phase none = Refused MissingFolder
+unread_phase (some _) = AtTag
+
+abbrev pub root_phase : Option Shape → Phase
+root_phase none = AtRootLength
+root_phase (some _) = Refused SecondRoot
+
+abbrev pub on_tag : State → ℕ → State
+on_tag s tag =
+  cond (eqb tag 1) (moved_to AtProgress s)
+  (cond (eqb tag 2) (moved_to (listed_phase (takes s)) (after_take s))
+  (cond (eqb tag 3) (moved_to (unread_phase (takes s)) (after_take s))
+  (cond (eqb tag 4) (moved_to AtEnd s)
+  (cond (eqb tag 5) (moved_to AtFailure s)
+  (cond (eqb tag 6) (moved_to (root_phase s.shape) s)
+  (refuse UnknownMessage s))))))
+
+-- The tree of the root alone, whose name stands in `names`.
+abbrev pub root_shape : List ℕ → Shape
+root_shape names = record { nodes = [ alone (length names) ]; names = names; next = 0; }
+
+abbrev pub add_root : State → State
+add_root s = cond (ltb 65535 (length s.names))
+  (refuse TooLarge (with_listing s.entries [] s))
+  (moved_to AtTag (with_shape (some (root_shape s.names)) (with_listing s.entries [] s)))
+
+abbrev pub all_named : ℕ → List Entry → Bool
+all_named count [] = true
+all_named count (entry ∷ rest) = leb (entry.name_at + entry.name_length) count && all_named count rest
+
+abbrev pub free : Option Node → Bool
+free none = false
+free (some node) = is_folder node.kind && eqb node.children 0
+
+-- Whether `add_children` of `disk` takes the listing.
+abbrev pub fits : Shape → ℕ → List Entry → List ℕ → Bool
+fits shape folder entries names =
+  leb (length shape.nodes + length entries) 4294967295 && leb (length shape.names + length names) 4294967295
+    && all_named (length names) entries && free (get_elem? shape.nodes folder)
+
+-- The folder that gets `count` children, the first of them at `first`.
+abbrev pub opened : Node → ℕ → ℕ → Node
+opened node first count = record {
+  size = node.size; files = node.files; parent = node.parent; first_child = first; children = count;
+  name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+}
+
+abbrev pub marked : List Node → ℕ → ℕ → Option Node → List Node
+marked nodes folder count none = nodes
+marked nodes folder count (some node) = set nodes folder (opened node (length nodes) count)
+
+abbrev pub grown : Shape → ℕ → List Entry → List ℕ → Shape
+grown shape folder entries names = record {
+  nodes = marked shape.nodes folder (length entries) (get_elem? shape.nodes folder)
+    ++ all_placed folder (length shape.names) entries;
+  names = shape.names ++ names;
+  next = shape.next;
+}
+
+abbrev pub attach : State → ℕ → Option Shape → State
+attach s folder none = refuse MissingFolder s
+attach s folder (some shape) = cond (fits shape folder s.entries s.names)
+  (moved_to AtTag (with_shape (some (grown shape folder s.entries s.names)) s))
+  (refuse TooLarge s)
+
+-- The end of a listing. A listing claims exactly the units that its names have.
+abbrev pub close_listing : State → ℕ → ℕ → State
+close_listing s folder units =
+  with_listing [] [] (cond (eqb units 0) (attach s folder s.shape) (refuse NameOutside s))
+
+abbrev pub entry_at : Head → ℕ → Entry
+entry_at head at = record { name_at = at; name_length = head.length; kind = head.kind; size = head.size; }
+
+abbrev pub one_less : Open → ℕ → Open
+one_less part units = record { folder = part.folder; left = part.left - 1; units = units; }
+
+abbrev pub add_entry : State → Open → Head → ℕ → State
+add_entry s part head at =
+  cond (ltb 4294967295 (at + head.length) || leb 4294967295 (length s.entries))
+    (refuse TooLarge s)
+    (cond (ltb 1 part.left)
+      (moved_to (AtEntry (one_less part (part.units - head.length)))
+        (with_listing (s.entries ++ [ entry_at head at ]) s.names s))
+      (close_listing (with_listing (s.entries ++ [ entry_at head at ]) s.names s) part.folder (part.units - head.length)))
+
+abbrev pub kind_of : ℕ → Kind
+kind_of code = cond (eqb code 0) File (cond (eqb code 1) Folder Link)
+
+abbrev pub head_of : List ℕ → Head
+head_of bytes = record { kind = kind_of (get_or bytes 0 0); size = u64_of bytes 1; length = u16_of bytes 9; }
+
+abbrev pub on_entry : State → Open → List ℕ → State
+on_entry s part bytes =
+  cond (ltb 2 (get_or bytes 0 0)) (refuse BadKind s)
+  (cond (ltb part.units (u16_of bytes 9)) (refuse NameOutside s)
+  (cond (eqb (u16_of bytes 9) 0) (add_entry s part (head_of bytes) (length s.names))
+  (moved_to (AtName part (head_of bytes)) s)))
+
+abbrev pub on_name : State → Open → Head → List ℕ → State
+on_name s part head bytes =
+  add_entry (with_listing s.entries (s.names ++ units_of bytes) s) part head (length s.names)
+
+abbrev pub end_phase : Option ℕ → ℕ → Phase
+end_phase none unreadable = Done unreadable
+end_phase (some _) _ = Refused Unfinished
+
+abbrev pub end_of : State → ℕ → Option Shape → State
+end_of s unreadable none = refuse Unfinished s
+end_of s unreadable (some shape) = moved_to (end_phase (found_in shape) unreadable) (after_take s)
+
+abbrev pub on_end : State → ℕ → State
+on_end s unreadable = end_of s unreadable s.shape
+
+abbrev pub with_progress : ℕ → ℕ → State → State
+with_progress done total s = record {
+  phase = s.phase; held = s.held; shape = s.shape; entries = s.entries; names = s.names;
+  progress = some (record { done = done; total = total; });
+}
+
+abbrev pub on_root_length : State → ℕ → Option Shape → State
+on_root_length s units shape = cond (eqb units 0)
+  (elim shape [ | none ↦ add_root s | some _ ↦ refuse SecondRoot s ])
+  (moved_to (AtRootName units) s)
+
+abbrev pub on_root_name : State → List ℕ → Option Shape → State
+on_root_name s bytes none = add_root (with_listing s.entries (s.names ++ units_of bytes) s)
+on_root_name s bytes (some _) = refuse SecondRoot s
+
+abbrev pub on_listing : State → ℕ → List ℕ → State
+on_listing s folder bytes = cond (eqb (u32_of bytes 0) 0)
+  (close_listing s folder (u32_of bytes 4))
+  (moved_to (AtEntry (record { folder = folder; left = u32_of bytes 0; units = u32_of bytes 4; })) s)
+
+-- What a complete group does.
+abbrev pub act : State → List ℕ → State
+act s bytes = elim s.phase [
+  | AtMark at ↦ on_mark s at (get_or bytes 0 0)
+  | AtVersion ↦ moved_to (cond (eqb (get_or bytes 0 0) 1) AtTag (Refused OtherVersion)) s
+  | AtTag ↦ on_tag s (get_or bytes 0 0)
+  | AtProgress ↦ moved_to AtTag (with_progress (u64_of bytes 0) (u64_of bytes 8) s)
+  | AtRootLength ↦ on_root_length s (u16_of bytes 0) s.shape
+  | AtRootName _ ↦ on_root_name s bytes s.shape
+  | AtListing folder ↦ on_listing s folder bytes
+  | AtEntry part ↦ on_entry s part bytes
+  | AtName part head ↦ on_name s part head bytes
+  | AtEnd ↦ on_end s (u32_of bytes 0)
+  | AtFailure ↦ refuse (Reported (u32_of bytes 0)) s
+  | Done _ ↦ refuse Trailing s
+  | Refused _ ↦ s
+]
+
+abbrev pub stepped : State → List ℕ → State
+stepped s held = cond (ltb (length held) (need s.phase)) (holding held s) (act (holding [] s) held)
+
+-- One byte.
+abbrev pub step : State → ℕ → State
+step s byte = stepped s (s.held ++ [ byte ])
+
+-- What the bytes mean.
+abbrev pub feed : State → List ℕ → State
+feed s [] = s
+feed s (byte ∷ rest) = feed (step s byte) rest
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- What the receiver says
+
+abbrev pub refusal_of : Phase → Option Refusal
+refusal_of phase = elim phase [
+  | AtMark _ ↦ none | AtVersion ↦ none | AtTag ↦ none | AtProgress ↦ none | AtRootLength ↦ none | AtRootName _ ↦ none
+  | AtListing _ ↦ none | AtEntry _ ↦ none | AtName _ _ ↦ none | AtEnd ↦ none | AtFailure ↦ none | Done _ ↦ none
+  | Refused reason ↦ some reason
+]
+
+abbrev pub refusal : State → Option Refusal
+refusal s = refusal_of s.phase
+
+abbrev pub done_with : ℕ → Option Shape → Result (Shape × ℕ) Refusal
+done_with _ none = Err Unfinished
+done_with unreadable (some shape) = Ok (shape, unreadable)
+
+-- The end of the stream: the tree and the unreadable records, or the reason.
+abbrev pub outcome : State → Result (Shape × ℕ) Refusal
+outcome s = elim s.phase [
+  | AtMark _ ↦ Err Truncated | AtVersion ↦ Err Truncated | AtTag ↦ Err Truncated | AtProgress ↦ Err Truncated
+  | AtRootLength ↦ Err Truncated | AtRootName _ ↦ Err Truncated | AtListing _ ↦ Err Truncated | AtEntry _ ↦ Err Truncated
+  | AtName _ _ ↦ Err Truncated | AtEnd ↦ Err Truncated | AtFailure ↦ Err Truncated
+  | Done unreadable ↦ done_with unreadable s.shape
+  | Refused reason ↦ Err reason
+]
+
+abbrev pub told : Result Received Refusal → Result (Shape × ℕ) Refusal
+told result = elim result [ | Ok got ↦ Ok (shape_of got.tree, got.unreadable) | Err reason ↦ Err reason ]

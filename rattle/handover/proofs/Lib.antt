@@ -1,0 +1,194 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Lists
+pub mod Sending
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from std.List use append-nil, append_assoc
+from Rattle.handover.crate.needs use push_units-loop-group-preserved-goal, push_units-returns-clause-read-goal, claim_units-loop-i-preserved-goal,
+    impl-Sender-put_root-returns-clause-fast-goal, impl-Sender-put_listing-returns-clause-same-goal,
+    impl-Sender-put_folder-returns-clause-same-goal, impl-Sender-put_record-returns-clause-same-goal,
+    impl-Sender-put_record-returns-clause-moved-goal, impl-Sender-put_record-returns-clause-fast-goal,
+    impl-Sender-put_root-returns-clause-moved-goal
+from Rattle.handover.crate.proofs.Sending use body-next, listed-folder, listing-sent, record-next, no-records, drop-capped, entry-long, file-node, unread-node
+from Rattle.handover.specs use body, claimed, entry_bytes, folder_bytes, kids_of, listing_bytes, records
+from Rattle.disk.specs use name
+from Rattle.handover.specs use folder_bytes
+from native.Bool use eqb
+from std.Bool use false
+from Rattle.handover.crate.proofs.Lists use units-next, units-none, units-step, units-long, drop-head, drop-past, name-short
+from native.List use drop, elements, length, lengths, take
+from std.Logic use inl, inr, ◌⊎◌
+from Rattle.handover.specs use units_total
+from Prim.Native.Nat use ℕ, min, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from std.Path use ◌≡◌, subst
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_elements, with_lists, append-nil, append_assoc)
+
+pub push_units-loop-group-preserved {𝓁} : push_units-loop-group-preserved-goal {𝓁}
+push_units-loop-group-preserved known = grind (
+  append_assoc, known.loop-group.invariant, units-next known.args.group.now known.loop-group.at (omega (known.loop-group-test.is, known.len.ensures.value)),
+  known.u16_at.ensures.value, known.push.ensures.value, known.at.is, known.one.ensures.value)
+
+pub push_units-returns-clause-read {𝓁} : push_units-returns-clause-read-goal {𝓁}
+push_units-returns-clause-read known = grind (
+  append-nil, known.loop-group.invariant,
+  units-none known.args.group.now known.loop-group.at (omega (known.loop-group-test.is, known.len.ensures.value)),
+  known.end-into)
+
+pub claim_units-loop-i-preserved {𝓁} : claim_units-loop-i-preserved-goal {𝓁}
+claim_units-loop-i-preserved known =
+  let names = known.args.tree.now.names in
+  let nodes = known.args.tree.now.nodes in
+  let first = known.args.first in
+  let count = known.args.count in
+  let i = known.loop-i.i in
+  let rest = count - (i + 1) in
+  let split : count - i ≡ suc rest = omega known.loop-i-test.is in
+  let shift : first + (i + 1) ≡ suc (first + i) = omega in
+  let inside : first + i < length nodes = omega (known.loop-i-test.is, known.requires) in
+  let step = units-step names nodes (first + i) rest inside in
+  let here : units_total names (take (count - i) (drop (first + i) nodes))
+      ≡ known.length.result + units_total names (take (count - known.i.result) (drop (first + known.i.result) nodes)) =
+    grind (step, split, shift, known.i.is, known.name.ensures.value, known.len.ensures.value, known.length.is) in
+  ( grind (known.i.is, known.loop-i-test.is)
+  , grind (known.if-total.branch)
+  , grind (here, known.loop-i.invariant, known.if-total.branch, known.saturating_add-total.ensures)
+  , grind (known.one.ensures.value, known.loop-i.invariant, known.i.is) )
+
+pub impl-Sender-put_root-returns-clause-fast {𝓁} : impl-Sender-put_root-returns-clause-fast-goal {𝓁}
+impl-Sender-put_root-returns-clause-fast known =
+  grind (lengths, units-long known.name-name.result.now, known.requires, known.push.ensures.value, known.put16.ensures.value,
+    known.put_units-steps.ensures.written, known.put_units-steps.ensures.fast, known.end-self)
+
+pub impl-Sender-put_listing-returns-clause-same {𝓁} : impl-Sender-put_listing-returns-clause-same-goal {𝓁}
+impl-Sender-put_listing-returns-clause-same known =
+  let names = known.args.tree.now.names in
+  let nodes = known.args.tree.now.nodes in
+  let node = known.args.node in
+  let kids = known.if-children-after.kids in
+  let count : known.count.result ≡ length nodes = known.count.is ∙ known.counts-count.ensures.nodes in
+  let after : known.if-first-count.after ≡ length nodes - node.first_child =
+    elim known.if-first-count.branch [
+      | inl way ↦ grind (count, known.first.is, way.after.is, way.after-is)
+      | inr way ↦ grind (count, known.first.is, way.if-first-count.is, way.after-is)
+    ] in
+  let clipped : kids ≡ min node.children (length nodes - node.first_child) =
+    elim known.if-children-after.branch [
+      | inl way ↦ omega (after, known.children.is, way.if-children-after.is, way.kids-is)
+      | inr way ↦ omega (after, known.children.is, way.if-children-after.is, way.kids-is)
+    ] in
+  let sent = listing-sent names nodes node kids clipped in
+  let units : known.if-kids-eq0.value-field-0 ≡ claimed names (take kids (drop node.first_child nodes)) =
+    elim known.if-kids-eq0.branch [
+      | inl way ↦
+        let none : take kids (drop node.first_child nodes) ≡ [] =
+          ap (λ n. take n (drop node.first_child nodes)) way.if-kids-eq0.is ∙ grind (elements) in
+        way.value-field-0-is ∙ grind (none)
+      | inr way ↦
+        way.value-field-0-is ∙ way.claim_units-units.ensures.value
+          ∙ ap (λ from. claimed names (take kids (drop from nodes))) known.first.is
+    ] in
+  let notzero : eqb node.first_child 0 ≡ false = grind (known.requires.3) in
+  let whole : body names nodes (drop known.args.self.old.at nodes)
+      ≡ listing_bytes names (kids_of nodes node) ++ body names nodes (drop (suc known.args.self.old.at) nodes) =
+    body-next names nodes known.args.self.old.at node known.requires.1
+      ∙ ap (λ head. head ++ body names nodes (drop (suc known.args.self.old.at) nodes))
+          (listed-folder names nodes node known.requires.2 notzero) in
+  let next : known.args.self.old.at + 1 ≡ suc known.args.self.old.at = omega in
+  grind (append_assoc, whole, units, sent.0, sent.1, next, known.requires.0, known.first.is, known.push.ensures.value,
+    known.put32.ensures.value, known.put32-2.ensures.value, known.end-self)
+
+pub impl-Sender-put_record-returns-clause-same {𝓁} : impl-Sender-put_record-returns-clause-same-goal {𝓁}
+impl-Sender-put_record-returns-clause-same known =
+  let names = known.args.tree.now.names in
+  let nodes = known.args.tree.now.nodes in
+  let child = known.args.self.old.child in
+  let left = known.args.self.old.left in
+  elim known.after-if-left-gt0.branch [
+    | inl way ↦
+      let next = record-next names nodes child left way.node-node.result way.node-node.ensures.value way.if-left-gt0.is in
+      let written : known.args.out.new ≡ known.args.out.old
+          ++ entry_bytes way.node-node.result.kind way.node-node.result.size (name nodes names child) =
+        grind (way.put_entry-steps.ensures.written, way.name-name.ensures.value) in
+      let after : child + 1 ≡ suc child = omega in
+      grind (append_assoc, next, written, after, known.requires, known.end-self, way.self-stage-is, way.self-at-is,
+        way.self-child-is, way.self-left-is)
+    | inr way ↦
+      let none : (left ≡ 0) ⊎ (length nodes ≤ child) = elim way.not-then-left-gt0.branch [
+        | inl gone ↦ inl (omega gone.if-left-gt0.is)
+        | inr gone ↦ inr (omega (gone.if-child-count.is, known.counts-count.ensures.nodes))
+      ] in
+      let short : length nodes < 2 ^ 32 = omega (known.counts-count.ensures.nodes, known.counts-count.range-field-0) in
+      let same : drop way.saturating_add-at.result nodes ≡ drop (known.args.self.old.at + 1) nodes =
+        grind (drop-past, short, way.saturating_add-at.ensures) in
+      grind (append_assoc, no-records names nodes child left none, same, known.requires, known.end-self, way.self-stage-is,
+        way.self-at-is, way.end-out)
+  ]
+
+pub impl-Sender-put_record-returns-clause-moved {𝓁} : impl-Sender-put_record-returns-clause-moved-goal {𝓁}
+impl-Sender-put_record-returns-clause-moved known =
+  elim known.after-if-left-gt0.branch [
+    | inl way ↦
+      let long = entry-long way.node-node.result.kind way.node-node.result.size way.name-name.result.now in
+      let short : length way.name-name.result.now ≤ 65535 =
+        grind (name-short known.args.tree.now.names known.args.tree.now.nodes known.args.self.old.child way.node-node.result
+          way.node-node.ensures.value, way.name-name.ensures.value, way.node-node.range-name_length) in
+      grind (lengths, long, short, known.requires, known.end-self, way.self-stage-is, way.self-at-is, way.self-child-is,
+        way.self-left-is, way.put_entry-steps.ensures.written)
+    | inr way ↦
+      grind (way.saturating_add-at.ensures, known.requires, known.end-self, way.self-stage-is, way.self-at-is, way.end-out)
+  ]
+
+pub impl-Sender-put_record-returns-clause-fast {𝓁} : impl-Sender-put_record-returns-clause-fast-goal {𝓁}
+impl-Sender-put_record-returns-clause-fast known =
+  elim known.after-if-left-gt0.branch [
+    | inl way ↦
+      let long = entry-long way.node-node.result.kind way.node-node.result.size way.name-name.result.now in
+      grind (lengths, long, known.requires, known.end-self, way.self-stage-is, way.self-at-is, way.self-child-is,
+        way.self-left-is, way.put_entry-steps.ensures.written, way.put_entry-steps.ensures.fast, way.value-is,
+        way.if-left-gt0.is, way.if-child-count.is, known.counts-count.ensures.nodes)
+    | inr way ↦
+      let none : (known.args.self.old.left ≡ 0) ⊎ (length known.args.tree.now.nodes ≤ known.args.self.old.child) =
+        elim way.not-then-left-gt0.branch [
+          | inl gone ↦ inl (omega gone.if-left-gt0.is)
+          | inr gone ↦ inr (omega (gone.if-child-count.is, known.counts-count.ensures.nodes))
+        ] in
+      grind (way.saturating_add-at.ensures, none, known.requires, known.end-self, way.self-stage-is, way.self-at-is,
+        way.end-out, way.none.ensures.value, way.value-is)
+  ]
+
+pub impl-Sender-put_root-returns-clause-moved {𝓁} : impl-Sender-put_root-returns-clause-moved-goal {𝓁}
+impl-Sender-put_root-returns-clause-moved known =
+  let short : length known.name-name.result.now ≤ 65535 =
+    grind (name-short known.args.tree.now.names known.args.tree.now.nodes 0 known.node-_root.result
+      known.node-_root.ensures.value, known.name-name.ensures.value, known.node-_root.range-name_length) in
+  grind (lengths, units-long known.name-name.result.now, short, known.requires, known.push.ensures.value, known.put16.ensures.value,
+    known.put_units-steps.ensures.written, known.end-self)
+
+pub impl-Sender-put_folder-returns-clause-same {𝓁} : impl-Sender-put_folder-returns-clause-same-goal {𝓁}
+impl-Sender-put_folder-returns-clause-same known =
+  let names = known.args.tree.now.names in
+  let nodes = known.args.tree.now.nodes in
+  let at = known.args.self.old.at in
+  let node = known.node-node.result in
+  let whole = body-next names nodes at node known.node-node.ensures.value in
+  let next : at + 1 ≡ suc at = omega in
+  elim known.match-kind.branch [
+    | inl way ↦
+      let none : folder_bytes names nodes node ≡ [] = elim way.in-File.is [
+        | inl file ↦ file-node names nodes node (inl file.is)
+        | inr link ↦ file-node names nodes node (inr link.is)
+      ] in
+      grind (append_assoc, whole, none, next, known.requires, way.end-self, way.end-out)
+    | inr way ↦
+      elim way.if-first_child-eq0.branch [
+        | inl unread ↦
+          let three = unread-node names nodes node way.in-Folder.is unread.if-first_child-eq0.is in
+          grind (append_assoc, whole, three, next, known.requires, unread.end-self, unread.push-then-first_child-eq0.ensures.value)
+        | inr read ↦ read.put_listing.ensures.same
+      ]
+  ]

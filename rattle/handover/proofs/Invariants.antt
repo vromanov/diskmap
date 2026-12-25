@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.handover.crate.given use
+    push_units-given, put_units-given, claim_units-given, impl-Sender-next_block-given, impl-Receiver-take-given
+from Rattle.handover.specs use claimed, left_to_fill, paid, rest, units_bytes, units_of, units_total
+from native.List use drop, length, take
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub put_units {𝓁} : put_units-given {𝓁, _}
+put_units = record {
+  loop-unit = λ now. (now.out.old ++ units_bytes now.unit-iterator ≡ now.args.out.old ++ units_bytes now.name.now)
+    × (now.steps + length now.unit-iterator ≡ length now.name.now);
+}
+
+abbrev pub push_units {𝓁} : push_units-given {𝓁, _}
+push_units = record {
+  loop-group = λ now. (now.at ≤ length now.group.now)
+    × (now.into.old ++ units_of (drop now.at now.group.now) ≡ now.args.into.old ++ units_of now.group.now)
+    × (now.steps ≤ now.at);
+  loop-group-measure = λ now. length now.group - now.at;
+}
+
+abbrev pub claim_units {𝓁} : claim_units-given {𝓁, _}
+claim_units = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.total ≤ 4294967295)
+    × (min 4294967295 (now.total + units_total now.tree.now.names (take (now.count - now.i) (drop (now.first + now.i) now.tree.now.nodes)))
+       ≡ claimed now.tree.now.names (take now.count (drop now.first now.tree.now.nodes)))
+    × (now.steps ≡ now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+-- What is written and what is still to come are all that was to come.
+abbrev pub impl-Sender-next_block {𝓁} : impl-Sender-next_block-given {𝓁, _}
+impl-Sender-next_block = record {
+  blocks = λ now.
+    (now.out.old ++ rest now.self.old now.tree.now.nodes now.tree.now.names
+       ≡ rest now.args.self.old now.tree.now.nodes now.tree.now.names)
+    × (length now.out.old ≤ 1179656)
+    × (now.steps + paid now.args.self.old now.tree.now.nodes 0 ≤ paid now.self.old now.tree.now.nodes (length now.out.old));
+  blocks-measure = λ now. left_to_fill now.tree.nodes now.self (length now.out);
+}

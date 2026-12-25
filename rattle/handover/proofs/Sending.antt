@@ -1,0 +1,90 @@
+-- What the sender writes for one node, and how that fits to what is still to come.
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
+from std.Logic use ◌⊎◌, inl, inr
+from Rattle.disk.specs use name, name_in
+from Rattle.disk.types use File, Folder, Kind, Link, Node
+from Rattle.handover.specs use
+    body, claimed, code_of, entry_bytes, folder_bytes, is_folder, kids_of, le16, le32, le64, listing_bytes, records, units_bytes
+from Rattle.handover.crate.proofs.Lists use drop-head, drop-past, take-clipped, units-long
+from RattleGenerated.Prelude use Bool
+from native.Bool use eqb
+from native.List use drop, elements, get_elem?, length, length-drop, lengths, take
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Option use some
+from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+-- A node is the head of what is left from its place on.
+pub body-next : (names : List ℕ) (nodes : List Node) (at : ℕ) (node : Node) → get_elem? nodes at ≡ some node
+  → body names nodes (drop at nodes) ≡ folder_bytes names nodes node ++ body names nodes (drop (suc at) nodes)
+body-next names nodes at node found = ap (λ left. body names nodes left) (drop-head nodes at node found)
+
+pub folder-kind : (kind : Kind) → is_folder kind ≡ true → kind ≡ Folder
+folder-kind File folder = grind (folder)
+folder-kind Folder folder = refl
+folder-kind Link folder = grind (folder)
+
+pub listed-folder : (names : List ℕ) (nodes : List Node) (node : Node) → is_folder node.kind ≡ true
+  → eqb node.first_child 0 ≡ false → folder_bytes names nodes node ≡ listing_bytes names (kids_of nodes node)
+listed-folder names nodes node folder read = grind (folder-kind node.kind folder, read)
+
+-- The listing's header and entries are those of the node's children, however many of them there are.
+pub listing-sent : (names : List ℕ) (nodes : List Node) (node : Node) (kids : ℕ)
+  → kids ≡ min node.children (length nodes - node.first_child)
+  → (take kids (drop node.first_child nodes) ≡ kids_of nodes node)
+    × (length (take kids (drop node.first_child nodes)) ≡ kids)
+listing-sent names nodes node kids clipped =
+  let room : length (drop node.first_child nodes) ≡ length nodes - node.first_child = grind (lengths) in
+  let same : take kids (drop node.first_child nodes) ≡ take node.children (drop node.first_child nodes) =
+    ap (λ n. take n (drop node.first_child nodes)) (clipped ∙ ap (λ n. min node.children n) (sym room))
+      ∙ take-clipped node.children (drop node.first_child nodes) in
+  (same, grind (lengths, clipped, room))
+
+pub record-next : (names : List ℕ) (nodes : List Node) (child left : ℕ) (node : Node) → get_elem? nodes child ≡ some node
+  → 0 < left
+  → records names (take left (drop child nodes))
+    ≡ entry_bytes node.kind node.size (name nodes names child) ++ records names (take (left - 1) (drop (suc child) nodes))
+record-next names nodes child left node found some-left =
+  let one : left ≡ suc (left - 1) = omega some-left in
+  let split : take left (drop child nodes) ≡ node ∷ take (left - 1) (drop (suc child) nodes) =
+    ap (λ n. take n (drop child nodes)) one ∙ ap (λ items. take (suc (left - 1)) items) (drop-head nodes child node found) in
+  let named : name nodes names child ≡ name_in names (some node) = ap (name_in names) found in
+  grind (split, named)
+
+pub record-none : (names : List ℕ) (nodes : List Node) (child : ℕ) → records names (take 0 (drop child nodes)) ≡ []
+record-none names nodes child = grind (elements)
+
+pub entry-long : (kind : Kind) (size : ℕ) (text : List ℕ) → length (entry_bytes kind size text) ≡ 11 + 2 * length text
+entry-long kind size text =
+  let units = units-long text in
+  grind (lengths, units)
+
+-- A number that stops at the largest one is still past the end of a list that is shorter than that.
+pub drop-capped : {A : Type 0} (items : List A) (at largest : ℕ) → length items ≤ largest
+  → drop (min at largest) items ≡ drop at items
+drop-capped items at largest short =
+  let cases : (at ≤ largest) ⊎ (largest < at) = omega in
+  elim cases [
+    | inl low ↦
+      let same : min at largest ≡ at = omega low in
+      ap (λ n. drop n items) same
+    | inr high ↦
+      let same : min at largest ≡ largest = omega high in
+      ap (λ n. drop n items) same ∙ drop-past items largest short ∙ sym (drop-past items at (omega (short, high)))
+  ]
+
+pub no-records : (names : List ℕ) (nodes : List Node) (child left : ℕ) → (left ≡ 0) ⊎ (length nodes ≤ child)
+  → records names (take left (drop child nodes)) ≡ []
+no-records names nodes child left (inl none) =
+  ap (λ n. records names (take n (drop child nodes))) none ∙ record-none names nodes child
+no-records names nodes child left (inr past) =
+  ap (λ items. records names (take left items)) (drop-past nodes child past) ∙ grind (elements)
+
+pub file-node : (names : List ℕ) (nodes : List Node) (node : Node) → (node.kind ≡ File) ⊎ (node.kind ≡ Link)
+  → folder_bytes names nodes node ≡ []
+file-node names nodes node (inl file) = grind (file)
+file-node names nodes node (inr link) = grind (link)
+
+pub unread-node : (names : List ℕ) (nodes : List Node) (node : Node) → node.kind ≡ Folder → node.first_child ≡ 0
+  → folder_bytes names nodes node ≡ [ 3 ]
+unread-node names nodes node folder unread = grind (folder, unread)
