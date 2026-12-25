@@ -458,3 +458,33 @@ meaning = "the right picture, but it is drawn twice"
 file = "src/program.rt"
 old = "            Stage::Shown(map) => map.draw(out),\n"
 new = "            Stage::Shown(map) => {\n                let first = map.draw(out);\n                let mut steps = map.draw(out);\n                steps.add(first);\n                steps\n            }\n"
+
+[[bug]]
+name = "hundred_percent_early"
+meaning = "with every piece read the header says 100% while the tree is still to come"
+old = "} else if read < pieces {"
+new = "} else if read <= pieces {"
+
+[[bug]]
+name = "percent_rounded_up"
+meaning = "one piece of a thousand is said as 1%, and 999 of them as 100%"
+old = "(read as u64 * 100 / pieces as u64) as u32"
+new = "((read as u64 * 100 + pieces as u64 - 1) / pieces as u64) as u32"
+
+[[bug]]
+name = "percent_stands_still"
+meaning = "the header says 0% until the table is read"
+old = "Some((read as u64 * 100 / pieces as u64) as u32)"
+new = "Some(0)"
+
+[[bug]]
+name = "no_percent_sign"
+meaning = "the header says a bare number"
+old = "let sign = out.say(b\"%\");"
+new = "let sign = out.say(b\"\");"
+
+[[bug]]
+name = "building_not_said"
+meaning = "while the tree is built the window is empty"
+old = "let steps = out.say(b\"Building the map...\");"
+new = "let steps = Steps::none();"

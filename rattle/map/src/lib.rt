@@ -873,3 +873,70 @@ pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u6
     out.write(whole, Style::Centre, 0);
     steps
 }
+
+/// How much of a volume's file table is read, in percent. `None` once all of its `pieces` are read, so nothing says 100%.
+/// Steps: constant.
+/// Memory: none.
+pub fn percent_read(read: u32, pieces: u32) -> Option<u32>
+    ensures { result ≡ specs.percent_read read pieces }
+    ensures below { (percent : ℕ) → result ≡ Some percent → percent < 100 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if pieces == 0 {
+        Some(0)
+    } else if read < pieces {
+        Some((read as u64 * 100 / pieces as u64) as u32)
+    } else {
+        None
+    }
+}
+
+/// Draws the window while a volume's file table is read: how far that is.
+/// Memory: none, once the lists of the picture are long enough.
+pub fn draw_table(width: u32, height: u32, percent: u32, out: &mut Picture) -> Steps
+    requires commands { 2 ≤ out.old.commands.capacity }
+    requires texts { specs.reading_units ≤ out.old.texts.capacity }
+    ensures commands { out.new.commands.items ≡ specs.reading_commands width height (length out.new.texts.items) }
+    ensures texts { specs.TableText percent out.new.texts.items }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures commands_bounded { length out.new.commands.items ≤ 2 }
+    ensures texts_bounded { length out.new.texts.items ≤ specs.reading_units }
+    ensures fast { result ≤ specs.table_steps }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    out.clear();
+    let whole = Rect { x: 0, y: 0, width, height };
+    out.fill(whole, BACKGROUND, false);
+    let mut steps = out.say(b"Reading the file table: ");
+    let number = out.say_number(percent as u64);
+    steps.add(number);
+    let sign = out.say(b"%");
+    steps.add(sign);
+    out.write(whole, Style::Centre, 0);
+    steps
+}
+
+/// Draws the window while the tree is built from the file table.
+/// Memory: none, once the lists of the picture are long enough.
+pub fn draw_building(width: u32, height: u32, out: &mut Picture) -> Steps
+    requires commands { 2 ≤ out.old.commands.capacity }
+    requires texts { specs.reading_units ≤ out.old.texts.capacity }
+    ensures commands { out.new.commands.items ≡ specs.reading_commands width height (length out.new.texts.items) }
+    ensures texts { out.new.texts.items ≡ specs.building_word }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures commands_bounded { length out.new.commands.items ≤ 2 }
+    ensures texts_bounded { length out.new.texts.items ≤ specs.reading_units }
+    ensures fast { result ≤ specs.building_steps }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    out.clear();
+    let whole = Rect { x: 0, y: 0, width, height };
+    out.fill(whole, BACKGROUND, false);
+    let steps = out.say(b"Building the map...");
+    out.write(whole, Style::Centre, 0);
+    steps
+}

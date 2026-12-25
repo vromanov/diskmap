@@ -343,6 +343,21 @@ abbrev pub folders_word : List ℕ
 folders_word =
   [ 32, 102, 111, 108, 100, 101, 114, 115, 44, 32 ]
 
+-- "Reading the file table: "
+abbrev pub table_word : List ℕ
+table_word =
+  [ 82, 101, 97, 100, 105, 110, 103, 32, 116, 104, 101, 32, 102, 105, 108, 101, 32, 116, 97, 98, 108, 101, 58, 32 ]
+
+-- "%"
+abbrev pub percent_sign : List ℕ
+percent_sign =
+  [ 37 ]
+
+-- "Building the map..."
+abbrev pub building_word : List ℕ
+building_word =
+  [ 66, 117, 105, 108, 100, 105, 110, 103, 32, 116, 104, 101, 32, 109, 97, 112, 46, 46, 46 ]
+
 abbrev pub count_in : Option Node → ℕ
 count_in none = 0
 count_in (some node) = node.files
@@ -467,6 +482,15 @@ ReadingText files folders bytes text = (one two : List ℕ) × AddsNumber files 
 -- The most text units that the reading line can add.
 abbrev pub reading_units : ℕ
 reading_units = length reading_word + 20 + length files_in + 20 + length folders_word + 26
+
+-- How much of the table is read, in percent. While its pieces aren't known, that is 0. Once all of them are read, there is no
+-- percentage left to say.
+abbrev pub percent_read : (read pieces : ℕ) → Option ℕ
+percent_read read pieces = cond (eqb pieces 0) (some 0) (cond (ltb read pieces) (some (read * 100 / pieces)) none)
+
+-- Such as `Reading the file table: 42%`.
+abbrev pub TableText : ℕ → List ℕ → Type 0
+TableText percent text = (one : List ℕ) × AddsNumber percent table_word one × (text ≡ one ++ percent_sign)
 
 -- A pointer's event leaves the size of the window as it is.
 abbrev pub KeepsSize : Event → Type 0
@@ -712,6 +736,13 @@ room_steps map = length map.tiles + (depth map.tree.nodes map.folder + 1) + hint
 -- While the disk is read: two numbers of at most 20 digits, a size, and the words.
 abbrev pub reading_steps : ℕ
 reading_steps = length reading_word + 40 + length files_in + 40 + length folders_word + 23
+
+-- While the table is read: the words and a number of at most 20 digits. While the tree is built: the words.
+abbrev pub table_steps : ℕ
+table_steps = length table_word + 40 + length percent_sign
+
+abbrev pub building_steps : ℕ
+building_steps = length building_word
 
 -- What an input costs. Before the tree is there, only its coming costs anything. After that each event looks at the tiles at
 -- most once, and makes them anew only for another folder or window.
