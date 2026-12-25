@@ -6,6 +6,7 @@
 
 use crate::reader::long_path;
 use crate::runner::{Runner, Setup};
+use draw::Theme;
 use lent::Files;
 use lent::volume::Volume;
 use map::header::{is_same_note, trouble};
@@ -44,11 +45,16 @@ pub fn show(folder: &str, cuts: u32) {
     let both = both_ways(&root);
     // The letter of a volume's root, which follows `\\?\`.
     let drive = if both { String::from_utf16_lossy(&root[4..5]).to_uppercase() } else { String::new() };
-    let mut runner = Runner::start(Setup {
+    let runner = Runner::start(Setup {
         root, both, cuts, verb: "runas", parameters, argument: drive, settings: lent::SETTINGS.to_string(),
     });
+    run(runner, None);
+}
+
+/// Opens the window over runs that have started, and returns when the window is closed.
+pub fn run(mut runner: Runner, theme: Option<Theme>) {
     let mut turns_seen = 0;
-    shell::run("Disk map", Browser::new(), move |program: &Browser| {
+    shell::run_as("Disk map", theme, Browser::new(), move |program: &Browser| {
         // What the person did in the window comes first: the runs that it stops can't give a tree any more.
         while turns_seen != program.turns() {
             runner.turn();

@@ -13,11 +13,13 @@ mod helper;
 mod reader;
 mod runner;
 mod table;
+mod window;
 
 use crate::helper::{Heard, Outcome, this_program};
 use crate::runner::{Done, Runner, Setup};
 use crate::reader::{Shared, long_path};
 use disk::{Entry, Kind, Tree};
+use draw::Theme;
 use handover::{Receiver, Sender};
 use lent::Files;
 use lent::pipe::{self, Client, Process, Read, Server};
@@ -489,6 +491,15 @@ fn stopped(runner: &mut Runner) -> (u32, u128) {
     (runner.walked().0 - before, took)
 }
 
+/// The window with its switch, without rights: the fast way reads the image, and the ordinary one lists the folder.
+fn show(image: &str, folder: &str, theme: &str) -> u8 {
+    forget_settings();
+    let theme = if theme == "light" { Theme::Light } else { Theme::Dark };
+    window::run(Runner::start(setup(folder, true, "open", format!("table {image}"))), Some(theme));
+    forget_settings();
+    0
+}
+
 fn window(image: &str, folder: &str) -> u8 {
     let mut tally = Tally { failed: 0, all: 0 };
     forget_settings();
@@ -590,9 +601,10 @@ fn main() {
         Some("--child") if words.len() == 4 => child(&words[1], &words[2].encode_utf16().collect::<Vec<u16>>(), &words[3]),
         Some("--big") if words.len() == 2 => big(words[1].parse().unwrap()),
         Some("--window") if words.len() == 3 => window(&words[1], &words[2]),
+        Some("--show") if words.len() == 4 => show(&words[1], &words[2], &words[3]),
         Some(image) if words.len() == 3 => cases(image, &words[1], &words[2]),
         _ => {
-            eprintln!("usage: helper_test IMAGE SQUATTER DISKMAP, or helper_test --big NODES");
+            eprintln!("usage: helper_test IMAGE SQUATTER DISKMAP, --window IMAGE FOLDER, --show IMAGE FOLDER dark|light, or --big NODES");
             2
         }
     };
