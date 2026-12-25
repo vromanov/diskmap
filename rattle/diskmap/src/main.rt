@@ -31,7 +31,7 @@ fn print_scan(folder: &str, cuts: u32) {
     let mut done = read_all(files, &shared, &long_path(&files, &wide(folder)), cuts);
     let read = start.elapsed().as_micros();
     let start = Instant::now();
-    done.tree.roll_up();
+    done.tree.roll_up().forget();
     let summed = start.elapsed().as_micros();
     let progress = shared.progress();
     println!("folders {}", progress.folders);

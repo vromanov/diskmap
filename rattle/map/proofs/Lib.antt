@@ -45,7 +45,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub fill-loop-child-preserved {𝓁} : fill-loop-child-preserved-goal {𝓁}
 fill-loop-child-preserved known =
   let child = known.in-Some.field-0.now in
-  let rest = known.largest-shares.result.rest in
+  let rest = known.largest-shares.result.0.rest in
   let is_next : known.loop-child.child-iterator ≡ (child ∷ known.borrow-next.new) =
     grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
   ap (λ list. list ++ sizes_from known.borrow-next.new rest) known.push.ensures.value
@@ -72,8 +72,8 @@ pub fill-loop-cut-preserved {𝓁} : fill-loop-cut-preserved-goal {𝓁}
 fill-loop-cut-preserved known =
   let place = known.args.place in
   let nodes = known.args.tree.now.nodes in
-  let large = known.largest-shares.result.large in
-  let others = known.largest-shares.result.others in
+  let large = known.largest-shares.result.0.large in
+  let others = known.largest-shares.result.0.others in
   let i = known.loop-cut.i in
   let cut = known.in-Some-next.field-0.now in
   let rest = known.borrow-next-2.new in
@@ -103,7 +103,7 @@ pub fill-returns-clause-filled {𝓁} : fill-returns-clause-filled-goal {𝓁}
 fill-returns-clause-filled known =
   let place = known.args.place in
   let nodes = known.args.tree.now.nodes in
-  let shares = known.largest-shares.result in
+  let shares = known.largest-shares.result.0 in
   let sizes = known.if-rest-gt0.sizes in
   let is_last : known.loop-child.child-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
   let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
@@ -148,7 +148,7 @@ fill-returns-then-height-lt4-clause-group known =
 
 pub fill-returns-clause-group {𝓁} : fill-returns-clause-group-goal {𝓁}
 fill-returns-clause-group known =
-  let shares = known.largest-shares.result in
+  let shares = known.largest-shares.result.0 in
   let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
   filling.group known.args.tree.now.nodes known.args.place shares.large shares.others known.tile-cuts.result known.args.tiles.old
     known.args.tiles.new known.largest-shares.ensures.real known.tile-cuts.ensures.inside known.tile-cuts.ensures.apart
@@ -324,11 +324,11 @@ say_path-returns known =
   let i = args.node in
   let old = args.out.old.texts.items in
   let out = known.borrow-deref_mut.new in
-  let written_out = known.path_into.ensures in
+  let written_out = known.path_into-found.ensures in
   let same_room : length known.deref_mut.result.old ≡ 32768 =
     omega (ap length known.deref_mut.ensures.before, known.ranges.out-invariant.room_length) in
   let room : length out ≡ 32768 = omega (ap length known.deref_mut.ensures.after, same_room, written_out.same_length) in
-  elim known.match-path_into.branch [
+  elim known.match-found.branch [
     | inl way ↦
       let start = way.in-Some.field-0 in
       let (inside, is_path) = written_out.written start way.in-Some.is in

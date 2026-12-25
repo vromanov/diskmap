@@ -135,7 +135,8 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>)
         return;
     }
     let least = least_size(tree.node(place.folder).size, width, height);
-    let shares = tree.largest(place.folder, least);
+    let (shares, more) = tree.largest(place.folder, least);
+    more.forget();
     let mut sizes = Vec::new();
     for &child in &shares.large {
         sizes.push(child.size);
@@ -275,7 +276,9 @@ fn say_path(out: &mut Picture, tree: &Tree, node: u32)
     ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length (specs.path_text tree.now.nodes tree.now.names node) }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
-    match tree.path_into(node, &mut out.room) {
+    let (found, more) = tree.path_into(node, &mut out.room);
+    more.forget();
+    match found {
         Some(start) => {
             let shown = if LONGEST_PATH - start > 4 { start + 4 } else { start };
             out.say_room(shown);
@@ -294,7 +297,9 @@ fn path_units(tree: &Tree, node: u32, room: &mut [u16]) -> usize
     ensures same_room { length room.new ≡ 32768 }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
-    match tree.path_into(node, room) {
+    let (found, more) = tree.path_into(node, room);
+    more.forget();
+    match found {
         Some(start) => {
             let length = LONGEST_PATH - start;
             if length > 4 { length - 4 } else { length }

@@ -98,11 +98,15 @@ fn disk(shape: &str, n: usize) -> Tree {
     let size = |i: usize| if shape == "small" { 1 } else { 1000 + i as u64 % 7 };
     if shape == "deep" {
         for i in 0..n {
-            tree.add_children(i as u32, &[Entry { name_at: 0, name_length: 1, kind, size: 0 }], &[97]).unwrap();
+            let (first, steps) = tree.add_children(i as u32, &[Entry { name_at: 0, name_length: 1, kind, size: 0 }], &[97]);
+            steps.forget();
+            first.unwrap();
         }
     } else {
         let entries: Vec<Entry> = (0..n).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: size(i) }).collect();
-        tree.add_children(0, &entries, &vec![97; n]).unwrap();
+        let (first, steps) = tree.add_children(0, &entries, &vec![97; n]);
+        steps.forget();
+        first.unwrap();
     }
     tree
 }
@@ -359,14 +363,17 @@ fn main() -> u8 {
         }
         "roll_up" => {
             let mut tree = disk(shape, n);
-            probe::measure(1, || black_box(&mut tree).roll_up());
+            probe::measure(1, || black_box(&mut tree).roll_up().forget());
         }
         "take_folder" => {
             // Each round needs a new tree, because the mark only moves on. Making it takes longer than what is measured.
             let mut trees: Vec<Tree> = (0..probe::ROUNDS).map(|_| disk(shape, n)).collect();
             probe::measure(1, || {
                 let mut tree = trees.pop().unwrap();
-                while let Some(folder) = tree.take_folder() {
+                loop {
+                    let (found, steps) = tree.take_folder();
+                    steps.forget();
+                    let Some(folder) = found else { break };
                     black_box(folder);
                 }
             });
@@ -375,19 +382,27 @@ fn main() -> u8 {
             let tree = disk(shape, n);
             let mut out = vec![0u16; 2 * n + 1];
             // The pages of the buffer are the caller's, so they are there before the measurement.
-            tree.path_into(n as u32, &mut out);
-            probe::measure(1, || { black_box(black_box(&tree).path_into(n as u32, &mut out)); });
+            tree.path_into(n as u32, &mut out).1.forget();
+            probe::measure(1, || {
+                let (start, steps) = black_box(&tree).path_into(n as u32, &mut out);
+                steps.forget();
+                black_box(start);
+            });
         }
         "largest" => {
             let mut tree = disk(shape, n);
-            tree.roll_up();
-            probe::measure(1, || { black_box(black_box(&tree).largest(0, 2)); });
+            tree.roll_up().forget();
+            probe::measure(1, || {
+                let (shares, steps) = black_box(&tree).largest(0, 2);
+                steps.forget();
+                black_box(shares);
+            });
         }
         "add_children" => probe::measure(1, || { black_box(disk(shape, n)); }),
         "map_arrange" | "map_draw" | "map_moved" | "map_room" => {
             // The window is so large that each file has a tile, and most have a caption.
             let mut tree = disk(shape, n);
-            tree.roll_up();
+            tree.roll_up().forget();
             let mut width = 60000;
             let mut map = Map::new(tree, 1, width, 60000, 96);
             let mut picture = draw::Picture::new(0, 0);
@@ -439,7 +454,7 @@ fn main() -> u8 {
         }
         "keyboard" => {
             let mut tree = disk(shape, n);
-            tree.roll_up();
+            tree.roll_up().forget();
             let mut map = Map::new(tree, 0, 60000, 60000, 96);
             probe::measure(1, || {
                 for i in 0..n {
@@ -484,7 +499,7 @@ fn main() -> u8 {
         }
         "browser_moved" => {
             let mut tree = disk(shape, n);
-            tree.roll_up();
+            tree.roll_up().forget();
             let mut browser = Browser::new();
             let _ = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
             let _ = browser.update(Input::News(News::Done { tree, unreadable: 0 }));

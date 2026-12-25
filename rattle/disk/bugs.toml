@@ -45,8 +45,8 @@ new = "if counted"
 [[bug]]
 name = "children_of_file"
 meaning = "a file gets children"
-old = "above.children != 0 || counted(above.kind) != 0 ||"
-new = "above.children != 0 ||"
+old = "above.children != 0 || counted(above.kind) != 0 {"
+new = "above.children != 0 {"
 
 [[bug]]
 name = "refuses_empty"
@@ -63,8 +63,8 @@ new = "self.names.truncate(0);\n        self.nodes[index] = Node { first_child"
 [[bug]]
 name = "folder_skipped"
 meaning = "after each folder one node is passed over, so some folders are never read"
-old = "return Some(i as u32);\n            }\n        }\n        None"
-new = "self.next = if self.next < self.nodes.len() { self.next + 1 } else { self.next };\n                return Some(i as u32);\n            }\n        }\n        None"
+old = "return (Some(i as u32), steps);"
+new = "self.next = if self.next < self.nodes.len() { self.next + 1 } else { self.next };\n                return (Some(i as u32), steps);"
 
 [[bug]]
 name = "folder_again"
@@ -131,3 +131,9 @@ name = "wrong_child"
 meaning = "each large tile opens the folder beside the one it shows"
 old = "large.push(Child { size: node.size, node: at as u32 });"
 new = "large.push(Child { size: node.size, node: at as u32 + 1 });"
+
+[[bug]]
+name = "names_checked_twice"
+meaning = "the answer is right, but the names of a listing are checked two times"
+old = "steps.add(looked);"
+new = "steps.add(looked);\n        let (_, again) = are_named(entries, names.len());\n        steps.add(again);"
