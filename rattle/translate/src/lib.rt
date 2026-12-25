@@ -187,7 +187,7 @@ pub fn colour(palette: Palette, colour: u32) -> u32
 /// Steps: one for each unit.
 /// Memory: none.
 fn before_zero(name: &[u16]) -> usize
-    ensures { (result ≤ length name.now) × specs.EndsAt name.now result }
+    ensures { (result ≤ length name.now) × specs.EndsAt name.now result × result ≡ specs.before_zero name.now }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     let mut length = 0;
@@ -225,6 +225,7 @@ pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_lo
     }
     ensures refused { result ≡ false → listing.new ≡ listing.old }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
+    ensures room { specs.Room listing.old (specs.before_zero name.now) → result ≡ true }
     spec { λ run. limited_to (λ _ _ _ _ _ _. any_effects) this-clauses run }
 {
     let count = before_zero(name);
@@ -292,6 +293,7 @@ fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> bool
     ensures added { result ≡ true → specs.AddsAt buffer.now at listing.old listing.new }
     ensures refused { result ≡ false → listing.new ≡ listing.old }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
+    ensures room { specs.Room listing.old (specs.name_units buffer.now at) → result ≡ true }
     spec { λ run. limited_to (λ _ _ _ _. any_effects) this-clauses run }
 {
     let next_bytes = word(buffer, at);
@@ -311,6 +313,10 @@ fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> bool
 pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> bool
     ensures added { result ≡ true → specs.AddsChain buffer.now listing.old listing.new }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
+    ensures chain {
+        result ≡ true → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.now done at
+    }
+    ensures complete { specs.RoomChain buffer.now listing.old → result ≡ true }
     spec { λ run. limited_to (λ _ _ _. any_effects) this-clauses run }
 {
     if !valid_entry(buffer, 0) {

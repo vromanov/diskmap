@@ -78,6 +78,10 @@ abbrev pub EndsAt : List ℕ → ℕ → Type 0
 EndsAt text count = ((i unit : ℕ) → i < count → get_elem? text i ≡ some unit → unit ≢ 0)
   × ((unit : ℕ) → get_elem? text count ≡ some unit → unit ≡ 0)
 
+abbrev pub before_zero : List ℕ → ℕ
+before_zero [] = 0
+before_zero (unit ∷ rest) = cond (eqb unit 0) 0 (1 + before_zero rest)
+
 -- FILE_ATTRIBUTE_DIRECTORY is 0x10, and FILE_ATTRIBUTE_REPARSE_POINT is 0x400.
 abbrev pub kind_of : ℕ → Kind
 kind_of attributes = cond (eqb (attributes / 0x10 % 2) 0) File (cond (eqb (attributes / 0x400 % 2) 0) Folder Link)
@@ -157,9 +161,12 @@ ChainPrefix buffer (done ∷ rest) at =
   ValidEntry buffer done × next_bytes buffer done ≢ 0 × next_at buffer done ≡ next_of rest at
     × ChainPrefix buffer rest at
 
--- A complete chain ends with a zero next offset.
+-- A complete chain starts at zero and ends with a zero next offset.
+abbrev pub ChainStart : List ℕ → ℕ → Type 0
+ChainStart done at = next_of done at ≡ 0
+
 abbrev pub Chain : List ℕ → List ℕ → ℕ → Type 0
-Chain buffer done at = ChainPrefix buffer done at × next_bytes buffer at ≡ 0
+Chain buffer done at = ChainPrefix buffer done at × next_bytes buffer at ≡ 0 × ChainStart done at
 
 -- The one-entry promise of `add_found`, instantiated at one buffer offset.
 abbrev pub AddsAt : List ℕ → ℕ → Listing → Listing → Type 0
@@ -178,6 +185,19 @@ Applied buffer (at ∷ rest) old new =
 abbrev pub AddsChain : List ℕ → Listing → Listing → Type 0
 AddsChain buffer old new =
   (done : List ℕ) × (at : ℕ) × Chain buffer done at × Applied buffer (done ++ [ at ]) old new
+
+-- Room for one more name, or for a whole chain that can be applied.
+abbrev pub Room : Listing → ℕ → Type 0
+Room listing count = length listing.names + count ≤ 4294967295
+
+abbrev pub ChainUnits : List ℕ → List ℕ → ℕ
+ChainUnits buffer [] = 0
+ChainUnits buffer (at ∷ rest) = name_units buffer at + ChainUnits buffer rest
+
+abbrev pub RoomChain : List ℕ → Listing → Type 0
+RoomChain buffer listing =
+  (done : List ℕ) × (at : ℕ) × Chain buffer done at
+    × length listing.names + ChainUnits buffer (done ++ [ at ]) ≤ 4294967295
 
 -- `Some(false)` is the end, `Some(true)` an empty folder on the first call, and `None` a read error.
 abbrev pub listing_error : ℕ → Bool → Option Bool

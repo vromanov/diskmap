@@ -117,8 +117,8 @@ new = "    wparam as u32"
 [[bug]]
 name = "skipped_buffer_entry"
 meaning = "a buffer entry is left out of the listing"
-old = "if !add_buffer_entry(listing, buffer, at) {"
-new = "if false {"
+old = "if !add_buffer_entry(listing, buffer, at) {\n            return false;\n        }"
+new = "if !add_buffer_entry(listing, buffer, at) {\n        }"
 
 [[bug]]
 name = "entry_twice"
@@ -141,8 +141,8 @@ new = "let name_length = name_bytes as usize;\n    let name_end = name_start + n
 [[bug]]
 name = "chain_never_moves"
 meaning = "a valid chain is refused because its next offset does not move"
-old = "let next = at + (next_bytes / 2) as usize;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
-new = "let next = at;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
+old = "        if next_bytes == 0 {\n            return true;\n        }\n        let next = at + (next_bytes / 2) as usize;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return false;\n        }\n        at = next;"
+new = "        if next_bytes == 0 {\n            return false;\n        }\n        let next = at + 0;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return false;\n        }\n        at = next;"
 
 [[bug]]
 name = "name_past_buffer"
@@ -154,7 +154,7 @@ new = "let name_end = name_start + name_length + 1;"
 name = "malformed_chain_accepted"
 meaning = "a malformed next entry is accepted without validation"
 old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
-new = "if next <= at || next >= buffer.len() {"
+new = "if next <= at || next >= buffer.len() || !valid_entry(buffer, at) {"
 
 [[bug]]
 name = "odd_next_offset"
@@ -179,3 +179,15 @@ name = "missing_next_movement"
 meaning = "a chain can repeat an entry without moving on"
 old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
 new = "if next >= buffer.len() || !valid_entry(buffer, next) {"
+
+[[bug]]
+name = "always_false_chain"
+meaning = "a valid chain with room is refused"
+old = "    if !valid_entry(buffer, 0) {\n        return false;\n    }"
+new = "    if true {\n        return false;\n    }"
+
+[[bug]]
+name = "always_false_found"
+meaning = "a name with room is refused"
+old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return false;\n    }"
+new = "    if true {\n        return false;\n    }"

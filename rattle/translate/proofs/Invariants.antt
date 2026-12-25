@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.translate.crate.given use before_zero-given, add_listing-given
-from Rattle.translate.specs use Applied, ChainPrefix, ValidEntry
+from Rattle.translate.specs use Applied, ChainPrefix, ChainStart, ValidEntry
 from native.List use get_elem?, length
 from std.List use List, [], ◌++◌
 from std.Logic use ◌≢◌
@@ -24,6 +24,6 @@ add_listing = record {
     × ValidEntry now.buffer.now now.at
     × (done : List ℕ) ×
       Applied now.buffer.now done now.args.listing.old now.listing.old
-      × ChainPrefix now.buffer.now done now.at;
+      × ChainPrefix now.buffer.now done now.at × ChainStart done now.at;
   loop-at-measure = λ now. length now.buffer - now.at;
 }
