@@ -952,6 +952,16 @@ pub fn volume_path(path: &[u16]) -> (Option<Vec<u16>>, Steps)
     }
 }
 
+/// Whether Windows names a volume's file system `NTFS`. Only such a volume has a master file table, and no other one is read raw.
+/// Steps: constant.
+/// Memory: none.
+pub fn named_ntfs(name: &[u16]) -> bool
+    ensures yes { result ≡ true → name.now ≡ specs.ntfs_name }
+    ensures no { result ≡ false → name.now ≡ specs.ntfs_name → ⊥ }
+{
+    name.len() == 4 && name[0] == 78 && name[1] == 84 && name[2] == 70 && name[3] == 83
+}
+
 /// Chooses the table only for an opened volume root or an explicitly opened image.
 /// Memory: none.
 pub fn choose(path: &[u16], answer: OpenAnswer) -> (Way, Steps)

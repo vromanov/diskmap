@@ -769,6 +769,10 @@ volume_path path = elim (root_drive path) [
   | none ↦ none | some drive ↦ some [ 92, 92, 46, 92, drive, 58, 0 ]
 ]
 
+-- What Windows calls the file system of an NTFS volume: `NTFS`.
+abbrev pub ntfs_name : List ℕ
+ntfs_name = [ 78, 84, 70, 83 ]
+
 -- The choice made from the opening answer and the path.
 abbrev pub choose : List ℕ → OpenAnswer → Way
 choose _ Refused = Scan

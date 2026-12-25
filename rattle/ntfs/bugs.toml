@@ -272,3 +272,21 @@ old = """for part in parts {
 new = """for part in parts.first() {
         steps.one();
         let more = count_links"""
+
+[[bug]]
+name = "longer_name_taken"
+meaning = "a file system whose name only begins with NTFS is read raw"
+old = "name.len() == 4 && name[0] == 78"
+new = "name.len() >= 4 && name[0] == 78"
+
+[[bug]]
+name = "three_letters_enough"
+meaning = "any name that begins with NTF counts as NTFS"
+old = "&& name[3] == 83"
+new = ""
+
+[[bug]]
+name = "ntfs_never_named"
+meaning = "no volume is read from its table"
+old = "name.len() == 4 && name[0] == 78 && name[1] == 84 && name[2] == 70 && name[3] == 83"
+new = "false"
