@@ -446,10 +446,10 @@ fn main() -> u8 {
         "push_ascii" => {
             let text = vec![97u8; n];
             let mut out = FrameList::new(0u16, n);
-            words::push_ascii(&mut out, &text);
+            words::push_ascii(&mut out, &text).forget();
             probe::measure(1, || {
                 out.clear();
-                words::push_ascii(black_box(&mut out), black_box(&text));
+                words::push_ascii(black_box(&mut out), black_box(&text)).forget();
             });
         }
         "keyboard" => {

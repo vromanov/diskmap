@@ -78,10 +78,10 @@ pub fn write_numbers(number: u64) -> Written
     ensures { result ≡ specs.written number }
 {
     let mut text = FrameList::new(0, 64);
-    words::push_number(&mut text, number);
+    words::push_number(&mut text, number).forget();
     let digit = text.as_slice()[0];
-    words::push_size(&mut text, 1536);
-    words::push_ascii(&mut text, b"!");
+    words::push_size(&mut text, 1536).forget();
+    words::push_ascii(&mut text, b"!").forget();
     let units = text.as_slice();
     Written { digit, length: units.len(), whole: units[1], tenth: units[3], unit: units[5] }
 }
