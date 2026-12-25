@@ -223,3 +223,9 @@ meaning = "a new run has the number of the old one, so the old one's news count"
 old = """                self.table_turn = next_turn(self.table_turn);
                 Orders"""
 new = """                Orders"""
+
+[[bug]]
+name = "old_tree_counts_as_current"
+meaning = "the window shows the tree of a fast run that was stopped"
+old = "Happened::Arrived(turn) => turn == self.table_turn && is_at_work(self.table),"
+new = "Happened::Arrived(turn) => turn == self.table_turn || is_at_work(self.table),"
