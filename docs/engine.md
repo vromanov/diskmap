@@ -130,6 +130,25 @@ about that program on Linux, and it says what has to hold on Windows. One false 
   ([x64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention)).
 - That a handle is open, and closed only once, comes from types: an open folder has no `Drop`, and `close` takes it.
 
+`out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes. It only reads. Build it with
+`rattle/build.sh listing_probe`. Measured on 2026-12-25, Windows 10.0.26300, NTFS, no administrator, all of `C:/Windows` and
+`C:/Program Files`:
+
+| Checked | Kept in |
+|---|---|
+| `CreateFileW` leaves the path as it was | 3,000 of 3,000 calls |
+| `GetFileInformationByHandleEx`, a result other than 0: the buffer starts with a chain | 195,207 of 195,207 calls |
+| `GetFileInformationByHandleEx` writes nothing past the 16,384 bytes | 386,869 of 386,869 calls |
+| `CloseHandle` gives a result other than 0. Not part of the contract | 2,000 of 2,000 calls |
+| Each opened folder is closed, and the process has as many handles after as before | 191,662 of 191,662 folders, 77 handles |
+
+- A call that failed on an open folder left error 18 in 191,661 cases and 87 once, for the path that was a file.
+- A big folder, an empty one and a path of 574 units were read. A folder without rights, a missing one, a file and a network path that
+  doesn't exist were unread.
+- So the listing is proved, if these functions keep these contracts, and they kept them in these calls.
+- Not checked: a network folder that exists, other file systems than NTFS, a folder that changes while it is listed, and what
+  `GetLastError` and `CloseHandle` leave untouched.
+
 What the loop's promises don't cover:
 
 - The functions that pass a call on to Windows, in `rattle/listing/src/kernel.rt`, can answer by themselves and still be proved. A body
