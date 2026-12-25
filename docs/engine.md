@@ -20,7 +20,7 @@ nothing of the disk map.
 | 2 | Tree of elements with handles that go stale safely | `rattle/tree` keeps the elements, `rattle/scene` the window as a list with depths |
 | 3 | Events, focus, modal windows, password field | `rattle/window` puts them together: `update(event)` and `draw`. `rattle/layers` and `rattle/field` stand alone so far |
 | 4 | Window and renderer, the disk map on top of the engine | the disk map runs on the proved libraries, with GDI. Its pictures equal those of the old one |
-| 5 | Joined app: text fields, modal windows and event routing | proved in `rattle/app`, 14 of 14 deliberate bugs are refused |
+| 5 | Joined app: text fields, modal windows and event routing | proved in `rattle/app`, 17 of 17 deliberate bugs are refused |
 
 What comes after that, with what each step has to give, is in [todo.md](todo.md).
 
@@ -58,6 +58,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Joined app | a click in a field puts the caret at the border nearest to it, by the letter ends that the edge measured. Ends that are not one for each character leave the caret. Keys go to the field with the focus | proved in `rattle/app` |
 | Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app` |
 | Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
+| Joined app | a click on an active element names it, and a character or Backspace names the field with the focus. That field is still there afterwards. Without a target nothing changes | proved in `rattle/app` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds. No tile stands in the list that no folder added, not even one with no pixels | proved in `rattle/map` |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
