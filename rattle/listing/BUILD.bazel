@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "listing",
+    visibility = ["//visibility:public"],
+    cc_deps = [],
+    deps = [
+        "//crates/disk",
+        "//crates/scan",
+        "//crates/translate",
+        "@rattle//library/std",
+    ],
+)

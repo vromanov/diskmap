@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
+from Rattle.listing.crate.needs use
+    kernel-open_long-create_long-requires-clause-ends-goal, kernel-open_short-create_short-requires-clause-ends-goal
+
+pub ruleset default_tactic = (auto)
+
+-- The zero is the unit that was written directly after the path.
+pub kernel-open_short-create_short-requires-clause-ends {𝓁} : kernel-open_short-create_short-requires-clause-ends-goal {𝓁}
+kernel-open_short-create_short-requires-clause-ends known =
+  ( known.len-2.result
+  , at_set_same known.borrow-index.new known.len-2.result 0
+      (grind (known.len-2.ensures.value, known.requires, known.ranges-returned-name-units.name-units-length)))
+
+-- The zero is the unit that was written directly after the path.
+pub kernel-open_long-create_long-requires-clause-ends {𝓁} : kernel-open_long-create_long-requires-clause-ends-goal {𝓁}
+kernel-open_long-create_long-requires-clause-ends known =
+  ( known.len-2.result
+  , at_set_same known.borrow-index.new known.len-2.result 0
+      (grind (known.len-2.ensures.value, known.requires, known.ranges-returned-name-units.name-units-length)))

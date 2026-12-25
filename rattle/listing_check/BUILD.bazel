@@ -1,0 +1,21 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The lab's workspace depends only on `rattle`, so the C rule is named by its canonical repository.
+load("@@rules_cc+//cc:cc_library.bzl", "cc_library")
+
+# A made-up Windows, only for this check on Linux. Nothing of it goes into a `.exe`.
+cc_library(
+    name = "standin",
+    srcs = ["src/standin.c"],
+)
+
+rattle_binary(
+    name = "listing_check",
+    axioms = ["listing::kernel::*"],
+    cc_deps = [":standin"],
+    deps = [
+        "//crates/listing",
+        "//crates/scan",
+        "@rattle//library/std",
+    ],
+)

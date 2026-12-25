@@ -1,0 +1,131 @@
+//! Windows' functions for listing a folder, with what Microsoft's documents promise of them. Nothing here can be proved:
+//! a verdict takes these contracts as axioms and prints them. `requires` only limits what this code may call.
+//! None of the calls writes to the disk.
+
+use crate::{Buffer, Kernel, Thread};
+
+/// Room for a path of up to 511 units and its zero.
+#[repr(C)]
+#[derive(Drop)]
+struct Short {
+    units: [u16; 512],
+}
+
+/// The longest path that Windows takes has 32767 units, and its zero.
+#[repr(C)]
+#[derive(Drop)]
+struct Long {
+    units: [u16; 32768],
+}
+
+/// A `HANDLE`.
+#[repr(C)]
+struct Handle {
+    value: usize,
+}
+
+unsafe extern "C" {
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+    // `FILE_LIST_DIRECTORY`, shared for reading, writing and deleting, `OPEN_EXISTING`, `FILE_FLAG_BACKUP_SEMANTICS`.
+    #[link_name = "CreateFileW"]
+    safe fn create_short(name: &Short, access: u32, share: u32, security: usize, disposition: u32, flags: u32, template: usize, thread: &mut Thread) -> Handle
+        requires ends { (i : ℕ) × get_elem? name.now.units i ≡ Some 0 }
+        requires reads { (access ≡ 1) × (share ≡ 7) × (security ≡ 0) × (disposition ≡ 3) × (flags ≡ 33554432) × (template ≡ 0) };
+
+    #[link_name = "CreateFileW"]
+    safe fn create_long(name: &Long, access: u32, share: u32, security: usize, disposition: u32, flags: u32, template: usize, thread: &mut Thread) -> Handle
+        requires ends { (i : ℕ) × get_elem? name.now.units i ≡ Some 0 }
+        requires reads { (access ≡ 1) × (share ≡ 7) × (security ≡ 0) × (disposition ≡ 3) × (flags ≡ 33554432) × (template ≡ 0) };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info
+    // Class 14 is `FileFullDirectoryInfo`. `bytes` is the size of the buffer. A `BOOL` is 32 bits.
+    safe fn GetFileInformationByHandleEx(handle: usize, class: u32, buffer: &mut Buffer, bytes: u32, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires fits { (class ≡ 14) × (bytes ≤ 16384) }
+        ensures chain { result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.new.units done at };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror
+    safe fn GetLastError(thread: &Thread) -> u32
+        requires after_failure { thread.now.failed ≡ 1 };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle
+    safe fn CloseHandle(handle: Handle, thread: &mut Thread) -> u32
+        requires open { handle.value ≢ 18446744073709551615 };
+}
+
+ghost { from native.List use get_elem? };
+ghost { from std.List use List };
+
+/// A folder that is being listed. Only `close` can end it.
+pub struct Search {
+    handle: Handle,
+    ghost open: { handle.value ≢ 18446744073709551615 },
+}
+
+/// Windows.
+#[derive(Clone, Copy)]
+pub struct Windows;
+
+/// `INVALID_HANDLE_VALUE`, which `CreateFileW` gives when it fails.
+fn opened(handle: Handle) -> Option<Search> {
+    if handle.value == 0xffff_ffff_ffff_ffff {
+        let Handle { value: _ } = handle;
+        None
+    } else {
+        Some(Search { handle })
+    }
+}
+
+fn open_short(path: &[u16], thread: &mut Thread) -> Option<Search>
+    requires { length path.now < 512 }
+{
+    let mut name = Short { units: [0; 512] };
+    name.units[..path.len()].copy_from_slice(path);
+    name.units[path.len()] = 0;
+    opened(create_short(&name, 1, 7, 0, 3, 0x0200_0000, 0, thread))
+}
+
+fn open_long(path: &[u16], thread: &mut Thread) -> Option<Search>
+    requires { length path.now < 32768 }
+{
+    let mut name = Long { units: [0; 32768] };
+    name.units[..path.len()].copy_from_slice(path);
+    name.units[path.len()] = 0;
+    opened(create_long(&name, 1, 7, 0, 3, 0x0200_0000, 0, thread))
+}
+
+impl Kernel<Search> for Windows {
+    ghost Refused = { λ _ _. ⊤ };
+    ghost Created = { λ _ _ _. ⊤ };
+    ghost Gave = { λ _ _ _ _ _. ⊤ };
+    ghost Said = { λ _ _ _. ⊤ };
+
+    /// A path with a zero inside would open another folder, so it is refused, as one that Windows finds too long.
+    fn create(&self, path: &[u16], thread: &mut Thread) -> Option<Search> {
+        if path.contains(&0) {
+            None
+        } else if path.len() < 512 {
+            open_short(path, thread)
+        } else if path.len() < 32768 {
+            open_long(path, thread)
+        } else {
+            None
+        }
+    }
+
+    fn information(&self, folder: &mut Search, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
+        let answer = GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread);
+        thread.failed = if answer == 0 { 1 } else { 0 };
+        answer
+    }
+
+    fn last_error(&self, _folder: &Search, thread: &Thread) -> u32 {
+        GetLastError(thread)
+    }
+
+    fn close(&self, folder: Search, thread: &mut Thread) {
+        let Search { handle } = folder;
+        CloseHandle(handle, thread);
+    }
+}

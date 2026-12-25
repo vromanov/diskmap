@@ -110,6 +110,25 @@ The engine gives a list of drawing commands, and a renderer draws it. So the pro
 
 Calls to a renderer are calls to foreign code. Their contracts are assumptions, and nothing proves the driver. A fresh bench measured GDI at 5.5 ms against the 6.9 ms budget. Direct3D is not required yet. The two-renderer comparison has not been run.
 
+## What Windows is trusted to do
+
+`rattle/listing` declares the functions of Windows that list a folder, with a contract for each. A verdict of a program that uses it takes
+these contracts as axioms and prints them. `rattle/listing_check` is such a program, on a made-up Windows written in C. The verdict is then
+about that program on Linux, and it says what has to hold on Windows. One false axiom makes the whole verdict worthless.
+
+| Function | A call has to have | Taken for granted afterwards | From |
+|---|---|---|---|
+| `CreateFileW` | a zero in the path. Only listing, shared, an existing folder, `FILE_FLAG_BACKUP_SEMANTICS` | nothing | [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) |
+| `GetFileInformationByHandleEx` | a handle that isn't `INVALID_HANDLE_VALUE`, class 14, at most the 16,384 bytes of a buffer that is aligned to 8 | a result other than 0: the buffer starts with a chain of entries that stay inside of it | [the function](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_FULL_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info) |
+| `GetLastError` | a call that failed directly before it | nothing | [GetLastError](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) |
+| `CloseHandle` | a handle that isn't `INVALID_HANDLE_VALUE` | nothing | [CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle) |
+
+- The documents don't say which error ends a folder. So 18 is no part of any contract: it is what the code takes for the end.
+- "Directly before" is tracked by a last argument, `&mut Thread`, that Windows doesn't read. Every call takes it, so a proof forgets the
+  failure mark after any call. In the x86-64 convention the caller makes and frees the room for arguments
+  ([x64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention)).
+- That a handle is open, and closed only once, comes from types: an open folder has no `Drop`, and `close` takes it.
+
 ## What the proof says about the Windows program
 
 The official verdicts use `x86_64-linux`. The port can compile the same MIR for Windows. No theorem covers `diskmap-rattle.exe` or its runtime.

@@ -1,0 +1,95 @@
+#![targets("x86_64-linux")]
+
+//! Lists one folder with the functions of Windows. The loop is written over `Kernel`, so that it is proved for every disk
+//! that keeps the trait's promises: Windows in `kernel`, or a made-up one in a test.
+
+use scan::Listing;
+use translate::{add_listing, listing_error};
+
+pub mod kernel;
+
+ghost { from std.List use List };
+
+/// The calling thread, as far as `GetLastError` goes. Every function of Windows takes it, after its own arguments and
+/// without reading it, so that a proof forgets the mark after any call.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Thread {
+    /// 1 directly after a call that failed.
+    pub failed: u32,
+}
+
+/// 16 KB for one answer. The first field has no bytes and aligns the units to 8, as `FILE_FULL_DIR_INFO` needs it.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Buffer {
+    pub align: [u64; 0],
+    pub units: [u16; 8192],
+}
+
+/// The functions of Windows that list a folder. `H` is an open folder. It has no `Drop` here, so whoever holds one has to
+/// give it to `close`, and can do that only once.
+pub trait Kernel<H> {
+    /// Opening this path gave no folder.
+    ghost Refused: { Self → List ℕ → Type 0 };
+    /// Opening this path gave this folder.
+    ghost Created: { Self → List ℕ → H → Type 0 };
+    /// One call on a folder in a state can answer this number and leave these units, and the folder in another state.
+    ghost Gave: { Self → H → ℕ → List ℕ → H → Type 0 };
+    /// This was the error of the call that left the folder in this state.
+    ghost Said: { Self → H → ℕ → Type 0 };
+
+    /// Opens a folder for listing. Steps: its own.
+    fn create(&self, path: &[u16], thread: &mut Thread) -> Option<H>
+        ensures opened { (folder : _) → result ≡ Some folder → Created self.now path.now folder }
+        ensures refused { result ≡ None → Refused self.now path.now };
+
+    /// Fills the buffer with the next entries. Zero: the call failed. Steps: its own.
+    fn information(&self, folder: &mut H, buffer: &mut Buffer, thread: &mut Thread) -> u32
+        ensures gave { Gave self.now folder.old result buffer.new.units folder.new }
+        ensures chain { result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.new.units done at }
+        ensures marked { result ≡ 0 → thread.new.failed ≡ 1 };
+
+    /// The error of the call that just failed. Steps: constant.
+    fn last_error(&self, folder: &H, thread: &Thread) -> u32
+        requires { thread.now.failed ≡ 1 }
+        ensures { Said self.now folder.now result };
+
+    /// Gives the folder back. Steps: its own.
+    fn close(&self, folder: H, thread: &mut Thread);
+}
+
+fn unread() -> Listing
+    ensures { (result.is_read ≡ false) × (result.entries ≡ []) × (result.names ≡ []) }
+{
+    Listing { is_read: false, entries: Vec::new(), names: Vec::new() }
+}
+
+/// All that a folder holds, or an unread listing.
+/// Steps: one call for each buffer of the folder, and `add_listing` for it.
+/// Memory: the listing. The buffer is on the stack.
+pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> Listing {
+    let mut thread = Thread { failed: 0 };
+    let Some(mut folder) = kernel.create(path, &mut thread) else { return unread() };
+    let mut buffer = Buffer { align: [], units: [0; 8192] };
+    let mut listing = unread();
+    let mut first = true;
+    'calls: loop {
+        buffer.units.fill(0);
+        let answer = kernel.information(&mut folder, &mut buffer, &mut thread);
+        if answer == 0 {
+            let error = kernel.last_error(&folder, &thread);
+            kernel.close(folder, &mut thread);
+            if listing_error(error, first).is_some() {
+                listing.is_read = true;
+                return listing;
+            }
+            return unread();
+        }
+        first = false;
+        if !add_listing(&mut listing, &buffer.units) {
+            kernel.close(folder, &mut thread);
+            return unread();
+        }
+    }
+}
