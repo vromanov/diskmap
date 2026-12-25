@@ -202,7 +202,7 @@ new = "out.fill(Rect { x: 0, y: 0, width: self.width"
 name = "largest_not_drawn"
 meaning = "the largest folder has no tile in the picture"
 old = "draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);"
-new = "if i > 0 { draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out); }"
+new = "if i > 0 { draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out) } else { Steps::none() };"
 
 [[bug]]
 name = "header_twice"
@@ -387,7 +387,7 @@ name = "view_blank"
 meaning = "the map is not drawn"
 file = "src/program.rt"
 old = "Stage::Shown(map) => map.draw(out),"
-new = "Stage::Shown(_) => out.clear(),"
+new = "Stage::Shown(_) => { out.clear(); Steps::none() }"
 
 [[bug]]
 name = "update_lazy"
