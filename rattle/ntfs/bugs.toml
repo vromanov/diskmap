@@ -193,3 +193,82 @@ name = "part_reserves"
 meaning = "an empty result takes memory"
 old = "Part { links: Vec::new(),"
 new = "Part { links: Vec::with_capacity(1024),"
+
+[[bug]]
+name = "folder_twice"
+meaning = "a folder that was seen is listed again, so a circle does not end"
+old = """if is_folder && seen[owner] {
+        return true;
+    }
+"""
+new = ""
+
+[[bug]]
+name = "folder_not_marked"
+meaning = "a listed folder is not remembered"
+old = """    if is_folder {
+        seen[owner] = true;
+    }
+"""
+new = ""
+
+[[bug]]
+name = "unused_shown"
+meaning = "a record that is not used is listed"
+old = """if kind_bits & 1 == 0 {
+        return true;
+    }
+"""
+new = ""
+
+[[bug]]
+name = "link_followed"
+meaning = "a junction to a folder is read as a folder"
+old = "let is_folder = kind_bits & 2 != 0 && kind_bits & 4 == 0;"
+new = "let is_folder = kind_bits & 2 != 0;"
+
+[[bug]]
+name = "folder_size_counted"
+meaning = "a folder has the size of its record"
+old = "let size = if is_folder || kind_bits & 4 != 0 { 0 } else { sizes[owner] };"
+new = "let size = if kind_bits & 4 != 0 { 0 } else { sizes[owner] };"
+
+[[bug]]
+name = "name_one_short"
+meaning = "a name lacks its last unit"
+old = "&part.names[name_start..name_start + name_length]"
+new = "&part.names[name_start..name_start + name_length.saturating_sub(1)]"
+
+[[bug]]
+name = "last_name_dropped"
+meaning = "the last name of each folder is left out"
+old = "&kids[first..last]"
+new = "&kids[first..last.saturating_sub(1).max(first)]"
+
+[[bug]]
+name = "root_only"
+meaning = "only the root folder is read"
+old = "while remaining > 0 {"
+new = "while remaining > 0 && remaining == count {"
+
+[[bug]]
+name = "wrong_root"
+meaning = "the walk starts at record 0"
+old = "let mut owners = vec![5u32];"
+new = "let mut owners = vec![0u32];"
+
+[[bug]]
+name = "names_numbered_wrong"
+meaning = "the table names a place, not the link"
+old = "kids[at] = (part, current as u32);"
+new = "kids[at] = (part, at as u32);"
+
+[[bug]]
+name = "first_part_only"
+meaning = "only the first thread's names are counted"
+old = """for part in parts {
+        steps.one();
+        let more = count_links"""
+new = """for part in parts.first() {
+        steps.one();
+        let more = count_links"""

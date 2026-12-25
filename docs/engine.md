@@ -52,6 +52,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app` |
 | Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
+| Master file table | from the boot sector to one record and the reads of the whole table, each part gives what `rattle/ntfs/specs` says | proved in `rattle/ntfs` |
+| Master file table | the tree is the listing from the root folder: each folder has exactly the shown names whose parent it is, and a folder comes once, so a circle in a damaged table ends | proved in `rattle/ntfs` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
 | Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | measured in the Windows edge, not proved |
@@ -82,7 +84,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
 | App events | a click over `n` elements and a key, Backspace, Tab or Enter over `n` windows | measured with `rattle/extremes`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | no loops, and `check promises rattle/tree` reports `once` for each operation |
-| Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most four for each byte, the reads at most one for each run and two for each record | proved in `rattle/ntfs`, all but the tree |
+| Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most four for each byte, the reads at most one for each run and two for each record, the tree at most three for each part and link and two for each record | proved in `rattle/ntfs`. The time of the tree's two calls of `rattle/disk` isn't counted |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
 | Frame | it handles only elements that changed, and with no change it does nothing | event area and fixed frame buffers proved in `rattle/map`; a 1,000-element frame measured at 5.6 ms |
 
