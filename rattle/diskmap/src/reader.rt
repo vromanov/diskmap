@@ -14,7 +14,7 @@ const QUESTION_MARK: u16 = 63;
 
 /// Folders that one round reads at most. At the end of a round the threads wait for the slowest one, so few and large rounds are the
 /// fastest. The listings of a round take memory until they are added to the tree.
-const ROUND: usize = 512;
+const ROUND: usize = 4096;
 
 /// What the thread that reads tells the window.
 pub struct Shared {
