@@ -7,7 +7,7 @@ from Rattle.ntfs.crate.given use
   runs-given, tree_from_parts-given, uint-given, validate_parts-given
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take
-from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used
+from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed
 from std.Bool use true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -46,7 +46,10 @@ mft_layout = record {
 
 abbrev pub add_extensions {𝓁} : add_extensions-given {𝓁, _}
 add_extensions = record {
-  loop-at = λ now. now.at ≤ length now.list.now;
+  loop-at = λ now. (now.at ≤ length now.list.now) × (now.steps ≤ now.at)
+    × ((fuel : ℕ) × (length now.list.now - now.at < fuel)
+      × (added_walk now.args.into.old (listed (length now.list.now + 1) now.list.now)
+        ≡ added_walk now.into.old (listed fuel (drop now.at now.list.now))));
   loop-at-measure = λ now. length now.list - now.at;
 }
 

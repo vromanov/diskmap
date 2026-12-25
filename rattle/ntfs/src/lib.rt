@@ -540,7 +540,9 @@ pub fn record_count(layout: &MftLayout, record_size: usize) -> Option<u32>
 /// `None` if the list is damaged, after the numbers that stand before the damage.
 /// Memory: four bytes for each new number.
 pub fn add_extensions(into: &mut Vec<u32>, list: &[u8]) -> (Option<()>, Steps)
-    ensures { ⊤ }
+    ensures value { into.new ≡ specs.added into.old (specs.listed (length list.now + 1) list.now).0 }
+    ensures ended { specs.is_some result.0 ≡ (specs.listed (length list.now + 1) list.now).1 }
+    ensures fast { result.1 ≤ length list.now }
 {
     let mut steps = Steps::none();
     let mut at = 0;
@@ -574,7 +576,8 @@ pub fn add_extensions(into: &mut Vec<u32>, list: &[u8]) -> (Option<()>, Steps)
 /// Record numbers named by DATA and BITMAP entries of an attribute list.
 /// Memory: four bytes for each number.
 pub fn extension_records(list: &[u8]) -> (Option<Vec<u32>>, Steps)
-    ensures { ⊤ }
+    ensures value { result.0 ≡ specs.extension_records list.now }
+    ensures fast { result.1 ≤ length list.now }
 {
     let mut result = Vec::new();
     let (read, steps) = add_extensions(&mut result, list);

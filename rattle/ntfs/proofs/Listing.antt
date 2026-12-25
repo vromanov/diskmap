@@ -1,0 +1,87 @@
+-- The walk along an attribute list, one entry at a time, and what each entry adds to the numbers.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?, length, drop
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
+from std.Bool use Bool, true, false, cond
+from Rattle.ntfs.specs use little, listed, named_record, found_first, has, added, added_walk
+
+pub listed_done : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → length rest ≡ 0 → listed fuel rest ≡ ([], true)
+listed_done zero rest enough empty = absurd (grind (enough))
+listed_done (suc fuel) rest enough empty = grind (empty)
+
+pub listed_short : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → 0 < length rest → length rest < 26
+  → listed fuel rest ≡ ([], false)
+listed_short zero rest enough some_left short = absurd (grind (enough))
+listed_short (suc fuel) rest enough some_left short = grind (some_left, short)
+
+pub listed_stop : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → 26 ≤ length rest → little rest 4 2 ≡ 0
+  → listed fuel rest ≡ ([], true)
+listed_stop zero rest enough long stops = absurd (grind (enough))
+listed_stop (suc fuel) rest enough long stops = grind (long, stops)
+
+pub listed_bad : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → 26 ≤ length rest → little rest 4 2 ≢ 0
+  → ltb (little rest 4 2) 26 ≡ true ⊎ ltb (length rest) (little rest 4 2) ≡ true → listed fuel rest ≡ ([], false)
+listed_bad zero rest enough long goes bad = absurd (grind (enough))
+listed_bad (suc fuel) rest enough long goes (inl small) = grind (long, goes, small)
+listed_bad (suc fuel) rest enough long goes (inr past) = grind (long, goes, past)
+
+pub listed_next : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → 26 ≤ little rest 4 2 → little rest 4 2 ≤ length rest
+  → (less : ℕ) × (length rest - little rest 4 2 < less)
+    × (listed fuel rest ≡ found_first (named_record rest) (listed less (drop (little rest 4 2) rest)))
+listed_next zero rest enough long fits = absurd (grind (enough))
+listed_next (suc fuel) rest enough long fits = (fuel, omega, grind (long, fits))
+
+pub named_other : (entry : List ℕ) → little entry 0 4 ≢ 128 → little entry 0 4 ≢ 176 → named_record entry ≡ []
+named_other entry not_data not_bitmap = grind (not_data, not_bitmap)
+
+pub named_zero : (entry : List ℕ) → little entry 16 8 % 2 ^ 48 ≡ 0 → named_record entry ≡ []
+named_zero entry is_zero = grind (is_zero)
+
+pub named_large : (entry : List ℕ) → 4294967295 < little entry 16 8 % 2 ^ 48 → named_record entry ≡ []
+named_large entry large = grind (large)
+
+pub named_one : (entry : List ℕ) (number : ℕ) → little entry 0 4 ≡ 128 ⊎ little entry 0 4 ≡ 176
+  → little entry 16 8 % 2 ^ 48 ≡ number → number ≢ 0 → number ≤ 4294967295 → named_record entry ≡ [ number ]
+named_one entry number (inl plain) same some_record fits = grind (plain, same, some_record, fits)
+named_one entry number (inr bitmap) same some_record fits = grind (bitmap, same, some_record, fits)
+
+pub adds_nothing : (into names : List ℕ) (rest : List ℕ × Bool) → names ≡ []
+  → added_walk into (found_first names rest) ≡ added_walk into rest
+adds_nothing into names rest none_named = ap (λ named. added_walk into (found_first named rest)) none_named
+
+pub adds_new : (into names : List ℕ) (number : ℕ) (rest : List ℕ × Bool) → names ≡ [ number ] → has number into ≡ false
+  → added_walk into (found_first names rest) ≡ added_walk (into ++ [ number ]) rest
+adds_new into names number rest one new =
+  ap (λ named. added_walk into (found_first named rest)) one
+    ∙ ap (λ old. (added (cond old into (into ++ [ number ])) rest.0, rest.1)) new
+
+pub adds_old : (into names : List ℕ) (number : ℕ) (rest : List ℕ × Bool) → names ≡ [ number ] → has number into ≡ true
+  → added_walk into (found_first names rest) ≡ added_walk into rest
+adds_old into names number rest one old =
+  ap (λ named. added_walk into (found_first named rest)) one
+    ∙ ap (λ there. (added (cond there into (into ++ [ number ])) rest.0, rest.1)) old
+
+pub has_at : (x i : ℕ) (items : List ℕ) → get_elem? items i ≡ some x → has x items ≡ true
+has_at x zero [] at = absurd (grind at)
+has_at x (suc i) [] at = absurd (grind at)
+has_at x zero (y ∷ rest) at = grind (at)
+has_at x (suc i) (y ∷ rest) at = grind (has_at x i rest at)
+
+has_step : (x y : ℕ) (rest : List ℕ) (same : Bool) → eqb y x ≡ same → has x (y ∷ rest) ≡ true
+  → (has x rest ≡ true → (i : ℕ) × (get_elem? rest i ≡ some x))
+  → (i : ℕ) × (get_elem? (y ∷ rest) i ≡ some x)
+has_step x y rest true same found further = (zero, grind (same))
+has_step x y rest false same found further =
+  let (i, at) = further (grind (found, same)) in (suc i, at)
+
+pub has_where : (x : ℕ) (items : List ℕ) → has x items ≡ true → (i : ℕ) × (get_elem? items i ≡ some x)
+has_where x [] found = absurd (grind found)
+has_where x (y ∷ rest) found = has_step x y rest (eqb y x) refl found (has_where x rest)
+
+pub not_there : (there : Bool) → (there ≡ true → ⊥) → there ≡ false
+not_there false never = refl
+not_there true never = absurd (never refl)

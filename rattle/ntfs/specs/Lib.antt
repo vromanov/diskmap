@@ -364,6 +364,19 @@ abbrev pub added : List ℕ → List ℕ → List ℕ
 added into [] = into
 added into (x ∷ rest) = added (cond (has x into) into (into ++ [ x ])) rest
 
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some found = elim found [ | none ↦ false | some _ ↦ true ]
+
+-- The walk from a list of numbers that are there already: each new one goes to the end.
+abbrev pub added_walk : List ℕ → Walk ℕ → Walk ℕ
+added_walk into walk = (added into walk.0, walk.1)
+
+-- The numbers that a whole list names, or `none` if it is damaged.
+abbrev pub extension_records : List ℕ → Option (List ℕ)
+extension_records bytes = cond (listed (length bytes + 1) bytes).1
+  (some (added [] (listed (length bytes + 1) bytes).0))
+  none
+
 ----------------------------------------------------------------------------------------------------------------------------------
 -- Where a byte of the table stands on the volume
 

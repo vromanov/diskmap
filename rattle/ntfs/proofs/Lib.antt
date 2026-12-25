@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Boot
 pub mod Lists
+pub mod Listing
 pub mod Names
 pub mod Numbers
 pub mod Repair
@@ -23,6 +24,15 @@ from Rattle.ntfs.crate.needs use u16_at-returns-goal, u32_at-returns-goal, u64_a
   all_zero-loop-i-preserved-goal, all_zero-returns-goal, all_zero-returns-then-bytes-ne0-goal,
   root_drive-loop-length-preserved-goal,
   repair_record-loop-i-preserved-goal, repair_record-loop-j-preserved-goal
+from Rattle.ntfs.crate.needs use add_extensions-loop-at-preserved-goal,
+  add_extensions-returns-goal,
+  add_extensions-returns-clause-ended-goal,
+  add_extensions-returns-then-len-lt26-goal,
+  add_extensions-returns-then-length-len-goal
+from Rattle.ntfs.crate.proofs.Listing use listed_done, listed_short, listed_stop, listed_bad, listed_next, named_other,
+  named_zero, named_large, named_one, adds_nothing, adds_new, adds_old, has_at, has_where, not_there
+from Rattle.ntfs.specs use listed, named_record, found_first, has, added, added_walk
+from RattleGenerated.Prelude use Bool
 from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
@@ -734,3 +744,181 @@ mod _ where
     let cut : take (little attribute 16 4) (drop (little attribute 20 2) attribute) ≡ known.index-2.result.now =
       grind (known.index.ensures.value, known.index-2.ensures.value, known.offset.is, known.length.is, size.0, place.0) in
     grind (first, second, cut)
+
+-- The attribute list
+mod _ where
+  unfolding little u16_at u32_at u64_at
+
+  pub add_extensions-returns-then-len-lt26 {𝓁} : add_extensions-returns-then-len-lt26-goal {𝓁}
+  add_extensions-returns-then-len-lt26 known =
+    let list = known.args.list.now in
+    let at = known.loop-at.at in
+    let into = known.loop-at.into in
+    let (inside, counted, rest) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest in
+    let size : length (drop at list) ≡ length list - at = length-drop at list in
+    let enough_here : length (drop at list) < fuel = grind (size, enough) in
+    let slice : known.index-entry.result.now ≡ drop at list = grind (known.index-entry.ensures.value) in
+    let len_is : known.len-2.result ≡ length (drop at list) =
+      known.len-2.ensures.value ∙ ap length slice in
+    let short : listed fuel (drop at list) ≡ ([], false) =
+      listed_short fuel (drop at list) enough_here
+        (grind (size, known.loop-at-test.is, known.len.ensures.value)) (grind (len_is, known.if-len-lt26.is)) in
+    let whole = same ∙ ap (added_walk into) short in
+    known.end-into ∙ sym (ap (λ walk. walk.0) whole)
+
+  pub add_extensions-returns-then-length-len {𝓁} : add_extensions-returns-then-length-len-goal {𝓁}
+  add_extensions-returns-then-length-len known =
+    let list = known.args.list.now in
+    let at = known.loop-at.at in
+    let into = known.loop-at.into in
+    let (inside, counted, rest) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest in
+    let size : length (drop at list) ≡ length list - at = length-drop at list in
+    let enough_here : length (drop at list) < fuel = grind (size, enough) in
+    let slice : known.index-entry.result.now ≡ drop at list = grind (known.index-entry.ensures.value) in
+    let len_is : known.len-2.result ≡ length (drop at list) =
+      known.len-2.ensures.value ∙ ap length slice in
+    let long : 26 ≤ length (drop at list) = grind (len_is, known.if-len-lt26.is) in
+    let step : little (drop at list) 4 2 ≡ known.length.result =
+      grind (known.u16_at.ensures.value, known.in-Some-2.is, known.length.is, slice, long) in
+    let nonzero : little (drop at list) 4 2 ≢ 0 = grind (step, known.if-length-eq0.is) in
+    let bad : ltb (little (drop at list) 4 2) 26 ≡ true ⊎ ltb (length (drop at list)) (little (drop at list) 4 2) ≡ true =
+      elim known.after-if-length-lt26-2.branch [
+        | inl small ↦ inl (grind (step, small.if-length-lt26.is))
+        | inr past ↦
+          let whole_entry : past.len-else-length-lt26.result ≡ length (drop at list) =
+            past.len-else-length-lt26.ensures.value ∙ ap length slice in
+          inr (grind (step, whole_entry, past.if-length-len.is))
+      ] in
+    let refused : listed fuel (drop at list) ≡ ([], false) =
+      listed_bad fuel (drop at list) enough_here long nonzero bad in
+    let whole = same ∙ ap (added_walk into) refused in
+    known.end-into ∙ sym (ap (λ walk. walk.0) whole)
+
+  pub add_extensions-returns {𝓁} : add_extensions-returns-goal {𝓁}
+  add_extensions-returns known =
+    let list = known.args.list.now in
+    let at = known.loop-at.at in
+    let into = known.loop-at.into in
+    let (inside, counted, rest) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest in
+    let size : length (drop at list) ≡ length list - at = length-drop at list in
+    let enough_here : length (drop at list) < fuel = grind (size, enough) in
+    let over : listed fuel (drop at list) ≡ ([], true) = elim known.after-loop-at.branch [
+      | inl broke ↦
+        let slice : broke.index-entry.result.now ≡ drop at list = grind (broke.index-entry.ensures.value) in
+        let long : 26 ≤ length (drop at list) =
+          grind (broke.len-2.ensures.value, ap length slice, broke.if-len-lt26.is) in
+        let stops : little (drop at list) 4 2 ≡ 0 =
+          grind (broke.u16_at.ensures.value, broke.in-Some-2.is, broke.length.is, broke.if-length-eq0.is, slice, long) in
+        listed_stop fuel (drop at list) enough_here long stops
+      | inr done ↦
+        listed_done fuel (drop at list) enough_here (grind (size, done.loop-at-test.is, known.len.ensures.value))
+    ] in
+    let whole = same ∙ ap (added_walk into) over in
+    known.end-into ∙ sym (ap (λ walk. walk.0) whole)
+
+  pub add_extensions-returns-clause-ended {𝓁} : add_extensions-returns-clause-ended-goal {𝓁}
+  add_extensions-returns-clause-ended known =
+    let list = known.args.list.now in
+    let at = known.loop-at.at in
+    let into = known.loop-at.into in
+    let (inside, counted, rest) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest in
+    let size : length (drop at list) ≡ length list - at = length-drop at list in
+    let enough_here : length (drop at list) < fuel = grind (size, enough) in
+    let over : listed fuel (drop at list) ≡ ([], true) = elim known.after-loop-at.branch [
+      | inl broke ↦
+        let slice : broke.index-entry.result.now ≡ drop at list = grind (broke.index-entry.ensures.value) in
+        let long : 26 ≤ length (drop at list) =
+          grind (broke.len-2.ensures.value, ap length slice, broke.if-len-lt26.is) in
+        let stops : little (drop at list) 4 2 ≡ 0 =
+          grind (broke.u16_at.ensures.value, broke.in-Some-2.is, broke.length.is, broke.if-length-eq0.is, slice, long) in
+        listed_stop fuel (drop at list) enough_here long stops
+      | inr done ↦
+        listed_done fuel (drop at list) enough_here (grind (size, done.loop-at-test.is, known.len.ensures.value))
+    ] in
+    let whole = same ∙ ap (added_walk into) over in
+    sym (ap (λ walk. walk.1) whole)
+
+  pub add_extensions-loop-at-preserved {𝓁} : add_extensions-loop-at-preserved-goal {𝓁}
+  add_extensions-loop-at-preserved known =
+    let list = known.args.list.now in
+    let at = known.loop-at.at in
+    let into = known.loop-at.into in
+    let (inside, counted, rest) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest in
+    let size : length (drop at list) ≡ length list - at = length-drop at list in
+    let enough_here : length (drop at list) < fuel = grind (size, enough) in
+    let slice : known.index-entry.result.now ≡ drop at list = grind (known.index-entry.ensures.value) in
+    let len_is : known.len-2.result ≡ length (drop at list) =
+      known.len-2.ensures.value ∙ ap length slice in
+    let long : 26 ≤ length (drop at list) = grind (len_is, known.if-len-lt26.is) in
+    let step : little (drop at list) 4 2 ≡ known.length.result =
+      grind (known.u16_at.ensures.value, known.in-Some-2.is, known.length.is, slice, long) in
+    let big : 26 ≤ little (drop at list) 4 2 = grind (step, known.if-length-lt26.is) in
+    let whole_entry : known.len-else-length-lt26.result ≡ length (drop at list) =
+      known.len-else-length-lt26.ensures.value ∙ ap length slice in
+    let fits : little (drop at list) 4 2 ≤ length (drop at list) = grind (step, whole_entry, known.if-length-len.is) in
+    let (less, below, next) = listed_next fuel (drop at list) enough_here big fits in
+    let further : drop (little (drop at list) 4 2) (drop at list) ≡ drop known.at.result list =
+      drop-drop (little (drop at list) 4 2) at list ∙ ap (λ n. drop n list) (grind (step, known.at.is)) in
+    let kind : little (drop at list) 0 4 ≡ known.in-Some.field-0 =
+      grind (known.u32_at.ensures.value, known.in-Some.is, slice, long) in
+    let goes : (after : List ℕ × Bool) →
+      added_walk into (found_first (named_record (drop at list)) after)
+        ≡ added_walk known.after-if-kind-eq128.into after = λ after. elim known.after-if-kind-eq128.branch [
+      | inl read ↦
+        let reference : little (drop at list) 16 8 ≡ read.in-Some-u64_at.field-0 =
+          grind (read.u64_at-full.ensures.value, read.in-Some-u64_at.is, slice, long) in
+        let number : little (drop at list) 16 8 % 2 ^ 48 ≡ read.record.result = grind (reference, read.record.is) in
+        let either : little (drop at list) 0 4 ≡ 128 ⊎ little (drop at list) 0 4 ≡ 176 =
+          elim read.after-if-kind-eq128-2.branch [
+            | inl plain ↦ inl (kind ∙ plain.if-kind-eq128.is)
+            | inr bitmap ↦ inr (kind ∙ bitmap.if-kind-eq176.is)
+          ] in
+        elim read.after-if-record-ne0.branch [
+          | inl pushed ↦
+            let one : named_record (drop at list) ≡ [ read.record.result ] =
+              named_one (drop at list) read.record.result either number pushed.if-record-ne0.is pushed.if-record.is in
+            let absent : has read.record.result into ≡ false = not_there (has read.record.result into) (λ found.
+              let (i, there) = has_where read.record.result into found in
+              let listed_there : get_elem? pushed.deref.result.now i ≡ some read.record.result =
+                grind (there, pushed.deref.ensures.value) in
+              let yes = pushed.contains.ensures.value.1 (i, read.record.result, listed_there, grind) in
+              grind (yes, pushed.if-not-contains.is)) in
+            let grown : read.after-if-record-ne0.into ≡ into ++ [ read.record.result ] =
+              pushed.into-is ∙ pushed.push.ensures.value in
+            adds_new into (named_record (drop at list)) read.record.result after one absent
+              ∙ ap (λ now. added_walk now after) (sym (read.into-is ∙ grown))
+          | inr kept ↦
+            let same_into : known.after-if-kind-eq128.into ≡ into = read.into-is ∙ kept.into-is in
+            (elim kept.not-then-record-ne0.branch [
+              | inl zero_record ↦
+                adds_nothing into (named_record (drop at list)) after
+                  (named_zero (drop at list) (number ∙ zero_record.if-record-ne0.is))
+              | inr other ↦ elim other [
+                | inl large ↦
+                  adds_nothing into (named_record (drop at list)) after
+                    (named_large (drop at list) (grind (number, large.if-record.is)))
+                | inr there ↦
+                  let one : named_record (drop at list) ≡ [ read.record.result ] =
+                    named_one (drop at list) read.record.result either number there.if-record-ne0.is there.if-record.is in
+                  let (i, x, at_x, test) = there.contains.ensures.value.0 there.if-not-contains.is in
+                  let present : has read.record.result into ≡ true =
+                    has_at read.record.result i into (grind (at_x, test, there.deref.ensures.value)) in
+                  adds_old into (named_record (drop at list)) read.record.result after one present
+              ]
+            ]) ∙ ap (λ now. added_walk now after) (sym same_into)
+        ]
+      | inr other ↦
+        adds_nothing into (named_record (drop at list)) after
+          (named_other (drop at list) (grind (kind, other.if-kind-eq128.is)) (grind (kind, other.if-kind-eq176.is)))
+          ∙ ap (λ now. added_walk now after) (sym other.into-is)
+    ] in
+    (grind (known.at.is, step, fits, size, known.loop-at-test.is, known.len.ensures.value),
+      grind (known.one.ensures.value, counted, known.at.is, step, big),
+      (less, grind (below, size, step, known.at.is),
+        same ∙ ap (added_walk into) next ∙ goes (listed less (drop (little (drop at list) 4 2) (drop at list)))
+          ∙ ap (λ part. added_walk known.after-if-kind-eq128.into (listed less part)) further))
