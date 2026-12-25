@@ -1,10 +1,10 @@
 -- The tree grows, and what was said of its nodes stays true.
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_set_other, at_set_same
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, at_bound, at_front, at_set_other, at_set_same
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.specs use FolderAt, Grown, Named, NoFolder, ParentsFirst, counted, name, name_in, parent_in, path, path_within, separator
+from Rattle.disk.specs use FolderAt, Grown, Named, NoFolder, ParentsFirst, counted, depth, depth_within, name, name_in, parent_in, path, path_within, separator
 from Rattle.disk.types use Entry, Node
-from Rattle.scan.specs use Added, Adds, AllKnown, Answer, Answered, Counts, Hears, OneMore, Taken, as_bytes, as_file, as_folder, nothing, total
+from Rattle.scan.specs use AddCost, Added, Adds, AllKnown, ReadCost, Answer, Answered, Counts, Hears, OneMore, Taken, as_bytes, as_file, as_folder, nothing, total
 from Rattle.scan.types use Listing, Progress
 from native.Bool use eqb-eq-false_iff
 from native.List use drop, get_elem?, length, length-set, set, take-append_of_le
@@ -249,3 +249,76 @@ pub told : (folders : List ℕ) (listings : List Listing) (nodes : List Node) (n
 told folders listings nodes names bad nodes' names' bad' count now after added is_count before more =
   counted_again nodes names nodes' names' now after (added_extends folders listings nodes names bad nodes' names' bad' added) before
     (subst (λ n. Counts (drop n nodes') now after) is_count more)
+
+below_top : (nodes : List Node) (fuel i : ℕ) → depth_within (suc fuel) nodes (suc i)
+  ≡ depth_within fuel nodes (parent_in (get_elem? nodes (suc i))) + 1
+below_top nodes fuel i = ap (λ is_root. cond is_root 0 (depth_within fuel nodes (parent_in (get_elem? nodes (suc i))) + 1))
+  ((eqb-eq-false_iff (suc i) 0).1 (λ e. omega only e))
+
+-- A new node changes no depth of an old one.
+same_depth : (nodes : List Node) (names : List ℕ) (nodes' : List Node) (names' : List ℕ) → ParentsFirst nodes
+  → Extends nodes names nodes' names' → (fuel i : ℕ) → i < length nodes → depth_within fuel nodes' i ≡ depth_within fuel nodes i
+same_depth _ _ _ _ _ _ zero _ _ = refl
+same_depth _ _ _ _ _ _ (suc fuel) zero _ = refl
+same_depth nodes names nodes' names' first more (suc fuel) (suc i) low =
+  let (one, at_one) = there nodes (suc i) low in
+  let (other, at_other, (same_parent, _, _, _, _)) = more.0 (suc i) one at_one in
+  let p = one.parent in
+  let is_p : parent_in (get_elem? nodes (suc i)) ≡ p = ap parent_in at_one in
+  let is_p' : parent_in (get_elem? nodes' (suc i)) ≡ p = ap parent_in at_other ∙ same_parent in
+  let above : p < length nodes = omega (first (suc i) one omega at_one, low) in
+  below_top nodes' fuel i
+    ∙ ap (λ q. depth_within fuel nodes' q + 1) is_p'
+    ∙ ap (λ d. d + 1) (same_depth nodes names nodes' names' first more fuel p above)
+    ∙ sym (ap (λ q. depth_within fuel nodes q + 1) is_p)
+    ∙ sym (below_top nodes fuel i)
+
+-- Listing folders that are known takes as long in the tree that grew.
+pub read_cost_same : (nodes : List Node) (names : List ℕ) (nodes' : List Node) (names' : List ℕ) → ParentsFirst nodes
+  → Extends nodes names nodes' names' → (folders : List ℕ) → AllKnown (length nodes) folders
+  → ReadCost nodes' folders ≡ ReadCost nodes folders
+read_cost_same nodes names nodes' names' first more [] _ = refl
+read_cost_same nodes names nodes' names' first more (folder ∷ folders) known =
+  let head = same_depth nodes names nodes' names' first more (suc folder) folder (known 0 folder refl) in
+  let tail = read_cost_same nodes names nodes' names' first more folders (λ i one at_i. known (suc i) one at_i) in
+  ap (λ d. d + 2 + ReadCost nodes' folders) head ∙ ap (λ rest. depth nodes folder + 2 + rest) tail
+
+pub total_joined : {A : Type 0} (amount : A → ℕ) (one two : List A) → total amount (one ++ two) ≡ total amount one + total amount two
+total_joined amount [] two = omega
+total_joined amount (x ∷ one) two =
+  let rest = total_joined amount one two in
+  let goal : amount x + total amount (one ++ two) ≡ (amount x + total amount one) + total amount two = omega (rest) in
+  goal
+
+total_after : {A : Type 0} (amount : A → ℕ) (list : List A) (low high : ℕ) → low ≤ high
+  → total amount (drop high list) ≤ total amount (drop low list)
+total_after amount list zero zero _ = omega
+total_after amount [] zero (suc high) _ = omega
+total_after amount (x ∷ rest) zero (suc high) _ =
+  let inner : total amount (drop high rest) ≤ total amount (drop 0 rest) = total_after amount rest zero high omega in
+  let whole : total amount (drop 0 rest) ≡ total amount rest = refl in
+  let goal : total amount (drop high rest) ≤ amount x + total amount rest = omega (inner, whole) in
+  goal
+total_after amount list (suc low) zero late = absurd (omega only late)
+total_after amount [] (suc low) (suc high) _ = omega
+total_after amount (x ∷ rest) (suc low) (suc high) late = total_after amount rest low high (omega only late)
+
+-- Folders that were taken are not more than the folders from where the taking began.
+pub taken_count : (nodes : List Node) (low : ℕ) (folders : List ℕ) (high : ℕ) → Taken nodes low folders high
+  → length folders ≤ total as_folder (drop low nodes)
+taken_count nodes low [] high _ = omega
+taken_count nodes low (folder ∷ folders) high (late, (node, at_node, kind), _, rest) =
+  let inner = taken_count nodes (folder + 1) folders high rest in
+  let here : drop folder nodes ≡ node ∷ drop (folder + 1) nodes = drop_next nodes folder at_node in
+  let sum : total as_folder (drop folder nodes) ≡ as_folder node + total as_folder (drop (folder + 1) nodes) = ap (total as_folder) here in
+  let one : as_folder node ≡ 1 = ap (λ k. 1 - k) kind in
+  omega (inner, sum, one, total_after as_folder nodes low folder late)
+
+pub longer : (nodes : List Node) (names : List ℕ) (nodes' : List Node) (names' : List ℕ) → Extends nodes names nodes' names'
+  → length nodes ≤ length nodes'
+longer [] _ nodes' _ _ = omega
+longer (node ∷ rest) names nodes' names' more =
+  let (one, at_one) = there (node ∷ rest) (length rest) omega in
+  let (other, at_other, _) = more.0 (length rest) one at_one in
+  let low = at_bound nodes' (length rest) at_other in
+  omega (low)

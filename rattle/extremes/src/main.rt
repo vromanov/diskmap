@@ -22,6 +22,7 @@ use map::program::{Browser, News};
 use map::{Event, KeyboardEvent, Map};
 use pictures::{Picture, Table};
 use scan::{Folders, Listing, Progress, heard};
+use steps::Steps;
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
 use tree::{Element, Elements};
@@ -152,7 +153,9 @@ impl Folders for Disk {
     ghost lists = { λ _ _ _. ⊤ };
 
     /// The root has the path `C`, and each step down adds two units. So the length of a path tells how deep it is.
-    fn list(&self, path: &[u16]) -> Listing {
+    fn list(&self, path: &[u16]) -> (Listing, Steps) {
+        let mut once = Steps::none();
+        once.one();
         let kind = if self.shape == "flat" { Kind::File } else { Kind::Folder };
         let count = match self.shape.as_str() {
             // No path has over 32768 units, so the scan ends after 16384 folders.
@@ -163,11 +166,12 @@ impl Folders for Disk {
             },
             _ => if path.len() == 1 { self.n } else { 0 },
         };
-        Listing {
+        let listing = Listing {
             is_read: self.shape != "refused" || path.len() == 1,
             entries: (0..count).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: 0 }).collect(),
             names: vec![97; count],
-        }
+        };
+        (listing, once)
     }
 
     fn tell(&self, tree: &Tree, progress: Progress) {
@@ -470,11 +474,21 @@ fn main() -> u8 {
             let from = Disk { shape: String::from(shape), n };
             // A chain of folders starts no thread, and the others start eight.
             let rounds = if shape == "deep" { probe::ROUNDS } else { 25 };
-            probe::measure_rounds(rounds, 1, || { black_box(scan::scan(black_box(&from), Tree::new(&[67]).unwrap(), 65536, 3)); });
+            probe::measure_rounds(rounds, 1, || {
+                let (scan, asked, walked) = scan::scan(black_box(&from), Tree::new(&[67]).unwrap(), 65536, 3);
+                asked.forget();
+                walked.forget();
+                black_box(scan);
+            });
         }
         "heard" => {
-            let listing = Disk { shape: String::from(shape), n }.list(&[67]);
-            probe::measure(1, || { black_box(heard(Progress { files: 0, folders: 0, bytes: 0 }, black_box(&listing))); });
+            let (listing, once) = Disk { shape: String::from(shape), n }.list(&[67]);
+            once.forget();
+            probe::measure(1, || {
+                let (progress, steps) = heard(Progress { files: 0, folders: 0, bytes: 0 }, black_box(&listing));
+                steps.forget();
+                black_box(progress);
+            });
         }
         "summary" => {
             let time = |i: usize| match shape {

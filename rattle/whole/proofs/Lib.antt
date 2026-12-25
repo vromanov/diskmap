@@ -49,16 +49,16 @@ reading-read_disk-returns known =
   let one : first.nodes ≡ [ alone 1 ] = nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is in
   let lists : types.reading-MadeUp → List ℕ → Listing → Type 0 = λ disk p l. l ≡ answer disk.file_size p in
   let disk : types.reading-MadeUp = record { file_size = size; } in
-  let is_finished = scanned lists disk size (λ p l found. found) known.scan-tree.result.tree.nodes known.scan-tree.result.tree.names
-    known.scan-tree.result.unreadable folders listings
-    (subst (λ low. Rattle.scan.specs.Taken known.scan-tree.result.tree.nodes low folders (length known.scan-tree.result.tree.nodes))
+  let is_finished = scanned lists disk size (λ p l found. found) known.scan-tree.result.0.tree.nodes known.scan-tree.result.0.tree.names
+    known.scan-tree.result.0.unreadable folders listings
+    (subst (λ low. Rattle.scan.specs.Taken known.scan-tree.result.0.tree.nodes low folders (length known.scan-tree.result.0.tree.nodes))
       next_is taken)
     answered
-    (subst (λ names. Rattle.scan.specs.Added folders listings [ alone 1 ] names 0 known.scan-tree.result.tree.nodes
-        known.scan-tree.result.tree.names known.scan-tree.result.unreadable)
+    (subst (λ names. Rattle.scan.specs.Added folders listings [ alone 1 ] names 0 known.scan-tree.result.0.tree.nodes
+        known.scan-tree.result.0.tree.names known.scan-tree.result.0.unreadable)
       start
-      (subst (λ nodes. Rattle.scan.specs.Added folders listings nodes first.names 0 known.scan-tree.result.tree.nodes
-          known.scan-tree.result.tree.names known.scan-tree.result.unreadable) one added)) in
+      (subst (λ nodes. Rattle.scan.specs.Added folders listings nodes first.names 0 known.scan-tree.result.0.tree.nodes
+          known.scan-tree.result.0.tree.names known.scan-tree.result.0.unreadable) one added)) in
   let summed = rolled size known.borrow-roll_up.new.nodes known.requires
     (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up.ensures.sizes)
     _ known.node-top.ensures.value in

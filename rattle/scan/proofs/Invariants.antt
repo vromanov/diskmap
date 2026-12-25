@@ -2,21 +2,25 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.steps.contracts use Steps-read-Hidden
 from Rattle.scan.crate.given use read-closure-1-FnOnce-call_once-size-type, read-closure-2-FnOnce-call_once-size-type, read-size-type, read_some-given,
   add_all-given, count-given, heard-given, scan-given, take_some-given
-from Rattle.scan.specs use Added, AllKnown, Answered, Counts, Hears, Taken, nothing
+from Rattle.scan.specs use AddCost, Added, AllKnown, Answered, Counts, Hears, ReadCost, Taken, nothing
 from Rattle.disk.types use Node
 from Rattle.scan.types use Listing, Progress
 from native.List use drop, length
 from std.List use List, ◌++◌
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 -- Whatever answers the folders that are left get, all folders have theirs.
-abbrev pub read_some {𝓁} : (generics : _) → read_some-given {𝓁, _} generics
+abbrev pub read_some {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → read_some-given {𝓁, _} generics
 read_some generics = record {
   loop-folder = λ now. (length now.room ≡ 32768) × AllKnown (length now.tree.now.nodes) now.folder-iterator
     × ((more : List Listing) → Answered generics.F-Folders.lists now.from.now now.tree.now.nodes now.tree.now.names now.folder-iterator more
-      → Answered generics.F-Folders.lists now.from.now now.tree.now.nodes now.tree.now.names now.folders.now (now.listings ++ more));
+      → Answered generics.F-Folders.lists now.from.now now.tree.now.nodes now.tree.now.names now.folders.now (now.listings ++ more))
+    × (now.asked + length now.folder-iterator ≤ length now.folders.now)
+    × (now.steps + ReadCost now.tree.now.nodes now.folder-iterator ≤ ReadCost now.tree.now.nodes now.folders.now);
 }
 
 -- `read` and its two closures call each other, with ever smaller sizes.
@@ -32,7 +36,8 @@ read-closure-2-FnOnce-call_once-size _ _ _ it _ = 2 * it.less + 1
 abbrev pub take_some {𝓁} : take_some-given {𝓁, _}
 take_some = record {
   loop-folders = λ now. (now.tree.old.nodes ≡ now.args.tree.old.nodes) × (now.tree.old.names ≡ now.args.tree.old.names)
-    × Taken now.tree.old.nodes now.args.tree.old.next now.folders now.tree.old.next;
+    × Taken now.tree.old.nodes now.args.tree.old.next now.folders now.tree.old.next
+    × (now.steps + now.args.tree.old.next ≡ now.tree.old.next + length now.folders);
   loop-folders-measure = λ now. now.most - length now.folders;
 }
 
@@ -42,7 +47,8 @@ add_all = record {
   loop-i = λ now. (now.i ≤ length now.folders.now) × (now.tree.old.next ≡ now.args.tree.old.next) × (now.unreadable ≤ now.args.unreadable + now.i)
     × ((nodes : List Node) (names : List ℕ) (bad : ℕ)
       → Added (drop now.i now.folders.now) (drop now.i now.listings.now) now.tree.old.nodes now.tree.old.names now.unreadable nodes names bad
-      → Added now.folders.now now.listings.now now.args.tree.old.nodes now.args.tree.old.names now.args.unreadable nodes names bad);
+      → Added now.folders.now now.listings.now now.args.tree.old.nodes now.args.tree.old.names now.args.unreadable nodes names bad)
+    × (now.steps + AddCost (drop now.i now.listings.now) ≤ AddCost now.listings.now);
   loop-i-measure = λ now. length now.folders - now.i;
 }
 
@@ -50,23 +56,28 @@ add_all = record {
 abbrev pub count {𝓁} : count-given {𝓁, _}
 count = record {
   loop-i = λ now. (now.from ≤ now.i)
-    × ((end : Progress) → Counts (drop now.i now.tree.now.nodes) now.now end → Counts (drop now.from now.tree.now.nodes) now.before end);
+    × ((end : Progress) → Counts (drop now.i now.tree.now.nodes) now.now end → Counts (drop now.from now.tree.now.nodes) now.before end)
+    × (now.steps + now.from ≡ now.i) × (now.i ≤ length now.tree.now.nodes ⊎ now.steps ≡ 0);
   loop-i-measure = λ now. length now.tree.nodes - now.i;
 }
 
 abbrev pub heard {𝓁} : heard-given {𝓁, _}
 heard = record {
-  loop-i = λ now. (end : Progress) → Hears (drop now.i now.listing.now.entries) now.now end → Hears now.listing.now.entries now.before end;
+  loop-i = λ now. ((end : Progress) → Hears (drop now.i now.listing.now.entries) now.now end → Hears now.listing.now.entries now.before end)
+    × (now.steps ≡ now.i) × (now.i ≤ length now.listing.now.entries);
   loop-i-measure = λ now. length now.listing.entries - now.i;
 }
 
 -- All folders before `next` were listed by their paths in the tree as it is now.
-abbrev pub scan {𝓁} : (generics : _) → scan-given {𝓁, _} generics
+abbrev pub scan {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → scan-given {𝓁, _} generics
 scan generics = record {
   loop-folders = λ now. (folders : List ℕ) × (listings : List Listing)
     × Taken now.tree.nodes now.args.tree.next folders now.tree.next
     × Answered generics.F-Folders.lists now.from.now now.tree.nodes now.tree.names folders listings
     × Added folders listings now.args.tree.nodes now.args.tree.names 0 now.tree.nodes now.tree.names now.unreadable
-    × (now.unreadable ≤ now.tree.next) × Counts now.tree.nodes nothing now.progress;
+    × (now.unreadable ≤ now.tree.next) × Counts now.tree.nodes nothing now.progress
+    × (now.asked ≤ length folders)
+    × (now.steps + now.args.tree.next ≤ length now.tree.nodes + now.tree.next + 4 * length folders + ReadCost now.tree.nodes folders
+      + AddCost listings);
   loop-folders-measure = λ now. 4294967296 - now.tree.next;
 }
