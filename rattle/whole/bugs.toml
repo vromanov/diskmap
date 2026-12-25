@@ -37,10 +37,10 @@ new = "size: 40"
 
 [[bug]]
 file = "src/view.rt"
-name = "click_in_the_window"
-meaning = "the click that has to change nothing lands on a folder"
-old = "Event::Pressed { x: -1, y: -1 }"
-new = "Event::Pressed { x: 5, y: 100 }"
+name = "size_not_passed_on"
+meaning = "the window never hears of its new size"
+old = "driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 })"
+new = "driver.step(&mut browser, Input::Tick)"
 
 [[bug]]
 file = "src/view.rt"
@@ -53,8 +53,8 @@ new = "height: 500, dpi: 96"
 file = "src/view.rt"
 name = "one_file_too_many"
 meaning = "the reading line counts a file that the disk doesn't have"
-old = "area.height, files, folders"
-new = "area.height, files + 1, folders"
+old = "News::Found { files, folders, bytes }"
+new = "News::Found { files: files + 1, folders, bytes }"
 
 [[bug]]
 file = "src/small.rt"
@@ -118,3 +118,10 @@ name = "uneven_weights"
 meaning = "the root has no second child"
 old = "first_child: 1, child_count: 2"
 new = "first_child: 1, child_count: 1"
+
+[[bug]]
+file = "src/view.rt"
+name = "frame_not_drawn"
+meaning = "the finished map is never drawn into its picture"
+old = "if !frame(&browser, &mut finished) {"
+new = "if false {"

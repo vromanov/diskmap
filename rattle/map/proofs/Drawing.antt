@@ -1,10 +1,10 @@
--- The list of commands, and the texts that they name.
+-- What a tile is filled with, and the paths of the header.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.layout.types use Rect
-from Rattle.map.specs use AllSound, Sound, caption_area, filled, has_caption, inner, path_text, tile_fills, without_mark, written
-from Rattle.map.types use Command, Fill, Tile, Write
-from Rattle.words.specs use AddsSize
+from Rattle.draw.specs use filled
+from Rattle.map.specs use caption_area, has_caption, inner, path_text, tile_fills, without_mark
+from Rattle.map.types use Tile
 from native.Bool use leb, leb-eq-false_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from Rattle.disk.specs use name, path
 from Rattle.disk.types use Node
@@ -14,37 +14,6 @@ from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-
--- An item of a list with one more item is one of the list, or the new one.
-pub one_more : {A : Type 0} (list : List A) (new : A) (i : ℕ) (item : A) → get_elem? (list ++ [ new ]) i ≡ some item
-  → (get_elem? list i ≡ some item) ⊎ (item ≡ new)
-one_more list new i item found =
-  let cases : (i < length list) ⊎ (length list ≤ i) = omega in elim cases [
-    | inl low ↦ inl (sym (at_front list [ new ] i low) ∙ found)
-    | inr high ↦
-      let there = sym (at_back list [ new ] i (i - length list) (omega high)) ∙ found in
-      let first : i - length list ≡ 0 = omega (at_bound [ new ] (i - length list) there) in
-      inr (let same : item ≡ new = grind only (sym (ap (get_elem? [ new ]) first) ∙ there) in same)
-  ]
-
-pub one_command : (count : ℕ) (commands now : List Command) (new : Command) → now ≡ commands ++ [ new ] → Sound count new
-  → AllSound count commands → AllSound count now
-one_command count commands now new is_now sound all i command at_i =
-  elim (one_more commands new i command (sym (ap (λ list. get_elem? list i) is_now) ∙ at_i)) [
-    | inl was ↦ all i command was
-    | inr is_new ↦ subst (Sound count) (sym is_new) sound
-  ]
-
-still_sound : (count more : ℕ) (command : Command) → count ≤ more → Sound count command → Sound more command
-still_sound _ _ (Fill _ _) _ _ = tt
-still_sound _ _ (Write _ _ _ _) room (some_text, fits) = (some_text, omega (room, fits))
-
-pub more_text : (count more : ℕ) (commands : List Command) → count ≤ more → AllSound count commands → AllSound more commands
-more_text count more commands room all i command at_i = still_sound count more command room (all i command at_i)
-
-pub size_grows : (bytes : ℕ) (old new : List ℕ) → AddsSize bytes old new → length old ≤ length new
-size_grows bytes old new (tenths, unit, whole, _, _, is_new) =
-  omega (ap length is_new, length-append ((old ++ whole) ++ _) _, length-append (old ++ whole) _, length-append old whole)
 
 second_false : (a : Bool) → (a && false) ≡ false
 second_false true = refl
@@ -64,28 +33,28 @@ no_fill hovered tile none =
       | inl w ↦ inl ((ltb-eq-false_iff 0 tile.area.width).1 (omega w))
       | inr h ↦ inr ((ltb-eq-false_iff 0 tile.area.height).1 (omega h))
     ]) in
-  ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18)
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []) []) empty
+  ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []) []) empty
 
 some_fill : (hovered : Bool) (tile : Tile) → 1 ≤ tile.area.width → 1 ≤ tile.area.height → tile_fills hovered tile
-  ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18)
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []
-some_fill hovered tile w h = ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18)
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []) [])
+  ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []
+some_fill hovered tile w h = ap (λ b. cond b (filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []) [])
   (both_true _ _ ((ltb-eq-true_iff 0 tile.area.width).1 (omega w)) ((ltb-eq-true_iff 0 tile.area.height).1 (omega h)))
 
 pub edge_fill : (hovered : Bool) (tile : Tile) → 1 ≤ tile.area.width → 1 ≤ tile.area.height
-  → (tile.area.width ≤ 2) ⊎ (tile.area.height ≤ 2) → tile_fills hovered tile ≡ [ filled tile.area (cond hovered 0xffffff 0x1e1a18) ]
-edge_fill hovered tile w h thin = some_fill hovered tile w h ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) ∷ cond b [ filled (inner tile.area) tile.colour ] [])
+  → (tile.area.width ≤ 2) ⊎ (tile.area.height ≤ 2) → tile_fills hovered tile ≡ [ filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ]
+edge_fill hovered tile w h thin = some_fill hovered tile w h ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ∷ cond b [ filled (inner tile.area) tile.colour hovered ] [])
   (both_false _ _ (elim thin [
       | inl w ↦ inl ((ltb-eq-false_iff 2 tile.area.width).1 w)
       | inr h ↦ inr ((ltb-eq-false_iff 2 tile.area.height).1 h)
     ]))
 
 pub whole_fill : (hovered : Bool) (tile : Tile) → 2 < tile.area.width → 2 < tile.area.height
-  → tile_fills hovered tile ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) ∷ [ filled (inner tile.area) tile.colour ]
+  → tile_fills hovered tile ≡ filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ∷ [ filled (inner tile.area) tile.colour hovered ]
 whole_fill hovered tile w h = some_fill hovered tile (omega w) (omega h)
-  ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) ∷ cond b [ filled (inner tile.area) tile.colour ] [])
+  ∙ ap (λ b. filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered ∷ cond b [ filled (inner tile.area) tile.colour hovered ] [])
     (both_true _ _ ((ltb-eq-true_iff 2 tile.area.width).1 w) ((ltb-eq-true_iff 2 tile.area.height).1 h))
 
 pub no_caption : (label : ℕ) (area : Rect) → (area.width ≤ label * 2) ⊎ (area.height < label) → has_caption label area ≡ false

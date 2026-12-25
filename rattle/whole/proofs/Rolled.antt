@@ -3,6 +3,7 @@
 from Prim.Native.Nat use ℕ, min, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use held, Holds, RolledUp
 from Rattle.disk.types use Node
+from Rattle.whole.specs use Shape
 from Rattle.whole.crate.proofs.Scanned use finished
 from native.Bool use eqb
 from native.List use drop, get_elem?, length
@@ -12,7 +13,7 @@ from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub rolled : (size : ℕ) (new : List Node) → size < 2 ^ 32 → RolledUp (finished size) new → (top : Node)
-  → get_elem? new 0 ≡ some top → (top.size ≡ size + 2) × (top.files ≡ 2) × (length new ≡ 4)
+  → get_elem? new 0 ≡ some top → (top.size ≡ size + 2) × (top.files ≡ 2) × (length new ≡ 4) × Shape new
 rolled size (a ∷ b ∷ c ∷ d ∷ []) small (_, each) top at_top =
   let at_a = each 0 _ a refl refl in
   let at_b = each 1 _ b refl refl in
@@ -30,7 +31,9 @@ rolled size (a ∷ b ∷ c ∷ d ∷ []) small (_, each) top at_top =
   let b_files : b.files ≡ 1 = grind (held, finished, b_in, c_in, d_in, at_b, d_files) in
   let a_files : a.files ≡ 2 = grind (held, finished, b_in, c_in, d_in, at_a, b_files, c_files) in
   let is_top : top ≡ a = grind only (at_top) in
-  (ap (λ n. n.size) is_top ∙ a_size, ap (λ n. n.files) is_top ∙ a_files, refl)
+  ( ap (λ n. n.size) is_top ∙ a_size, ap (λ n. n.files) is_top ∙ a_files, refl
+  , (a, b, c, d, refl, at_a.0.1, at_a.0.2, at_b.0.1, at_b.0.2, at_c.0.5, at_d.0.5, at_a.0.4, at_b.0.4, at_c.0.4,
+      at_d.0.4) )
 rolled _ [] _ (same, _) _ _ = absurd (grind (finished, same))
 rolled _ (_ ∷ []) _ (same, _) _ _ = absurd (grind (finished, same))
 rolled _ (_ ∷ _ ∷ []) _ (same, _) _ _ = absurd (grind (finished, same))

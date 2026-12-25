@@ -60,7 +60,7 @@ pub struct Read {
 /// Memory: the tree, and the listings.
 pub fn read_disk(file_size: u64) -> Read
     requires { file_size < 2 ^ 32 }
-    ensures { result.report ≡ specs.report file_size }
+    ensures { (result.report ≡ specs.report file_size) × specs.Shape result.tree.nodes }
     total_if { 5 < this-call.lock_limit }
 {
     let mut root = Vec::new();

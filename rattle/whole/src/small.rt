@@ -114,12 +114,16 @@ pub struct Spelled {
     pub truncated: bool,
 }
 
-/// Memory: the encoded text and the fitted text, a few units each.
+/// Memory: the encoded text, the letter ends and the fitted text, a few numbers each.
 pub fn spell() -> Spelled
     ensures { result ≡ specs.spelled }
 {
     let units = text::encode(&[65, 0x10000]);
-    let fitted = text::fit(&[65, 66, 67], 2, 1);
+    // Each of the three letters is 1 wide.
+    let Some(ends) = text::Ends::of(&[65, 66, 67], &[1, 2, 3]) else {
+        return Spelled { units: 0, high: 0, low: 0, kept: 0, last: 0, truncated: false };
+    };
+    let fitted = text::fit(&[65, 66, 67], &ends, 2, 1);
     Spelled {
         units: units.len(),
         high: units[1],

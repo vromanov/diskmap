@@ -96,7 +96,7 @@ one_and_a_half old new (tenths, unit, whole, measures, number, is) =
       absurd (omega only (enough omega, none_of_it))
     go (suc (suc (suc (suc (suc _))))) _ _ (most, _, _, _) _ _ = absurd (omega only most)
 
-one_of_two : (c x y : ℕ) → Mem c (x ∷ y ∷ []) → (c ≡ x → ⊥) → (c ≡ y → ⊥) → ⊥
+pub one_of_two : {A : Type 0} (c x y : A) → Mem c (x ∷ y ∷ []) → (c ≡ x → ⊥) → (c ≡ y → ⊥) → ⊥
 one_of_two c x y found not_first not_second =
   std.Logic.Or.elim (λ a _. absurd a) ((mem-cons {a = c} {b = x}).0 found) not_first
     (λ later. std.Logic.Or.elim (λ a _. absurd a) ((mem-cons {a = c} {b = y}).0 later) not_second

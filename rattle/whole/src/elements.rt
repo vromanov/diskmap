@@ -1,4 +1,4 @@
-//! One use of the store of elements, the window, the text field, the joined app, the general layout, and of what Windows says.
+//! One use of the store of elements, the window, the text field, the joined app, the general layout, and of what a message of Windows says.
 
 use app::{App, Event as AppEvent};
 use field::Field;
@@ -124,7 +124,7 @@ pub struct Joined {
     pub left: usize,
 }
 
-/// `update` of `app` does not promise that a click on an element names it, so only a wrong name can be refused.
+/// The check refuses only a click that names a wrong target.
 /// Memory: the app, with one window and one field.
 pub fn join() -> Joined
     ensures { result ≡ specs.joined }
@@ -132,8 +132,8 @@ pub fn join() -> Joined
     let mut app = App::new();
     app.add_window(Layer { left: 0, top: 0, right: 20, bottom: 10, modal: false }, Window::new(panel()));
     app.add_field(Field::new(false, 8));
-    let press = app.update(AppEvent::Press, 1);
-    let click = app.update(AppEvent::Click { x: 3, y: 3 }, 1);
+    let press = app.update(AppEvent::Press, &[]);
+    let click = app.update(AppEvent::Click { x: 3, y: 3 }, &[]);
     let elsewhere = match click.target {
         Some((w, i)) => w != 0 || i != 1,
         None => false,
@@ -171,5 +171,5 @@ pub fn arrange() -> Laid
 pub fn new_dpi() -> u32
     ensures { result ≡ 144 }
 {
-    translate::dpi_of(144 * 65536 + 144)
+    engine::messages::dpi_of(144 * 65536 + 144)
 }

@@ -1,0 +1,189 @@
+//! The disk map as a program of the engine: what each input does, and what the window shows. First it shows how much was read,
+//! and then the map.
+
+use crate::{draw_reading, Event, KeyboardEvent, Map};
+use disk::Tree;
+use draw::Picture;
+use engine::{Answer, Input, Key, Program};
+use layout::Rect;
+
+ghost { from Rattle.draw.types use Picture as Shown_picture };
+ghost { from Rattle.layout.types use Rect as ScreenRect };
+
+/// What the thread that reads the disk tells.
+#[derive(Drop)]
+pub enum News {
+    /// How much it has found so far.
+    Found { files: u64, folders: u64, bytes: u64 },
+    /// All is read.
+    Done { tree: Tree, unreadable: u64 },
+}
+
+/// What the window shows.
+#[derive(Drop)]
+pub enum Stage {
+    Waiting { files: u64, folders: u64, bytes: u64 },
+    Shown(Map),
+}
+
+/// The whole state of the disk map's window.
+#[derive(Drop)]
+pub struct Browser {
+    stage: Stage,
+    width: u32,
+    height: u32,
+    dpi: u32,
+    /// A map always has the size of the window.
+    ghost sized: { specs.SameSize stage width height dpi },
+}
+
+/// The answer to an input that changed nothing.
+fn nothing() -> Answer
+    ensures { result ≡ specs.quiet }
+    spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+{
+    Answer { redraw: None, animate: false }
+}
+
+impl Browser {
+    /// Nothing is read yet, and the window has no size.
+    pub fn new() -> Browser
+        ensures { (result.width ≡ 0) × (result.height ≡ 0) × (result.dpi ≡ 96) × (result.stage ≡ specs.unread) }
+        spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+    {
+        Browser { stage: Stage::Waiting { files: 0, folders: 0, bytes: 0 }, width: 0, height: 0, dpi: 96 }
+    }
+
+    /// The whole window is drawn again after a change.
+    fn changed(&self, animate: bool) -> Answer
+        ensures { result ≡ specs.drawn_anew self.now.width self.now.height animate }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        Answer { redraw: Some(Rect { x: 0, y: 0, width: self.width, height: self.height }), animate }
+    }
+
+    /// Steps: those of `Map::update`.
+    /// Memory: that of `Map::update`.
+    fn resize(&mut self, width: u32, height: u32, dpi: u32) -> Answer
+        ensures does { specs.Resizes width height dpi self.old self.new result }
+    {
+        if width == self.width && height == self.height && dpi == self.dpi {
+            return nothing();
+        }
+        if let Stage::Shown(map) = &mut self.stage {
+            let _ = map.update(Event::Sized { width, height, dpi });
+        }
+        self.width = width;
+        self.height = height;
+        self.dpi = dpi;
+        self.changed(false)
+    }
+
+    /// Passes a pointer's event on to the map. A move of the mouse that marks a tile is animated.
+    /// Steps: those of `Map::update`.
+    /// Memory: that of `Map::update`.
+    fn point(&mut self, event: Event, is_move: bool) -> Answer
+        requires { specs.KeepsSize event }
+        ensures does { specs.Points event is_move self.old self.new result }
+    {
+        let Stage::Shown(map) = &mut self.stage else { return nothing() };
+        let area = map.update(event);
+        let marked = map.is_marked();
+        match area {
+            Some(_) => self.changed(is_move && marked),
+            None => nothing(),
+        }
+    }
+
+    /// Passes a key on to the map. A step of the focus is animated.
+    /// Steps: those of `Map::keyboard`.
+    /// Memory: that of `Map::keyboard`.
+    fn steer(&mut self, event: KeyboardEvent, is_step: bool) -> Answer
+        ensures does { specs.Steers event is_step self.old self.new result }
+    {
+        let Stage::Shown(map) = &mut self.stage else { return nothing() };
+        match map.keyboard(event) {
+            Some(_) => self.changed(is_step),
+            None => nothing(),
+        }
+    }
+
+    /// Takes what the thread tells. The same numbers again change nothing, and nothing changes once the map is there.
+    /// Steps: those of `Map::new`.
+    /// Memory: that of `Map::new`.
+    fn hear(&mut self, news: News) -> Answer
+        ensures does { specs.Hears news self.old self.new result }
+    {
+        let Stage::Waiting { files, folders, bytes } = self.stage else { return nothing() };
+        match news {
+            News::Found { files: found, folders: seen, bytes: size } => {
+                if found == files && seen == folders && size == bytes {
+                    return nothing();
+                }
+                self.stage = Stage::Waiting { files: found, folders: seen, bytes: size };
+                self.changed(false)
+            }
+            News::Done { tree, unreadable } => {
+                let map = Map::new(tree, unreadable, self.width, self.height, self.dpi);
+                self.stage = Stage::Shown(map);
+                self.changed(false)
+            }
+        }
+    }
+}
+
+impl Program<News> for Browser {
+    ghost updates = { λ old input new answer. specs.Browses input old new answer };
+    ghost changed_in = { λ old new area. area ≡ specs.whole new.width new.height };
+    ghost fits = { λ state picture. specs.Fits state picture };
+    ghost drawn = { λ state picture. specs.Pictured state picture };
+    ghost too_large = { λ state. specs.TooLarge state };
+
+    /// The keys and the other button of the mouse do what the map says. The theme, less motion and the steps of the animation change
+    /// nothing here.
+    /// Steps: those of the map.
+    /// Memory: that of the map.
+    fn update(&mut self, input: Input<News>) -> Answer {
+        match input {
+            Input::Sized { width, height, dpi } => self.resize(width, height, dpi),
+            Input::Moved { x, y } => self.point(Event::Moved { x, y }, true),
+            Input::Pressed { x, y } => self.point(Event::Pressed { x, y }, false),
+            Input::Asked { .. } => self.point(Event::Back, false),
+            Input::Key(key) => match key {
+                Key::Tab => self.steer(KeyboardEvent::Next, true),
+                Key::BackTab => self.steer(KeyboardEvent::Previous, true),
+                Key::Enter => self.steer(KeyboardEvent::Select, false),
+                Key::Backspace => self.point(Event::Back, false),
+                Key::Escape => self.point(Event::Back, false),
+            },
+            Input::News(news) => self.hear(news),
+            Input::Theme(_) => nothing(),
+            Input::LessMotion(_) => nothing(),
+            Input::Tick => nothing(),
+        }
+    }
+
+    /// Steps: those of `Map::make_room`.
+    /// Memory: the lists of the picture, if they are too small.
+    fn make_room(&self, out: &mut Picture) -> bool {
+        match &self.stage {
+            Stage::Waiting { .. } => {
+                let reading = b"Reading: ".len() + 20 + b" files in ".len() + 20 + b" folders, ".len() + 26;
+                out.hold(2, reading);
+                true
+            }
+            Stage::Shown(map) => map.make_room(out),
+        }
+    }
+
+    /// Steps: those of `draw_reading` or `Map::draw`.
+    /// Memory: none.
+    fn view(&self, out: &mut Picture) {
+        match &self.stage {
+            Stage::Waiting { files, folders, bytes } => {
+                draw_reading(self.width, self.height, *files, *folders, *bytes, out);
+            }
+            Stage::Shown(map) => map.draw(out),
+        }
+    }
+}

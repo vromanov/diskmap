@@ -219,14 +219,14 @@ new = "Some(k) => k <= i,"
 [[bug]]
 name = "one_unreadable_hidden"
 meaning = "a single folder that could not be read is not told"
-old = "if self.unreadable > 0 {"
-new = "if self.unreadable > 1 {"
+old = "if self.unreadable > 0 {\n                out.say("
+new = "if self.unreadable > 1 {\n                out.say("
 
 [[bug]]
 name = "hint_of_the_shown_folder"
 meaning = "small items deep in the map seem to lie in the shown folder"
-old = "out.say_path(&self.tree, tile.inside);"
-new = "out.say_path(&self.tree, self.folder);"
+old = "say_path(out, &self.tree, tile.inside);"
+new = "say_path(out, &self.tree, self.folder);"
 
 [[bug]]
 name = "folders_are_files"
@@ -239,3 +239,199 @@ name = "total_of_the_whole_disk"
 meaning = "the header shows the size of the scanned folder and not of the shown one"
 old = "let whole = self.tree.node(self.folder);"
 new = "let whole = self.tree.node(0);"
+
+# The keyboard, and the room for a frame.
+
+[[bug]]
+name = "keyboard_no_redraw"
+meaning = "a move of the focus is not drawn"
+old = "        self.hovered = Some(next);\n        self.changed_area()"
+new = "        self.hovered = Some(next);\n        None"
+
+[[bug]]
+name = "keyboard_never_moves"
+meaning = "a lazy keyboard keeps the focus"
+old = "        if count == 0 || is_at(self.hovered, next) {"
+new = "        if true {"
+
+[[bug]]
+name = "keyboard_no_wrap"
+meaning = "Tab stops at the last tile"
+old = "Some(i) => if i + 1 < count { i + 1 } else { 0 },"
+new = "Some(i) => if i + 1 < count { i + 1 } else { i },"
+
+[[bug]]
+name = "keyboard_back_no_wrap"
+meaning = "Shift+Tab stops at the first tile"
+old = "Some(i) => if i == 0 { count - 1 } else { i - 1 },"
+new = "Some(i) => if i == 0 { 0 } else { i - 1 },"
+
+[[bug]]
+name = "select_does_nothing"
+meaning = "Enter opens nothing"
+old = "                self.show(folder, self.width, self.height, self.dpi);\n                return self.changed_area();"
+new = "                return None;"
+
+[[bug]]
+name = "room_for_no_text"
+meaning = "the texts get no room"
+old = "out.hold(commands, texts);"
+new = "out.hold(commands, 0);"
+
+[[bug]]
+name = "room_refused"
+meaning = "a lazy answer: no list is long enough"
+old = "let Some(tiles) = self.tiles.len().checked_mul(3) else { return false };"
+new = "return false;\n        let Some(tiles) = self.tiles.len().checked_mul(3) else { return false };"
+
+[[bug]]
+name = "captions_uncounted"
+meaning = "the room of the captions is forgotten"
+old = "            units = units.checked_add(caption)?;\n"
+new = ""
+
+[[bug]]
+name = "path_counted_short"
+meaning = "the path of the header gets no room"
+old = "if length > 4 { length - 4 } else { length }"
+new = "0"
+
+# The program.
+
+[[bug]]
+name = "size_not_kept"
+meaning = "the program forgets the new size"
+file = "src/program.rt"
+old = "        self.width = width;\n        self.height = height;\n"
+new = "        self.height = height;\n"
+
+[[bug]]
+name = "size_always_new"
+meaning = "the same size draws all again"
+file = "src/program.rt"
+old = "if width == self.width && height == self.height && dpi == self.dpi {"
+new = "if false {"
+
+[[bug]]
+name = "moved_not_animated"
+meaning = "a move to a tile is not animated"
+file = "src/program.rt"
+old = "Some(_) => self.changed(is_move && marked),"
+new = "Some(_) => self.changed(false),"
+
+[[bug]]
+name = "move_off_animated"
+meaning = "a move off all tiles is animated"
+file = "src/program.rt"
+old = "Some(_) => self.changed(is_move && marked),"
+new = "Some(_) => self.changed(is_move),"
+
+[[bug]]
+name = "click_not_drawn"
+meaning = "a change is not drawn"
+file = "src/program.rt"
+old = "Some(_) => self.changed(is_move && marked),"
+new = "Some(_) => nothing(),"
+
+[[bug]]
+name = "tab_goes_back"
+meaning = "Tab goes the wrong way"
+file = "src/program.rt"
+old = "Key::Tab => self.steer(KeyboardEvent::Next, true),"
+new = "Key::Tab => self.steer(KeyboardEvent::Previous, true),"
+
+[[bug]]
+name = "escape_opens"
+meaning = "Esc opens instead of going back"
+file = "src/program.rt"
+old = "Key::Escape => self.point(Event::Back, false),"
+new = "Key::Escape => self.steer(KeyboardEvent::Select, false),"
+
+[[bug]]
+name = "right_click_opens"
+meaning = "the other button opens"
+file = "src/program.rt"
+old = "Input::Asked { .. } => self.point(Event::Back, false),"
+new = "Input::Asked { x, y } => self.point(Event::Pressed { x, y }, false),"
+
+[[bug]]
+name = "click_ignored"
+meaning = "a lazy program does nothing with a click"
+file = "src/program.rt"
+old = "Input::Pressed { x, y } => self.point(Event::Pressed { x, y }, false),"
+new = "Input::Pressed { .. } => nothing(),"
+
+[[bug]]
+name = "same_news_drawn"
+meaning = "the same numbers draw all again"
+file = "src/program.rt"
+old = "if found == files && seen == folders && size == bytes {"
+new = "if false {"
+
+[[bug]]
+name = "news_ignored"
+meaning = "a lazy program hears nothing"
+file = "src/program.rt"
+old = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return nothing() };\n"
+new = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return nothing() };\n        if true {\n            return nothing();\n        }\n"
+
+[[bug]]
+name = "late_room_for_reading"
+meaning = "the reading line gets no room"
+file = "src/program.rt"
+old = "out.hold(2, reading);"
+new = "out.hold(2, 0);"
+
+[[bug]]
+name = "view_blank"
+meaning = "the map is not drawn"
+file = "src/program.rt"
+old = "Stage::Shown(map) => map.draw(out),"
+new = "Stage::Shown(_) => out.clear(),"
+
+[[bug]]
+name = "update_lazy"
+meaning = "a lazy program says for each input that nothing changed"
+file = "src/program.rt"
+old = "        match input {\n            Input::Sized"
+new = "        if true {\n            return nothing();\n        }\n        match input {\n            Input::Sized"
+
+[[bug]]
+name = "make_room_lazy"
+meaning = "a lazy answer: no picture can hold the map"
+file = "src/program.rt"
+old = "Stage::Shown(map) => map.make_room(out),"
+new = "Stage::Shown(_) => false,"
+
+[[bug]]
+name = "extra_empty_tile"
+meaning = "a map without any tile gets one with no pixels, and nothing that a folder holds"
+old = """
+        level += 1;
+    }
+}
+"""
+new = """
+        level += 1;
+    }
+    if tiles.len() == 0 {
+        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };
+        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0 });
+    }
+}
+"""
+
+[[bug]]
+name = "move_changes_the_dpi"
+meaning = "a move of the mouse sets the scale back"
+old = """
+                self.hovered = under;
+                self.changed_area()
+"""
+new = """
+                self.hovered = under;
+                if self.dpi == 96 {
+                    self.dpi = 0;
+                }
+                self.changed_area()
+"""

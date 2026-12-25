@@ -1,0 +1,227 @@
+-- What the browser is after each input of `view::show`, and what its two pictures hold.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.specs use name, path
+from Rattle.disk.types use Node, Tree
+from Rattle.draw.specs use filled
+from Rattle.draw.types use Command, Picture
+from Rattle.engine.types use Answer, Escape, Input, Key, LessMotion, Moved as Mouse-moved, News as News-of, Sized as Window-sized, Tick
+from Rattle.map.specs use browser, caption_units, click_hint, draw_units, drawn_anew, header_units, scaled, under_header, Full, Made, hint_units, path_text,
+  tiles_units, total_units, unread, whole, without_mark, Blank, Browses, Draws, DrawsHeader, DrawsTiles, Under
+from Rattle.map.types use program-Browser, program-News, program-Stage, Map, Tile
+from Rattle.whole.crate.proofs.Tiles use few, Known
+from Rattle.whole.specs use Shape
+from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, neg_ℤ
+from native.Bool use ltb
+from native.List use drop, get_elem?, length, length-drop, length-take, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Before the thread has told anything, the window gets its size and then the numbers.
+pub waiting : (files folders bytes : ℕ) (old middle new : program-Browser) → old.width ≡ 0 → old.height ≡ 0 → old.dpi ≡ 96
+  → old.stage ≡ unread → (first second : Answer)
+  → Browses (Window-sized 640 480 96) old middle first
+  → Browses (News-of (program-News.Found files folders bytes)) middle new second
+  → new ≡ browser (program-Stage.Waiting files folders bytes) 640 480 96
+waiting files folders bytes old middle new no_width no_height dpi nothing_read first second sized told =
+  let start : old ≡ browser unread 0 0 96 = grind (browser, no_width, no_height, dpi, nothing_read) in
+  let resized = subst (λ b. Browses (Window-sized 640 480 96) b middle first) start sized in
+  let between_them : middle ≡ browser unread 640 480 96 = elim resized [
+    | inl (width, _, _, _, _) ↦ absurd (omega only width)
+    | inr (_, width, height, scale, _, stage) ↦
+      let same : middle.stage ≡ unread = stage in
+      grind (browser, width, height, scale, same)
+  ] in
+  let heard = subst (λ b. Browses (News-of (program-News.Found files folders bytes)) b new second) between_them told in
+  elim heard [
+    | inl (no_files, no_folders, no_bytes, same, _) ↦
+      same ∙ grind (browser, unread, no_files, no_folders, no_bytes)
+    | inr (_, now, _) ↦ now
+  ]
+
+-- Another height, so all of the window is drawn again.
+pub resized : (files folders bytes width : ℕ) (new : program-Browser) (answer : Answer)
+  → Browses (Window-sized width 600 96) (browser (program-Stage.Waiting files folders bytes) 640 480 96) new answer
+  → (new ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 false)
+resized files folders bytes width new answer step = elim step [
+  | inl (_, height, _, _, _) ↦ absurd (omega only height)
+  | inr (_, wide, high, scale, given, stage) ↦
+    let same : new.stage ≡ program-Stage.Waiting files folders bytes = stage in
+    (grind (browser, wide, high, scale, same), given)
+]
+
+nowhere : (tiles : List Tile) (x y : ℤ) → x <ℤ pos 0 → (under : Option ℕ) → Under tiles x y under → under ≡ none
+nowhere _ _ _ _ none _ = refl
+nowhere tiles x y left (some i) (tile, _, covers, _) =
+  let from_left : pos tile.area.x ≤ℤ x = covers.0 in
+  absurd (omega only (left, from_left))
+
+-- The finished tree shows: the map of the root, with nothing under the mouse.
+abbrev pub Finished : Tree → (width : ℕ) → program-Browser → Type 0
+Finished tree width state = (map : Map) × (state ≡ browser (program-Stage.Shown map) width 600 96) × (map.tree ≡ tree)
+  × (map.unreadable ≡ 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
+  × Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+
+pub finished : (tree : Tree) (files folders bytes width : ℕ) (one two three new : program-Browser)
+  (first second third fourth : Answer)
+  → Browses (News-of (program-News.Done tree 0)) (browser (program-Stage.Waiting files folders bytes) width 600 96) one first
+  → Browses (Key Escape) one two second
+  → Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) two three third
+  → Browses Tick three new fourth
+  → Finished tree width new
+finished tree files folders bytes width one two three new first second third fourth done escaped moved ticked =
+  let (map, tree_is, unreadable, folder, hovered, full, one_is, _) = done in
+  let back = subst (λ b. Browses (Key Escape) b two second) one_is escaped in
+  let (next, does, two_is, _, _) = back in
+  let unchanged : next ≡ map = does.0 folder in
+  let two_shown : two ≡ browser (program-Stage.Shown map) width 600 96 =
+    two_is ∙ ap (λ m. browser (program-Stage.Shown m) width 600 96) unchanged in
+  let move = subst (λ b. Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) b three third) two_shown moved in
+  let (last, pointed, three_is, _, (same_tree, same_count)) = move in
+  let (under, same_folder, same_tiles, _, _, _) = pointed in
+  let kept : Full last.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length last.tiles) last.tiles =
+    subst (λ l. Full last.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length l) l) (sym same_tiles)
+      (subst (λ t. Full t.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles) (sym same_tree) full) in
+  let bare : last.hovered ≡ none = nowhere map.tiles (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) omega last.hovered under in
+  let still : new ≡ three = ticked.0 in
+  ( last, still ∙ three_is, same_tree ∙ tree_is, same_count ∙ unreadable, same_folder ∙ folder, bare, kept )
+
+-- Every name of the made-up tree is at most one unit long.
+short_between : (names : List ℕ) (from : ℕ) → length (between names from (from + 1)) ≤ 1
+short_between names from = omega (length-drop from (take (from + 1) names), length-take (from + 1) names)
+
+short_name : (a b c d : Node) → a.name_length ≡ 1 → b.name_length ≡ 1 → c.name_length ≡ 1 → d.name_length ≡ 1 → (names : List ℕ)
+  (i : ℕ) → length (name (a ∷ b ∷ c ∷ d ∷ []) names i) ≤ 1
+short_name a b c d one two three four names zero =
+  subst (λ n. length (between names a.name_at (a.name_at + n)) ≤ 1) (sym one) (short_between names a.name_at)
+short_name a b c d one two three four names (suc zero) =
+  subst (λ n. length (between names b.name_at (b.name_at + n)) ≤ 1) (sym two) (short_between names b.name_at)
+short_name a b c d one two three four names (suc (suc zero)) =
+  subst (λ n. length (between names c.name_at (c.name_at + n)) ≤ 1) (sym three) (short_between names c.name_at)
+short_name a b c d one two three four names (suc (suc (suc zero))) =
+  subst (λ n. length (between names d.name_at (d.name_at + n)) ≤ 1) (sym four) (short_between names d.name_at)
+short_name _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc _)))) = omega
+
+short_mark : (long marked : Bool) (given : List ℕ) → length given ≤ 1
+  → length (cond long given (cond marked (drop 4 given) given)) ≤ 1
+short_mark true _ _ short = short
+short_mark false false _ short = short
+short_mark false true given short = omega (short, length-drop 4 given)
+
+captions : (nodes : List Node) (names : List ℕ) → ((i : ℕ) → length (name nodes names i) ≤ 1) → (tiles : List Tile)
+  → ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Known tile) → tiles_units nodes names tiles ≤ 30 * length tiles
+captions _ _ _ [] _ = omega
+captions nodes names short (tile ∷ tiles) known =
+  let rest = captions nodes names short tiles (λ k t at_k. known (suc k) t at_k) in
+  let head : caption_units nodes names tile ≤ 30 = elim (known 0 tile refl) [
+    | inl nothing ↦
+      let is : caption_units nodes names tile ≡ 21 = ap (Rattle.map.specs.caption_units_node nodes names) nothing in
+      omega only is
+    | inr (n, is_n, _, _) ↦
+      let is : caption_units nodes names tile ≡ length (name nodes names n) + 29 =
+        ap (Rattle.map.specs.caption_units_node nodes names) is_n in
+      omega (is, short n)
+  ] in
+  omega (head, rest)
+
+-- The picture of the finished tree can be held: it has few tiles and short texts.
+pub small : (tree : Tree) → Shape tree.nodes → (width : ℕ) (map : Map) → map.tree ≡ tree → map.unreadable ≡ 0 → map.folder ≡ 0
+  → map.hovered ≡ none → Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+  → (3 * length map.tiles + 4 ≤ 19) × (draw_units map ≤ 400)
+small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) width map tree_is unreadable folder hovered full =
+  let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
+  let nodes_are : map.tree.nodes ≡ nodes = ap (λ t. t.nodes) tree_is ∙ shape in
+  let made = subst (λ l. Made l 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles) nodes_are full.2 in
+  let (five, known) = few a b c d a1 a2 b1 b2 c_file d_file (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles made in
+  let names : List ℕ = map.tree.names in
+  let short : (i : ℕ) → length (name nodes names i) ≤ 1 = short_name a b c d n1 n2 n3 n4 names in
+  let tiles : tiles_units map.tree.nodes names map.tiles ≤ 150 =
+    subst (λ l. tiles_units l names map.tiles ≤ 150) (sym nodes_are)
+      (omega (captions nodes names short map.tiles known, five)) in
+  let root_path : length (path_text nodes names 0) ≤ 1 =
+    short_mark (ltb 32768 (length (name nodes names 0))) (ltb 4 (length (name nodes names 0))) (name nodes names 0) (short 0) in
+  let path : length (path_text map.tree.nodes names map.folder) ≤ 1 =
+    subst (λ f. length (path_text map.tree.nodes names f) ≤ 1) (sym folder)
+      (subst (λ l. length (path_text l names 0) ≤ 1) (sym nodes_are) root_path) in
+  let total : total_units ≡ 56 = refl in
+  let click : length click_hint ≡ 48 = refl in
+  let hint : hint_units map ≤ 48 =
+    let bare : hint_units map ≡ Rattle.map.specs.hint_units_hovered map none =
+      ap (Rattle.map.specs.hint_units_hovered map) hovered in
+    let all_read : ltb 0 map.unreadable ≡ false = ap (ltb 0) unreadable in
+    let is : hint_units map ≡ length click_hint + 0 =
+      bare ∙ ap (λ flag. length click_hint + cond flag
+        (length Rattle.map.specs.full_stop + 20 + length Rattle.map.specs.unread_word) 0) all_read in
+    omega (is, click) in
+  (omega only five, omega (tiles, path, total, hint))
+
+extend : {A : Type 0} (new next old a b c : List A) → new ≡ next ++ c → next ≡ (old ++ a) ++ b
+  → (more : List A) × (new ≡ old ++ more)
+extend new next old a b c first second =
+  (a ++ (b ++ c), first ∙ ap (λ l. l ++ c) second ∙ append_assoc (old ++ a) b c ∙ append_assoc old a (b ++ c))
+
+keeps_first : (nodes : List Node) (names : List ℕ) (label : ℕ) (hovered : Option ℕ) (i : ℕ) (tiles : List Tile)
+  (old new : Rattle.map.specs.PictureView) → DrawsTiles nodes names label hovered i tiles old new
+  → (more : List Command) × (new.commands.items ≡ old.commands.items ++ more)
+keeps_first _ _ _ _ _ [] old new same = ([], ap (λ p. p.commands.items) same ∙ sym (append-nil old.commands.items))
+keeps_first nodes names label hovered i (tile ∷ tiles) old new (next, one, rest) =
+  let later = keeps_first nodes names label hovered (i + 1) tiles next new rest in
+  extend new.commands.items next.commands.items old.commands.items _ _ later.0 later.1 one.0
+
+head_of : (list items more x y z : List Command) (first : Command) → items ≡ first ∷ more → list ≡ ((items ++ x) ++ y) ++ z
+  → get_elem? list 0 ≡ some first
+head_of list items more x y z first starts is =
+  subst (λ l. get_elem? l 0 ≡ some first) (sym is)
+    (subst (λ i. get_elem? (((i ++ x) ++ y) ++ z) 0 ≡ some first) (sym starts) refl)
+
+-- The map's picture begins with its background.
+pub background : (map : Map) (picture : Rattle.map.specs.PictureView) → Draws map picture
+  → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false)
+background map picture (blank, tiled, (first, _), tiles, header) =
+  let bg : Command = filled (whole map.width map.height) 0x1e1a18 false in
+  let (more, tiled_is) = keeps_first _ _ _ _ _ map.tiles blank tiled tiles in
+  let starts : tiled.commands.items ≡ bg ∷ more = tiled_is ∙ ap (λ l. l ++ more) first in
+  let has : Bool = Rattle.map.specs.has_header map.width map.height map.dpi in
+  head has refl more starts
+  where
+    head : (has : Bool) → Rattle.map.specs.has_header map.width map.height map.dpi ≡ has → (more : List Command)
+      → tiled.commands.items ≡ filled (whole map.width map.height) 0x1e1a18 false ∷ more
+      → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false)
+    head false absent more starts =
+      let same : picture ≡ tiled = header.0 absent in
+      subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+        (sym (ap (λ p. p.commands.items) same ∙ starts)) refl
+    head true present more starts =
+      let (_, _, _, _, _, commands) = header.1 present in
+      head_of picture.commands.items tiled.commands.items more _ _ _ (filled (whole map.width map.height) 0x1e1a18 false) starts
+        commands
+
+-- All the inputs of `view::show`, in their order.
+abbrev pub Passed : program-Browser → Input program-News → program-Browser → Type 0
+Passed old input new = (answer : Answer) × Browses input old new answer
+
+pub seen : (tree : Tree) (files folders bytes width : ℕ) (start middle shown end : program-Browser)
+  → start.width ≡ 0 → start.height ≡ 0 → start.dpi ≡ 96 → start.stage ≡ unread
+  → (one : program-Browser) × Passed start (Window-sized 640 480 96) one
+      × ((two : program-Browser) × Passed one (News-of (program-News.Found files folders bytes)) two × (two ≡ middle))
+  → (answer : Answer) → Browses (Window-sized width 600 96) middle shown answer
+  → (three : program-Browser) × Passed shown (News-of (program-News.Done tree 0)) three
+      × ((four : program-Browser) × Passed three (Key Escape) four
+        × ((five : program-Browser) × Passed four (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) five
+          × ((six : program-Browser) × Passed five Tick six × (six ≡ end))))
+  → (shown ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 false)
+    × Finished tree width end
+seen tree files folders bytes width start middle shown end no_width no_height dpi nothing_read
+  (one, (first, sized), (two, (second, told), two_is)) answer step
+  (three, (third, done), (four, (fourth, escaped), (five, (fifth, moved), (six, (sixth, ticked), six_is)))) =
+  let at_two = waiting files folders bytes start one two no_width no_height dpi nothing_read first second sized told in
+  let middle_is : middle ≡ browser (program-Stage.Waiting files folders bytes) 640 480 96 = sym two_is ∙ at_two in
+  let anew = resized files folders bytes width shown answer
+    (subst (λ b. Browses (Window-sized width 600 96) b shown answer) middle_is step) in
+  let from_shown = subst (λ b. Browses (News-of (program-News.Done tree 0)) b three third) anew.0 done in
+  let last = finished tree files folders bytes width three four five six third fourth fifth sixth from_shown escaped moved ticked in
+  (anew.0, anew.1, subst (Finished tree width) six_is last)

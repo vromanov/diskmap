@@ -10,19 +10,22 @@ use animation::Event as AnimationEvent;
 use app::{App, Event as AppEvent};
 use buffer::FrameList;
 use disk::{Entry, Kind, Tree};
+use draw::{fill_colour, palette, Theme};
+use engine::messages::input_of;
+use engine::{Driver, Input, Program};
 use field::Field;
 use flow::{Direction as FlowDirection, Node as FlowNode, Placement as FlowPlacement};
 use layers::Layer;
 use layout::Rect;
 use list::{focus_into_view, visible_rows, wheel, Scroll};
+use map::program::{Browser, News};
 use map::{Event, KeyboardEvent, Map};
 use pictures::{Picture, Table};
 use scan::{Folders, Listing, Progress, heard};
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
 use tree::{Element, Elements};
-use text::{encode, fit, ime_insert, wrap};
-use translate::edge::keyboard_of;
+use text::{Ends, encode, fit, ime_insert, wrap};
 use translate::add_listing;
 use window::Window;
 
@@ -49,6 +52,15 @@ fn node(shape: &str, i: usize, n: usize) -> Node {
         visible: shape != "hidden",
         enabled: shape != "only-the-last" || i == n - 1,
     }
+}
+
+/// Where `n` letters of the width 1 end.
+fn rising(n: usize) -> Vec<u32> {
+    let mut ends = Vec::new();
+    for i in 0..n {
+        ends.push(i as u32 + 1);
+    }
+    ends
 }
 
 /// A flat tree with `n` nodes. `deep` makes a chain, and `overflow` uses the same flat shape.
@@ -95,18 +107,6 @@ fn disk(shape: &str, n: usize) -> Tree {
     tree
 }
 
-/// The frame buffers hold a whole tree, and the old frame as well as the new one.
-fn frame_capacity(tree: &Tree) -> (usize, usize) {
-    let mut names = 0;
-    let mut i = 0;
-    while i < tree.len() {
-        names += tree.node(i as u32).name_length as usize;
-        i += 1;
-    }
-    let nodes = tree.len();
-    (2 * (6 * nodes + 4), 2 * (names + 128 * nodes + 4 * 65536 + 4096))
-}
-
 /// An app with one window and `n` elements over the same point.
 fn app_click(n: usize) -> App {
     let mut scene = Scene::new();
@@ -130,7 +130,7 @@ fn app_keyed(n: usize) -> App {
         let layer = Layer { left: 100, top: 0, right: 110, bottom: 10, modal: false };
         let _ = app.add_window(layer, Window::new(Scene::new()));
     }
-    let _ = app.update(AppEvent::Click { x: 5, y: 5 }, 8);
+    let _ = app.update(AppEvent::Click { x: 5, y: 5 }, &[]);
     app
 }
 
@@ -199,6 +199,8 @@ fn main() -> u8 {
         println!("flow_arrange:deep n 0");
         println!("flow_arrange:overflow n 0");
         println!("text_encode:flat n n");
+        println!("text_ends:flat n n");
+        println!("text_caret:flat n 1");
         println!("text_fit:flat n n");
         println!("text_wrap:flat n n");
         println!("text_ime:flat n n");
@@ -239,9 +241,14 @@ fn main() -> u8 {
         println!("keyboard:next n 0");
         println!("keyboard:previous n 0");
         println!("keyboard:select n n");
-        println!("translate_keyboard:flat n 0");
         println!("translate_listing:chain n n");
         println!("translate_listing:malformed 0 0");
+        println!("input_of:flat n 0");
+        println!("map_room:flat n 0");
+        println!("browser_moved:flat n 0");
+        println!("engine_feed:flat n n");
+        println!("draw_colour:flat n 0");
+        println!("draw_hold:growing n n");
         println!("compare:same n 0");
         println!("compare:all-differ n 0");
         println!("colours:all-differ n 0");
@@ -291,13 +298,28 @@ fn main() -> u8 {
             let text = vec![0x1F600u32; n];
             probe::measure(1, || { black_box(encode(black_box(&text))); });
         }
+        "text_ends" => {
+            let text = vec![97u32; n];
+            let units = rising(n);
+            probe::measure(1, || { black_box(Ends::of(black_box(&text), black_box(&units))); });
+        }
+        "text_caret" => {
+            let text = vec![97u32; n];
+            if let Some(ends) = Ends::of(&text, &rising(n)) {
+                probe::measure(1, || { black_box(ends.caret_at(black_box(u32::MAX))); });
+            }
+        }
         "text_fit" => {
             let text = vec![97u32; n];
-            probe::measure(1, || { black_box(fit(black_box(&text), n / 2 + 1, 1)); });
+            if let Some(ends) = Ends::of(&text, &rising(n)) {
+                probe::measure(1, || { black_box(fit(black_box(&text), &ends, (n / 2 + 1) as u32, 1)); });
+            }
         }
         "text_wrap" => {
             let text = vec![97u32; n];
-            probe::measure(1, || { black_box(wrap(black_box(&text), 1, 1)); });
+            if let Some(ends) = Ends::of(&text, &rising(n)) {
+                probe::measure(1, || { black_box(wrap(black_box(&text), &ends, 1)); });
+            }
         }
         "text_ime" => {
             let text = vec![97u32; n];
@@ -362,15 +384,15 @@ fn main() -> u8 {
             probe::measure(1, || { black_box(black_box(&tree).largest(0, 2)); });
         }
         "add_children" => probe::measure(1, || { black_box(disk(shape, n)); }),
-        "map_arrange" | "map_draw" | "map_moved" => {
+        "map_arrange" | "map_draw" | "map_moved" | "map_room" => {
             // The window is so large that each file has a tile, and most have a caption.
             let mut tree = disk(shape, n);
             tree.roll_up();
-            let (command_capacity, text_capacity) = frame_capacity(&tree);
             let mut width = 60000;
             let mut map = Map::new(tree, 1, width, 60000, 96);
-            let mut picture = map::Picture::new(command_capacity, text_capacity);
+            let mut picture = draw::Picture::new(0, 0);
             // The caller keeps the lists of a frame, so they are there before the measurement.
+            assert!(map.make_room(&mut picture));
             map.draw(&mut picture);
             match what {
                 "map_arrange" => probe::measure(1, || {
@@ -378,6 +400,7 @@ fn main() -> u8 {
                     black_box(map.update(Event::Sized { width, height: 60000, dpi: 96 }));
                 }),
                 "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture))),
+                "map_room" => probe::measure(1, || { black_box(black_box(&map).make_room(black_box(&mut picture))); }),
                 // This point is in the header, so no tile is there and all are looked at.
                 _ => probe::measure(1, || { black_box(map.update(Event::Moved { x: black_box(5), y: black_box(5) })); }),
             }
@@ -431,11 +454,11 @@ fn main() -> u8 {
                 }
             });
         }
-        "translate_keyboard" => probe::measure(1, || {
+        "input_of" => probe::measure(1, || {
             for i in 0..n {
-                let message = if i % 2 == 0 { 0x0100 } else { 0 };
+                let message = if i % 2 == 0 { 0x0100 } else { 0x0200 };
                 let key = if i % 3 == 0 { 0x09 } else { 0x0d };
-                black_box(keyboard_of(message, key, i % 2 == 0));
+                black_box(input_of::<News>(message, key, black_box(i), i % 2 == 0, 96));
             }
         }),
         "translate_listing" => {
@@ -459,6 +482,34 @@ fn main() -> u8 {
                 });
             }
         }
+        "browser_moved" => {
+            let mut tree = disk(shape, n);
+            tree.roll_up();
+            let mut browser = Browser::new();
+            let _ = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
+            let _ = browser.update(Input::News(News::Done { tree, unreadable: 0 }));
+            // This point is in the header, so no tile is there and all are looked at.
+            probe::measure(1, || { black_box(browser.update(Input::Moved { x: black_box(5), y: black_box(5) })); });
+        }
+        "engine_feed" => {
+            let mut browser = Browser::new();
+            let mut driver = Driver::new(false, palette(Theme::Dark, 0));
+            probe::measure(1, || {
+                let inputs: Vec<Input<News>> = (0..n).map(|i| Input::Moved { x: i as i32, y: 0 }).collect();
+                black_box(driver.feed(&mut browser, inputs));
+            });
+        }
+        "draw_colour" => probe::measure(1, || {
+            let colours = palette(Theme::Light, 0x123456);
+            for i in 0..n {
+                black_box(fill_colour(colours, black_box(i as u32), i % 2 == 0, 500));
+            }
+        }),
+        "draw_hold" => probe::measure(1, || {
+            let mut picture = draw::Picture::new(0, 0);
+            picture.hold(black_box(n), black_box(n));
+            black_box(&picture);
+        }),
         "animation" => probe::measure(1, || {
             let mut state = animation::new(shape == "reduced");
             for i in 0..n {
@@ -490,23 +541,23 @@ fn main() -> u8 {
         }
         "app_click" => {
             let mut app = app_click(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Click { x: 5, y: 5 }, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Click { x: 5, y: 5 }, &[])); });
         }
         "app_key" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Key(97), 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Key(97), &[])); });
         }
         "app_backspace" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Backspace, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Backspace, &[])); });
         }
         "app_tab" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Tab, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Tab, &[])); });
         }
         "app_press" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Press, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Press, &[])); });
         }
         "tree" => {
             let one = Element { kind: 0, visible: true, enabled: true };

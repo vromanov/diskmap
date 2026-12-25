@@ -1,11 +1,12 @@
-//! The map of the made-up disk: a window that changes its size, events that change nothing, and the line shown while a disk is read.
-//!
-//! `Map::draw` is not called: it asks for room for each tile, and no proved function of `map` says how many tiles there are.
+//! The map of the made-up disk, as the program of the engine: the driver gives it inputs, and `frame` draws it, once while the disk
+//! is read and once with the finished tree.
 
 use disk::Tree;
-use map::{draw_reading, Command, Event, Map, Picture};
+use draw::{Command, Picture, Theme};
+use engine::{Driver, Input, Key, Redraw, frame};
+use map::program::{Browser, News};
 
-/// What the map and the picture answered.
+/// What the driver and the two pictures answered.
 #[derive(Clone, Copy)]
 pub struct Shown {
     /// The area to draw again after the window got its new size.
@@ -15,33 +16,50 @@ pub struct Shown {
     pub commands: usize,
     pub background: u32,
     pub digit: u16,
+    /// The colour of the first command of the map.
+    pub map_background: u32,
 }
 
-/// Shows the tree in a window, gives it another size, goes back at the root, clicks outside of the window, and draws the reading
-/// line of these numbers. An answer of the map that `update` does not promise gives a `Shown` of zeros.
-/// Steps: those of `Map::new`, `update` and `draw_reading`.
-/// Memory: the map, and a picture of 16 commands and 256 units.
+/// Shows these numbers in a window while the disk is read, gives the window another size, and then shows the tree, goes back at
+/// its root and moves the mouse outside of the window. An answer that the libraries do not promise gives a `Shown` of zeros.
+/// Steps: those of `Driver::feed` and `frame`.
+/// Memory: the map, and two pictures.
 pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> Shown
-    requires { (width ≡ 640 → ⊥) × (files < 10) }
+    requires { (files < 10) × specs.Shape tree.nodes }
     ensures { result ≡ specs.shown width files }
 {
-    let nothing = Shown { width: 0, height: 0, commands: 0, background: 0, digit: 0 };
-    let mut map = Map::new(tree, 0, 640, 480, 96);
-    let Some(area) = map.update(Event::Sized { width, height: 600, dpi: 96 }) else {
+    let nothing = Shown { width: 0, height: 0, commands: 0, background: 0, digit: 0, map_background: 0 };
+    let mut browser = Browser::new();
+    let mut driver = Driver::new(false, draw::palette(Theme::Dark, 0));
+    let _ = driver.feed(&mut browser, vec![
+        Input::Sized { width: 640, height: 480, dpi: 96 },
+        Input::News(News::Found { files, folders, bytes }),
+    ]);
+    let orders = driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 });
+    let Redraw::Area(area) = orders.redraw else {
         return nothing;
     };
-    if map.update(Event::Back).is_some() {
+    let mut picture = Picture::new(0, 0);
+    if !frame(&browser, &mut picture) {
         return nothing;
     }
-    if map.update(Event::Pressed { x: -1, y: -1 }).is_some() {
-        return nothing;
-    }
-    let mut picture = Picture::new(16, 256);
-    draw_reading(area.width, area.height, files, folders, bytes, &mut picture);
     let commands = picture.commands.len();
-    let Command::Fill { area: _, colour } = picture.commands.as_slice()[0] else {
+    let Command::Fill { area: _, colour: background, fades: _ } = picture.commands.as_slice()[0] else {
         return nothing;
     };
     let digit = picture.texts.as_slice()[9];
-    Shown { width: area.width, height: area.height, commands, background: colour, digit }
+    let _ = driver.feed(&mut browser, vec![
+        Input::News(News::Done { tree, unreadable: 0 }),
+        Input::Key(Key::Escape),
+        Input::Moved { x: -1, y: -1 },
+        Input::Tick,
+    ]);
+    let mut finished = Picture::new(0, 0);
+    if !frame(&browser, &mut finished) {
+        return nothing;
+    }
+    let Command::Fill { area: _, colour: map_background, fades: _ } = finished.commands.as_slice()[0] else {
+        return nothing;
+    };
+    Shown { width: area.width, height: area.height, commands, background, digit, map_background }
 }

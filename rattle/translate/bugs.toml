@@ -1,36 +1,6 @@
 # Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
 
 [[bug]]
-name = "left_of_the_window"
-meaning = "a mouse left of the window seems to be far right of it"
-old = "if half < 32768 { half as i32 } else { half as i32 - 65536 }"
-new = "half as i32"
-
-[[bug]]
-name = "x_is_y"
-meaning = "a click lands at the mirrored point"
-old = "Some(Event::Pressed { x: signed(low), y: signed(high) })"
-new = "Some(Event::Pressed { x: signed(high), y: signed(low) })"
-
-[[bug]]
-name = "escape_does_nothing"
-meaning = "Escape no longer goes back"
-old = "(wparam == KEY_BACK || wparam == KEY_ESCAPE)"
-new = "wparam == KEY_BACK"
-
-[[bug]]
-name = "each_key_goes_back"
-meaning = "any key goes back"
-old = "message == WM_KEYDOWN && ("
-new = "message == WM_KEYDOWN || ("
-
-[[bug]]
-name = "hint_as_bright_as_a_title"
-meaning = "the hint has the colour of the title"
-old = "colour: 0xa8a29c"
-new = "colour: 0xf0f0f0"
-
-[[bug]]
 name = "follows_links"
 meaning = "a junction is read as a folder, and a scan can go in circles"
 old = "        Kind::Link\n    }\n}"
@@ -79,40 +49,16 @@ old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        re
 new = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return true;"
 
 [[bug]]
-name = "light_background_dark"
-meaning = "the light theme has a dark background"
-old = "        Theme::Light => 0xf0f0f0,"
-new = "        Theme::Light => 0x1e1a18,"
+name = "always_dark"
+meaning = "a light Windows shows a dark program"
+old = "    status != 0 || light == 0"
+new = "    true"
 
 [[bug]]
-name = "light_foreground_dark"
-meaning = "the light theme has dark text on a dark background"
-old = "        Theme::Light => 0x202020,"
-new = "        Theme::Light => 0xf0f0f0,"
-
-[[bug]]
-name = "light_hint_bright"
-meaning = "the light theme hint is too bright"
-old = "        Theme::Light => 0x606060,"
-new = "        Theme::Light => 0xa8a29c,"
-
-[[bug]]
-name = "hover_ignores_accent"
-meaning = "the light theme hover ignores the system accent"
-old = "            Theme::Light => palette.accent,"
-new = "            Theme::Light => 0xffffff,"
-
-[[bug]]
-name = "invert_loses_high_byte"
-meaning = "inversion changes the high byte of a colour"
-old = "    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216"
-new = "    low + middle * 256 + high * 65536"
-
-[[bug]]
-name = "dpi_uses_whole_wparam"
-meaning = "the high word of wparam changes the new DPI"
-old = "    (wparam % 65536) as u32"
-new = "    wparam as u32"
+name = "old_windows_is_light"
+meaning = "a Windows without the setting shows a light program"
+old = "    status != 0 || light == 0"
+new = "    status == 0 && light == 0"
 
 [[bug]]
 name = "skipped_buffer_entry"

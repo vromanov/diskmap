@@ -1,5 +1,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.disk.types use Entry, File, Folder
+from Rattle.disk.types use Node as Node-of
+from std.Path use ◌≡◌
 from Rattle.scan.types use Listing
 from Rattle.whole.types use elements-Joined, elements-Laid, elements-Stored, elements-Typed, elements-Used, reading-Report, small-Cut, small-Measured, small-Moved, small-Pictured, small-Reached, small-Scrolled, small-Spelled, small-Written, view-Shown
 from native.Bool use eqb
@@ -41,10 +43,19 @@ answer size _ = unread
 abbrev pub report : ℕ → reading-Report
 report size = record { bytes = size + 2; files = 2; nodes = 4; unreadable = 0; }
 
--- A window 600 high that was given this width, and the line for a disk that is being read: a background, a text, and in the text
--- the number of files as one digit.
+-- The nodes of the finished tree: `R` has the two children `d` and `a`, `d` has the one child `b`, and `a` and `b` are files.
+-- Each name is one unit long.
+abbrev pub Shape : List Node-of → Type 0
+Shape nodes = (a : Node-of) × (b : Node-of) × (c : Node-of) × (d : Node-of) × (nodes ≡ a ∷ b ∷ c ∷ d ∷ [])
+  × (a.first_child ≡ 1) × (a.children ≡ 2) × (b.first_child ≡ 3) × (b.children ≡ 1) × (c.kind ≡ File) × (d.kind ≡ File)
+  × (a.name_length ≡ 1) × (b.name_length ≡ 1) × (c.name_length ≡ 1) × (d.name_length ≡ 1)
+
+-- A window 600 high that was given this width, the line for a disk that is being read: a background, a text, and in the text
+-- the number of files as one digit. Then the background of the map.
 abbrev pub shown : (width files : ℕ) → view-Shown
-shown width files = record { width = width; height = 600; commands = 2; background = 0x1e1a18; digit = 48 + files; }
+shown width files = record {
+  width = width; height = 600; commands = 2; background = 0x1e1a18; digit = 48 + files; map_background = 0x1e1a18;
+}
 
 abbrev pub moved : small-Moved
 moved = record { ticked = 100; finished = 1000; }

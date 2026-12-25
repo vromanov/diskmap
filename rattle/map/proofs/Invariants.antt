@@ -5,6 +5,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
 from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-draw-given, impl-Map-tile_at-given
 from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, scaled, sizes_from, tiles_from, under_header, PictureView,
   header_units, tiles_units, draw_units
+from Rattle.map.crate.given use impl-Map-text_room-given
 from Rattle.map.types use Tile
 from native.List use get_elem?, length
 from std.List use ◌++◌
@@ -62,4 +63,11 @@ impl-Map-draw = record {
         ≤ length now.args.out.old.commands.items + 3 * length now.self.now.tiles + 4)
     × (length now.out.old.texts.items + tiles_units now.self.now.tree.nodes now.self.now.tree.names now.tile-iterator
         + header_units now.self.now ≤ length now.args.out.old.texts.items + draw_units now.self.now);
+}
+
+-- The units so far and those of the tiles that are left are all.
+abbrev pub impl-Map-text_room {𝓁} : impl-Map-text_room-given {𝓁, _}
+impl-Map-text_room = record {
+  loop-tile = λ now. (now.units + tiles_units now.self.now.tree.nodes now.self.now.tree.names now.tile-iterator ≡ draw_units now.self.now)
+    × AllTilesIn now.self.now.tree.nodes (under_header now.self.now.width now.self.now.height now.self.now.dpi) now.tile-iterator;
 }

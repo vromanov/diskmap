@@ -1,10 +1,14 @@
-from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use Descending, IsChild, counted, large_of, name, others_of, path, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
 from Rattle.layout.types use Rect
-from Rattle.map.types use Back, Caption, Centre, Command, Event, Fill, Hint, Map, Moved, Picture, Place, Pressed, Sized, Style, Tile, Title,
-  TitleRight, Write
+from Rattle.draw.specs use filled, written
+from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
+from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, LessMotion, Tab, Theme, Tick
+from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
+from Rattle.map.types use Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
+from Rattle.map.types use program-Browser, program-News, program-Stage
 from Rattle.words.specs use AddsNumber, AddsSize
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
@@ -163,12 +167,25 @@ Standing nodes folder area label i tiles =
 abbrev pub outermost : ℕ → Rect → Place
 outermost folder area = record { folder = folder; area = area; depth = 0; holder = 0; base = 0; }
 
+-- What one tile adds to the list: nothing if it stays closed, or else what its folder holds.
+abbrev pub Step : List Node → List Tile → List Tile → Option Place → Type 0
+Step nodes before now none = now ≡ before
+Step nodes before now (some place) = Filled nodes place before now
+
+-- The list is the outermost tiles and then what each of the first `i` tiles adds, in that order. There is no other tile.
+abbrev pub Made : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
+Made nodes folder area label zero tiles = Filled nodes (outermost folder area) [] tiles
+Made nodes folder area label (suc i) tiles = (before : List Tile) × (tile : Tile) × (get_elem? before i ≡ some tile)
+  × Made nodes folder area label i before × Step nodes before tiles (opened nodes label tile i)
+
 -- The outermost tiles are all that the folder holds. Of the first `i` tiles, each that can be opened has all that its folder holds.
+-- And no tile stands in the list that none of these added.
 abbrev pub Full : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
 Full nodes folder area label i tiles =
   ((top rest : List Tile) × (tiles ≡ top ++ rest) × Filled nodes (outermost folder area) [] top)
   × ((k : ℕ) (tile : Tile) (place : Place) → k < i → get_elem? tiles k ≡ some tile → opened nodes label tile k ≡ some place
      → (front new rest : List Tile) × (tiles ≡ new ++ rest) × Filled nodes place front new)
+  × Made nodes folder area label i tiles
 
 -- The tiles from `from` on and before `end` are those of the level above, and behind them stand those of this level.
 abbrev pub Levels : (from end level : ℕ) → List Tile → Type 0
@@ -218,15 +235,10 @@ Opens (some i) old new = (tile : Tile) × (get_elem? old.tiles i ≡ some tile) 
 abbrev pub Does : Event → Map → Map → Type 0
 Does (Sized width height dpi) old new = (new.folder ≡ old.folder) × (new.width ≡ width) × (new.height ≡ height) × (new.dpi ≡ dpi)
 Does (Moved x y) old new = Under old.tiles x y new.hovered × (new.folder ≡ old.folder) × (new.tiles ≡ old.tiles)
+  × (new.width ≡ old.width) × (new.height ≡ old.height) × (new.dpi ≡ old.dpi)
 Does (Pressed x y) old new = (under : Option ℕ) × Under old.tiles x y under × Opens under old new
 Does Back old new = (old.folder ≡ 0 → new ≡ old)
   × (0 < old.folder → Shows (parent_as 0 (get_elem? old.tree.nodes old.folder)) old new)
-
-abbrev pub filled : Rect → (colour : ℕ) → Command
-filled area colour = Fill area colour
-
-abbrev pub written : Rect → Style → (from to : ℕ) → Command
-written area style from to = Write area style from to
 
 -- A path without its first four units, `\\?\`, which only Windows needs.
 abbrev pub without_mark : List ℕ → List ℕ
@@ -246,8 +258,8 @@ inner area = record { x = area.x + 1; y = area.y + 1; width = area.width - 2; he
 -- The edge of a tile and its inside. A tile without any pixel has neither.
 abbrev pub tile_fills : (hovered : Bool) → Tile → List Command
 tile_fills hovered tile = cond (ltb 0 tile.area.width && ltb 0 tile.area.height)
-  (filled tile.area (cond hovered 0xffffff 0x1e1a18)
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour ] []) []
+  (filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []) []
 
 abbrev pub has_caption : (label : ℕ) → Rect → Bool
 has_caption label area = ltb (label * 2) area.width && leb label area.height
@@ -284,17 +296,6 @@ DrawsTile nodes names label hovered tile old new =
   × (has_caption label tile.area ≡ true
      → Captioned nodes names (ltb (label * 7) tile.area.width) tile.items tile.node old.texts.items new.texts.items)
 
--- A text that is written is a part of the texts, of which there are `count` units.
-abbrev pub Sound : ℕ → Command → Type 0
-Sound count (Fill area colour) = ⊤
-Sound count (Write area style from to) = (from ≤ to) × (to ≤ count)
-
-abbrev pub AllSound : ℕ → List Command → Type 0
-AllSound count commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → Sound count command
-
--- The words of the header, and those while the disk is read.
-
--- " in "
 abbrev pub in_word : List ℕ
 in_word =
   [ 32, 105, 110, 32 ]
@@ -434,7 +435,7 @@ whole width height = record { x = 0; y = 0; width = width; height = height; }
 
 -- Nothing but the background.
 abbrev pub Blank : (width height : ℕ) → PictureView → Type 0
-Blank width height picture = (picture.commands.items ≡ [ filled (whole width height) 0x1e1a18 ]) × (picture.texts.items ≡ [])
+Blank width height picture = (picture.commands.items ≡ [ filled (whole width height) 0x1e1a18 false ]) × (picture.texts.items ≡ [])
 
 -- The whole window: the background, each tile once and in order, and the header.
 abbrev pub Draws : Map → PictureView → Type 0
@@ -443,7 +444,7 @@ Draws map new = (blank tiled : PictureView) × Blank map.width map.height blank
   × DrawsHeader map tiled new
 
 abbrev pub area_of : Command → Rect
-area_of (Fill area colour) = area
+area_of (Fill area colour fades) = area
 area_of (Write area style from to) = area
 
 -- A command draws nothing outside of the window.
@@ -455,7 +456,7 @@ abbrev pub AllWithin : (width height : ℕ) → List Command → Type 0
 AllWithin width height commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → Within width height command
 
 abbrev pub reading_commands : (width height count : ℕ) → List Command
-reading_commands width height count = filled (whole width height) 0x1e1a18 ∷ [ written (whole width height) Centre 0 count ]
+reading_commands width height count = filled (whole width height) 0x1e1a18 false ∷ [ written (whole width height) Centre 0 count ]
 
 -- Such as `Reading: 5120 files in 310 folders, 12.4 GB`.
 abbrev pub ReadingText : (files folders bytes : ℕ) → List ℕ → Type 0
@@ -465,3 +466,145 @@ ReadingText files folders bytes text = (one two : List ℕ) × AddsNumber files 
 -- The most text units that the reading line can add.
 abbrev pub reading_units : ℕ
 reading_units = length reading_word + 20 + length files_in + 20 + length folders_word + 26
+
+-- A pointer's event leaves the size of the window as it is.
+abbrev pub KeepsSize : Event → Type 0
+KeepsSize (Sized width height dpi) = ⊥
+KeepsSize (Moved x y) = ⊤
+KeepsSize (Pressed x y) = ⊤
+KeepsSize Back = ⊤
+
+-- The keyboard. Tab goes to the next tile and wraps at the end, Shift+Tab to the one before.
+abbrev pub next_tile : (count : ℕ) → Option ℕ → ℕ
+next_tile count none = 0
+next_tile count (some i) = cond (ltb (i + 1) count) (i + 1) 0
+
+abbrev pub previous_tile : (count : ℕ) → Option ℕ → ℕ
+previous_tile count none = count - 1
+previous_tile count (some i) = cond (eqb i 0) (count - 1) (i - 1)
+
+-- The focus stands on tile `next`, and all else is as it was. With no tile there is nothing to go to.
+abbrev pub Focuses : ℕ → Map → Map → Type 0
+Focuses next old new = (length old.tiles ≡ 0 → new ≡ old)
+  × (0 < length old.tiles → (new.hovered ≡ some next) × (new.folder ≡ old.folder) × (new.width ≡ old.width)
+     × (new.height ≡ old.height) × (new.dpi ≡ old.dpi) × (new.tiles ≡ old.tiles))
+
+abbrev pub KeyDoes : KeyboardEvent → Map → Map → Type 0
+KeyDoes Next old new = Focuses (next_tile (length old.tiles) old.hovered) old new
+KeyDoes Previous old new = Focuses (previous_tile (length old.tiles) old.hovered) old new
+KeyDoes Select old new = Opens old.hovered old new
+
+abbrev pub is_marked : Option ℕ → Bool
+is_marked none = false
+is_marked (some i) = true
+
+-- The program of the disk map.
+abbrev pub quiet : Answer
+quiet = record { redraw = none; animate = false; }
+
+abbrev pub drawn_anew : (width height : ℕ) → (animate : Bool) → Answer
+drawn_anew width height animate = record { redraw = some (whole width height); animate = animate; }
+
+abbrev pub SameSize : program-Stage → (width height dpi : ℕ) → Type 0
+SameSize (program-Stage.Waiting files folders bytes) width height dpi = ⊤
+SameSize (program-Stage.Shown map) width height dpi = (map.width ≡ width) × (map.height ≡ height) × (map.dpi ≡ dpi)
+
+abbrev pub browser : program-Stage → (width height dpi : ℕ) → program-Browser
+browser stage width height dpi = record { stage = stage; width = width; height = height; dpi = dpi; }
+
+-- Before the thread has told anything.
+abbrev pub unread : program-Stage
+unread = program-Stage.Waiting 0 0 0
+
+-- What the map is of stays: the tree, and how much of the disk could not be read.
+abbrev pub SameTree : Map → Map → Type 0
+SameTree old new = (new.tree ≡ old.tree) × (new.unreadable ≡ old.unreadable)
+
+-- A change of the window's size. The same size changes nothing.
+abbrev pub Resizes : (width height dpi : ℕ) → program-Browser → program-Browser → Answer → Type 0
+Resizes width height dpi old new answer =
+  ((old.width ≡ width) × (old.height ≡ height) × (old.dpi ≡ dpi) × (new ≡ old) × (answer ≡ quiet))
+  ⊎ (((old.width ≡ width) → (old.height ≡ height) → (old.dpi ≡ dpi) → ⊥) × (new.width ≡ width) × (new.height ≡ height) × (new.dpi ≡ dpi)
+     × (answer ≡ drawn_anew width height false) × ResizedStage (Sized width height dpi) old.stage new.stage)
+  where
+    ResizedStage : Event → program-Stage → program-Stage → Type 0
+    ResizedStage event (program-Stage.Waiting files folders bytes) now = now ≡ program-Stage.Waiting files folders bytes
+    ResizedStage event (program-Stage.Shown map) now = (next : Map) × (now ≡ program-Stage.Shown next) × Does event map next
+      × SameTree map next
+
+-- What the map does, as a step of the program. A change draws all again, and no change nothing. `animated` says whether the change
+-- of the new map is animated.
+abbrev pub OnMap : (Map → Map → Type 0) → (Map → Bool) → program-Browser → program-Browser → Answer → Type 0
+OnMap does animated old new answer = Stepped old.stage
+  where
+    Stepped : program-Stage → Type 0
+    Stepped (program-Stage.Waiting files folders bytes) = (new ≡ old) × (answer ≡ quiet)
+    Stepped (program-Stage.Shown map) = (next : Map) × does map next
+      × (new ≡ browser (program-Stage.Shown next) old.width old.height old.dpi)
+      × (((next ≡ map) × (answer ≡ quiet)) ⊎ ((next ≡ map → ⊥) × (answer ≡ drawn_anew old.width old.height (animated next))))
+      × SameTree map next
+
+abbrev pub Points : Event → (is_move : Bool) → program-Browser → program-Browser → Answer → Type 0
+Points event is_move old new answer = OnMap (Does event) (λ next. is_move && is_marked next.hovered) old new answer
+
+abbrev pub Steers : KeyboardEvent → (is_step : Bool) → program-Browser → program-Browser → Answer → Type 0
+Steers event is_step old new answer = OnMap (KeyDoes event) (λ next. is_step) old new answer
+
+-- What the thread that reads tells.
+abbrev pub Hears : program-News → program-Browser → program-Browser → Answer → Type 0
+Hears news old new answer = Heard news old.stage
+  where
+    Heard : program-News → program-Stage → Type 0
+    Heard told (program-Stage.Shown map) = (new ≡ old) × (answer ≡ quiet)
+    Heard (program-News.Found found seen size) (program-Stage.Waiting files folders bytes) =
+      ((found ≡ files) × (seen ≡ folders) × (size ≡ bytes) × (new ≡ old) × (answer ≡ quiet))
+      ⊎ (((found ≡ files) → (seen ≡ folders) → (size ≡ bytes) → ⊥)
+         × (new ≡ browser (program-Stage.Waiting found seen size) old.width old.height old.dpi)
+         × (answer ≡ drawn_anew old.width old.height false))
+    Heard (program-News.Done tree unreadable) (program-Stage.Waiting files folders bytes) = (map : Map)
+      × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none)
+      × Full map.tree.nodes 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+      × (new ≡ browser (program-Stage.Shown map) old.width old.height old.dpi)
+      × (answer ≡ drawn_anew old.width old.height false)
+
+-- What each input does to the disk map.
+abbrev pub Browses : Input program-News → program-Browser → program-Browser → Answer → Type 0
+Browses (Window-sized width height dpi) old new answer = Resizes width height dpi old new answer
+Browses (Mouse-moved x y) old new answer = Points (Moved x y) true old new answer
+Browses (Mouse-pressed x y) old new answer = Points (Pressed x y) false old new answer
+Browses (Asked x y) old new answer = Points Back false old new answer
+Browses (Key Tab) old new answer = Steers Next true old new answer
+Browses (Key BackTab) old new answer = Steers Previous true old new answer
+Browses (Key Enter) old new answer = Steers Select false old new answer
+Browses (Key Backspace) old new answer = Points Back false old new answer
+Browses (Key Escape) old new answer = Points Back false old new answer
+Browses (News-of news) old new answer = Hears news old new answer
+Browses (Theme palette) old new answer = (new ≡ old) × (answer ≡ quiet)
+Browses (LessMotion less) old new answer = (new ≡ old) × (answer ≡ quiet)
+Browses Tick old new answer = (new ≡ old) × (answer ≡ quiet)
+
+abbrev pub Fits : program-Browser → Picture → Type 0
+Fits state picture = FitsStage state.stage
+  where
+    FitsStage : program-Stage → Type 0
+    FitsStage (program-Stage.Waiting files folders bytes) =
+      (2 ≤ picture.commands.capacity) × (reading_units ≤ picture.texts.capacity)
+    FitsStage (program-Stage.Shown map) =
+      (3 * length map.tiles + 4 ≤ picture.commands.capacity) × (draw_units map ≤ picture.texts.capacity)
+
+-- While the disk is read, how much was found. Then the whole map, and nothing outside of the window.
+abbrev pub Pictured : program-Browser → Picture → Type 0
+Pictured state picture = PicturedStage state.stage
+  where
+    PicturedStage : program-Stage → Type 0
+    PicturedStage (program-Stage.Waiting files folders bytes) =
+      (picture.commands.items ≡ reading_commands state.width state.height (length picture.texts.items))
+      × ReadingText files folders bytes picture.texts.items
+    PicturedStage (program-Stage.Shown map) = Draws map picture × AllWithin map.width map.height picture.commands.items
+
+abbrev pub TooLarge : program-Browser → Type 0
+TooLarge state = TooLargeStage state.stage
+  where
+    TooLargeStage : program-Stage → Type 0
+    TooLargeStage (program-Stage.Waiting files folders bytes) = ⊥
+    TooLargeStage (program-Stage.Shown map) = (2 ^ 64 ≤ 3 * length map.tiles + 4) ⊎ (2 ^ 64 ≤ draw_units map)

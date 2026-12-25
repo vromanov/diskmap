@@ -45,6 +45,9 @@ fn main() -> u8
     if shown.digit != 50 {
         return 214;
     }
+    if shown.map_background != 0x1e1a18 {
+        return 215;
+    }
     let failed = checks::libraries();
     if failed != 0 {
         return failed;

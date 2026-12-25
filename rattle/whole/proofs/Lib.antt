@@ -6,13 +6,15 @@ pub mod Rolled
 pub mod Line
 pub mod Small
 pub mod Elements
+pub mod Tiles
+pub mod View
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.disk.specs use alone
 from Rattle.scan.types use Listing
 from Rattle.whole.specs use answer
 use Rattle.whole.types as types
-from Rattle.whole.crate.needs use elements-type_password-returns-goal, elements-use_window-returns-goal, reading-read_disk-returns-goal, small-measure_two-returns-goal, small-picture-returns-goal, small-reach-returns-goal, small-write_numbers-returns-goal, view-show-returns-goal
+from Rattle.whole.crate.needs use elements-type_password-returns-goal, elements-use_window-returns-goal, reading-read_disk-returns-goal, small-measure_two-returns-goal, small-picture-returns-goal, small-reach-returns-goal, small-write_numbers-returns-goal, view-show-in_bounds-value-3-goal, view-show-returns-else-as_slice-2-goal, view-show-returns-goal, view-show-returns-then-not-frame-2-goal
 from Rattle.whole.crate.proofs.Line use one_digit
 from Rattle.whole.crate.proofs.Elements use click_presses_the_button, focus_is_the_button, seen_back, seen_button
 from Rattle.whole.specs use panel
@@ -21,10 +23,15 @@ from Rattle.whole.crate.proofs.Rolled use rolled
 from Rattle.whole.crate.proofs.Scanned use finished, scanned
 from Rattle.whole.crate.proofs.Small use first_picture, second_picture, above_gets_its_click, beneath_gets_nothing, five_and_seven, keys_go_up, one_and_a_half, second_pixel_differs, two_colours
 from native.List use length
+from Rattle.draw.specs use filled
+from Rattle.map.specs use whole
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.whole.crate.proofs.View use background, seen, small, Passed
 from std.List use List, [], ◌∷◌
 from native.List use get_elem?
 from std.Option use some
-from RattleGenerated.Prelude use Some, true
+from std.Logic use inl, inr
+from RattleGenerated.Prelude use Some, true, false
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
@@ -55,15 +62,109 @@ reading-read_disk-returns known =
   let summed = rolled size known.borrow-roll_up.new.nodes known.requires
     (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up.ensures.sizes)
     _ known.node-top.ensures.value in
-  grind (Rattle.whole.specs.report, summed.0, summed.1, summed.2, is_finished.1, known.len.ensures.value)
+  (grind (Rattle.whole.specs.report, summed.0, summed.1, summed.2, is_finished.1, known.len.ensures.value), summed.3)
 
--- The window has its new size, and the reading line has a background, a text, and the number of files as one digit.
+-- The map of the made-up tree is small, so the frame can't be refused.
+pub view-show-returns-then-not-frame-2 {𝓁} : view-show-returns-then-not-frame-2-goal {𝓁}
+view-show-returns-then-not-frame-2 known =
+  let passed = known.step-orders.ensures.passed in
+  let (at_two, anew, last) = seen known.args.tree known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed.ensures.fed)
+    passed.0 passed.1
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
+      known.vec!from_array-2.ensures.value known.feed-2.ensures.fed) in
+  let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
+  let (few, short) = small known.args.tree known.requires.1 known.args.width map tree_is unreadable folder hovered full in
+  let refused = known.frame-2.ensures.refused known.if-not-frame-2.is in
+  let large = subst (λ b. Rattle.map.specs.TooLarge b) map_is refused in
+  absurd (elim large [
+    | inl commands ↦ omega (commands, few)
+    | inr texts ↦ omega (texts, short)
+  ])
+
+-- The map's picture is not empty.
+pub view-show-in_bounds-value-3 {𝓁} : view-show-in_bounds-value-3-goal {𝓁}
+view-show-in_bounds-value-3 known =
+  let passed = known.step-orders.ensures.passed in
+  let (at_two, anew, last) = seen known.args.tree known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed.ensures.fed)
+    passed.0 passed.1
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
+      known.vec!from_array-2.ensures.value known.feed-2.ensures.fed) in
+  let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
+  let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
+    (known.frame-2.ensures.drawn known.if-not-frame-2.is) in
+  let first_is = background map known.borrow-frame-2.new pictured.0 in
+  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false) =
+    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+      (sym known.as_slice-map_background.ensures.value) first_is in
+  at_bound known.as_slice-map_background.result.now 0 at_first
+
+-- Its first command is a fill.
+pub view-show-returns-else-as_slice-2 {𝓁} : view-show-returns-else-as_slice-2-goal {𝓁}
+view-show-returns-else-as_slice-2 known =
+  let passed = known.step-orders.ensures.passed in
+  let (at_two, anew, last) = seen known.args.tree known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed.ensures.fed)
+    passed.0 passed.1
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
+      known.vec!from_array-2.ensures.value known.feed-2.ensures.fed) in
+  let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
+  let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
+    (known.frame-2.ensures.drawn known.if-not-frame-2.is) in
+  let first_is = background map known.borrow-frame-2.new pictured.0 in
+  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false) =
+    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+      (sym known.as_slice-map_background.ensures.value) first_is in
+  let same : known.element-value-3.value ≡ filled (whole map.width map.height) 0x1e1a18 false =
+    grind only (at_first, known.element-value-3.is) in
+  absurd (grind only (same, known.in-Write-as_slice.is))
+
+-- The window has its new size, the reading line has a background, a text, and the number of files as one digit, and the map
+-- begins with its background.
 pub view-show-returns {𝓁} : view-show-returns-goal {𝓁}
 view-show-returns known =
   let files = known.args.files in
-  let (_, _, files_added, folders_added, size_added) = known.draw_reading.ensures.texts in
+  let passed = known.step-orders.ensures.passed in
+  let (at_two, anew, last) = seen known.args.tree known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed.ensures.fed)
+    passed.0 passed.1
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
+      known.vec!from_array-2.ensures.value known.feed-2.ensures.fed) in
+  let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
+  let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
+    (known.frame-2.ensures.drawn known.if-not-frame-2.is) in
+  let first_is = background map known.borrow-frame-2.new pictured.0 in
+  let at_first : get_elem? known.as_slice-map_background.result.now 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false) =
+    subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+      (sym known.as_slice-map_background.ensures.value) first_is in
+  let (_, _, _, follows) = passed.2 in
+  let area_is : known.in-Area.field-0 ≡ whole known.args.width 600 =
+    let given =
+      subst (λ a. Rattle.engine.specs.Redrawn a.redraw known.borrow-feed-2.new known.borrow-step-2.new known.step-orders.result.redraw)
+        anew follows in
+    grind only (given, known.in-Area.is) in
+  let reading = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame.new) at_two
+    (known.frame.ensures.drawn known.if-not-frame.is) in
+  let (_, _, files_added, _, _) = reading.1 in
   let (text, one_is, number) = files_added in
-  let digit_is : text ≡ [ 48 + files ] = one_digit files text known.requires.1 number in
+  let digit_is : text ≡ [ 48 + files ] = one_digit files text known.requires.0 number in
+  let map_colour : known.in-Fill-as_slice.colour ≡ 0x1e1a18 =
+    let same : known.element-value-3.value ≡ filled (whole map.width map.height) 0x1e1a18 false =
+      grind only (at_first, known.element-value-3.is) in
+    grind only (same, known.in-Fill-as_slice.is, filled) in
   grind (Rattle.whole.specs.shown)
 
 -- Nothing reaches the window beneath a modal one.
