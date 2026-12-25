@@ -45,7 +45,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
 | Window | a click presses the active element on top at the point, Tab moves on, Enter presses what has the focus | proved in `rattle/window` |
 | Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
-| Animation | a user event finishes the current animation, and reduced motion finishes it at once | proved for `update` in `rattle/animation` |
+| Animation | a user event finishes the current animation, and reduced motion finishes it at once | proved for `update` in `rattle/animation`, and measured for the Windows hover fade in `rattle/diskmap` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
 | Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app` |

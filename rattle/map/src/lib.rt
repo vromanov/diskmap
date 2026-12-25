@@ -269,7 +269,7 @@ pub enum Command {
     Write { area: Rect, style: Style, from: usize, to: usize },
 }
 
-const HOVERED: u32 = 0xffffff;
+pub const HOVERED: u32 = 0xffffff;
 
 /// The longest path that Windows can have, in units.
 const LONGEST_PATH: usize = 32768;

@@ -3,14 +3,16 @@
 #![dialect(Rust)]
 
 use crate::reader::{Shared, long_path, read_all};
+use animation::{self, Event as AnimationEvent};
 use layout::Rect;
 use lent::{Files, Font, Screen};
-use map::{Command, Event, Map, Picture, draw_reading};
+use map::{Command, Event, Map, Picture, draw_reading, HOVERED};
 use std::sync::Arc;
-use translate::{colour as themed_colour, dpi_of, event_of, look_of, palette as make_palette, Palette, Theme};
+use translate::{background as themed_background, colour as themed_colour, dpi_of, event_of, look_of, palette as make_palette, Palette, Theme};
 use windows::wide;
 
 const WM_DPICHANGED: u32 = 0x02e0;
+const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_PAINT: u32 = 0x000f;
 const WM_SETTINGCHANGE: u32 = 0x001a;
 const WM_THEMECHANGED: u32 = 0x031a;
@@ -19,6 +21,8 @@ const WM_TIMER: u32 = 0x0113;
 /// How often the window shows how much was read, in milliseconds.
 /// The timer also wakes the loop for messages that Windows sends without queuing them.
 const TOLD_EACH: u32 = 100;
+const ANIMATION_TIMER: usize = 2;
+const ANIMATION_EACH: u32 = 30;
 
 /// Keeps enough room for the old frame and the next one. Smaller frames keep their allocation.
 fn ensure_picture(map: &Map, picture: &mut Picture) {
@@ -30,11 +34,29 @@ fn ensure_picture(map: &Map, picture: &mut Picture) {
     }
 }
 
+fn animation_changed(before: animation::Animation, after: animation::Animation) -> bool {
+    before.value != after.value || before.active != after.active
+}
+
+/// Mixes two colours in the animation's 0 to 1000 range.
+fn blend(from: u32, to: u32, percent: u32) -> u32 {
+    let full = animation::FULL;
+    let low = (from % 256 * percent + to % 256 * (full - percent)) / full;
+    let middle = (from / 256 % 256 * percent + to / 256 % 256 * (full - percent)) / full;
+    let high = (from / 65536 % 256 * percent + to / 65536 % 256 * (full - percent)) / full;
+    low + middle * 256 + high * 65536
+}
+
+fn is_inner(outer: Rect, inner: Rect) -> bool {
+    inner.x == outer.x + 1 && inner.y == outer.y + 1
+        && inner.width + 2 == outer.width && inner.height + 2 == outer.height
+}
+
 fn corners(area: Rect) -> [u32; 4] {
     [area.x, area.y, area.x + area.width, area.y + area.height]
 }
 
-fn paint(screen: &Screen, shared: &Shared, map: Option<&mut Map>, picture: &mut Picture, palette: Palette, large: &Font, small: &Font, dpi: u32) {
+fn paint(screen: &Screen, shared: &Shared, map: Option<&mut Map>, picture: &mut Picture, palette: Palette, large: &Font, small: &Font, dpi: u32, hover: u32) {
     let (width, height) = screen.size();
     match map {
         Some(map) => {
@@ -51,13 +73,32 @@ fn paint(screen: &Screen, shared: &Shared, map: Option<&mut Map>, picture: &mut 
     let canvas = screen.canvas(&paint, width, height, large);
     let commands = picture.commands.as_slice();
     let texts = picture.texts.as_slice();
+    let mut hover_area: Option<Rect> = None;
+    let mut blend_next = false;
     for &command in commands {
         match command {
-            Command::Fill { area, colour } => screen.fill(&canvas, &corners(area), themed_colour(palette, colour)),
+            Command::Fill { area, colour } => {
+                let is_hover = colour == HOVERED;
+                let inner_fill = blend_next && match hover_area {
+                    Some(outer) => is_inner(outer, area),
+                    None => false,
+                };
+                let source = if is_hover { HOVERED } else { colour };
+                let colour = if is_hover || inner_fill {
+                    blend(themed_colour(palette, source), themed_background(palette), hover)
+                } else {
+                    themed_colour(palette, colour)
+                };
+                screen.fill(&canvas, &corners(area), colour);
+                hover_area = if is_hover { Some(area) } else { None };
+                blend_next = is_hover;
+            },
             Command::Write { area, style, from, to } => {
                 let look = look_of(style);
                 let font = if look.is_large { large } else { small };
                 screen.write(&canvas, &corners(area), &texts[from..to], font, themed_colour(palette, look.colour), look.place);
+                hover_area = None;
+                blend_next = false;
             }
         }
     }
@@ -86,9 +127,15 @@ pub fn show(folder: &str, cuts: u32) {
     screen.start_timer(TOLD_EACH);
     let mut picture = Picture::new(4, 512);
     let mut map: Option<Map> = None;
+    let mut hover_animation = animation::update(animation::new(screen.reduced_motion()), AnimationEvent::User);
     while screen.wait() {
         while let Some(event) = screen.event() {
             if event.message == WM_SETTINGCHANGE || event.message == WM_THEMECHANGED {
+                let reduced = screen.reduced_motion();
+                hover_animation = animation::update(hover_animation, if reduced { AnimationEvent::ReducedOn } else { AnimationEvent::ReducedOff });
+                if !hover_animation.active {
+                    screen.stop_timer_at(ANIMATION_TIMER);
+                }
                 let theme = if screen.dark_mode() { Theme::Dark } else { Theme::Light };
                 palette = make_palette(theme, screen.accent());
                 screen.repaint();
@@ -102,7 +149,16 @@ pub fn show(folder: &str, cuts: u32) {
                 small = screen.font(12 * dpi / 96);
                 screen.repaint();
             } else if event.message == WM_PAINT {
-                paint(&screen, &shared, map.as_mut(), &mut picture, palette, &large, &small, dpi);
+                paint(&screen, &shared, map.as_mut(), &mut picture, palette, &large, &small, dpi, animation::view(hover_animation));
+            } else if event.message == WM_TIMER && event.wparam == ANIMATION_TIMER {
+                let before = hover_animation;
+                hover_animation = animation::update(hover_animation, AnimationEvent::Tick);
+                if animation_changed(before, hover_animation) {
+                    screen.repaint();
+                }
+                if before.active && !hover_animation.active {
+                    screen.stop_timer_at(ANIMATION_TIMER);
+                }
             } else if event.message == WM_TIMER {
                 if let Some(scan) = shared.take() {
                     let (width, height) = screen.size();
@@ -116,16 +172,36 @@ pub fn show(folder: &str, cuts: u32) {
                 } else {
                     screen.repaint();
                 }
-            } else if let Some(map) = &mut map {
-                if let Some(event) = event_of(event.message, event.wparam, event.lparam, dpi) {
-                    if let Some(area) = map.update(event) {
-                        screen.repaint_area([area.x, area.y, area.x + area.width, area.y + area.height]);
+            } else {
+                let before = hover_animation;
+                hover_animation = animation::update(hover_animation, AnimationEvent::User);
+                let interrupted = animation_changed(before, hover_animation);
+                if !hover_animation.active {
+                    screen.stop_timer_at(ANIMATION_TIMER);
+                }
+                let mut repainted = false;
+                if let Some(map) = &mut map {
+                    if let Some(map_event) = event_of(event.message, event.wparam, event.lparam, dpi) {
+                        if let Some(area) = map.update(map_event) {
+                            if event.message == WM_MOUSEMOVE {
+                                hover_animation = animation::new(screen.reduced_motion());
+                                if hover_animation.active {
+                                    screen.start_timer_at(ANIMATION_TIMER, ANIMATION_EACH);
+                                }
+                            }
+                            screen.repaint_area([area.x, area.y, area.x + area.width, area.y + area.height]);
+                            repainted = true;
+                        }
                     }
+                }
+                if interrupted && !repainted {
+                    screen.repaint();
                 }
             }
         }
     }
     screen.stop_timer();
+    screen.stop_timer_at(ANIMATION_TIMER);
     screen.give_back_font(large);
     screen.give_back_font(small);
 }
