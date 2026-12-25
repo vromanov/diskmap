@@ -34,3 +34,24 @@ name = "size_not_kept"
 meaning = "the file `a` has a fixed size in place of the given one"
 old = "size: self.file_size"
 new = "size: 40"
+
+[[bug]]
+file = "src/view.rt"
+name = "click_in_the_window"
+meaning = "the click that has to change nothing lands on a folder"
+old = "Event::Pressed { x: -1, y: -1 }"
+new = "Event::Pressed { x: 5, y: 100 }"
+
+[[bug]]
+file = "src/view.rt"
+name = "another_height"
+meaning = "the window gets another height than the one that is checked"
+old = "height: 600, dpi: 96"
+new = "height: 500, dpi: 96"
+
+[[bug]]
+file = "src/view.rt"
+name = "one_file_too_many"
+meaning = "the reading line counts a file that the disk doesn't have"
+old = "area.height, files, folders"
+new = "area.height, files + 1, folders"

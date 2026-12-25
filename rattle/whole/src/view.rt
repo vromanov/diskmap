@@ -1,0 +1,47 @@
+//! The map of the made-up disk: a window that changes its size, events that change nothing, and the line shown while a disk is read.
+//!
+//! `Map::draw` is not called: it asks for room for each tile, and no proved function of `map` says how many tiles there are.
+
+use disk::Tree;
+use map::{draw_reading, Command, Event, Map, Picture};
+
+/// What the map and the picture answered.
+#[derive(Clone, Copy)]
+pub struct Shown {
+    /// The area to draw again after the window got its new size.
+    pub width: u32,
+    pub height: u32,
+    /// The commands of the reading line, the colour of the first one, and the unit of its text where the number of files starts.
+    pub commands: usize,
+    pub background: u32,
+    pub digit: u16,
+}
+
+/// Shows the tree in a window, gives it another size, goes back at the root, clicks outside of the window, and draws the reading
+/// line of these numbers. An answer of the map that `update` does not promise gives a `Shown` of zeros.
+/// Steps: those of `Map::new`, `update` and `draw_reading`.
+/// Memory: the map, and a picture of 16 commands and 256 units.
+pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> Shown
+    requires { (width ≡ 640 → ⊥) × (files < 10) }
+    ensures { result ≡ specs.shown width files }
+{
+    let nothing = Shown { width: 0, height: 0, commands: 0, background: 0, digit: 0 };
+    let mut map = Map::new(tree, 0, 640, 480, 96);
+    let Some(area) = map.update(Event::Sized { width, height: 600, dpi: 96 }) else {
+        return nothing;
+    };
+    if map.update(Event::Back).is_some() {
+        return nothing;
+    }
+    if map.update(Event::Pressed { x: -1, y: -1 }).is_some() {
+        return nothing;
+    }
+    let mut picture = Picture::new(16, 256);
+    draw_reading(area.width, area.height, files, folders, bytes, &mut picture);
+    let commands = picture.commands.len();
+    let Command::Fill { area: _, colour } = picture.commands.as_slice()[0] else {
+        return nothing;
+    };
+    let digit = picture.texts.as_slice()[9];
+    Shown { width: area.width, height: area.height, commands, background: colour, digit }
+}

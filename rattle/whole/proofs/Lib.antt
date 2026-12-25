@@ -3,13 +3,15 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Scanned
 pub mod Rolled
+pub mod Line
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.disk.specs use alone
 from Rattle.scan.types use Listing
 from Rattle.whole.specs use answer
 use Rattle.whole.types as types
-from Rattle.whole.crate.needs use reading-read_disk-returns-goal
+from Rattle.whole.crate.needs use reading-read_disk-returns-goal, view-show-returns-goal
+from Rattle.whole.crate.proofs.Line use one_digit
 from Rattle.whole.crate.proofs.Rolled use rolled
 from Rattle.whole.crate.proofs.Scanned use finished, scanned
 from native.List use length
@@ -45,3 +47,12 @@ reading-read_disk-returns known =
     (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up.ensures.sizes)
     _ known.node-top.ensures.value in
   grind (Rattle.whole.specs.report, summed.0, summed.1, summed.2, is_finished.1, known.len.ensures.value)
+
+-- The window has its new size, and the reading line has a background, a text, and the number of files as one digit.
+pub view-show-returns {𝓁} : view-show-returns-goal {𝓁}
+view-show-returns known =
+  let files = known.args.files in
+  let (_, _, files_added, folders_added, size_added) = known.draw_reading.ensures.texts in
+  let (text, one_is, number) = files_added in
+  let digit_is : text ≡ [ 48 + files ] = one_digit files text known.requires.1 number in
+  grind (Rattle.whole.specs.shown)

@@ -6,13 +6,15 @@
 //! check failed, and the verdict proves that none does.
 
 mod reading;
+mod view;
 
-/// Steps: those of `reading::read_disk`.
+/// Steps: those of `reading::read_disk` and `view::show`.
 fn main() -> u8
     ensures { result ≡ length this-call.inputs.arguments % 100 + 42 }
 {
     let file_size = (std::env::args().len() % 100) as u64 + 40;
-    let report = reading::read_disk(file_size);
+    let read = reading::read_disk(file_size);
+    let report = read.report;
     if report.unreadable != 0 {
         return 200;
     }
@@ -21,6 +23,23 @@ fn main() -> u8
     }
     if report.files != 2 {
         return 202;
+    }
+    let width = 800 + report.bytes as u32;
+    let shown = view::show(read.tree, report.files as u64, 2, report.bytes, width);
+    if shown.width != width {
+        return 210;
+    }
+    if shown.height != 600 {
+        return 211;
+    }
+    if shown.commands != 2 {
+        return 212;
+    }
+    if shown.background != 0x1e1a18 {
+        return 213;
+    }
+    if shown.digit != 50 {
+        return 214;
     }
     report.bytes as u8
 }

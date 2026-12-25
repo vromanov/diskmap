@@ -3,8 +3,12 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(
     name = "whole",
     deps = [
+        "//crates/buffer",
         "//crates/disk",
+        "//crates/layout",
+        "//crates/map",
         "//crates/scan",
+        "//crates/words",
         "@rattle//library/std",
     ],
 )

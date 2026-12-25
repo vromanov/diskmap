@@ -39,7 +39,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Long lists | visible rows are limited by the window | proved for `visible_rows` in `rattle/list` |
 | Long lists | wheel, keys, the bar and focus keep the position valid and show the focused row | proved for `wheel`, `key`, `bar` and `focus_into_view` in `rattle/list` |
 | Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/map` |
-| A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/map` |
+| A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/map`. No proved caller can meet the room that `draw` asks for |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
@@ -52,7 +52,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app` |
 | Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
-| Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
+| Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map`. Extra empty tiles are not excluded |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
 | Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | measured in the Windows edge, not proved |
 | Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names. Nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `rattle/map` |
@@ -72,6 +72,13 @@ A library that builds can still have a false contract, so only the verdict of a 
 |---|---|---|
 | `rattle/disk` | `Tree::new`, `roll_up`, `node`, `len`, and through `scan` `add_children` and `take_folder` | in the program's verdict |
 | `rattle/scan` | `scan`: each folder listed once, by its own path, with what that listing has | in the program's verdict |
+| `rattle/map` | `Map::new`, `update` for `Sized`, `Back` at the root and a click outside of the window, and `draw_reading` | in the program's verdict, without `Map::draw` |
+| `rattle/buffer`, `rattle/words` | through `draw_reading`: the room of the lists, and the digit of a number | in the program's verdict |
+
+`map` is weaker for a caller than it reads:
+
+- No proved program can call `Map::draw`. It asks for room for `3 * length self.tiles + 4` commands, and no proved function says how many tiles there are. The invariants don't bound it either: `Standing` and `Full` allow any number of extra empty tiles, since two empty rectangles count as apart. The disk map takes the number from `frame_capacity`, in the unproved `edge`.
+- `Does (Moved x y)` says nothing of the width, the height and the DPI. A body that changes them on a move of the mouse meets it.
 
 The program covers only the contracts that it needs, on the one disk that it makes up. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
 
