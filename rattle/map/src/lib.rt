@@ -829,7 +829,7 @@ impl Map {
         steps.add(word);
         let number = out.say_number(whole.files as u64);
         steps.add(number);
-        let files = out.say(b" files");
+        let files = say_for(out, whole.files as u64, b" file", b" files");
         steps.add(files);
         steps
     }
@@ -859,8 +859,10 @@ impl Map {
                 let number = out.say_number(count);
                 steps.add(number);
                 let word = match self.unreadable {
-                    Unread::Folders(_) => out.say(b" folders could not be read"),
-                    Unread::Records(_) => out.say(b" damaged records in the file table"),
+                    Unread::Folders(_) => say_for(out, count, b" folder could not be read", b" folders could not be read"),
+                    Unread::Records(_) => {
+                        say_for(out, count, b" damaged record in the file table", b" damaged records in the file table")
+                    }
                 };
                 steps.add(word);
             }
@@ -878,7 +880,7 @@ impl Map {
             }
             None => {
                 let mut steps = out.say_number(tile.items as u64);
-                let word = out.say(b" small items in ");
+                let word = say_for(out, tile.items as u64, b" small item in ", b" small items in ");
                 steps.add(word);
                 let path = say_path(out, &self.tree, tile.inside);
                 steps.add(path);
@@ -990,16 +992,34 @@ pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u6
     let mut steps = out.say(b"Reading: ");
     let counted = out.say_number(files);
     steps.add(counted);
-    let word = out.say(b" files in ");
+    let word = say_for(out, files, b" file in ", b" files in ");
     steps.add(word);
     let listed = out.say_number(folders);
     steps.add(listed);
-    let folder_word = out.say(b" folders, ");
+    let folder_word = say_for(out, folders, b" folder, ", b" folders, ");
     steps.add(folder_word);
     let size = out.say_size(bytes);
     steps.add(size);
     out.write(whole, Style::Centre, 0);
     steps
+}
+
+/// Writes the word that goes with this many: `one` for exactly one, and else `many`.
+/// Memory: a unit for each byte.
+/// Steps: constant for a word of the program.
+fn say_for(out: &mut Picture, count: u64, one: &[u8], many: &[u8]) -> Steps
+    requires room { length out.old.texts.items + length many.now ≤ out.old.texts.capacity }
+    requires shorter { length one.now ≤ length many.now }
+    ensures commands { out.new.commands.items ≡ out.old.commands.items }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.said_for count one.now many.now }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length many.now }
+    ensures fast { result ≤ length many.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if count == 1 { out.say(one) } else { out.say(many) }
 }
 
 /// How much of a volume's file table is read, in percent. `None` once all of its `pieces` are read, so nothing says 100%.

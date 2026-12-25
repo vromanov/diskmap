@@ -20,7 +20,7 @@ from Rattle.map.crate.needs use program-impl-Browser-point-returns-clause-does-g
 from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
   fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
   fill-returns-clause-filled-goal, fill-returns-clause-fast-goal,
-  arrange-returns-clause-fast-goal, say_caption-returns-else-node-clause-fast-goal, impl-Map-say_total-returns-clause-fast-goal,
+  arrange-returns-clause-fast-goal, say_caption-returns-else-node-clause-fast-goal, impl-Map-say_total-returns-clause-texts-goal, impl-Map-say_total-returns-clause-fast-goal,
   impl-Map-say_hint-returns-clause-fast-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal,
   impl-Map-update-invariant_of-self-goal, impl-Map-update-in_bounds-value-2-goal,
@@ -638,11 +638,27 @@ say_caption-returns-else-node-clause-fast known =
   omega (ap (caption_steps_node known.args.tree.now.nodes known.args.tree.now.names) known.in-None.is,
     known.add.ensures.value, known.say-steps.ensures.fast, known.say_number-number.ensures.fast, number)
 
+-- The size, ` in `, the number of files, and the word that goes with that many.
+pub impl-Map-say_total-returns-clause-texts {𝓁} : impl-Map-say_total-returns-clause-texts-goal {𝓁}
+impl-Map-say_total-returns-clause-texts known =
+  let old = known.args.out.old.texts.items in
+  let size = known.borrow-say_size.new.texts.items in
+  let number = known.borrow-say_number.new.texts.items in
+  let folder = sym known.node-whole.ensures.value in
+  ( size, number,
+    subst (λ f. Rattle.words.specs.AddsSize (Rattle.map.specs.size_in f) old size) folder known.say_size-steps.ensures.value.1,
+    subst (λ f. Rattle.words.specs.AddsNumber (Rattle.map.specs.count_in f) (size ++ Rattle.map.specs.in_word) number) folder
+      (subst (λ before. Rattle.words.specs.AddsNumber known.node-whole.result.files before number) known.say-word.ensures.value.1
+         known.say_number-number.ensures.value.1),
+    known.say_for-files.ensures.texts
+      ∙ ap (λ f. number ++ Rattle.map.specs.said_for (Rattle.map.specs.count_in f) Rattle.map.specs.file_word
+            Rattle.map.specs.files_word) folder )
+
 pub impl-Map-say_total-returns-clause-fast {𝓁} : impl-Map-say_total-returns-clause-fast-goal {𝓁}
 impl-Map-say_total-returns-clause-fast known =
   let number = known.say_number-number.ensures.short 10 (omega) (omega known.node-whole.range-files) in
   omega (known.add.ensures.value, known.add-2.ensures.value, known.add-3.ensures.value, known.say_size-steps.ensures.fast,
-    known.say-word.ensures.fast, known.say_number-number.ensures.fast, number, known.say-files.ensures.fast)
+    known.say-word.ensures.fast, known.say_number-number.ensures.fast, number, known.say_for-files.ensures.fast)
 
 pub impl-Map-say_hint-returns-clause-fast {𝓁} : impl-Map-say_hint-returns-clause-fast-goal {𝓁}
 impl-Map-say_hint-returns-clause-fast known =
@@ -659,7 +675,7 @@ impl-Map-say_hint-returns-clause-fast known =
     | inr way ↦
       let number = way.say_number-steps.ensures.short 10 (omega) (omega known.ranges-value) in
       omega (is_tile, ap (hint_steps_node map tile) way.in-None-node.is, way.value-is, way.add-in-None.ensures.value,
-        way.add-in-None-2.ensures.value, way.say_number-steps.ensures.fast, number, way.say-word-in-None.ensures.fast,
+        way.add-in-None-2.ensures.value, way.say_number-steps.ensures.fast, number, way.say_for-word-in-None.ensures.fast,
         way.say_path-path-in-None.ensures.fast)
   ]
 
