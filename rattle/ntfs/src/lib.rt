@@ -434,7 +434,8 @@ fn attribute_at(rest: &[u8]) -> Option<&[u8]>
 /// Memory: the runs and the list that the attribute has.
 fn gather(into: &mut Gathered, attribute: &[u8]) -> (bool, Steps)
     requires { 24 ≤ length attribute.now }
-    ensures { ⊤ }
+    ensures value { specs.gathers (specs.piece attribute.now) (specs.view into.old) (specs.view into.new) result.0 }
+    ensures fast { result.1 ≤ length attribute.now + 16 }
 {
     let mut steps = Steps::none();
     // An attribute with a name is another stream.
@@ -484,7 +485,8 @@ fn gather(into: &mut Gathered, attribute: &[u8]) -> (bool, Steps)
 /// What the attributes of one repaired record say about the table. The whole layout is checked after all extensions.
 /// Memory: the runs and the list that the record has.
 pub fn mft_layout(record: &[u8]) -> (Option<MftLayout>, Steps)
-    ensures { ⊤ }
+    ensures value { result.0 ≡ specs.mft_layout record.now }
+    ensures fast { result.1 ≤ 2 * length record.now }
 {
     let mut steps = Steps::none();
     let Some(start) = u16_at(record, 20) else { return (None, steps) };

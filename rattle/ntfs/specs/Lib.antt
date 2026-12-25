@@ -1,7 +1,7 @@
 -- What the bytes of an NTFS volume mean, and what the functions of the library give for them.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, min
 from RattleGenerated.Prelude use ⊤, Result, Ok, Err
-from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, NamesTooLong, LinkIndexTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
+from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, Gathered, NamesTooLong, LinkIndexTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
 from RattleIntegers.Integer use ℤ, pos, negsuc
 from native.Bool use eqb, ltb, leb
 from native.List use get_elem?, get_or, length, take, drop, set
@@ -289,6 +289,25 @@ piece attribute = cond (unnamed attribute)
     (cond (eqb (attribute_type attribute) 176) (bitmap_piece attribute)
       (cond (eqb (attribute_type attribute) 32) (list_piece attribute) (some no_pieces))))
   (some no_pieces)
+
+-- The pieces that the code has gathered so far.
+abbrev pub view : Gathered → Pieces
+view all = record {
+  table = all.«data»;
+  bitmap = all.bitmap;
+  list = all.list;
+  resident = all.resident;
+  size = all.size;
+  bitmap_size = all.bitmap_size;
+  list_size = all.list_size;
+}
+
+-- What has been gathered grows by what one attribute says. `done` is `false` for a damaged attribute alone.
+abbrev pub gathers : Option Pieces → (old new : Pieces) → (done : Bool) → Type 0
+gathers found old new done = elim found [
+  | none ↦ done ≡ false
+  | some one ↦ (done ≡ true) × (new ≡ joined old one)
+]
 
 abbrev pub joined_maybe : Pieces → Option Pieces → Option Pieces
 joined_maybe one found = elim found [ | none ↦ none | some other ↦ some (joined one other) ]

@@ -1,0 +1,185 @@
+-- What one attribute says about the layout of the table, kind by kind, and how the pieces join.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌<◌, ◌-◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_or, length, drop, length-take
+from std.Bool use Bool, true, false, cond
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Option use Option, none, some
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌
+from Rattle.ntfs.types use Run
+from Rattle.ntfs.specs use Pieces, no_pieces, joined, piece, data_piece, bitmap_piece, list_piece, gathers, first_of, unnamed,
+  resident, attribute_type, runs, resident_value, little, joined_maybe, pieces, attribute_at,
+  attributes_from, has_attributes, mft_layout, layout_of, or_zero
+
+pub at_any : (bytes : List ℕ) (i v d : ℕ) → get_elem? bytes i ≡ some v → get_or bytes i d ≡ v
+at_any [] zero v d found = absurd (grind found)
+at_any [] (suc i) v d found = absurd (grind found)
+at_any (x ∷ rest) zero v d found = grind (found)
+at_any (x ∷ rest) (suc i) v d found = at_any rest i v d found
+
+pub first_none : {A : Type 0} → (x : Option A) → first_of x none ≡ x
+first_none none = refl
+first_none (some v) = refl
+
+pub or_first : {A : Type 0} → (x y : Option A) → elim x [ | some v ↦ some v | none ↦ y ] ≡ first_of x y
+or_first none y = refl
+or_first (some v) y = refl
+
+pub gives : (found : Option Pieces) (one old new : Pieces) (done : Bool) → found ≡ some one → done ≡ true
+  → new ≡ joined old one → gathers found old new done
+gives none one old new done same is_done grown = absurd (grind (same))
+gives (some other) one old new done same is_done grown = (is_done, grind (same, grown))
+
+pub refuses : (found : Option Pieces) (old new : Pieces) (done : Bool) → found ≡ none → done ≡ false
+  → gathers found old new done
+refuses none old new done same is_done = is_done
+refuses (some one) old new done same is_done = absurd (grind (same))
+
+pub joined_is : (old one new : Pieces) → new.table ≡ old.table ++ one.table → new.bitmap ≡ old.bitmap ++ one.bitmap
+  → new.list ≡ old.list ++ one.list → new.resident ≡ old.resident ++ one.resident
+  → new.size ≡ first_of old.size one.size → new.bitmap_size ≡ first_of old.bitmap_size one.bitmap_size
+  → new.list_size ≡ first_of old.list_size one.list_size → new ≡ joined old one
+joined_is old one new table bitmap list bytes size bitmap_size list_size =
+  ap (λ x. record new { table = x; }) table
+    ∙ ap (λ x. record new { table = old.table ++ one.table; bitmap = x; }) bitmap
+    ∙ ap (λ x. record new { table = old.table ++ one.table; bitmap = old.bitmap ++ one.bitmap; list = x; }) list
+    ∙ ap (λ x. record (joined old one) { resident = x; size = new.size; bitmap_size = new.bitmap_size; list_size = new.list_size; })
+        bytes
+    ∙ ap (λ x. record (joined old one) { size = x; bitmap_size = new.bitmap_size; list_size = new.list_size; }) size
+    ∙ ap (λ x. record (joined old one) { bitmap_size = x; list_size = new.list_size; }) bitmap_size
+    ∙ ap (λ x. record (joined old one) { list_size = x; }) list_size
+
+pub joined_nothing : (old : Pieces) → old ≡ joined old no_pieces
+joined_nothing old = joined_is old no_pieces old (sym (append-nil _)) (sym (append-nil _)) (sym (append-nil _))
+  (sym (append-nil _)) (sym (first_none _)) (sym (first_none _)) (sym (first_none _))
+
+pub piece_named : (a : List ℕ) → unnamed a ≡ false → piece a ≡ some no_pieces
+piece_named a named = grind (named)
+
+pub piece_data : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 128 → piece a ≡ data_piece a
+piece_data a plain kind = grind (plain, kind)
+
+pub piece_bitmap : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 176 → piece a ≡ bitmap_piece a
+piece_bitmap a plain kind = grind (plain, kind)
+
+pub piece_list : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 32 → piece a ≡ list_piece a
+piece_list a plain kind = grind (plain, kind)
+
+pub piece_other : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≢ 128 → attribute_type a ≢ 176 → attribute_type a ≢ 32
+  → piece a ≡ some no_pieces
+piece_other a plain not_data not_bitmap not_list = grind (plain, not_data, not_bitmap, not_list)
+
+pub data_resident : (a : List ℕ) → resident a ≡ true → 20 ≤ length a
+  → data_piece a ≡ some (record no_pieces { size = some (little a 16 4); })
+data_resident a here long = grind (here, long)
+
+pub data_later : (a : List ℕ) (found : List Run) → resident a ≡ false → 24 ≤ length a → little a 16 8 ≢ 0
+  → runs a ≡ some found → data_piece a ≡ some (record no_pieces { table = found; size = none; })
+data_later a found away long later listed = grind (away, long, later, listed)
+
+pub data_first : (a : List ℕ) (found : List Run) → resident a ≡ false → 56 ≤ length a → little a 16 8 ≡ 0
+  → runs a ≡ some found → data_piece a ≡ some (record no_pieces { table = found; size = some (little a 48 8); })
+data_first a found away long first listed = grind (away, long, first, listed)
+
+pub data_short : (a : List ℕ) → resident a ≡ false → little a 16 8 ≡ 0 → length a < 56 → data_piece a ≡ none
+data_short a away first short = grind (away, first, short)
+
+pub data_no_runs : (a : List ℕ) → resident a ≡ false → runs a ≡ none → data_piece a ≡ none
+data_no_runs a away damaged = grind (away, damaged)
+
+pub bitmap_resident : (a : List ℕ) → resident a ≡ true → bitmap_piece a ≡ some no_pieces
+bitmap_resident a here = grind (here)
+
+pub bitmap_found : (a : List ℕ) (found : List Run) → resident a ≡ false → 56 ≤ length a → runs a ≡ some found
+  → bitmap_piece a ≡ some (record no_pieces { bitmap = found; bitmap_size = some (little a 48 8); })
+bitmap_found a found away long listed = grind (away, long, listed)
+
+pub bitmap_short : (a : List ℕ) → resident a ≡ false → length a < 56 → bitmap_piece a ≡ none
+bitmap_short a away short = grind (away, short)
+
+pub bitmap_no_runs : (a : List ℕ) → resident a ≡ false → runs a ≡ none → bitmap_piece a ≡ none
+bitmap_no_runs a away damaged = grind (away, damaged)
+
+pub list_value : (a value : List ℕ) → resident a ≡ true → resident_value a ≡ some value
+  → list_piece a ≡ some (record no_pieces { resident = value; })
+list_value a value here found = grind (here, found)
+
+pub list_no_value : (a : List ℕ) → resident a ≡ true → resident_value a ≡ none → list_piece a ≡ none
+list_no_value a here damaged = grind (here, damaged)
+
+pub list_found : (a : List ℕ) (found : List Run) → resident a ≡ false → 56 ≤ length a → runs a ≡ some found
+  → list_piece a ≡ some (record no_pieces { list = found; list_size = some (little a 48 8); })
+list_found a found away long listed = grind (away, long, listed)
+
+pub list_short : (a : List ℕ) → resident a ≡ false → length a < 56 → list_piece a ≡ none
+list_short a away short = grind (away, short)
+
+pub list_no_runs : (a : List ℕ) → resident a ≡ false → runs a ≡ none → list_piece a ≡ none
+list_no_runs a away damaged = grind (away, damaged)
+
+-- The walk over all attributes, one step at a time.
+pub first_assoc : {A : Type 0} → (x y z : Option A) → first_of x (first_of y z) ≡ first_of (first_of x y) z
+first_assoc none y z = refl
+first_assoc (some v) y z = refl
+
+pub joined_assoc : (a b : Pieces) (rest : Option Pieces)
+  → joined_maybe a (joined_maybe b rest) ≡ joined_maybe (joined a b) rest
+joined_assoc a b none = refl
+joined_assoc a b (some c) = ap (λ x. some x) (joined_is (joined a b) c (joined a (joined b c))
+  (sym (append_assoc a.table b.table c.table)) (sym (append_assoc a.bitmap b.bitmap c.bitmap))
+  (sym (append_assoc a.list b.list c.list)) (sym (append_assoc a.resident b.resident c.resident))
+  (first_assoc a.size b.size c.size) (first_assoc a.bitmap_size b.bitmap_size c.bitmap_size)
+  (first_assoc a.list_size b.list_size c.list_size))
+
+pub nothing_joined : (rest : Option Pieces) → rest ≡ joined_maybe no_pieces rest
+nothing_joined none = refl
+nothing_joined (some c) = refl
+
+pub joined_end : (a : Pieces) → joined_maybe a (some no_pieces) ≡ some a
+joined_end a = ap (λ x. some x) (sym (joined_nothing a))
+
+
+pub pieces_end : (fuel : ℕ) (rest a : List ℕ) → length rest < fuel → attribute_at rest ≡ some a → length a ≡ 0
+  → pieces fuel rest ≡ some no_pieces
+pieces_end zero rest a enough found empty = absurd (grind (enough))
+pieces_end (suc fuel) rest a enough found empty = grind (found, empty)
+
+pub pieces_damaged : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → attribute_at rest ≡ none → pieces fuel rest ≡ none
+pieces_damaged zero rest enough damaged = absurd (grind (enough))
+pieces_damaged (suc fuel) rest enough damaged = grind (damaged)
+
+pub pieces_refused : (fuel : ℕ) (rest a : List ℕ) → length rest < fuel → attribute_at rest ≡ some a → length a ≢ 0
+  → piece a ≡ none → pieces fuel rest ≡ none
+pieces_refused zero rest a enough found some_size damaged = absurd (grind (enough))
+pieces_refused (suc fuel) rest a enough found some_size damaged = grind (found, some_size, damaged)
+
+pub pieces_next : (fuel : ℕ) (rest a : List ℕ) (one : Pieces) → length rest < fuel → attribute_at rest ≡ some a
+  → 24 ≤ length a → length a ≤ length rest → piece a ≡ some one
+  → (less : ℕ) × (length rest - length a < less) × (pieces fuel rest ≡ joined_maybe one (pieces less (drop (length a) rest)))
+pieces_next zero rest a one enough found long fits said = absurd (grind (enough))
+pieces_next (suc fuel) rest a one enough found long fits said = (fuel, omega, grind (found, long, said))
+
+pub not_gathered : (found : Option Pieces) (old new : Pieces) (done : Bool) → gathers found old new done → done ≡ false
+  → found ≡ none
+not_gathered none old new done said refused = refl
+not_gathered (some one) old new done said refused = absurd (grind (said.0, refused))
+
+pub was_gathered : (found : Option Pieces) (old new : Pieces) (done : Bool) → gathers found old new done → done ≡ true
+  → (one : Pieces) × (found ≡ some one) × (new ≡ joined old one)
+was_gathered none old new done said made = absurd (grind (said, made))
+was_gathered (some one) old new done said made = (one, refl, said.1)
+
+pub attribute_size : (rest a : List ℕ) → attribute_at rest ≡ some a → length a ≢ 0 → 24 ≤ length a × length a ≤ length rest
+attribute_size rest a said long = grind (said, long, length-take)
+
+pub layout_none : (bytes : List ℕ) → pieces (suc (length bytes)) (attributes_from bytes) ≡ none → mft_layout bytes ≡ none
+layout_none bytes damaged = grind (damaged)
+
+pub layout_some : (bytes : List ℕ) (found : Pieces) → has_attributes bytes ≡ true
+  → pieces (suc (length bytes)) (attributes_from bytes) ≡ some found → mft_layout bytes ≡ some (layout_of found)
+layout_some bytes found started said = grind (started, said)
+
+pub or_zero_is : (x : Option ℕ) → elim x [ | some v ↦ v | none ↦ 0 ] ≡ or_zero x
+or_zero_is none = refl
+or_zero_is (some v) = refl

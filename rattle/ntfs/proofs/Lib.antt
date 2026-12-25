@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Boot
 pub mod Lists
+pub mod Layout
 pub mod Listing
 pub mod Names
 pub mod Numbers
@@ -33,6 +34,29 @@ from Rattle.ntfs.crate.proofs.Listing use listed_done, listed_short, listed_stop
   named_zero, named_large, named_one, adds_nothing, adds_new, adds_old, has_at, has_where, not_there
 from Rattle.ntfs.specs use listed, named_record, found_first, has, added, added_walk
 from RattleGenerated.Prelude use Bool
+from Rattle.ntfs.crate.needs use gather-returns-then-attribute-ne0-goal,
+  gather-returns-else-u64_at-2-goal,
+  gather-returns-else-found-goal,
+  gather-returns-else-u64_at-3-goal,
+  gather-returns-else-found-2-goal,
+  gather-returns-else-resident_value-goal,
+  gather-returns-else-u64_at-4-goal,
+  gather-returns-else-found-3-goal,
+  gather-returns-goal
+from Rattle.ntfs.crate.proofs.Layout use at_any, first_none, or_first, gives, refuses, joined_is, joined_nothing, piece_named,
+  piece_data, piece_bitmap, piece_list, piece_other, data_resident, data_later, data_first, data_short, data_no_runs,
+  bitmap_resident, bitmap_found, bitmap_short, bitmap_no_runs, list_value, list_no_value, list_found, list_short, list_no_runs
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.ntfs.specs use view, Pieces, gathers, piece, no_pieces, unnamed, resident, attribute_type, data_piece, bitmap_piece, list_piece,
+  runs, resident_value, first_of
+from Rattle.ntfs.crate.needs use mft_layout-loop-at-init-goal,
+  mft_layout-loop-at-preserved-goal,
+  mft_layout-returns-then-not-added-goal,
+  mft_layout-returns-goal
+from native.List use drop-drop, length-drop
+from Rattle.ntfs.crate.proofs.Layout use joined_assoc, nothing_joined, joined_end, attribute_size, pieces_end,
+  pieces_refused, pieces_next, not_gathered, was_gathered, layout_none, layout_some, or_zero_is
+from Rattle.ntfs.specs use pieces, attribute_at, joined_maybe, attributes_from, has_attributes, layout_of, joined, or_zero
 from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
@@ -54,7 +78,7 @@ from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
 from native.Bool use eqb, ltb, leb
 from Rattle.ntfs.types use Run
 from std.Option use Option, none, some
-from std.Path use ◌≡◌, ap, sym, ◌∙◌
+from std.Path use ◌≡◌, ap, sym, refl, ◌∙◌
 from std.Bool use false, true
 from std.Logic use ◌⊎◌, ◌≢◌, inl, inr
 from native.Nat use mod-eq_of_lt, mul-le-mul_right
@@ -922,3 +946,436 @@ mod _ where
       (less, grind (below, size, step, known.at.is),
         same ∙ ap (added_walk into) next ∙ goes (listed less (drop (little (drop at list) 4 2) (drop at list)))
           ∙ ap (λ part. added_walk known.after-if-kind-eq128.into (listed less part)) further))
+
+-- What the attributes say about the table
+mod _ where
+  unfolding little u16_at u32_at u64_at
+
+  pub gather-returns-then-attribute-ne0 {𝓁} : gather-returns-then-attribute-ne0-goal {𝓁}
+  gather-returns-then-attribute-ne0 known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let named : unnamed a ≡ false =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    gives (piece a) no_pieces old new true (piece_named a named) refl
+      (ap view known.end-into ∙ joined_nothing old)
+
+  pub gather-returns-else-u64_at-2 {𝓁} : gather-returns-else-u64_at-2-goal {𝓁}
+  gather-returns-else-u64_at-2 known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 128 = kind ∙ known.if-kind-eq128.is in
+    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident.is) in
+    let first : little a 16 8 ≡ 0 =
+      grind (known.u64_at-first.ensures.value, known.in-Some-u64_at.is, known.if-first-eq0.is, long) in
+    let short : length a < 56 = grind (known.u64_at-size.ensures.value, known.in-None-u64_at-2.is) in
+    refuses (piece a) old new false (piece_data a plain is_kind ∙ data_short a flag_is first short) refl
+
+  pub gather-returns-else-found {𝓁} : gather-returns-else-found-goal {𝓁}
+  gather-returns-else-found known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 128 = kind ∙ known.if-kind-eq128.is in
+    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident.is) in
+    let damaged : runs a ≡ none = sym known.runs-found.ensures.value ∙ known.in-None-found.is in
+    refuses (piece a) old new false (piece_data a plain is_kind ∙ data_no_runs a flag_is damaged) refl
+
+  pub gather-returns-else-u64_at-3 {𝓁} : gather-returns-else-u64_at-3-goal {𝓁}
+  gather-returns-else-u64_at-3 known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 176 = kind ∙ known.if-kind-eq176.is in
+    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-not-resident.is) in
+    let short : length a < 56 = grind (known.u64_at-size-then-not-resident.ensures.value, known.in-None-u64_at-3.is) in
+    refuses (piece a) old new false (piece_bitmap a plain is_kind ∙ bitmap_short a flag_is short) refl
+
+  pub gather-returns-else-found-2 {𝓁} : gather-returns-else-found-2-goal {𝓁}
+  gather-returns-else-found-2 known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 176 = kind ∙ known.if-kind-eq176.is in
+    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-not-resident.is) in
+    let damaged : runs a ≡ none = sym known.runs-found-then-not-resident.ensures.value ∙ known.in-None-found-2.is in
+    refuses (piece a) old new false (piece_bitmap a plain is_kind ∙ bitmap_no_runs a flag_is damaged) refl
+
+  pub gather-returns-else-resident_value {𝓁} : gather-returns-else-resident_value-goal {𝓁}
+  gather-returns-else-resident_value known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 32 = kind ∙ known.if-kind-eq32.is in
+    let flag_is : resident a ≡ true = grind (flag, known.resident.is, known.if-resident-then-kind-eq32.is) in
+    let damaged : resident_value a ≡ none =
+      grind (known.resident_value-value.ensures.value, known.in-None-resident_value.is) in
+    refuses (piece a) old new false (piece_list a plain is_kind ∙ list_no_value a flag_is damaged) refl
+
+  pub gather-returns-else-u64_at-4 {𝓁} : gather-returns-else-u64_at-4-goal {𝓁}
+  gather-returns-else-u64_at-4 known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 32 = kind ∙ known.if-kind-eq32.is in
+    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident-then-kind-eq32.is) in
+    let short : length a < 56 = grind (known.u64_at-size-else-resident.ensures.value, known.in-None-u64_at-4.is) in
+    refuses (piece a) old new false (piece_list a plain is_kind ∙ list_short a flag_is short) refl
+
+  pub gather-returns-else-found-3 {𝓁} : gather-returns-else-found-3-goal {𝓁}
+  gather-returns-else-found-3 known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 32 = kind ∙ known.if-kind-eq32.is in
+    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident-then-kind-eq32.is) in
+    let damaged : runs a ≡ none = sym known.runs-found-else-resident.ensures.value ∙ known.in-None-found-3.is in
+    refuses (piece a) old new false (piece_list a plain is_kind ∙ list_no_runs a flag_is damaged) refl
+
+  pub gather-returns {𝓁} : gather-returns-goal {𝓁}
+  gather-returns known =
+    let a = known.args.attribute.now in
+    let old = view known.args.into.old in
+    let new = view known.args.into.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let table : new.table ≡ known.if-kind-eq128.into-data = ap (λ g. g.«data») known.end-into in
+    let bitmap : new.bitmap ≡ known.if-kind-eq128.into-bitmap = ap (λ g. g.bitmap) known.end-into in
+    let list : new.list ≡ known.if-kind-eq128.into-list = ap (λ g. g.list) known.end-into in
+    let bytes : new.resident ≡ known.if-kind-eq128.into-resident = ap (λ g. g.resident) known.end-into in
+    let size : new.size ≡ known.if-kind-eq128.into-size = ap (λ g. g.size) known.end-into in
+    let bitmap_size : new.bitmap_size ≡ known.if-kind-eq128.into-bitmap_size = ap (λ g. g.bitmap_size) known.end-into in
+    let list_size : new.list_size ≡ known.if-kind-eq128.into-list_size = ap (λ g. g.list_size) known.end-into in
+    elim known.if-kind-eq128.branch [
+      | inl kept ↦
+        let is_kind : attribute_type a ≡ 128 = kind ∙ kept.if-kind-eq128.is in
+        let others : (one : Pieces) → piece a ≡ some one → one.bitmap ≡ [] → one.list ≡ [] → one.resident ≡ []
+          → one.bitmap_size ≡ none → one.list_size ≡ none
+          → new.table ≡ old.table ++ one.table → new.size ≡ first_of old.size one.size
+          → gathers (piece a) old new true
+          = λ one. λ same. λ b. λ l. λ r. λ bs. λ ls. λ grown. λ sized.
+            gives (piece a) one old new true same refl (joined_is old one new grown
+              (bitmap ∙ kept.into-bitmap-is ∙ sym (append-nil _) ∙ ap (λ x. old.bitmap ++ x) (sym b))
+              (list ∙ kept.into-list-is ∙ sym (append-nil _) ∙ ap (λ x. old.list ++ x) (sym l))
+              (bytes ∙ kept.into-resident-is ∙ sym (append-nil _) ∙ ap (λ x. old.resident ++ x) (sym r))
+              sized
+              (bitmap_size ∙ kept.into-bitmap_size-is ∙ sym (first_none _) ∙ ap (first_of old.bitmap_size) (sym bs))
+              (list_size ∙ kept.into-list_size-is ∙ sym (first_none _) ∙ ap (first_of old.list_size) (sym ls))) in
+        elim kept.if-resident.branch [
+          | inl here ↦
+            let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-resident.is) in
+            let room : 20 ≤ length a = omega (long) in
+            let said : some here.in-Some-u32_at.field-0 ≡ some (little a 16 4) =
+              grind (here.u32_at-size.ensures.value, here.in-Some-u32_at.is, room) in
+            others (record no_pieces { size = some (little a 16 4); })
+              (piece_data a plain is_kind ∙ data_resident a flag_is room) refl refl refl refl refl
+              (table ∙ kept.into-data-is ∙ here.into-data-is ∙ sym (append-nil _))
+              (size ∙ kept.into-size-is ∙ here.into-size-is ∙ here.or-size.ensures.value ∙ or_first old.size (some here.in-Some-u32_at.field-0)
+                ∙ ap (first_of old.size) said)
+          | inr away ↦
+            let flag_is : resident a ≡ false = grind (flag, known.resident.is, away.if-resident.is) in
+            let found = away.in-Some-found.field-0 in
+            let listed : runs a ≡ some found = sym away.runs-found.ensures.value ∙ away.in-Some-found.is in
+            let first : little a 16 8 ≡ away.in-Some-u64_at.field-0 =
+              grind (away.u64_at-first.ensures.value, away.in-Some-u64_at.is, long) in
+            let taken : away.deref.result.now ≡ found = grind (away.deref.ensures.value) in
+            let grown : new.table ≡ old.table ++ found =
+              table ∙ kept.into-data-is ∙ away.into-data-is ∙ equal_appends away.extend_from_slice.ensures.value
+                ∙ ap (λ x. old.table ++ x) taken in
+            let sized : new.size ≡ away.if-first-eq0.into-size = size ∙ kept.into-size-is ∙ away.into-size-is in
+            elim away.if-first-eq0.branch [
+              | inl zero_first ↦
+                let is_zero : little a 16 8 ≡ 0 = first ∙ zero_first.if-first-eq0.is in
+                let said : some zero_first.in-Some-u64_at-2.field-0 ≡ some (little a 48 8) =
+                  grind (zero_first.u64_at-size.ensures.value, zero_first.in-Some-u64_at-2.is) in
+                let room : 56 ≤ length a =
+                  grind (zero_first.u64_at-size.ensures.value, zero_first.in-Some-u64_at-2.is) in
+                others (record no_pieces { table = found; size = some (little a 48 8); })
+                  (piece_data a plain is_kind ∙ data_first a found flag_is room is_zero listed) refl refl refl refl refl
+                  grown
+                  (sized ∙ zero_first.into-size-is ∙ zero_first.or-size-then-first-eq0.ensures.value ∙ or_first old.size (some zero_first.in-Some-u64_at-2.field-0)
+                    ∙ ap (first_of old.size) said)
+              | inr later ↦
+                let not_zero : little a 16 8 ≢ 0 = grind (first, later.if-first-eq0.is) in
+                others (record no_pieces { table = found; size = none; })
+                  (piece_data a plain is_kind ∙ data_later a found flag_is long not_zero listed) refl refl refl refl refl
+                  grown
+                  (sized ∙ later.into-size-is ∙ sym (first_none _))
+            ]
+        ]
+      | inr not_data ↦
+        let same_table : new.table ≡ old.table = table ∙ not_data.into-data-is in
+        let same_size : new.size ≡ old.size = size ∙ not_data.into-size-is in
+        let outer = not_data.after-if-kind-eq176 in
+        elim outer.branch [
+          | inl map ↦
+            let is_kind : attribute_type a ≡ 176 = kind ∙ map.if-kind-eq176.is in
+            let flag_is : resident a ≡ false = grind (flag, known.resident.is, map.if-not-resident.is) in
+            let found = map.in-Some-found-2.field-0 in
+            let listed : runs a ≡ some found =
+              sym map.runs-found-then-not-resident.ensures.value ∙ map.in-Some-found-2.is in
+            let taken : map.deref-then-not-resident.result.now ≡ found = grind (map.deref-then-not-resident.ensures.value) in
+            let said : some map.in-Some-u64_at-3.field-0 ≡ some (little a 48 8) =
+              grind (map.u64_at-size-then-not-resident.ensures.value, map.in-Some-u64_at-3.is) in
+            let room : 56 ≤ length a =
+              grind (map.u64_at-size-then-not-resident.ensures.value, map.in-Some-u64_at-3.is) in
+            let one = record no_pieces { bitmap = found; bitmap_size = some (little a 48 8); } in
+            gives (piece a) one old new true
+              (piece_bitmap a plain is_kind ∙ bitmap_found a found flag_is room listed) refl
+              (joined_is old one new
+                (same_table ∙ sym (append-nil _))
+                (bitmap ∙ not_data.into-bitmap-is ∙ map.into-bitmap-is
+                  ∙ equal_appends map.extend_from_slice-then-not-resident.ensures.value ∙ ap (λ x. old.bitmap ++ x) taken)
+                (list ∙ not_data.into-list-is ∙ map.into-list-is ∙ sym (append-nil _))
+                (bytes ∙ not_data.into-resident-is ∙ map.into-resident-is ∙ sym (append-nil _))
+                (same_size ∙ sym (first_none _))
+                (bitmap_size ∙ not_data.into-bitmap_size-is ∙ map.into-bitmap_size-is ∙ map.or-bitmap_size.ensures.value
+                  ∙ or_first old.bitmap_size (some map.in-Some-u64_at-3.field-0) ∙ ap (first_of old.bitmap_size) said)
+                (list_size ∙ not_data.into-list_size-is ∙ map.into-list_size-is ∙ sym (first_none _)))
+          | inr no_map ↦
+            let same_bitmap : new.bitmap ≡ old.bitmap = bitmap ∙ not_data.into-bitmap-is ∙ no_map.into-bitmap-is in
+            let same_bitmap_size : new.bitmap_size ≡ old.bitmap_size =
+              bitmap_size ∙ not_data.into-bitmap_size-is ∙ no_map.into-bitmap_size-is in
+            let list_now : new.list ≡ no_map.if-kind-eq32.into-list =
+              list ∙ not_data.into-list-is ∙ no_map.into-list-is in
+            let bytes_now : new.resident ≡ no_map.if-kind-eq32.into-resident =
+              bytes ∙ not_data.into-resident-is ∙ no_map.into-resident-is in
+            let list_size_now : new.list_size ≡ no_map.if-kind-eq32.into-list_size =
+              list_size ∙ not_data.into-list_size-is ∙ no_map.into-list_size-is in
+            elim no_map.if-kind-eq32.branch [
+              | inl names ↦
+                let is_kind : attribute_type a ≡ 32 = kind ∙ names.if-kind-eq32.is in
+                let others : (one : Pieces) → piece a ≡ some one → one.table ≡ [] → one.bitmap ≡ [] → one.size ≡ none
+                  → one.bitmap_size ≡ none
+                  → new.list ≡ old.list ++ one.list → new.resident ≡ old.resident ++ one.resident
+                  → new.list_size ≡ first_of old.list_size one.list_size → gathers (piece a) old new true
+                  = λ one. λ same. λ d. λ b. λ s. λ bs. λ l. λ r. λ ls.
+                    gives (piece a) one old new true same refl (joined_is old one new
+                      (same_table ∙ sym (append-nil _) ∙ ap (λ x. old.table ++ x) (sym d))
+                      (same_bitmap ∙ sym (append-nil _) ∙ ap (λ x. old.bitmap ++ x) (sym b))
+                      l r
+                      (same_size ∙ sym (first_none _) ∙ ap (first_of old.size) (sym s))
+                      (same_bitmap_size ∙ sym (first_none _) ∙ ap (first_of old.bitmap_size) (sym bs))
+                      ls) in
+                elim names.if-resident-then-kind-eq32.branch [
+                  | inl here ↦
+                    let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-resident-then-kind-eq32.is) in
+                    let value = here.in-Some-resident_value.field-0.now in
+                    let found : resident_value a ≡ some value =
+                      grind (here.resident_value-value.ensures.value, here.in-Some-resident_value.is) in
+                    others (record no_pieces { resident = value; })
+                      (piece_list a plain is_kind ∙ list_value a value flag_is found) refl refl refl refl
+                      (list_now ∙ names.into-list-is ∙ here.into-list-is ∙ sym (append-nil _))
+                      (bytes_now ∙ names.into-resident-is ∙ here.into-resident-is
+                        ∙ equal_appends here.extend_from_slice-then-resident.ensures.value)
+                      (list_size_now ∙ names.into-list_size-is ∙ here.into-list_size-is ∙ sym (first_none _))
+                  | inr away ↦
+                    let flag_is : resident a ≡ false = grind (flag, known.resident.is, away.if-resident-then-kind-eq32.is) in
+                    let found = away.in-Some-found-3.field-0 in
+                    let listed : runs a ≡ some found =
+                      sym away.runs-found-else-resident.ensures.value ∙ away.in-Some-found-3.is in
+                    let taken : away.deref-else-resident.result.now ≡ found =
+                      grind (away.deref-else-resident.ensures.value) in
+                    let said : some away.in-Some-u64_at-4.field-0 ≡ some (little a 48 8) =
+                      grind (away.u64_at-size-else-resident.ensures.value, away.in-Some-u64_at-4.is) in
+                    let room : 56 ≤ length a =
+                      grind (away.u64_at-size-else-resident.ensures.value, away.in-Some-u64_at-4.is) in
+                    others (record no_pieces { list = found; list_size = some (little a 48 8); })
+                      (piece_list a plain is_kind ∙ list_found a found flag_is room listed) refl refl refl refl
+                      (list_now ∙ names.into-list-is ∙ away.into-list-is
+                        ∙ equal_appends away.extend_from_slice-else-resident.ensures.value ∙ ap (λ x. old.list ++ x) taken)
+                      (bytes_now ∙ names.into-resident-is ∙ away.into-resident-is ∙ sym (append-nil _))
+                      (list_size_now ∙ names.into-list_size-is ∙ away.into-list_size-is
+                        ∙ away.or-list_size.ensures.value ∙ or_first old.list_size (some away.in-Some-u64_at-4.field-0) ∙ ap (first_of old.list_size) said)
+                ]
+              | inr no_names ↦
+                let unchanged : (piece a ≡ some no_pieces) → gathers (piece a) old new true = λ same.
+                  gives (piece a) no_pieces old new true same refl (joined_is old no_pieces new
+                    (same_table ∙ sym (append-nil _))
+                    (same_bitmap ∙ sym (append-nil _))
+                    (list_now ∙ no_names.into-list-is ∙ sym (append-nil _))
+                    (bytes_now ∙ no_names.into-resident-is ∙ sym (append-nil _))
+                    (same_size ∙ sym (first_none _))
+                    (same_bitmap_size ∙ sym (first_none _))
+                    (list_size_now ∙ no_names.into-list_size-is ∙ sym (first_none _))) in
+                elim no_map.not-then-kind-eq176.branch [
+                  | inl other ↦
+                    unchanged (piece_other a plain (grind (kind, not_data.if-kind-eq128.is))
+                      (grind (kind, other.if-kind-eq176.is)) (grind (kind, no_names.if-kind-eq32.is)))
+                  | inr here ↦
+                    let is_kind : attribute_type a ≡ 176 = kind ∙ here.if-kind-eq176.is in
+                    let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-not-resident.is) in
+                    unchanged (piece_bitmap a plain is_kind ∙ bitmap_resident a flag_is)
+                ]
+            ]
+        ]
+    ]
+
+-- The layout of the table
+mod _ where
+  unfolding little u16_at
+
+  pub mft_layout-loop-at-init {𝓁} : mft_layout-loop-at-init-goal {𝓁}
+  mft_layout-loop-at-init known =
+    let bytes = known.args.record.now in
+    let start : known.at.result ≡ little bytes 20 2 =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is) in
+    let empty : view record { «data» = known.new.result; bitmap = known.new-2.result; list = known.new-3.result;
+        resident = known.new-4.result; size = none; bitmap_size = none; list_size = none; } ≡ no_pieces =
+      joined_is no_pieces no_pieces _ known.new.ensures.value known.new-2.ensures.value known.new-3.ensures.value
+        known.new-4.ensures.value refl refl refl in
+    (omega (known.if-at-len.is, known.len.ensures.value), omega (known.none-steps.ensures.value),
+      (suc (length bytes), omega,
+        ap (λ n. pieces (suc (length bytes)) (drop n bytes)) (sym start)
+          ∙ nothing_joined (pieces (suc (length bytes)) (drop known.at.result bytes))
+          ∙ ap (λ p. joined_maybe p (pieces (suc (length bytes)) (drop known.at.result bytes))) (sym empty)))
+
+  pub mft_layout-returns-then-not-added {𝓁} : mft_layout-returns-then-not-added-goal {𝓁}
+  mft_layout-returns-then-not-added known =
+    let bytes = known.args.record.now in
+    let at = known.loop-at.at in
+    let all = view known.loop-at.all in
+    let (inside, counted, rest_of) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest_of in
+    let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+    let enough_here : length (drop at bytes) < fuel = grind (size, enough) in
+    let a = known.in-Some-attribute_at.field-0.now in
+    let slice : known.index.result.now ≡ drop at bytes = grind (known.index.ensures.value) in
+    let found : attribute_at (drop at bytes) ≡ some a =
+      sym (ap attribute_at slice) ∙ known.attribute_at-attribute.ensures.value
+        ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) known.in-Some-attribute_at.is in
+    let not_empty : length a ≢ 0 = grind (known.len-3.ensures.value, known.if-len-eq0.is) in
+    let damaged : piece a ≡ none = not_gathered (piece a) all (view known.borrow-gather.new) known.gather-added.result.0
+      known.gather-added.ensures.value known.if-not-added.is in
+    let whole = same ∙ ap (joined_maybe all) (pieces_refused fuel (drop at bytes) a enough_here found not_empty damaged) in
+    sym (layout_none bytes whole)
+
+  pub mft_layout-loop-at-preserved {𝓁} : mft_layout-loop-at-preserved-goal {𝓁}
+  mft_layout-loop-at-preserved known =
+    let bytes = known.args.record.now in
+    let at = known.loop-at.at in
+    let all = view known.loop-at.all in
+    let (inside, counted, rest_of) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest_of in
+    let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+    let enough_here : length (drop at bytes) < fuel = grind (size, enough) in
+    let a = known.in-Some-attribute_at.field-0.now in
+    let slice : known.index.result.now ≡ drop at bytes = grind (known.index.ensures.value) in
+    let found : attribute_at (drop at bytes) ≡ some a =
+      sym (ap attribute_at slice) ∙ known.attribute_at-attribute.ensures.value
+        ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) known.in-Some-attribute_at.is in
+    let not_empty : length a ≢ 0 = grind (known.len-3.ensures.value, known.if-len-eq0.is) in
+    let (long, fits) = attribute_size (drop at bytes) a found not_empty in
+    let (one, said, grown) = was_gathered (piece a) all (view known.borrow-gather.new) known.gather-added.result.0
+      known.gather-added.ensures.value known.if-not-added.is in
+    let (less, below, next) = pieces_next fuel (drop at bytes) a one enough_here found long fits said in
+    let length_is : known.len-4.result ≡ length a = known.len-4.ensures.value in
+    let moved : known.at-2.result ≡ at + length a = known.at-2.is ∙ ap (λ n. at + n) length_is in
+    let further : drop (length a) (drop at bytes) ≡ drop known.at-2.result bytes =
+      drop-drop (length a) at bytes ∙ ap (λ n. drop n bytes) (sym moved) in
+    (omega (moved, fits, size, known.loop-at-test.is, known.len-2.ensures.value),
+      omega (known.one.ensures.value, known.add.ensures.value, known.gather-added.ensures.fast, counted, moved, long),
+      (less, omega (below, size, moved, long),
+        same ∙ ap (joined_maybe all) next
+          ∙ joined_assoc all one (pieces less (drop (length a) (drop at bytes)))
+          ∙ ap (λ p. joined_maybe p (pieces less (drop (length a) (drop at bytes)))) (sym grown)
+          ∙ ap (λ part. joined_maybe (view known.borrow-gather.new) (pieces less part)) further))
+
+  pub mft_layout-returns {𝓁} : mft_layout-returns-goal {𝓁}
+  mft_layout-returns known =
+    let bytes = known.args.record.now in
+    let at = known.loop-at.at in
+    let all = view known.loop-at.all in
+    let (inside, counted, rest_of) = known.loop-at.invariant in
+    let (fuel, enough, same) = rest_of in
+    let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+    let enough_here : length (drop at bytes) < fuel = grind (size, enough) in
+    let over : pieces fuel (drop at bytes) ≡ some no_pieces = elim known.after-loop-at.branch [
+      | inl broke ↦
+        let a = broke.in-Some-attribute_at.field-0.now in
+        let slice : broke.index.result.now ≡ drop at bytes = grind (broke.index.ensures.value) in
+        let found : attribute_at (drop at bytes) ≡ some a =
+          sym (ap attribute_at slice) ∙ broke.attribute_at-attribute.ensures.value
+            ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) broke.in-Some-attribute_at.is in
+        pieces_end fuel (drop at bytes) a enough_here found (grind (broke.len-3.ensures.value, broke.if-len-eq0.is))
+      | inr done ↦
+        let nothing : drop at bytes ≡ [] = drop_end bytes at (grind (done.loop-at-test.is, known.len-2.ensures.value)) in
+        pieces_end fuel (drop at bytes) [] enough_here (ap attribute_at nothing) refl
+    ] in
+    let whole : pieces (suc (length bytes)) (attributes_from bytes) ≡ some all =
+      same ∙ ap (joined_maybe all) over ∙ joined_end all in
+    let started : has_attributes bytes ≡ true =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
+    let bitmap_size : known.unwrap_or.result ≡ or_zero all.bitmap_size =
+      known.unwrap_or.ensures.chooses ∙ or_zero_is known.loop-at.all.bitmap_size in
+    let size_is : known.unwrap_or-2.result ≡ or_zero all.size =
+      known.unwrap_or-2.ensures.chooses ∙ or_zero_is known.loop-at.all.size in
+    let list_size : known.match-list_size.list_size ≡ (layout_of all).list_size = elim known.match-list_size.branch [
+      | inl there ↦
+        there.list_size-is ∙ sym (ap (λ o. elim o [ | none ↦ length all.resident | some s ↦ s ]) there.in-Some-list_size.is)
+      | inr absent ↦
+        absent.list_size-is ∙ absent.list_size.is ∙ absent.len-in-None.ensures.value
+          ∙ sym (ap (λ o. elim o [ | none ↦ length all.resident | some s ↦ s ]) absent.in-None-list_size.is)
+    ] in
+    ap (λ x. some x)
+      (ap (λ x. record (layout_of all) { bitmap_size = x; list_size = known.match-list_size.list_size; size = known.unwrap_or-2.result; })
+          bitmap_size
+        ∙ ap (λ x. record (layout_of all) { list_size = x; size = known.unwrap_or-2.result; }) list_size
+        ∙ ap (λ x. record (layout_of all) { size = x; }) size_is)
+    ∙ sym (layout_some bytes all started whole)

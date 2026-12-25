@@ -5,9 +5,9 @@ from Rattle.ntfs.crate.given use
   add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
   parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
   runs-given, tree_from_parts-given, uint-given, validate_parts-given
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take
-from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed
+from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view
 from std.Bool use true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -40,7 +40,10 @@ runs = record {
 
 abbrev pub mft_layout {𝓁} : mft_layout-given {𝓁, _}
 mft_layout = record {
-  loop-at = λ now. now.at ≤ length now.record.now;
+  loop-at = λ now. (now.at ≤ length now.record.now) × (now.steps ≤ 2 * now.at)
+    × ((fuel : ℕ) × (length now.record.now - now.at < fuel)
+      × (pieces (suc (length now.record.now)) (attributes_from now.record.now)
+        ≡ joined_maybe (view now.all) (pieces fuel (drop now.at now.record.now))));
   loop-at-measure = λ now. length now.record - now.at;
 }
 
