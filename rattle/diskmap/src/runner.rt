@@ -196,6 +196,11 @@ impl Runner {
         self.take(Happened::Turned);
     }
 
+    /// The person opens a folder in the map that is shown.
+    pub fn opened(&mut self) {
+        self.take(Happened::Opened);
+    }
+
     /// Takes what the threads say, and gives a tree that is ready.
     pub fn poll(&mut self) -> Option<Done> {
         loop {

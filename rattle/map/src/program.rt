@@ -1,27 +1,34 @@
 //! The disk map as a program of the engine: what each input does, and what the window shows. First it shows how much was read,
-//! and then the map.
+//! and then the map. Where both ways can read the disk, the header has a switch between them.
 
+use crate::header::{trouble, Header, Note};
 use crate::{draw_building, draw_reading, draw_table, percent_read, Event, KeyboardEvent, Map, Unread};
 use disk::Tree;
 use draw::Picture;
 use engine::{Animate, Answer, Input, Key, Program, Zoom};
 use layout::Rect;
+use rights::{Way, Why};
 use steps::Steps;
 
 ghost { from Rattle.draw.types use Picture as Shown_picture };
 ghost { from Rattle.layout.types use Rect as ScreenRect };
 ghost { from Rattle.engine.types use Moves, Zoom as EngineZoom };
+ghost { from Rattle.engine.types use Animate as Shows };
 
-/// What the thread that reads the disk tells.
+/// What the threads that read the disk tell.
 #[derive(Drop)]
 pub enum News {
-    /// How much it has found so far.
+    /// How much the ordinary scan has found so far.
     Found { files: u64, folders: u64, bytes: u64 },
     /// How many pieces of the volume's file table are read, and how many it has. Both are 0 until the pieces are known. A `Found`
     /// after this says that the table was given up, and that the folders are listed.
     Table { read: u32, pieces: u32 },
-    /// All is read.
-    Done { tree: Tree, unreadable: Unread },
+    /// All is read, this way.
+    Done { way: Way, tree: Tree, unreadable: Unread },
+    /// The scan that the person asked for gives no new map, so the one from before stays.
+    Kept,
+    /// What the header says of the two ways: the chosen one, if there are two, and why the fast one gave no tree.
+    Ways { chosen: Option<Way>, lost: Option<Why> },
 }
 
 /// What the window shows.
@@ -36,15 +43,40 @@ pub enum Stage {
 }
 
 /// The whole state of the disk map's window.
+///
+/// A map that is shown gives way to another one only if the person asked for it with the switch, or if it comes the other way
+/// and the person has not opened a folder yet. So a fast tree that comes after the ordinary map is in use is dropped.
 #[derive(Drop)]
 pub struct Browser {
     stage: Stage,
     width: u32,
     height: u32,
     dpi: u32,
+    header: Header,
+    /// The way that made the latest map.
+    made: Way,
+    /// The person opened a folder in the map that is shown.
+    opened: bool,
+    /// The person turned the switch, and no map has come since.
+    asked: bool,
+    /// The map from before, while the scan that was asked for shows how far it is.
+    aside: Option<Map>,
     /// A map always has the size of the window.
     ghost sized: { specs.SameSize stage width height dpi },
     ghost below: { specs.BelowHundred stage },
+    /// The switch stands where this window has it, so it is shown only where both ways can read.
+    ghost placed: { specs.Placed header width height dpi },
+}
+
+fn is_same_way(one: Way, other: Way) -> bool
+    ensures { result ≡ specs.same_way one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match (one, other) {
+        (Way::ByTable, Way::ByTable) => true,
+        (Way::ByFolders, Way::ByFolders) => true,
+        _ => false,
+    }
 }
 
 /// The answer to an input that changed nothing.
@@ -68,11 +100,60 @@ fn animation_of(zoom: Option<Zoom>, is_marked: bool) -> Animate
 
 impl Browser {
     /// Nothing is read yet, and the window has no size.
+    /// Memory: two nodes.
     pub fn new() -> Browser
-        ensures { (result.width ≡ 0) × (result.height ≡ 0) × (result.dpi ≡ 96) × (result.stage ≡ specs.unread) }
-        spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+        ensures { specs.Fresh result }
     {
-        Browser { stage: Stage::Waiting { files: 0, folders: 0, bytes: 0 }, width: 0, height: 0, dpi: 96 }
+        Browser {
+            stage: Stage::Waiting { files: 0, folders: 0, bytes: 0 }, width: 0, height: 0, dpi: 96, header: Header::new(),
+            made: Way::ByFolders, opened: false, asked: false, aside: None,
+        }
+    }
+
+    /// How often the person turned the switch, counted around. The edge turns the ways as often.
+    pub fn turns(&self) -> u32
+        ensures { result ≡ (specs.header self.now.header).turns }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.header.turns()
+    }
+
+    /// The way that the switch shows.
+    pub fn chosen(&self) -> Option<Way>
+        ensures { result ≡ specs.chosen (specs.header self.now.header) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.header.chosen()
+    }
+
+    /// What the header has been told about a fast scan without a tree.
+    pub fn lost(&self) -> Note
+        ensures { result ≡ (specs.header self.now.header).lost }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.header.lost()
+    }
+
+    /// Whether the person uses the map that is shown, and waits for no other one: then no other one takes its place.
+    pub fn keeps_map(&self) -> bool
+        ensures { result ≡ specs.keeps_map self.now }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        match self.stage {
+            Stage::Shown(_) => self.opened && !self.asked,
+            _ => false,
+        }
+    }
+
+    /// Whether a scan that the person asked for hasn't given its map yet.
+    pub fn is_waiting(&self) -> bool
+        ensures { result ≡ specs.is_waiting self.now }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        match self.aside {
+            Some(_) => true,
+            None => self.asked,
+        }
     }
 
     /// The whole window is drawn again after a change.
@@ -83,9 +164,51 @@ impl Browser {
         Answer { redraw: Some(Rect { x: 0, y: 0, width: self.width, height: self.height }), animate }
     }
 
+    /// The answer to an input that changed `answer`'s part, and something else too if `other`.
+    fn merged(&self, answer: Answer, other: bool) -> Answer
+        ensures { result ≡ specs.merged self.now.width self.now.height answer other }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        match answer.redraw {
+            Some(_) => answer,
+            None => if other { self.changed(Animate::Nothing) } else { nothing() },
+        }
+    }
+
+    /// What the note beside the switch says.
+    fn note(&self) -> Note
+        ensures { result ≡ specs.note_of self.now }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let ordinary = match self.stage {
+            Stage::Shown(_) => match self.made {
+                Way::ByFolders => true,
+                Way::ByTable => false,
+            },
+            _ => false,
+        };
+        self.header.note(ordinary)
+    }
+
+    /// Whether Tab goes on from the tiles to the switch: from the last tile, or with `back` from the first one, and from
+    /// a window where no tile has the focus.
+    fn leaves_tiles(&self, back: bool) -> bool
+        ensures { result ≡ specs.leaves_tiles self.now back }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        if !self.header.is_shown() {
+            return false;
+        }
+        match &self.stage {
+            Stage::Shown(map) => !map.is_marked() || map.is_at_end(back),
+            _ => true,
+        }
+    }
+
     /// Memory: that of `Map::update`.
     fn resize(&mut self, width: u32, height: u32, dpi: u32) -> (Answer, Steps)
         ensures does { specs.Resizes width height dpi self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
         ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
@@ -100,6 +223,7 @@ impl Browser {
         self.width = width;
         self.height = height;
         self.dpi = dpi;
+        self.header.place(width, height, dpi);
         (self.changed(Animate::Nothing), steps)
     }
 
@@ -108,12 +232,17 @@ impl Browser {
     fn point(&mut self, event: Event, is_move: bool) -> (Answer, Steps)
         requires { specs.KeepsSize event }
         ensures does { specs.Points event is_move self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
         ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures same_header { self.new.header ≡ self.old.header }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
         let Stage::Shown(map) = &mut self.stage else { return (nothing(), Steps::none()) };
         let (area, zoom, steps) = map.update(event);
         let marked = map.is_marked();
+        if let Some(_) = zoom {
+            self.opened = true;
+        }
         match area {
             Some(_) => (self.changed(animation_of(zoom, is_move && marked)), steps),
             None => (nothing(), steps),
@@ -124,62 +253,237 @@ impl Browser {
     /// Memory: that of `Map::keyboard`.
     fn steer(&mut self, event: KeyboardEvent, is_step: bool) -> (Answer, Steps)
         ensures does { specs.Steers event is_step self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
         ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures same_header { self.new.header ≡ self.old.header }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
         let Stage::Shown(map) = &mut self.stage else { return (nothing(), Steps::none()) };
         let (area, zoom, steps) = map.keyboard(event);
+        if let Some(_) = zoom {
+            self.opened = true;
+        }
         match area {
             Some(_) => (self.changed(animation_of(zoom, is_step)), steps),
             None => (nothing(), steps),
         }
     }
 
-    /// Takes what the thread tells. The same again changes nothing, and nothing changes once the map is there.
-    /// Memory: that of `Map::new`.
-    fn hear(&mut self, news: News) -> (Answer, Steps)
-        ensures does { specs.Hears news self.old self.new result.0 }
-        ensures never_falls { specs.NeverFalls self.old.stage self.new.stage }
+    /// The mouse moved: over the note, or over the map. A tile under it takes the focus from the switch.
+    /// Memory: that of `Map::update`.
+    fn hover(&mut self, x: i32, y: i32) -> (Answer, Steps)
+        ensures does { specs.Hovers x y self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
         ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
+        let note = self.note();
+        let pointed = self.header.point(x, y, note, self.width, self.height, self.dpi);
+        let (answer, steps) = self.point(Event::Moved { x, y }, true);
+        let is_marked = match &self.stage {
+            Stage::Shown(map) => map.is_marked(),
+            _ => false,
+        };
+        let left = if is_marked { self.header.blur() } else { false };
+        (self.merged(answer, pointed || left), steps)
+    }
+
+    /// A click: on the switch, where the map hears nothing of it, or else on the map.
+    /// Memory: that of `Map::update`.
+    fn click_at(&mut self, x: i32, y: i32) -> (Answer, Steps)
+        ensures does { specs.Presses x y self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
+    {
+        let turns = self.header.turns();
+        match self.header.click(x, y) {
+            Some(redraw) => {
+                if self.header.turns() != turns {
+                    self.asked = true;
+                }
+                (self.merged(nothing(), redraw), Steps::none())
+            }
+            None => {
+                let left = self.header.blur();
+                let (answer, steps) = self.point(Event::Pressed { x, y }, false);
+                (self.merged(answer, left), steps)
+            }
+        }
+    }
+
+    /// Enter: on the half of the switch with the focus, or else on the tile with it.
+    /// Memory: that of `Map::keyboard`.
+    fn enter(&mut self) -> (Answer, Steps)
+        ensures does { specs.Enters self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
+    {
+        if !self.header.has_focus() {
+            return self.steer(KeyboardEvent::Select, false);
+        }
+        let turns = self.header.turns();
+        let redraw = self.header.press();
+        if self.header.turns() != turns {
+            self.asked = true;
+        }
+        (self.merged(nothing(), redraw), Steps::none())
+    }
+
+    /// Tab, or with `back` Shift+Tab. The focus goes through the switch first and then through the tiles, and from the
+    /// last of them to the first again.
+    /// Memory: that of `Map::keyboard`.
+    fn tab(&mut self, back: bool) -> (Answer, Steps)
+        ensures does { specs.Tabs back self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
+    {
+        let event = if back { KeyboardEvent::Previous } else { KeyboardEvent::Next };
+        if self.header.has_focus() {
+            self.header.step(back);
+            if !self.header.has_focus() {
+                if let Stage::Shown(_) = self.stage {
+                    let (answer, steps) = self.steer(event, true);
+                    return (self.merged(answer, true), steps);
+                }
+                self.header.step(back);
+            }
+            return (self.changed(Animate::Nothing), Steps::none());
+        }
+        if self.leaves_tiles(back) {
+            if let Stage::Shown(map) = &mut self.stage {
+                map.unmark();
+            }
+            self.header.step(back);
+            return (self.changed(Animate::Nothing), Steps::none());
+        }
+        self.steer(event, true)
+    }
+
+    /// Takes how much the ordinary scan has found. The same again changes nothing, and a map that nobody asked to replace
+    /// stays.
+    /// Memory: none.
+    fn found(&mut self, found: u64, seen: u64, size: u64) -> Answer
+        ensures does { specs.HearsFound found seen size self.old self.new result }
+        ensures answers { specs.Answers self.old self.new result }
+        ensures still { result.animate ≡ Shows.Nothing }
+    {
         if let Stage::Shown(_) = self.stage {
+            if !self.asked {
+                return nothing();
+            }
+        }
+        if let Stage::Waiting { files, folders, bytes } = self.stage {
+            if found == files && seen == folders && size == bytes {
+                return nothing();
+            }
+        }
+        self.stage = Stage::Waiting { files: found, folders: seen, bytes: size };
+        self.changed(Animate::Nothing)
+    }
+
+    /// Takes how far the file table is read. A map that is shown is put aside if the person asked for this scan, and else
+    /// it stays.
+    /// Memory: none.
+    fn table(&mut self, read: u32, pieces: u32) -> Answer
+        ensures does { specs.HearsTable read pieces self.old self.new result }
+        ensures answers { specs.Answers self.old self.new result }
+        ensures still { result.animate ≡ Shows.Nothing }
+    {
+        let before = match self.stage {
+            Stage::Waiting { .. } => None,
+            Stage::Table { percent } => Some(percent),
+            Stage::Building => return nothing(),
+            Stage::Shown(_) => {
+                if !self.asked {
+                    return nothing();
+                }
+                None
+            }
+        };
+        let next = match percent_read(read, pieces) {
+            None => Stage::Building,
+            Some(now) => {
+                if let Some(shown) = before {
+                    if now <= shown {
+                        return nothing();
+                    }
+                }
+                Stage::Table { percent: now }
+            }
+        };
+        let old = core::mem::replace(&mut self.stage, next);
+        if let Stage::Shown(map) = old {
+            self.aside = Some(map);
+        }
+        self.changed(Animate::Nothing)
+    }
+
+    /// Takes a tree. It is shown, unless a map is shown that nobody asked to replace, and either the person has opened a
+    /// folder in it or it was made the same way.
+    /// Memory: that of `Map::new`.
+    fn done(&mut self, way: Way, tree: Tree, unreadable: Unread) -> (Answer, Steps)
+        ensures does { specs.HearsDone way tree unreadable self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures fast { result.1 ≤ specs.built self.new.stage }
+    {
+        if let Stage::Shown(_) = self.stage {
+            if !self.asked && (self.opened || is_same_way(way, self.made)) {
+                return (nothing(), Steps::none());
+            }
+        }
+        let (map, steps) = Map::new(tree, unreadable, self.width, self.height, self.dpi);
+        self.stage = Stage::Shown(map);
+        self.made = way;
+        self.opened = false;
+        self.asked = false;
+        self.aside = None;
+        (self.changed(Animate::Nothing), steps)
+    }
+
+    /// The map from before stays: it comes back, as it was, if it was put aside.
+    /// Memory: that of `Map::update`.
+    fn kept(&mut self) -> (Answer, Steps)
+        ensures does { specs.HearsKept self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures fast { result.1 ≤ specs.brought self.old self.new }
+    {
+        if !self.is_waiting() {
             return (nothing(), Steps::none());
         }
-        match news {
-            News::Found { files: found, folders: seen, bytes: size } => {
-                if let Stage::Waiting { files, folders, bytes } = self.stage {
-                    if found == files && seen == folders && size == bytes {
-                        return (nothing(), Steps::none());
-                    }
-                }
-                self.stage = Stage::Waiting { files: found, folders: seen, bytes: size };
-                (self.changed(Animate::Nothing), Steps::none())
-            }
-            News::Table { read, pieces } => {
-                let before = match self.stage {
-                    Stage::Waiting { .. } => None,
-                    Stage::Table { percent } => Some(percent),
-                    Stage::Building => return (nothing(), Steps::none()),
-                    Stage::Shown(_) => return (nothing(), Steps::none()),
-                };
-                match percent_read(read, pieces) {
-                    None => self.stage = Stage::Building,
-                    Some(now) => {
-                        if let Some(shown) = before {
-                            if now <= shown {
-                                return (nothing(), Steps::none());
-                            }
-                        }
-                        self.stage = Stage::Table { percent: now };
-                    }
-                }
-                (self.changed(Animate::Nothing), Steps::none())
-            }
-            News::Done { tree, unreadable } => {
-                let (map, steps) = Map::new(tree, unreadable, self.width, self.height, self.dpi);
+        self.asked = false;
+        let mut steps = Steps::none();
+        if let Some(mut map) = core::mem::replace(&mut self.aside, None) {
+            // A map is put aside only while another screen is shown.
+            if let Stage::Shown(_) = self.stage {} else {
+                let (_, _, updated) = map.update(Event::Sized { width: self.width, height: self.height, dpi: self.dpi });
+                steps.add(updated);
                 self.stage = Stage::Shown(map);
-                (self.changed(Animate::Nothing), steps)
+            }
+        }
+        (self.changed(Animate::Nothing), steps)
+    }
+
+    /// Takes what the threads tell.
+    /// Memory: that of `Map::new`, and of `Map::update`.
+    fn hear(&mut self, news: News) -> (Answer, Steps)
+        ensures does { specs.Hears news self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures fast { result.1 ≤ specs.hear_cost news self.old self.new }
+    {
+        match news {
+            News::Found { files, folders, bytes } => (self.found(files, folders, bytes), Steps::none()),
+            News::Table { read, pieces } => (self.table(read, pieces), Steps::none()),
+            News::Done { way, tree, unreadable } => self.done(way, tree, unreadable),
+            News::Kept => self.kept(),
+            News::Ways { chosen, lost } => {
+                let is_new = self.header.tell(chosen, trouble(lost), self.width, self.height, self.dpi);
+                (self.merged(nothing(), is_new), Steps::none())
             }
         }
     }
@@ -191,23 +495,23 @@ impl Program<News> for Browser {
     ghost fits = { λ state picture. specs.Fits state picture };
     ghost drawn = { λ state picture. specs.Pictured state picture };
     ghost too_large = { λ state. specs.TooLarge state };
-    ghost update_bound = { λ old input new. specs.browsing old.stage new.stage };
+    ghost update_bound = { λ old input new. specs.spent input old new };
     ghost room_bound = { λ state. specs.stage_room state.stage };
-    ghost view_bound = { λ state. specs.stage_view state.stage };
+    ghost view_bound = { λ state. specs.stage_view state.stage + 160 };
 
-    /// The keys and the other button of the mouse do what the map says. The theme, less motion and the steps of the animation change
-    /// nothing here.
+    /// The keys and the other button of the mouse do what the map says, and Tab and Enter also work the switch. The theme,
+    /// less motion and the steps of the animation change nothing here.
     /// Memory: that of the map.
     fn update(&mut self, input: Input<News>) -> (Answer, Steps) {
         match input {
             Input::Sized { width, height, dpi } => self.resize(width, height, dpi),
-            Input::Moved { x, y } => self.point(Event::Moved { x, y }, true),
-            Input::Pressed { x, y } => self.point(Event::Pressed { x, y }, false),
+            Input::Moved { x, y } => self.hover(x, y),
+            Input::Pressed { x, y } => self.click_at(x, y),
             Input::Asked { .. } => self.point(Event::Back, false),
             Input::Key(key) => match key {
-                Key::Tab => self.steer(KeyboardEvent::Next, true),
-                Key::BackTab => self.steer(KeyboardEvent::Previous, true),
-                Key::Enter => self.steer(KeyboardEvent::Select, false),
+                Key::Tab => self.tab(false),
+                Key::BackTab => self.tab(true),
+                Key::Enter => self.enter(),
                 Key::Backspace => self.point(Event::Back, false),
                 Key::Escape => self.point(Event::Back, false),
             },
@@ -221,10 +525,10 @@ impl Program<News> for Browser {
     /// Memory: the lists of the picture, if they are too small.
     fn make_room(&self, out: &mut Picture) -> (bool, Steps) {
         match &self.stage {
-            Stage::Shown(map) => map.make_room(out),
+            Stage::Shown(map) => map.make_room(out, crate::header::COMMANDS, crate::header::TEXTS),
             _ => {
                 let reading = b"Reading: ".len() + 20 + b" files in ".len() + 20 + b" folders, ".len() + 26;
-                out.hold(2, reading);
+                out.hold(2 + crate::header::COMMANDS, reading + crate::header::TEXTS);
                 (true, Steps::none())
             }
         }
@@ -232,11 +536,16 @@ impl Program<News> for Browser {
 
     /// Memory: none.
     fn view(&self, out: &mut Picture) -> Steps {
-        match &self.stage {
+        out.clear();
+        let note = self.note();
+        let mut steps = match &self.stage {
             Stage::Waiting { files, folders, bytes } => draw_reading(self.width, self.height, *files, *folders, *bytes, out),
             Stage::Table { percent } => draw_table(self.width, self.height, *percent, out),
             Stage::Building => draw_building(self.width, self.height, out),
-            Stage::Shown(map) => map.draw(out),
-        }
+            Stage::Shown(map) => map.draw(out, self.header.reserve(note, self.width, self.height, self.dpi)),
+        };
+        let more = self.header.draw(note, self.width, self.height, self.dpi, out);
+        steps.add(more);
+        steps
     }
 }

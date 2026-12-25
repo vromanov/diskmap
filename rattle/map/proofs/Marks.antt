@@ -4,7 +4,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.draw.specs use filled, written
 from Rattle.draw.types use Caption, Command, Fill, Hint, Title, TitleRight, Write
 from Rattle.map.specs use Draws, DrawsHeader, DrawsTile, DrawsTiles, MarkFits, OneMark, caption_area, has_caption, has_header,
-  header_line, inner, is_at, path_line, scaled, tile_fills, whole, PictureView
+  header_line, hint_line, inner, is_at, path_line, scaled, tile_fills, whole, PictureView
 from Rattle.map.types use Map, Tile
 from native.Bool use eqb, eqb-eq-true_iff, ltb
 from native.List use get_elem?, length
@@ -81,9 +81,9 @@ tiles_marked map i (tile ∷ tiles) old new there (next, one, others) before =
     (λ j other at_j. let next_one : (i + 1) + j ≡ i + suc j = omega in ap (get_elem? map.tiles) next_one ∙ there (suc j) other at_j)
     others (tile_marked map i tile old next one first before)
 
-header_marked : (map : Map) (old new : PictureView) → DrawsHeader map old new → OneMark map old.commands.items
+header_marked : (map : Map) (reserve : ℕ) (old new : PictureView) → DrawsHeader map reserve old new → OneMark map old.commands.items
   → OneMark map new.commands.items
-header_marked map old new (no_header, some_header) before =
+header_marked map reserve old new (no_header, some_header) before =
   by_header (has_header map.width map.height map.dpi) refl
   where
     by_header : (yes : Bool) → has_header map.width map.height map.dpi ≡ yes → OneMark map new.commands.items
@@ -92,14 +92,14 @@ header_marked map old new (no_header, some_header) before =
       let (first, second, _, _, _, is_new) = some_header is_yes in
       let one = written (path_line map.width map.dpi) Title (length old.texts.items) (length first) in
       let two = written (header_line 0 map.width map.dpi) TitleRight (length first) (length second) in
-      let three = written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts.items) in
+      let three = written (hint_line map.width map.dpi reserve) Hint (length second) (length new.texts.items) in
       subst (OneMark map) (sym is_new)
         (both map ((old.commands.items ++ [ one ]) ++ [ two ]) [ three ]
           (both map (old.commands.items ++ [ one ]) [ two ] (both map old.commands.items [ one ] before (just map one tt)) (just map two tt))
           (just map three tt))
 
-pub marks : (map : Map) (new : PictureView) → Draws map new → OneMark map new.commands.items
-marks map new (blank, tiled, (is_blank, _), tiles, header) =
-  header_marked map tiled new header
+pub marks : (map : Map) (reserve : ℕ) (new : PictureView) → Draws map reserve new → OneMark map new.commands.items
+marks map reserve new (blank, tiled, (is_blank, _), tiles, header) =
+  header_marked map reserve tiled new header
     (tiles_marked map 0 map.tiles blank tiled (λ j tile at_j. let from_start : 0 + j ≡ j = omega in ap (get_elem? map.tiles) from_start ∙ at_j) tiles
       (subst (OneMark map) (sym is_blank) (just map (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) (inl refl))))

@@ -23,6 +23,7 @@ use map::program::{Browser, News};
 use map::{Event, KeyboardEvent, Map, Unread};
 use ntfs::{Link, Part, parse_record, tree_from_parts};
 use pictures::{Picture, Table};
+use rights::Way;
 use scan::{Folders, Listing, Progress, heard};
 use steps::Steps;
 use scene::{Area, Command, Node, Scene};
@@ -623,10 +624,10 @@ fn main() -> u8 {
             steps.forget();
             let mut picture = draw::Picture::new(0, 0);
             // The caller keeps the lists of a frame, so they are there before the measurement.
-            let (made, steps) = map.make_room(&mut picture);
+            let (made, steps) = map.make_room(&mut picture, 0, 0);
             steps.forget();
             assert!(made);
-            map.draw(&mut picture).forget();
+            map.draw(&mut picture, 0).forget();
             match what {
                 "map_arrange" => probe::measure(1, || {
                     width -= 1;
@@ -634,9 +635,9 @@ fn main() -> u8 {
                     steps.forget();
                     black_box(area);
                 }),
-                "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture)).forget()),
+                "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture), 0).forget()),
                 "map_room" => probe::measure(1, || {
-                    let (made, steps) = black_box(&map).make_room(black_box(&mut picture));
+                    let (made, steps) = black_box(&map).make_room(black_box(&mut picture), 0, 0);
                     steps.forget();
                     black_box(made);
                 }),
@@ -764,7 +765,7 @@ fn main() -> u8 {
             let mut browser = Browser::new();
             let (_, steps) = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
             steps.forget();
-            let (_, steps) = browser.update(Input::News(News::Done { tree, unreadable: Unread::Folders(0) }));
+            let (_, steps) = browser.update(Input::News(News::Done { way: Way::ByFolders, tree, unreadable: Unread::Folders(0) }));
             steps.forget();
             // This point is in the header, so no tile is there and all are looked at.
             probe::measure(1, || {

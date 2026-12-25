@@ -7,58 +7,75 @@ from Rattle.disk.types use Node, Tree
 from Rattle.draw.specs use filled
 from Rattle.draw.types use Command, Picture
 from Rattle.engine.types use Answer, Escape, Input, Key, LessMotion, Nothing, Moved as Mouse-moved, News as News-of, Sized as Window-sized, Tick
-from Rattle.map.specs use count_of, browser, caption_units, click_hint, draw_units, drawn_anew, header_units, scaled, under_header, Full, Made, hint_units, path_text,
-  tiles_units, total_units, unread, whole, without_mark, Blank, Browses, Draws, DrawsHeader, DrawsTiles, Under
-from Rattle.map.types use Folders, program-Browser, program-News, program-Stage, Map, Tile
+from Rattle.map.specs use count_of, blurred, caption_units, click_hint, draw_units, drawn_anew, drops, fast_word, header, header_units,
+  holds_map, is_marked, is_over, is_shown_stage, no_header, note, note_at, note_of, ordinary_word, placed, pointed, same_way, scaled,
+  under_header, unfocused_over, Fresh, Full, HeaderState, Made, hint_units, path_text, tiles_units, total_units, unread, whole,
+  without_mark, Blank, Browses, Draws, DrawsHeader, DrawsNote, DrawsTiles, Pictured, PicturedStage, SameTree, Under
+use Rattle.switch.specs as switching
+from Rattle.rights.types use ByFolders
+from Rattle.map.types use Folders, header-Note, program-Browser, program-News, program-Stage, Map, Tile
 from Rattle.whole.crate.proofs.Tiles use few, Known
 from Rattle.whole.specs use Shape
 from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, neg_ℤ
 from native.Bool use ltb
 from native.List use drop, get_elem?, length, length-drop, length-take, take
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+-- The window's stage and size, while the header has been told nothing: no switch and no note.
+abbrev pub At : program-Stage → (width height dpi : ℕ) → program-Browser → Type 0
+At stage width height dpi state = (state.stage ≡ stage) × (state.width ≡ width) × (state.height ≡ height) × (state.dpi ≡ dpi)
+  × (header state.header ≡ no_header)
+
+nothing_placed : (width height dpi : ℕ) → placed no_header width height dpi ≡ no_header
+nothing_placed width height dpi = refl
+
 -- Before the thread has told anything, another size changes only the size.
-pub sized : (old middle : program-Browser) → old.width ≡ 0 → old.height ≡ 0 → old.dpi ≡ 96 → old.stage ≡ unread
-  → (first : Answer) → Browses (Window-sized 640 480 96) old middle first → middle ≡ browser unread 640 480 96
-sized old middle no_width no_height dpi nothing_read first resizing =
-  let start : old ≡ browser unread 0 0 96 = grind (browser, no_width, no_height, dpi, nothing_read) in
+pub sized : (old middle : program-Browser) → Fresh old → (first : Answer) → Browses (Window-sized 640 480 96) old middle first
+  → At unread 640 480 96 middle × (middle.aside ≡ none)
+sized old middle (nothing_read, no_width, _, _, bare, _, _, _, nothing_aside) first resizing =
+  let start : old ≡ record old { stage = unread; } = ap (λ s. record old { stage = s; }) nothing_read in
   let resized = subst (λ b. Browses (Window-sized 640 480 96) b middle first) start resizing in
   elim resized [
-    | inl (width, _, _, _, _) ↦ absurd (omega only width)
-    | inr (_, width, height, scale, _, stage) ↦
-      let same : middle.stage ≡ unread = stage in
-      grind (browser, width, height, scale, same)
+    | inl (width, _, _, _, _) ↦ absurd (omega only (width, no_width))
+    | inr (_, width, height, scale, _, stage, head, (_, _, aside), _) ↦
+      ((stage, width, height, scale, head ∙ ap (λ part. placed part 640 480 96) bare ∙ nothing_placed 640 480 96),
+        aside ∙ nothing_aside)
   ]
 
 -- Before the thread has told anything, the window gets its size and then the numbers.
-pub waiting : (files folders bytes : ℕ) (old middle new : program-Browser) → old.width ≡ 0 → old.height ≡ 0 → old.dpi ≡ 96
-  → old.stage ≡ unread → (first second : Answer)
+pub waiting : (files folders bytes : ℕ) (old middle new : program-Browser) → Fresh old → (first second : Answer)
   → Browses (Window-sized 640 480 96) old middle first
   → Browses (News-of (program-News.Found files folders bytes)) middle new second
-  → new ≡ browser (program-Stage.Waiting files folders bytes) 640 480 96
-waiting files folders bytes old middle new no_width no_height dpi nothing_read first second resizing told =
-  let between_them : middle ≡ browser unread 640 480 96 = sized old middle no_width no_height dpi nothing_read first resizing in
-  let heard = subst (λ b. Browses (News-of (program-News.Found files folders bytes)) b new second) between_them told in
-  elim heard [
-    | inl (no_files, no_folders, no_bytes, same, _) ↦
-      same ∙ grind (browser, unread, no_files, no_folders, no_bytes)
-    | inr (_, now, _) ↦ now
+  → At (program-Stage.Waiting files folders bytes) 640 480 96 new
+waiting files folders bytes old middle new fresh first second resizing told =
+  let ((between_them, width, height, scale, bare), _) = sized old middle fresh first resizing in
+  let busy : holds_map middle ≡ false = ap (λ s. is_shown_stage s && not middle.asked) between_them in
+  elim (told.1 busy) [
+    | inl (known, same, _) ↦
+      ( ap (λ s. s.stage) same ∙ known, ap (λ s. s.width) same ∙ width, ap (λ s. s.height) same ∙ height,
+        ap (λ s. s.dpi) same ∙ scale, ap (λ s. header s.header) same ∙ bare )
+    | inr (_, now, _) ↦
+      ( ap (λ s. s.stage) now, ap (λ s. s.width) now ∙ width, ap (λ s. s.height) now ∙ height, ap (λ s. s.dpi) now ∙ scale,
+        ap (λ s. header s.header) now ∙ bare )
   ]
 
 -- Another height, so all of the window is drawn again.
-pub resized : (files folders bytes width : ℕ) (new : program-Browser) (answer : Answer)
-  → Browses (Window-sized width 600 96) (browser (program-Stage.Waiting files folders bytes) 640 480 96) new answer
-  → (new ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 Nothing)
-resized files folders bytes width new answer step = elim step [
-  | inl (_, height, _, _, _) ↦ absurd (omega only height)
-  | inr (_, wide, high, scale, given, stage) ↦
-    let same : new.stage ≡ program-Stage.Waiting files folders bytes = stage in
-    (grind (browser, wide, high, scale, same), given)
-]
+pub resized : (files folders bytes width : ℕ) (old new : program-Browser)
+  → At (program-Stage.Waiting files folders bytes) 640 480 96 old → (answer : Answer)
+  → Browses (Window-sized width 600 96) old new answer
+  → At (program-Stage.Waiting files folders bytes) width 600 96 new × (answer ≡ drawn_anew width 600 Nothing)
+resized files folders bytes width old new (read, _, high_before, _, bare) answer step =
+  let start : old ≡ record old { stage = program-Stage.Waiting files folders bytes; } = ap (λ s. record old { stage = s; }) read in
+  let from = subst (λ b. Browses (Window-sized width 600 96) b new answer) start step in
+  elim from [
+    | inl (_, height, _, _, _) ↦ absurd (omega only (height, high_before))
+    | inr (_, wide, high, scale, given, stage, head, _, _) ↦
+      ((stage, wide, high, scale, head ∙ ap (λ part. placed part width 600 96) bare ∙ nothing_placed width 600 96), given)
+  ]
 
 nowhere : (tiles : List Tile) (x y : ℤ) → x <ℤ pos 0 → (under : Option ℕ) → Under tiles x y under → under ≡ none
 nowhere _ _ _ _ none _ = refl
@@ -66,35 +83,100 @@ nowhere tiles x y left (some i) (tile, _, covers, _) =
   let from_left : pos tile.area.x ≤ℤ x = covers.0 in
   absurd (omega only (left, from_left))
 
+-- A header that was told nothing stays so under the mouse, and says nothing over any map.
+quiet_note : (flag : Bool) → note no_header flag ≡ header-Note.Absent
+quiet_note true = refl
+quiet_note false = refl
+
+silent : (part : HeaderState) → part ≡ no_header → (flag : Bool) → note part flag ≡ header-Note.Absent
+silent part is flag = ap (λ p. note p flag) is ∙ quiet_note flag
+
+either_way : (marked : Bool) → cond marked (blurred no_header) no_header ≡ no_header
+either_way true = refl
+either_way false = refl
+
+vanishes : (stage : program-Stage) → unfocused_over stage no_header ≡ no_header
+vanishes (program-Stage.Shown map) = either_way (is_marked map.hovered)
+vanishes (program-Stage.Waiting _ _ _) = refl
+vanishes (program-Stage.Table _) = refl
+vanishes program-Stage.Building = refl
+
+idle : (part : HeaderState) → part ≡ no_header → (stage : program-Stage) (x y : ℤ) (said : header-Note)
+  → said ≡ header-Note.Absent → (width height dpi : ℕ) → unfocused_over stage (pointed part x y said width height dpi) ≡ no_header
+idle part is stage x y said absent width height dpi =
+  ap (λ p. unfocused_over stage (pointed p x y said width height dpi)) is
+    ∙ ap (λ m. unfocused_over stage (pointed no_header x y m width height dpi)) absent ∙ vanishes stage
+
 -- The finished tree shows: the map of the root, with nothing under the mouse.
 abbrev pub Finished : Tree → (width : ℕ) → program-Browser → Type 0
-Finished tree width state = (map : Map) × (state ≡ browser (program-Stage.Shown map) width 600 96) × (map.tree ≡ tree)
+Finished tree width state = (map : Map) × At (program-Stage.Shown map) width 600 96 state × (map.tree ≡ tree)
   × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
   × Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
 
-pub finished : (tree : Tree) (files folders bytes width : ℕ) (one two three new : program-Browser)
-  (first second third fourth : Answer)
-  → Browses (News-of (program-News.Done tree (Folders 0))) (browser (program-Stage.Waiting files folders bytes) width 600 96) one first
+-- What the four inputs behind the tree leave: its map, which the last move of the mouse leaves as it was but for the mark.
+abbrev pub Through : Tree → (width : ℕ) → (one two three new : program-Browser) → Type 0
+Through tree width one two three new = (map : Map) × (last : Map)
+  × At (program-Stage.Shown map) width 600 96 one × At (program-Stage.Shown map) width 600 96 two
+  × At (program-Stage.Shown last) width 600 96 three × (new ≡ three)
+  × (map.tree ≡ tree) × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0)
+  × Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+  × (last.folder ≡ map.folder) × (last.tiles ≡ map.tiles) × (last.width ≡ map.width) × (last.height ≡ map.height)
+  × (last.dpi ≡ map.dpi) × (last.hovered ≡ none) × SameTree map last
+
+pub through : (tree : Tree) (files folders bytes width : ℕ) (start one two three new : program-Browser)
+  → At (program-Stage.Waiting files folders bytes) width 600 96 start → (first second third fourth : Answer)
+  → Browses (News-of (program-News.Done ByFolders tree (Folders 0))) start one first
   → Browses (Key Escape) one two second
   → Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) two three third
   → Browses (Tick 15) three new fourth
-  → Finished tree width new
-finished tree files folders bytes width one two three new first second third fourth done escaped moved ticked =
-  let (map, tree_is, unreadable, folder, hovered, full, one_is, _) = done in
-  let back = subst (λ b. Browses (Key Escape) b two second) one_is escaped in
-  let (next, _, (does, _), two_is, _, _) = back in
+  → Through tree width one two three new
+through tree files folders bytes width start one two three new (read, wide, high, dense, bare) first second third fourth
+  done escaped moved ticked =
+  let empty : drops start ByFolders ≡ false =
+    ap (λ s. is_shown_stage s && not start.asked && (start.opened || same_way ByFolders start.made)) read in
+  let (map, tree_is, unreadable, folder, hovered, full, one_is, _) = done.1 empty in
+  let wide_full : Full map.tree.nodes 0 (under_header width start.height start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles =
+    subst (λ w. Full map.tree.nodes 0 (under_header w start.height start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles)
+      wide full in
+  let high_full : Full map.tree.nodes 0 (under_header width 600 start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles =
+    subst (λ h. Full map.tree.nodes 0 (under_header width h start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles)
+      high wide_full in
+  let filled_in : Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles =
+    subst (λ d. Full map.tree.nodes 0 (under_header width 600 d) (scaled 20 d) (length map.tiles) map.tiles) dense high_full in
+  let at_one : At (program-Stage.Shown map) width 600 96 one =
+    ( ap (λ s. s.stage) one_is, ap (λ s. s.width) one_is ∙ wide, ap (λ s. s.height) one_is ∙ high,
+      ap (λ s. s.dpi) one_is ∙ dense, ap (λ s. header s.header) one_is ∙ bare ) in
+  let (one_stage, wide_one, high_one, dense_one, bare_one) = at_one in
+  let shown_one : one ≡ record one { stage = program-Stage.Shown map; } = ap (λ s. record one { stage = s; }) one_stage in
+  let back = subst (λ b. Browses (Key Escape) b two second) shown_one escaped in
+  let (((next, _, (does, _), two_stage, _, _, _), (wide_two, high_two, dense_two), _), head_two) = back in
   let unchanged : next ≡ map = does.0 folder in
-  let two_shown : two ≡ browser (program-Stage.Shown map) width 600 96 =
-    two_is ∙ ap (λ m. browser (program-Stage.Shown m) width 600 96) unchanged in
-  let move = subst (λ b. Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) b three third) two_shown moved in
-  let (last, _, (pointed, _), three_is, _, (same_tree, same_count)) = move in
-  let (under, same_folder, same_tiles, _, _, _) = pointed in
+  let two_shown : two.stage ≡ program-Stage.Shown map = two_stage ∙ ap (λ m. program-Stage.Shown m) unchanged in
+  let at_two : At (program-Stage.Shown map) width 600 96 two =
+    (two_shown, wide_two ∙ wide_one, high_two ∙ high_one, dense_two ∙ dense_one, head_two ∙ bare_one) in
+  let (_, wide_at_two, high_at_two, dense_at_two, bare_two) = at_two in
+  let shown_two : two ≡ record two { stage = program-Stage.Shown map; } = ap (λ s. record two { stage = s; }) two_shown in
+  let move = subst (λ b. Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) b three third) shown_two moved in
+  let (_, ((last, _, (pointed_at, _), three_stage, _, _, (same_tree, same_count)), (wide_three, high_three, dense_three), _), head_three, _) =
+    move in
+  let at_three : At (program-Stage.Shown last) width 600 96 three =
+    ( three_stage, wide_three ∙ wide_at_two, high_three ∙ high_at_two, dense_three ∙ dense_at_two,
+      head_three ∙ idle _ bare_two three.stage _ _ _ (silent _ bare_two _) _ _ _ ) in
+  let (under, same_folder, same_tiles, same_width, same_height, same_dpi) = pointed_at in
+  let clear : last.hovered ≡ none = nowhere map.tiles (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) omega last.hovered under in
+  ( map, last, at_one, at_two, at_three, ticked.0, tree_is, unreadable, folder, filled_in, same_folder, same_tiles,
+    same_width, same_height, same_dpi, clear, (same_tree, same_count) )
+
+finished : (tree : Tree) (width : ℕ) (one two three new : program-Browser) → Through tree width one two three new
+  → Finished tree width new
+finished tree width one two three new
+  (map, last, _, _, at_three, still, tree_is, unreadable, folder, full, same_folder, same_tiles, _, _, _, clear,
+    (same_tree, same_count)) =
   let kept : Full last.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length last.tiles) last.tiles =
     subst (λ l. Full last.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length l) l) (sym same_tiles)
       (subst (λ t. Full t.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles) (sym same_tree) full) in
-  let bare : last.hovered ≡ none = nowhere map.tiles (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) omega last.hovered under in
-  let still : new ≡ three = ticked.0 in
-  ( last, still ∙ three_is, same_tree ∙ tree_is, same_count ∙ unreadable, same_folder ∙ folder, bare, kept )
+  ( last, subst (λ b. At (program-Stage.Shown last) width 600 96 b) (sym still) at_three, same_tree ∙ tree_is,
+    same_count ∙ unreadable, same_folder ∙ folder, clear, kept )
 
 -- Every name of the made-up tree is at most one unit long.
 short_between : (names : List ℕ) (from : ℕ) → length (between names from (from + 1)) ≤ 1
@@ -185,9 +267,9 @@ head_of list items more x y z first starts is =
     (subst (λ i. get_elem? (((i ++ x) ++ y) ++ z) 0 ≡ some first) (sym starts) refl)
 
 -- The map's picture begins with its background.
-pub background : (map : Map) (picture : Rattle.map.specs.PictureView) → Draws map picture
+pub background : (map : Map) (reserve : ℕ) (picture : Rattle.map.specs.PictureView) → Draws map reserve picture
   → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18)
-background map picture (blank, tiled, (first, _), tiles, header) =
+background map reserve picture (blank, tiled, (first, _), tiles, header) =
   let bg : Command = filled (whole map.width map.height) 0x1e1a18 0x1e1a18 in
   let (more, tiled_is) = keeps_first _ _ _ _ _ map.tiles blank tiled tiles in
   let starts : tiled.commands.items ≡ bg ∷ more = tiled_is ∙ ap (λ l. l ++ more) first in
@@ -206,28 +288,47 @@ background map picture (blank, tiled, (first, _), tiles, header) =
       head_of picture.commands.items tiled.commands.items more _ _ _ (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) starts
         commands
 
+-- A header that was told nothing adds nothing to a picture.
+pub unheaded : (state : program-Browser) → header state.header ≡ no_header → (picture : Rattle.map.specs.PictureView)
+  → Pictured state picture
+  → (base : Rattle.map.specs.PictureView) × PicturedStage state state.stage base
+      × (picture.commands.items ≡ base.commands.items) × (picture.texts.items ≡ base.texts.items)
+unheaded state bare picture (base, stage, (switched, commands, texts, noted), _) =
+  let commands_are : switched.commands.items ≡ base.commands.items =
+    commands ∙ ap (λ part. base.commands.items ++ switching.commands part.switch (length base.texts.items) 9 13) bare
+      ∙ append-nil base.commands.items in
+  let texts_are : switched.texts.items ≡ base.texts.items =
+    texts ∙ ap (λ part. base.texts.items ++ switching.texts part.switch.area fast_word ordinary_word) bare
+      ∙ append-nil base.texts.items in
+  let quiet : note_of state ≡ header-Note.Absent = silent (header state.header) bare _ in
+  let nothing : DrawsNote none (λ at. is_over (header state.header).pointed at state.dpi) header-Note.Absent state.width state.dpi
+      switched picture =
+    subst (λ said. DrawsNote (note_at (header state.header).both said state.width state.height state.dpi)
+      (λ at. is_over (header state.header).pointed at state.dpi) said state.width state.dpi switched picture) quiet noted in
+  (base, stage, nothing.0 ∙ commands_are, nothing.1 ∙ texts_are)
+
 -- All the inputs of `view::show`, in their order.
 abbrev pub Passed : program-Browser → Input program-News → program-Browser → Type 0
 Passed old input new = (answer : Answer) × Browses input old new answer
 
-pub seen : (tree : Tree) (files folders bytes width : ℕ) (start middle shown end : program-Browser)
-  → start.width ≡ 0 → start.height ≡ 0 → start.dpi ≡ 96 → start.stage ≡ unread
+pub seen : (tree : Tree) (files folders bytes width : ℕ) (start middle shown end : program-Browser) → Fresh start
   → (one : program-Browser) × Passed start (Window-sized 640 480 96) one
       × ((two : program-Browser) × Passed one (News-of (program-News.Found files folders bytes)) two × (two ≡ middle))
   → (answer : Answer) → Browses (Window-sized width 600 96) middle shown answer
-  → (three : program-Browser) × Passed shown (News-of (program-News.Done tree (Folders 0))) three
+  → (three : program-Browser) × Passed shown (News-of (program-News.Done ByFolders tree (Folders 0))) three
       × ((four : program-Browser) × Passed three (Key Escape) four
         × ((five : program-Browser) × Passed four (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) five
           × ((six : program-Browser) × Passed five (Tick 15) six × (six ≡ end))))
-  → (shown ≡ browser (program-Stage.Waiting files folders bytes) width 600 96) × (answer ≡ drawn_anew width 600 Nothing)
+  → At (program-Stage.Waiting files folders bytes) width 600 96 shown × (answer ≡ drawn_anew width 600 Nothing)
     × Finished tree width end
-seen tree files folders bytes width start middle shown end no_width no_height dpi nothing_read
+seen tree files folders bytes width start middle shown end fresh
   (one, (first, sized), (two, (second, told), two_is)) answer step
   (three, (third, done), (four, (fourth, escaped), (five, (fifth, moved), (six, (sixth, ticked), six_is)))) =
-  let at_two = waiting files folders bytes start one two no_width no_height dpi nothing_read first second sized told in
-  let middle_is : middle ≡ browser (program-Stage.Waiting files folders bytes) 640 480 96 = sym two_is ∙ at_two in
-  let anew = resized files folders bytes width shown answer
-    (subst (λ b. Browses (Window-sized width 600 96) b shown answer) middle_is step) in
-  let from_shown = subst (λ b. Browses (News-of (program-News.Done tree (Folders 0))) b three third) anew.0 done in
-  let last = finished tree files folders bytes width three four five six third fourth fifth sixth from_shown escaped moved ticked in
+  let at_two = waiting files folders bytes start one two fresh first second sized told in
+  let at_middle : At (program-Stage.Waiting files folders bytes) 640 480 96 middle =
+    subst (λ b. At (program-Stage.Waiting files folders bytes) 640 480 96 b) two_is at_two in
+  let anew = resized files folders bytes width middle shown at_middle answer step in
+  let walked = through tree files folders bytes width shown three four five six anew.0 third fourth fifth sixth done escaped moved
+    ticked in
+  let last = finished tree width three four five six walked in
   (anew.0, anew.1, subst (Finished tree width) six_is last)

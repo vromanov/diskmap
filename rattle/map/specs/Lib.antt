@@ -1,23 +1,26 @@
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
 from Rattle.disk.specs use Descending, IsChild, children_of, counted, large_of, name, others_of, path, rest_of
-from Rattle.disk.types use Child, Node
+from Rattle.disk.types use Child, Node, Tree
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
 from Rattle.draw.specs use filled, written
+from Rattle.rights.types use ByFolders, ByTable, Declined, Way, Why
+from Rattle.switch.specs use State
+use Rattle.switch.specs as switching
 from Rattle.engine.types use Animate, Mark, Moves, Nothing, Zoom
 from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
 from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, LessMotion, Tab, Theme, Tick
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
 from Rattle.map.types use Unread, Folders, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
-from Rattle.map.types use program-Browser, program-News, program-Stage
+from Rattle.map.types use header-Header, header-Note, program-Browser, program-News, program-Stage
 from Rattle.words.specs use AddsNumber, AddsSize
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, Perm, drop, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
@@ -478,8 +481,14 @@ path_line width dpi = record {
 }
 
 -- The path of the folder at the left, its size at the right, and the hint below. In a small window there is none of them.
-abbrev pub DrawsHeader : Map → PictureView → PictureView → Type 0
-DrawsHeader map old new = (has_header map.width map.height map.dpi ≡ false → new ≡ old)
+-- The second line, without the last `reserve` points.
+abbrev pub hint_line : (width dpi reserve : ℕ) → Rect
+hint_line width dpi reserve = record {
+  x = scaled 10 dpi; y = scaled 52 dpi / 2 - scaled 3 dpi; width = width - scaled 10 dpi * 2 - reserve; height = scaled 52 dpi / 2;
+}
+
+abbrev pub DrawsHeader : Map → (reserve : ℕ) → PictureView → PictureView → Type 0
+DrawsHeader map reserve old new = (has_header map.width map.height map.dpi ≡ false → new ≡ old)
   × (has_header map.width map.height map.dpi ≡ true → (first second : List ℕ)
      × (first ≡ old.texts.items ++ path_text map.tree.nodes map.tree.names map.folder)
      × TotalText (get_elem? map.tree.nodes map.folder) first second
@@ -487,7 +496,14 @@ DrawsHeader map old new = (has_header map.width map.height map.dpi ≡ false →
      × (new.commands.items ≡ ((old.commands.items
           ++ [ written (path_line map.width map.dpi) Title (length old.texts.items) (length first) ])
           ++ [ written (header_line 0 map.width map.dpi) TitleRight (length first) (length second) ])
-          ++ [ written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts.items) ]))
+          ++ [ written (hint_line map.width map.dpi reserve) Hint (length second) (length new.texts.items) ]))
+
+abbrev pub at_end : Map → Bool → Bool
+at_end map back = elim map.hovered [ | none ↦ false | some i ↦ cond back (eqb i 0) (eqb (i + 1) (length map.tiles)) ]
+
+-- Only the mark goes.
+abbrev pub Unmarks : Map → Map → Type 0
+Unmarks old new = new ≡ record old { hovered = none }
 
 abbrev pub is_at : Option ℕ → ℕ → Bool
 is_at none i = false
@@ -507,10 +523,10 @@ abbrev pub Blank : (width height : ℕ) → PictureView → Type 0
 Blank width height picture = (picture.commands.items ≡ [ filled (whole width height) 0x1e1a18 0x1e1a18 ]) × (picture.texts.items ≡ [])
 
 -- The whole window: the background, each tile once and in order, and the header.
-abbrev pub Draws : Map → PictureView → Type 0
-Draws map new = (blank tiled : PictureView) × Blank map.width map.height blank
+abbrev pub Draws : Map → (reserve : ℕ) → PictureView → Type 0
+Draws map reserve new = (blank tiled : PictureView) × Blank map.width map.height blank
   × DrawsTiles map.tree.nodes map.tree.names (scaled 20 map.dpi) map.hovered 0 map.tiles blank tiled
-  × DrawsHeader map tiled new
+  × DrawsHeader map reserve tiled new
 
 abbrev pub area_of : Command → Rect
 area_of (Fill area colour unmarked) = area
@@ -605,9 +621,6 @@ abbrev pub SameSize : program-Stage → (width height dpi : ℕ) → Type 0
 SameSize (program-Stage.Shown map) width height dpi = (map.width ≡ width) × (map.height ≡ height) × (map.dpi ≡ dpi)
 SameSize _ width height dpi = ⊤
 
-abbrev pub browser : program-Stage → (width height dpi : ℕ) → program-Browser
-browser stage width height dpi = record { stage = stage; width = width; height = height; dpi = dpi; }
-
 -- Before the thread has told anything.
 abbrev pub unread : program-Stage
 unread = program-Stage.Waiting 0 0 0
@@ -616,12 +629,313 @@ unread = program-Stage.Waiting 0 0 0
 abbrev pub SameTree : Map → Map → Type 0
 SameTree old new = (new.tree ≡ old.tree) × (new.unreadable ≡ old.unreadable)
 
+-- ---- The two ways in the header
+
+-- What one can tell of the header's part: the switch, whether there are two ways, what the fast one lacks, whether the pointer
+-- is on the note, and how often the switch was turned.
+abbrev pub HeaderState : Type 0
+HeaderState = record { switch : State; both : Bool; lost : header-Note; pointed : Bool; turns : ℕ; }
+
+abbrev pub header : header-Header → HeaderState
+header part = record { switch = switching.state part.switch; both = part.both; lost = part.lost; pointed = part.pointed; turns = part.turns; }
+
+abbrev pub no_header : HeaderState
+no_header = record { switch = switching.hidden; both = false; lost = header-Note.Absent; pointed = false; turns = 0; }
+
+-- "Windows gave no rights, so the ordinary scan runs"
+abbrev pub refused_word : List ℕ
+refused_word =
+  [ 87, 105, 110, 100, 111, 119, 115, 32, 103, 97, 118, 101, 32, 110, 111, 32, 114, 105, 103, 104, 116, 115, 44, 32, 115, 111, 32, 116, 104, 101, 32, 111, 114, 100, 105, 110, 97, 114, 121, 32, 115, 99, 97, 110, 32, 114, 117, 110, 115 ]
+
+-- "The fast scan failed, so the ordinary scan runs"
+abbrev pub failed_word : List ℕ
+failed_word =
+  [ 84, 104, 101, 32, 102, 97, 115, 116, 32, 115, 99, 97, 110, 32, 102, 97, 105, 108, 101, 100, 44, 32, 115, 111, 32, 116, 104, 101, 32, 111, 114, 100, 105, 110, 97, 114, 121, 32, 115, 99, 97, 110, 32, 114, 117, 110, 115 ]
+
+-- "This is the ordinary scan. The fast one isn't done yet"
+abbrev pub behind_word : List ℕ
+behind_word =
+  [ 84, 104, 105, 115, 32, 105, 115, 32, 116, 104, 101, 32, 111, 114, 100, 105, 110, 97, 114, 121, 32, 115, 99, 97, 110, 46, 32, 84, 104, 101, 32, 102, 97, 115, 116, 32, 111, 110, 101, 32, 105, 115, 110, 39, 116, 32, 100, 111, 110, 101, 32, 121, 101, 116 ]
+
+-- "Fast scan"
+abbrev pub fast_word : List ℕ
+fast_word =
+  [ 70, 97, 115, 116, 32, 115, 99, 97, 110 ]
+
+-- "Ordinary scan"
+abbrev pub ordinary_word : List ℕ
+ordinary_word =
+  [ 79, 114, 100, 105, 110, 97, 114, 121, 32, 115, 99, 97, 110 ]
+
+abbrev pub words : header-Note → List ℕ
+words header-Note.Absent = []
+words header-Note.Refused = refused_word
+words header-Note.Failed = failed_word
+words header-Note.Behind = behind_word
+
+abbrev pub trouble : Option Why → header-Note
+trouble none = header-Note.Absent
+trouble (some Declined) = header-Note.Refused
+trouble (some why) = header-Note.Failed
+
+abbrev pub chosen : HeaderState → Option Way
+chosen part = cond part.both (some (cond (eqb part.switch.on 0) ByTable ByFolders)) none
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some none = false
+is_some (some _) = true
+
+abbrev pub is_shown : HeaderState → Bool
+is_shown part = is_some part.switch.area
+
+abbrev pub has_focus : HeaderState → Bool
+has_focus part = is_some part.switch.focus
+
+abbrev pub is_fast : Option Way → Bool
+is_fast (some ByTable) = true
+is_fast _ = false
+
+-- What the note says: what the fast scan lacks, or else that the map is still the ordinary one.
+abbrev pub note : HeaderState → (ordinary : Bool) → header-Note
+note part ordinary = Said part.lost
+  where
+    Said : header-Note → header-Note
+    Said header-Note.Absent = cond (ordinary && is_fast (chosen part)) header-Note.Behind header-Note.Absent
+    Said lost = lost
+
+abbrev pub switch_place : (both : Bool) → (width height dpi : ℕ) → Option Rect
+switch_place both width height dpi =
+  cond (both && leb (scaled 52 dpi) height && leb (scaled 10 dpi * 2 + scaled 200 dpi) width)
+    (some (record { x = width - scaled 10 dpi - scaled 200 dpi; y = scaled 26 dpi; width = scaled 200 dpi; height = scaled 22 dpi; }))
+    none
+
+abbrev pub taken_by : Option Rect → (dpi : ℕ) → ℕ
+taken_by none dpi = 0
+taken_by (some at) dpi = at.width + scaled 10 dpi
+
+abbrev pub note_left : (both : Bool) → (width height dpi : ℕ) → ℕ
+note_left both width height dpi = width - scaled 10 dpi * 2 - taken_by (switch_place both width height dpi) dpi
+
+abbrev pub note_width : (left dpi : ℕ) → ℕ
+note_width left dpi = cond (ltb (scaled 300 dpi) (left / 2)) (scaled 300 dpi) (left / 2)
+
+abbrev pub note_place : (both : Bool) → (width height dpi : ℕ) → Option Rect
+note_place both width height dpi = cond (ltb (scaled 10 dpi * 2) width && leb (scaled 52 dpi) height)
+  (some (record {
+    x = scaled 10 dpi + (note_left both width height dpi - note_width (note_left both width height dpi) dpi);
+    y = scaled 52 dpi / 2 - scaled 3 dpi; width = note_width (note_left both width height dpi) dpi; height = scaled 52 dpi / 2;
+  }))
+  none
+
+-- Where a note that says something stands.
+abbrev pub note_at : (both : Bool) → header-Note → (width height dpi : ℕ) → Option Rect
+note_at both header-Note.Absent width height dpi = none
+note_at both _ width height dpi = note_place both width height dpi
+
+abbrev pub reserve : (both : Bool) → header-Note → (width height dpi : ℕ) → ℕ
+reserve both note width height dpi = Past (note_at both note width height dpi)
+  where
+    Switched : Option Rect → ℕ
+    Switched none = 0
+    Switched (some at) = width - at.x
+    Past : Option Rect → ℕ
+    Past none = Switched (switch_place both width height dpi)
+    Past (some at) = width - at.x
+
+abbrev pub placed : HeaderState → (width height dpi : ℕ) → HeaderState
+placed part width height dpi = record part { switch = switching.placed part.switch (switch_place part.both width height dpi); }
+
+abbrev pub switch_area_of : HeaderState → Option Rect
+switch_area_of part = part.switch.area
+
+abbrev pub same_note : header-Note → header-Note → Bool
+same_note header-Note.Absent header-Note.Absent = true
+same_note header-Note.Refused header-Note.Refused = true
+same_note header-Note.Failed header-Note.Failed = true
+same_note header-Note.Behind header-Note.Behind = true
+same_note _ _ = false
+
+abbrev pub half_of_way : HeaderState → Option Way → ℕ
+half_of_way part none = part.switch.on
+half_of_way part (some ByTable) = 0
+half_of_way part (some ByFolders) = 1
+
+abbrev pub same_bool : Bool → Bool → Bool
+same_bool one other = cond one other (not other)
+
+abbrev pub told : HeaderState → Option Way → header-Note → (width height dpi : ℕ) → HeaderState
+told part way lost width height dpi =
+  cond (same_bool (is_some way) part.both && same_note lost part.lost && eqb (half_of_way part way) part.switch.on) part
+    (placed (record part {
+       both = is_some way; lost = lost; switch = record part.switch { on = half_of_way part way };
+     }) width height dpi)
+
+abbrev pub recounted : HeaderState → HeaderState
+recounted part = record part { turns = cond (eqb part.turns 4294967295) 0 (part.turns + 1); lost = header-Note.Absent; }
+
+abbrev pub turned_by : HeaderState → HeaderState → HeaderState
+turned_by old new = cond (eqb new.switch.on old.switch.on) new (recounted new)
+
+abbrev pub hits : HeaderState → ℤ → ℤ → Bool
+hits part x y = is_some (switching.half part.switch.area x y)
+
+abbrev pub clicked : HeaderState → ℤ → ℤ → HeaderState
+clicked part x y = turned_by part (record part { switch = switching.clicked part.switch x y })
+
+abbrev pub pressed : HeaderState → HeaderState
+pressed part = turned_by part (record part { switch = switching.pressed part.switch })
+
+abbrev pub stepped : HeaderState → Bool → HeaderState
+stepped part back = record part { switch = switching.stepped part.switch back }
+
+abbrev pub blurred : HeaderState → HeaderState
+blurred part = record part { switch = record part.switch { focus = none } }
+
+abbrev pub holds : Rect → ℤ → ℤ → Bool
+holds at (ℤ.pos x) (ℤ.pos y) = leb at.x x && ltb x (at.x + at.width) && leb at.y y && ltb y (at.y + at.height)
+holds at _ _ = false
+
+abbrev pub on_note : Option Rect → ℤ → ℤ → Bool
+on_note none x y = false
+on_note (some at) x y = holds at x y
+
+abbrev pub pointed : HeaderState → ℤ → ℤ → header-Note → (width height dpi : ℕ) → HeaderState
+pointed part x y note width height dpi =
+  record part { pointed = on_note (note_at part.both note width height dpi) x y }
+
+abbrev pub note_written : Rect → Style → (from to : ℕ) → Command
+note_written at style from to = written at style from to
+
+abbrev pub line_of : (width dpi : ℕ) → Rect
+line_of width dpi = record { x = 0; y = 0; width = width; height = scaled 52 dpi / 2; }
+
+abbrev pub whole_line : (width dpi : ℕ) → Rect
+whole_line width dpi = record { x = scaled 10 dpi; y = 0; width = width - scaled 10 dpi * 2; height = scaled 52 dpi / 2; }
+
+-- A note whose place is narrower than a whole one stands on the first line while the pointer is on it.
+abbrev pub is_over : (pointed : Bool) → Rect → (dpi : ℕ) → Bool
+is_over pointed at dpi = pointed && ltb at.width (scaled 300 dpi)
+
+-- The note a second time, over the first line, if it has to stand there.
+abbrev pub DrawsOver : Bool → header-Note → (width dpi : ℕ) → PictureView → PictureView → Type 0
+DrawsOver false note width dpi noted new = (new.commands.items ≡ noted.commands.items) × (new.texts.items ≡ noted.texts.items)
+DrawsOver true note width dpi noted new =
+  (new.commands.items ≡ noted.commands.items ++ [ filled (line_of width dpi) 0x1e1a18 0x1e1a18 ]
+     ++ [ note_written (whole_line width dpi) Style.Caption (length noted.texts.items) (length new.texts.items) ])
+  × (new.texts.items ≡ noted.texts.items ++ words note)
+
+abbrev pub DrawsNote : Option Rect → (over : Rect → Bool) → header-Note → (width dpi : ℕ) → PictureView → PictureView → Type 0
+DrawsNote none over note width dpi old new = (new.commands.items ≡ old.commands.items) × (new.texts.items ≡ old.texts.items)
+DrawsNote (some at) over note width dpi old new = (noted : PictureView)
+  × (noted.commands.items
+       ≡ old.commands.items ++ [ note_written at Style.Hint (length old.texts.items) (length noted.texts.items) ])
+  × (noted.texts.items ≡ old.texts.items ++ words note)
+  × DrawsOver (over at) note width dpi noted new
+
+-- The switch with its two labels, and then the note.
+abbrev pub DrawsWays : HeaderState → header-Note → (width height dpi : ℕ) → PictureView → PictureView → Type 0
+DrawsWays part note width height dpi old new = (switched : PictureView)
+  × (switched.commands.items ≡ old.commands.items ++ switching.commands part.switch (length old.texts.items) 9 13)
+  × (switched.texts.items ≡ old.texts.items ++ switching.texts part.switch.area fast_word ordinary_word)
+  × DrawsNote (note_at part.both note width height dpi) (λ at. is_over part.pointed at dpi) note width dpi switched new
+
+-- ---- The program's own
+
+abbrev pub Placed : header-Header → (width height dpi : ℕ) → Type 0
+Placed part width height dpi = (header part).switch.area ≡ switch_place (header part).both width height dpi
+
+abbrev pub Fresh : program-Browser → Type 0
+Fresh state = (state.stage ≡ unread) × (state.width ≡ 0) × (state.height ≡ 0) × (state.dpi ≡ 96) × (header state.header ≡ no_header)
+  × (state.made ≡ ByFolders) × (state.opened ≡ false) × (state.asked ≡ false) × (state.aside ≡ none)
+
+abbrev pub SameSizes : program-Browser → program-Browser → Type 0
+SameSizes old new = (new.width ≡ old.width) × (new.height ≡ old.height) × (new.dpi ≡ old.dpi)
+
+-- Which map is kept, and what is waited for.
+abbrev pub SameReading : program-Browser → program-Browser → Type 0
+SameReading old new = (new.made ≡ old.made) × (new.asked ≡ old.asked) × (new.aside ≡ old.aside)
+
+abbrev pub opens : Option Zoom → Bool → Bool
+opens none was = was
+opens (some _) was = true
+
+abbrev pub merged : (width height : ℕ) → Answer → Bool → Answer
+merged width height answer other = Merge answer.redraw
+  where
+    Merge : Option Rect → Answer
+    Merge none = cond other (drawn_anew width height Nothing) quiet
+    Merge (some _) = answer
+
+abbrev pub is_shown_stage : program-Stage → Bool
+is_shown_stage (program-Stage.Shown _) = true
+is_shown_stage _ = false
+
+abbrev pub keeps_map : program-Browser → Bool
+keeps_map state = is_shown_stage state.stage && state.opened && not state.asked
+
+abbrev pub same_way : Way → Way → Bool
+same_way ByTable ByTable = true
+same_way ByFolders ByFolders = true
+same_way _ _ = false
+
+-- A tree that nobody asked for takes no map's place once a folder is opened, nor that of a map made the same way.
+abbrev pub drops : program-Browser → Way → Bool
+drops state way = is_shown_stage state.stage && not state.asked && (state.opened || same_way way state.made)
+
+abbrev pub is_waiting : program-Browser → Bool
+is_waiting state = is_some state.aside || state.asked
+
+-- A map that nobody asked to replace.
+abbrev pub holds_map : program-Browser → Bool
+holds_map state = is_shown_stage state.stage && not state.asked
+
+abbrev pub is_building : program-Stage → Bool
+is_building program-Stage.Building = true
+is_building _ = false
+
+abbrev pub ignores_table : program-Browser → Bool
+ignores_table state = holds_map state || is_building state.stage
+
+abbrev pub put_aside : program-Browser → Option Map
+put_aside state = Aside state.stage
+  where
+    Aside : program-Stage → Option Map
+    Aside (program-Stage.Shown map) = some map
+    Aside stage = state.aside
+
+abbrev pub is_folders : Way → Bool
+is_folders ByFolders = true
+is_folders ByTable = false
+
+abbrev pub note_of : program-Browser → header-Note
+note_of state = note (header state.header) (is_shown_stage state.stage && is_folders state.made)
+
+abbrev pub unfocused_over : program-Stage → HeaderState → HeaderState
+unfocused_over (program-Stage.Shown map) part = cond (is_marked map.hovered) (blurred part) part
+unfocused_over stage part = part
+
+abbrev pub leaves : program-Stage → Bool → Bool
+leaves (program-Stage.Shown map) back = not (is_marked map.hovered) || at_end map back
+leaves stage back = true
+
+abbrev pub leaves_tiles : program-Browser → Bool → Bool
+leaves_tiles state back = is_shown (header state.header) && leaves state.stage back
+
+-- What an answer keeps to, whatever the input: no redraw without a change, a redraw of all of the window for each change, and
+-- no animation without a redraw.
+abbrev pub Answers : program-Browser → program-Browser → Answer → Type 0
+Answers old new answer = (answer.redraw ≡ none → new ≡ old)
+  × ((area : Rect) → answer.redraw ≡ some area → new ≡ old → ⊥)
+  × ((area : Rect) → answer.redraw ≡ some area → area ≡ whole new.width new.height)
+  × ((answer.animate ≡ Nothing → ⊥) → answer.redraw ≡ none → ⊥)
+
 -- A change of the window's size. The same size changes nothing.
 abbrev pub Resizes : (width height dpi : ℕ) → program-Browser → program-Browser → Answer → Type 0
 Resizes width height dpi old new answer =
   ((old.width ≡ width) × (old.height ≡ height) × (old.dpi ≡ dpi) × (new ≡ old) × (answer ≡ quiet))
   ⊎ (((old.width ≡ width) → (old.height ≡ height) → (old.dpi ≡ dpi) → ⊥) × (new.width ≡ width) × (new.height ≡ height) × (new.dpi ≡ dpi)
-     × (answer ≡ drawn_anew width height Nothing) × ResizedStage (Sized width height dpi) old.stage new.stage)
+     × (answer ≡ drawn_anew width height Nothing) × ResizedStage (Sized width height dpi) old.stage new.stage
+     × (header new.header ≡ placed (header old.header) width height dpi) × SameReading old new × (new.opened ≡ old.opened))
   where
     ResizedStage : Event → program-Stage → program-Stage → Type 0
     ResizedStage event (program-Stage.Shown map) now = (next : Map) × (now ≡ program-Stage.Shown next) × Does event map next
@@ -629,17 +943,17 @@ Resizes width height dpi old new answer =
     ResizedStage event stage now = now ≡ stage
 
 -- What the map does, as a step of the program. A change draws all again, and no change nothing. Another folder comes with its zoom,
--- and else `marked` says whether the mark of the new map is animated.
+-- and else `marked` says whether the mark of the new map is animated. The person has opened a folder once another one is shown.
+abbrev pub Stepped : (Map → Map → Option Zoom → Type 0) → (Map → Bool) → program-Browser → program-Browser → Answer → program-Stage → Type 0
+Stepped does marked old new answer (program-Stage.Shown map) = (next : Map) × (zoom : Option Zoom) × does map next zoom
+  × (new.stage ≡ program-Stage.Shown next) × (new.opened ≡ opens zoom old.opened)
+  × (((next ≡ map) × (answer ≡ quiet))
+     ⊎ ((next ≡ map → ⊥) × (answer ≡ drawn_anew old.width old.height (animation_of zoom (marked next)))))
+  × SameTree map next
+Stepped does marked old new answer stage = (new.stage ≡ old.stage) × (new.opened ≡ old.opened) × (answer ≡ quiet)
+
 abbrev pub OnMap : (Map → Map → Option Zoom → Type 0) → (Map → Bool) → program-Browser → program-Browser → Answer → Type 0
-OnMap does marked old new answer = Stepped old.stage
-  where
-    Stepped : program-Stage → Type 0
-    Stepped (program-Stage.Shown map) = (next : Map) × (zoom : Option Zoom) × does map next zoom
-      × (new ≡ browser (program-Stage.Shown next) old.width old.height old.dpi)
-      × (((next ≡ map) × (answer ≡ quiet))
-         ⊎ ((next ≡ map → ⊥) × (answer ≡ drawn_anew old.width old.height (animation_of zoom (marked next)))))
-      × SameTree map next
-    Stepped stage = (new ≡ old) × (answer ≡ quiet)
+OnMap does marked old new answer = Stepped does marked old new answer old.stage × SameSizes old new × SameReading old new
 
 abbrev pub Points : Event → (is_move : Bool) → program-Browser → program-Browser → Answer → Type 0
 Points event is_move old new answer = OnMap (λ map next zoom. Does event map next × Zooms event map next zoom)
@@ -647,9 +961,69 @@ Points event is_move old new answer = OnMap (λ map next zoom. Does event map ne
 
 abbrev pub Steers : KeyboardEvent → (is_step : Bool) → program-Browser → program-Browser → Answer → Type 0
 Steers event is_step old new answer = OnMap (λ map next zoom. KeyDoes event map next × KeyZooms event map next zoom)
-  (λ next. is_step) old new answer
+  (λ _. is_step) old new answer
 
--- The percentage of the table on the screen. Before there is one, it is 0.
+-- The answer to an input that did `answer` to the map, and changed the header too or not.
+abbrev pub Merged : program-Browser → program-Browser → (inner answer : Answer) → Type 0
+Merged old new inner answer = (other : Bool) × (other ≡ false → header new.header ≡ header old.header)
+  × (other ≡ true → header new.header ≡ header old.header → ⊥) × (answer ≡ merged old.width old.height inner other)
+
+-- The mouse over the note or over the map. A tile under it takes the focus from the switch.
+abbrev pub Hovers : (x y : ℤ) → program-Browser → program-Browser → Answer → Type 0
+Hovers x y old new answer = (inner : Answer)
+  × OnMap (λ map next zoom. Does (Moved x y) map next × Zooms (Moved x y) map next zoom) (λ next. is_marked next.hovered) old new inner
+  × (header new.header ≡ unfocused_over new.stage (pointed (header old.header) x y (note_of old) old.width old.height old.dpi))
+  × Merged old new inner answer
+
+-- What the switch does with a click or Enter: the map hears nothing, so no tile is opened, and a turn asks for another map.
+abbrev pub OnSwitch : HeaderState → program-Browser → program-Browser → Answer → Type 0
+OnSwitch next old new answer = (new.stage ≡ old.stage) × (new.opened ≡ old.opened) × SameSizes old new
+  × (new.made ≡ old.made) × (new.aside ≡ old.aside) × (header new.header ≡ next)
+  × (next.turns ≡ (header old.header).turns → new.asked ≡ old.asked)
+  × ((next.turns ≡ (header old.header).turns → ⊥) → new.asked ≡ true)
+  × Merged old new quiet answer
+
+abbrev pub Presses : (x y : ℤ) → program-Browser → program-Browser → Answer → Type 0
+Presses x y old new answer =
+  (hits (header old.header) x y ≡ true → OnSwitch (clicked (header old.header) x y) old new answer)
+  × (hits (header old.header) x y ≡ false → (inner : Answer) × Points (Pressed x y) false old new inner
+     × (header new.header ≡ blurred (header old.header)) × Merged old new inner answer)
+
+abbrev pub Enters : program-Browser → program-Browser → Answer → Type 0
+Enters old new answer =
+  (has_focus (header old.header) ≡ true → OnSwitch (pressed (header old.header)) old new answer)
+  × (has_focus (header old.header) ≡ false → Steers Select false old new answer × (header new.header ≡ header old.header))
+
+abbrev pub tab_event : Bool → KeyboardEvent
+tab_event back = cond back Previous Next
+
+-- Only the header changes, or the mark goes from the map too, and all is drawn again.
+abbrev pub Redrawn : HeaderState → program-Browser → program-Browser → Answer → Type 0
+Redrawn next old new answer = (header new.header ≡ next) × (new.opened ≡ old.opened) × SameSizes old new × SameReading old new
+  × (answer ≡ drawn_anew old.width old.height Nothing)
+
+abbrev pub Unmarked : program-Stage → program-Stage → Type 0
+Unmarked (program-Stage.Shown map) now = (next : Map) × (now ≡ program-Stage.Shown next) × Unmarks map next
+Unmarked stage now = now ≡ stage
+
+-- Past the switch: on to the tiles, or around the switch where there is no map yet.
+abbrev pub OffSwitch : (back : Bool) → program-Stage → program-Browser → program-Browser → Answer → Type 0
+OffSwitch back (program-Stage.Shown map) old new answer = (inner : Answer) × Steers (tab_event back) true old new inner
+  × (header new.header ≡ stepped (header old.header) back) × (answer ≡ merged old.width old.height inner true)
+OffSwitch back stage old new answer = Redrawn (stepped (stepped (header old.header) back) back) old new answer × (new.stage ≡ old.stage)
+
+abbrev pub Tabs : (back : Bool) → program-Browser → program-Browser → Answer → Type 0
+Tabs back old new answer =
+  (has_focus (header old.header) ≡ true
+     → (has_focus (stepped (header old.header) back) ≡ true
+          → Redrawn (stepped (header old.header) back) old new answer × (new.stage ≡ old.stage))
+       × (has_focus (stepped (header old.header) back) ≡ false → OffSwitch back old.stage old new answer))
+  × (has_focus (header old.header) ≡ false → leaves_tiles old back ≡ true
+     → Redrawn (stepped (header old.header) back) old new answer × Unmarked old.stage new.stage)
+  × (has_focus (header old.header) ≡ false → leaves_tiles old back ≡ false
+     → Steers (tab_event back) true old new answer × (header new.header ≡ header old.header))
+
+-- While the disk is read.
 abbrev pub shown_percent : program-Stage → ℕ
 shown_percent (program-Stage.Table percent) = percent
 shown_percent _ = 0
@@ -672,41 +1046,72 @@ abbrev pub BelowHundred : program-Stage → Type 0
 BelowHundred (program-Stage.Table percent) = percent < 100
 BelowHundred _ = ⊤
 
--- What the thread that reads tells. Numbers of the folders after news of the table say that the table was given up: they take its
--- place on the screen, and nothing of it stays.
+-- What the threads that read tell. Numbers of the folders after news of the table say that the table was given up: they take
+-- its place on the screen, and nothing of it stays. A map that is shown stays, unless the person asked for another one.
 abbrev pub Hears : program-News → program-Browser → program-Browser → Answer → Type 0
-Hears news old new answer = Heard news old.stage
+Hears news old new answer = Heard news
   where
-    Turns : program-Stage → program-Stage → Type 0
-    Turns stage next = ((next ≡ stage) × (new ≡ old) × (answer ≡ quiet))
-      ⊎ ((next ≡ stage → ⊥) × (new ≡ browser next old.width old.height old.dpi) × (answer ≡ drawn_anew old.width old.height Nothing))
-    Heard : program-News → program-Stage → Type 0
-    Heard told (program-Stage.Shown map) = (new ≡ old) × (answer ≡ quiet)
-    Heard (program-News.Found found seen size) (program-Stage.Waiting files folders bytes) =
-      ((found ≡ files) × (seen ≡ folders) × (size ≡ bytes) × (new ≡ old) × (answer ≡ quiet))
-      ⊎ (((found ≡ files) → (seen ≡ folders) → (size ≡ bytes) → ⊥)
-         × (new ≡ browser (program-Stage.Waiting found seen size) old.width old.height old.dpi)
+    Turns : program-Stage → Type 0
+    Turns next = ((next ≡ old.stage) × (new ≡ old) × (answer ≡ quiet))
+      ⊎ ((next ≡ old.stage → ⊥) × (new ≡ record old { stage = next; aside = put_aside old; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
-    Heard (program-News.Found found seen size) stage = (new ≡ browser (program-Stage.Waiting found seen size) old.width old.height old.dpi)
-      × (answer ≡ drawn_anew old.width old.height Nothing)
-    Heard (program-News.Table read pieces) stage = Turns stage (on_table stage (percent_read read pieces))
-    Heard (program-News.Done tree unreadable) stage = (map : Map)
-      × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none)
-      × Full map.tree.nodes 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
-      × (new ≡ browser (program-Stage.Shown map) old.width old.height old.dpi)
-      × (answer ≡ drawn_anew old.width old.height Nothing)
+    -- The map that was put aside comes back as it was, at the size that the window has now.
+    Back : Option Map → program-Stage → program-Stage → Type 0
+    Back none stage now = now ≡ stage
+    Back (some map) (program-Stage.Shown shown) now = now ≡ program-Stage.Shown shown
+    Back (some map) stage now = (next : Map) × (now ≡ program-Stage.Shown next)
+      × Does (Sized old.width old.height old.dpi) map next × SameTree map next
+    Heard : program-News → Type 0
+    Heard (program-News.Found found seen size) =
+      (holds_map old ≡ true → (new ≡ old) × (answer ≡ quiet))
+      × (holds_map old ≡ false
+         → ((old.stage ≡ program-Stage.Waiting found seen size) × (new ≡ old) × (answer ≡ quiet))
+           ⊎ (((old.stage ≡ program-Stage.Waiting found seen size) → ⊥)
+              × (new ≡ record old { stage = program-Stage.Waiting found seen size; })
+              × (answer ≡ drawn_anew old.width old.height Nothing)))
+    Heard (program-News.Table read pieces) =
+      (ignores_table old ≡ true → (new ≡ old) × (answer ≡ quiet))
+      × (ignores_table old ≡ false → Turns (on_table old.stage (percent_read read pieces)))
+    Heard (program-News.Done way tree unreadable) =
+      (drops old way ≡ true → (new ≡ old) × (answer ≡ quiet))
+      × (drops old way ≡ false → (map : Map)
+         × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none)
+         × Full map.tree.nodes 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+         × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = false; asked = false; aside = none; })
+         × (answer ≡ drawn_anew old.width old.height Nothing))
+    Heard program-News.Kept =
+      (is_waiting old ≡ false → (new ≡ old) × (answer ≡ quiet))
+      × (is_waiting old ≡ true → SameSizes old new × (new.header ≡ old.header) × (new.made ≡ old.made) × (new.opened ≡ old.opened)
+         × (new.asked ≡ false) × (new.aside ≡ none) × Back old.aside old.stage new.stage
+         × (answer ≡ drawn_anew old.width old.height Nothing))
+    Heard (program-News.Ways chosen lost) =
+      (new.stage ≡ old.stage) × (new.opened ≡ old.opened) × SameSizes old new × SameReading old new
+      × (header new.header ≡ told (header old.header) chosen (trouble lost) old.width old.height old.dpi)
+      × Merged old new quiet answer
+
+abbrev pub HearsFound : (found seen size : ℕ) → program-Browser → program-Browser → Answer → Type 0
+HearsFound found seen size old new answer = Hears (program-News.Found found seen size) old new answer
+
+abbrev pub HearsTable : (read pieces : ℕ) → program-Browser → program-Browser → Answer → Type 0
+HearsTable read pieces old new answer = Hears (program-News.Table read pieces) old new answer
+
+abbrev pub HearsDone : Way → Tree → Unread → program-Browser → program-Browser → Answer → Type 0
+HearsDone way tree unreadable old new answer = Hears (program-News.Done way tree unreadable) old new answer
+
+abbrev pub HearsKept : program-Browser → program-Browser → Answer → Type 0
+HearsKept old new answer = Hears program-News.Kept old new answer
 
 -- What each input does to the disk map.
 abbrev pub Browses : Input program-News → program-Browser → program-Browser → Answer → Type 0
 Browses (Window-sized width height dpi) old new answer = Resizes width height dpi old new answer
-Browses (Mouse-moved x y) old new answer = Points (Moved x y) true old new answer
-Browses (Mouse-pressed x y) old new answer = Points (Pressed x y) false old new answer
-Browses (Asked x y) old new answer = Points Back false old new answer
-Browses (Key Tab) old new answer = Steers Next true old new answer
-Browses (Key BackTab) old new answer = Steers Previous true old new answer
-Browses (Key Enter) old new answer = Steers Select false old new answer
-Browses (Key Backspace) old new answer = Points Back false old new answer
-Browses (Key Escape) old new answer = Points Back false old new answer
+Browses (Mouse-moved x y) old new answer = Hovers x y old new answer
+Browses (Mouse-pressed x y) old new answer = Presses x y old new answer
+Browses (Asked x y) old new answer = Points Back false old new answer × (header new.header ≡ header old.header)
+Browses (Key Tab) old new answer = Tabs false old new answer
+Browses (Key BackTab) old new answer = Tabs true old new answer
+Browses (Key Enter) old new answer = Enters old new answer
+Browses (Key Backspace) old new answer = Points Back false old new answer × (header new.header ≡ header old.header)
+Browses (Key Escape) old new answer = Points Back false old new answer × (header new.header ≡ header old.header)
 Browses (News-of news) old new answer = Hears news old new answer
 Browses (Theme palette) old new answer = (new ≡ old) × (answer ≡ quiet)
 Browses (LessMotion less) old new answer = (new ≡ old) × (answer ≡ quiet)
@@ -717,30 +1122,37 @@ Fits state picture = FitsStage state.stage
   where
     FitsStage : program-Stage → Type 0
     FitsStage (program-Stage.Shown map) =
-      (3 * length map.tiles + 4 ≤ picture.commands.capacity) × (draw_units map ≤ picture.texts.capacity)
-    FitsStage stage = (2 ≤ picture.commands.capacity) × (reading_units ≤ picture.texts.capacity)
+      (3 * length map.tiles + 4 + 9 ≤ picture.commands.capacity) × (draw_units map + 160 ≤ picture.texts.capacity)
+    FitsStage stage = (2 + 9 ≤ picture.commands.capacity) × (reading_units + 160 ≤ picture.texts.capacity)
 
--- While the disk is read, how much was found, or how far its table is. Then the whole map, and nothing outside of the window.
+-- While the disk is read, how much was found, or how far its table is, and then the whole map. Over either of them the
+-- header's part for the two ways. A map draws nothing outside of the window, with that part.
+abbrev pub PicturedStage : program-Browser → program-Stage → Picture → Type 0
+PicturedStage state (program-Stage.Waiting files folders bytes) base =
+  (base.commands.items ≡ reading_commands state.width state.height (length base.texts.items))
+  × ReadingText files folders bytes base.texts.items
+PicturedStage state (program-Stage.Table percent) base =
+  (base.commands.items ≡ reading_commands state.width state.height (length base.texts.items))
+  × TableText percent base.texts.items
+PicturedStage state program-Stage.Building base =
+  (base.commands.items ≡ reading_commands state.width state.height (length base.texts.items))
+  × (base.texts.items ≡ building_word)
+PicturedStage state (program-Stage.Shown map) base =
+  Draws map (reserve (header state.header).both (note_of state) state.width state.height state.dpi) base
+
+abbrev pub ShownInside : program-Stage → Picture → Type 0
+ShownInside (program-Stage.Shown map) picture = AllWithin map.width map.height picture.commands.items
+ShownInside stage picture = ⊤
+
 abbrev pub Pictured : program-Browser → Picture → Type 0
-Pictured state picture = PicturedStage state.stage
-  where
-    PicturedStage : program-Stage → Type 0
-    PicturedStage (program-Stage.Waiting files folders bytes) =
-      (picture.commands.items ≡ reading_commands state.width state.height (length picture.texts.items))
-      × ReadingText files folders bytes picture.texts.items
-    PicturedStage (program-Stage.Table percent) =
-      (picture.commands.items ≡ reading_commands state.width state.height (length picture.texts.items))
-      × TableText percent picture.texts.items
-    PicturedStage program-Stage.Building =
-      (picture.commands.items ≡ reading_commands state.width state.height (length picture.texts.items))
-      × (picture.texts.items ≡ building_word)
-    PicturedStage (program-Stage.Shown map) = Draws map picture × AllWithin map.width map.height picture.commands.items
+Pictured state picture = (base : Picture) × PicturedStage state state.stage base
+  × DrawsWays (header state.header) (note_of state) state.width state.height state.dpi base picture × ShownInside state.stage picture
 
 abbrev pub TooLarge : program-Browser → Type 0
 TooLarge state = TooLargeStage state.stage
   where
     TooLargeStage : program-Stage → Type 0
-    TooLargeStage (program-Stage.Shown map) = (2 ^ 64 ≤ 3 * length map.tiles + 4) ⊎ (2 ^ 64 ≤ draw_units map)
+    TooLargeStage (program-Stage.Shown map) = (2 ^ 64 ≤ 3 * length map.tiles + 4 + 9) ⊎ (2 ^ 64 ≤ draw_units map + 160)
     TooLargeStage stage = ⊥
 
 -- ---- Steps
@@ -859,6 +1271,27 @@ abbrev pub browsing : program-Stage → program-Stage → ℕ
 browsing (program-Stage.Shown old) (program-Stage.Shown new) = length old.tiles + rearranged old new
 browsing _ (program-Stage.Shown map) = arranging_of map
 browsing _ _ = 0
+
+-- What news costs. A new tree is arranged for the window. A map that comes back from aside is arranged for the window too,
+-- if that has another size now. Every other input costs what `browsing` says.
+abbrev pub built : program-Stage → ℕ
+built (program-Stage.Shown map) = arranging_of map
+built _ = 0
+
+abbrev pub brought : program-Browser → program-Browser → ℕ
+brought old new = browsing old.stage new.stage + Restored old.aside new.stage
+  where
+    Restored : Option Map → program-Stage → ℕ
+    Restored (some map) (program-Stage.Shown next) = length map.tiles + length next.tiles
+    Restored _ _ = 0
+
+abbrev pub hear_cost : program-News → program-Browser → program-Browser → ℕ
+hear_cost (program-News.Done way tree unreadable) old new = built new.stage
+hear_cost _ old new = brought old new
+
+abbrev pub spent : Input program-News → program-Browser → program-Browser → ℕ
+spent (News-of news) old new = hear_cost news old new
+spent _ old new = browsing old.stage new.stage
 
 abbrev pub stage_room : program-Stage → ℕ
 stage_room (program-Stage.Shown map) = room_steps map

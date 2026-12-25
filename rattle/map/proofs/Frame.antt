@@ -6,7 +6,7 @@ from Rattle.layout.types use Rect
 from Rattle.draw.specs use filled, written
 from Rattle.draw.types use Caption, Command, Hint, Title, TitleRight
 from Rattle.map.specs use AllTilesIn, AllWithin, Blank, Draws, DrawsHeader, DrawsTile, DrawsTiles, Inside, Within, caption_area,
-  has_caption, has_header, header_line, inner, is_at, path_line, scaled, tile_fills, under_header, whole, PictureView
+  has_caption, has_header, header_line, hint_line, inner, is_at, path_line, scaled, tile_fills, under_header, whole, PictureView
 from Rattle.map.types use Map, Tile
 from native.Bool use leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use get_elem?, length
@@ -17,17 +17,17 @@ from std.Option use Option, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- What holds for the items of two lists holds for those of both together.
-both : (w h : ℕ) (a b : List Command) → AllWithin w h a → AllWithin w h b → AllWithin w h (a ++ b)
+pub both : (w h : ℕ) (a b : List Command) → AllWithin w h a → AllWithin w h b → AllWithin w h (a ++ b)
 both w h a b all_a all_b i command at_i =
   let cases : (i < length a) ⊎ (length a ≤ i) = omega in elim cases [
     | inl low ↦ all_a i command (sym (at_front a b i low) ∙ at_i)
     | inr high ↦ all_b (i - length a) command (sym (at_back a b i (i - length a) (omega high)) ∙ at_i)
   ]
 
-none_out : (w h : ℕ) → AllWithin w h []
+pub none_out : (w h : ℕ) → AllWithin w h []
 none_out w h i command at_i = absurd (omega (at_bound [] i at_i))
 
-just : (w h : ℕ) (command : Command) → Within w h command → AllWithin w h [ command ]
+pub just : (w h : ℕ) (command : Command) → Within w h command → AllWithin w h [ command ]
 just w h command fits i other at_i =
   let first : i ≡ 0 = omega (at_bound [ command ] i at_i) in
   let same : other ≡ command = grind only (sym (ap (get_elem? [ command ]) first) ∙ at_i) in
@@ -37,7 +37,7 @@ if_so : (w h : ℕ) (yes : Bool) (list : List Command) → (yes ≡ true → All
 if_so w h true list all = all refl
 if_so w h false list all = none_out w h
 
-both_yes : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+pub both_yes : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
 both_yes true b is_so = (refl, is_so)
 both_yes false b is_so = absurd (grind only is_so)
 
@@ -96,9 +96,9 @@ tiles_within nodes names w h dpi hovered i (tile ∷ tiles) old new all (next, o
   tiles_within nodes names w h dpi hovered (i + 1) tiles next new rest others
     (tile_within nodes names w h dpi (is_at hovered i) tile old next (all 0 tile refl).1 one before)
 
-header_within : (map : Map) (old new : PictureView) → DrawsHeader map old new → AllWithin map.width map.height old.commands.items
-  → AllWithin map.width map.height new.commands.items
-header_within map old new (no_header, some_header) before =
+header_within : (map : Map) (reserve : ℕ) (old new : PictureView) → DrawsHeader map reserve old new
+  → AllWithin map.width map.height old.commands.items → AllWithin map.width map.height new.commands.items
+header_within map reserve old new (no_header, some_header) before =
   by_header (has_header map.width map.height map.dpi) refl
   where
     by_header : (yes : Bool) → has_header map.width map.height map.dpi ≡ yes → AllWithin map.width map.height new.commands.items
@@ -110,7 +110,7 @@ header_within map old new (no_header, some_header) before =
       let tall : scaled 52 map.dpi ≤ map.height = (leb-eq-true_iff (scaled 52 map.dpi) map.height).0 is_tall in
       let one = written (path_line map.width map.dpi) Title (length old.texts.items) (length first) in
       let two = written (header_line 0 map.width map.dpi) TitleRight (length first) (length second) in
-      let three = written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts.items) in
+      let three = written (hint_line map.width map.dpi reserve) Hint (length second) (length new.texts.items) in
       let add = both map.width map.height in
       let only = just map.width map.height in
       subst (AllWithin map.width map.height) (sym is_new)
@@ -118,10 +118,10 @@ header_within map old new (no_header, some_header) before =
           (add (old.commands.items ++ [ one ]) [ two ] (add old.commands.items [ one ] before (only one (omega wide, omega tall))) (only two (omega wide, omega tall)))
           (only three (omega wide, omega tall)))
 
-pub within : (map : Map) (new : PictureView) → AllTilesIn map.tree.nodes (under_header map.width map.height map.dpi) map.tiles → Draws map new
-  → AllWithin map.width map.height new.commands.items
-within map new all (blank, tiled, (is_blank, _), tiles, header) =
-  header_within map tiled new header
+pub within : (map : Map) (reserve : ℕ) (new : PictureView) → AllTilesIn map.tree.nodes (under_header map.width map.height map.dpi) map.tiles
+  → Draws map reserve new → AllWithin map.width map.height new.commands.items
+within map reserve new all (blank, tiled, (is_blank, _), tiles, header) =
+  header_within map reserve tiled new header
     (tiles_within map.tree.nodes map.tree.names map.width map.height map.dpi map.hovered 0 map.tiles blank tiled all tiles
       (subst (AllWithin map.width map.height) (sym is_blank)
         (just map.width map.height (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) (omega, omega))))

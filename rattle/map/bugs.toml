@@ -337,8 +337,8 @@ new = "Some(_) => (nothing(), steps),"
 name = "tab_goes_back"
 meaning = "Tab goes the wrong way"
 file = "src/program.rt"
-old = "Key::Tab => self.steer(KeyboardEvent::Next, true),"
-new = "Key::Tab => self.steer(KeyboardEvent::Previous, true),"
+old = "Key::Tab => self.tab(false),"
+new = "Key::Tab => self.tab(true),"
 
 [[bug]]
 name = "escape_opens"
@@ -358,7 +358,7 @@ new = "Input::Asked { x, y } => self.point(Event::Pressed { x, y }, false),"
 name = "click_ignored"
 meaning = "a lazy program does nothing with a click"
 file = "src/program.rt"
-old = "Input::Pressed { x, y } => self.point(Event::Pressed { x, y }, false),"
+old = "Input::Pressed { x, y } => self.click_at(x, y),"
 new = "Input::Pressed { .. } => (nothing(), Steps::none()),"
 
 [[bug]]
@@ -372,22 +372,22 @@ new = "if false {"
 name = "news_ignored"
 meaning = "a lazy program hears nothing"
 file = "src/program.rt"
-old = "        if let Stage::Shown(_) = self.stage {\n"
-new = "        if true {\n"
+old = "Input::News(news) => self.hear(news),"
+new = "Input::News(_) => (nothing(), Steps::none()),"
 
 [[bug]]
 name = "late_room_for_reading"
 meaning = "the reading line gets no room"
 file = "src/program.rt"
-old = "out.hold(2, reading);"
-new = "out.hold(2, 0);"
+old = "out.hold(2 + crate::header::COMMANDS, reading + crate::header::TEXTS);"
+new = "out.hold(2 + crate::header::COMMANDS, 0);"
 
 [[bug]]
 name = "view_blank"
 meaning = "the map is not drawn"
 file = "src/program.rt"
-old = "Stage::Shown(map) => map.draw(out),"
-new = "Stage::Shown(_) => {\n                out.clear();\n                Steps::none()\n            }"
+old = "Stage::Shown(map) => map.draw(out, self.header.reserve(note, self.width, self.height, self.dpi)),"
+new = "Stage::Shown(_) => Steps::none(),"
 
 [[bug]]
 name = "update_lazy"
@@ -400,7 +400,7 @@ new = "        if true {\n            return (nothing(), Steps::none());\n      
 name = "make_room_lazy"
 meaning = "a lazy answer: no picture can hold the map"
 file = "src/program.rt"
-old = "Stage::Shown(map) => map.make_room(out),"
+old = "Stage::Shown(map) => map.make_room(out, crate::header::COMMANDS, crate::header::TEXTS),"
 new = "Stage::Shown(_) => (false, Steps::none()),"
 
 [[bug]]
@@ -456,8 +456,8 @@ new = "        let (_, _, first) = map.update(event);\n        let (area, zoom, 
 name = "view_drawn_twice"
 meaning = "the right picture, but it is drawn twice"
 file = "src/program.rt"
-old = "            Stage::Shown(map) => map.draw(out),\n"
-new = "            Stage::Shown(map) => {\n                let first = map.draw(out);\n                let mut steps = map.draw(out);\n                steps.add(first);\n                steps\n            }\n"
+old = "            Stage::Shown(map) => map.draw(out, self.header.reserve(note, self.width, self.height, self.dpi)),\n"
+new = "            Stage::Shown(map) => {\n                let first = map.draw(out, self.header.reserve(note, self.width, self.height, self.dpi));\n                let mut steps = map.draw(out, self.header.reserve(note, self.width, self.height, self.dpi));\n                steps.add(first);\n                steps\n            }\n"
 
 [[bug]]
 name = "hundred_percent_early"
@@ -500,28 +500,28 @@ new = "if now == shown {"
 file = "src/program.rt"
 name = "hundred_percent_on_screen"
 meaning = "with every piece read the header says 100%"
-old = "None => self.stage = Stage::Building,"
-new = "None => self.stage = Stage::Table { percent: 100 },"
+old = "None => Stage::Building,"
+new = "None => Stage::Table { percent: 100 },"
 
 [[bug]]
 file = "src/program.rt"
 name = "first_try_stays"
 meaning = "after the table is given up the header keeps its percentage"
-old = "News::Found { files: found, folders: seen, bytes: size } => {"
-new = "News::Found { files: found, folders: seen, bytes: size } => {\n                if let Stage::Table { .. } = self.stage {\n                    return (nothing(), Steps::none());\n                }"
+old = "        if let Stage::Waiting { files, folders, bytes } = self.stage {\n"
+new = "        if let Stage::Table { .. } = self.stage {\n            return nothing();\n        }\n        if let Stage::Waiting { files, folders, bytes } = self.stage {\n"
 
 [[bug]]
 file = "src/program.rt"
 name = "building_stays_after_refusal"
 meaning = "a table that is given up at its end leaves the header at the building"
-old = "News::Found { files: found, folders: seen, bytes: size } => {"
-new = "News::Found { files: found, folders: seen, bytes: size } => {\n                if let Stage::Building = self.stage {\n                    return (nothing(), Steps::none());\n                }"
+old = "        if let Stage::Waiting { files, folders, bytes } = self.stage {\n"
+new = "        if let Stage::Building = self.stage {\n            return nothing();\n        }\n        if let Stage::Waiting { files, folders, bytes } = self.stage {\n"
 
 [[bug]]
 file = "src/program.rt"
 name = "building_taken_back"
 meaning = "news of the table after its end brings the percentage back"
-old = "Stage::Building => return (nothing(), Steps::none()),"
+old = "Stage::Building => return nothing(),"
 new = "Stage::Building => None,"
 
 [[bug]]
@@ -606,3 +606,129 @@ name = "records_get_folder_room"
 meaning = "the line of damaged records gets the room of the shorter line of folders"
 old = "Unread::Records(count) => (count, b\" damaged records in the file table\".len()),"
 new = "Unread::Records(count) => (count, b\" folders could not be read\".len()),"
+
+[[bug]]
+name = "switch_for_a_folder"
+meaning = "a folder has a switch too"
+file = "src/header.rt"
+old = "let both = match chosen {\n            Some(_) => true,\n            None => false,\n        };"
+new = "let both = true;"
+
+[[bug]]
+name = "behind_never_said"
+meaning = "an ordinary map under a switch that shows the fast scan says nothing"
+file = "src/header.rt"
+old = "if ordinary && is_fast { Note::Behind } else { Note::Absent }"
+new = "Note::Absent"
+
+[[bug]]
+name = "no_said_as_failure"
+meaning = "after a no the header says that the scan failed"
+file = "src/header.rt"
+old = "Some(Why::Declined) => Note::Refused,"
+new = "Some(Why::Declined) => Note::Failed,"
+
+[[bug]]
+name = "turn_not_counted"
+meaning = "the edge never hears of a turn of the switch"
+file = "src/header.rt"
+old = "self.turns = if self.turns == u32::MAX { 0 } else { self.turns + 1 };"
+new = ""
+
+[[bug]]
+name = "reason_stays"
+meaning = "the reason of the old scan stays after a turn"
+file = "src/header.rt"
+old = "        self.lost = Note::Absent;\n    }"
+new = "    }"
+
+[[bug]]
+name = "click_beside_the_switch"
+meaning = "every click is the switch's"
+file = "src/header.rt"
+old = "let Some(_) = self.switch.half(x, y) else { return None };"
+new = "let _ = self.switch.half(x, y);"
+
+[[bug]]
+name = "note_under_the_switch"
+meaning = "the note runs under the switch"
+file = "src/header.rt"
+old = "x: margin + (left - wide)"
+new = "x: margin + (width - margin * 2 - wide)"
+
+[[bug]]
+name = "cut_note_stays_cut"
+meaning = "a note that is cut can't be read"
+file = "src/header.rt"
+old = "if self.pointed && at.width < crate::scaled(NOTE, dpi) {"
+new = "if false {"
+
+[[bug]]
+name = "no_starts_again"
+meaning = "a no throws away what the ordinary scan has"
+file = "src/program.rt"
+old = "                let is_new = self.header.tell("
+new = "                self.stage = Stage::Waiting { files: 0, folders: 0, bytes: 0 };\n                let is_new = self.header.tell("
+
+[[bug]]
+name = "late_tree_takes_an_opened_map"
+meaning = "a late tree takes away the folder that the person opened"
+file = "src/program.rt"
+old = "if !self.asked && (self.opened || is_same_way(way, self.made)) {"
+new = "if !self.asked && is_same_way(way, self.made) {"
+
+[[bug]]
+name = "other_scan_news_take_the_map"
+meaning = "news of the stopped scan replace a finished map"
+file = "src/program.rt"
+old = "        if let Stage::Shown(_) = self.stage {\n            if !self.asked {\n                return nothing();\n            }\n        }\n"
+new = ""
+
+[[bug]]
+name = "map_not_put_aside"
+meaning = "the map from before is lost while the other scan runs"
+file = "src/program.rt"
+old = "self.aside = Some(map);"
+new = "let _ = map;"
+
+[[bug]]
+name = "map_not_brought_back"
+meaning = "a scan without a tree leaves the percentage"
+file = "src/program.rt"
+old = "                self.stage = Stage::Shown(map);\n            }\n        }\n"
+new = "                let _ = map;\n            }\n        }\n"
+
+[[bug]]
+name = "opened_not_noted"
+meaning = "a click into a folder doesn't keep the map"
+file = "src/program.rt"
+old = "            self.opened = true;\n        }\n        match area {\n            Some(_) => (self.changed(animation_of(zoom, is_move && marked)), steps),"
+new = "        }\n        match area {\n            Some(_) => (self.changed(animation_of(zoom, is_move && marked)), steps),"
+
+[[bug]]
+name = "switch_click_opens_a_tile"
+meaning = "a click on the switch also reaches the tile under it"
+file = "src/program.rt"
+old = "                (self.merged(nothing(), redraw), Steps::none())\n            }\n            None => {"
+new = "                let (answer, steps) = self.point(Event::Pressed { x, y }, false);\n                (self.merged(answer, redraw), steps)\n            }\n            None => {"
+
+[[bug]]
+name = "clicked_turn_not_asked"
+meaning = "after a click on the switch the map from before blocks the new one"
+file = "src/program.rt"
+old = "                if self.header.turns() != turns {\n                    self.asked = true;\n                }\n"
+new = ""
+
+[[bug]]
+name = "pressed_turn_not_asked"
+meaning = "after Enter on the switch the map from before blocks the new one"
+file = "src/program.rt"
+old = "        if self.header.turns() != turns {\n            self.asked = true;\n        }\n"
+new = ""
+
+[[bug]]
+name = "tab_stays_on_the_switch"
+meaning = "Tab never leaves the switch"
+file = "src/program.rt"
+old = "            self.header.step(back);\n            if !self.header.has_focus() {"
+new = "            self.header.step(back);\n            if false {"

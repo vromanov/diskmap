@@ -1,0 +1,412 @@
+//! The header's part for the two ways to read a volume: the switch between them, and a note beside it that says why the
+//! map isn't made the chosen way. Both stand at the end of the header's second line.
+
+use draw::{Picture, Style, BACKGROUND};
+use layout::Rect;
+use rights::{Way, Why};
+use steps::Steps;
+use switch::Switch;
+
+ghost { from Rattle.draw.types use Picture as Shown_picture };
+ghost { from Rattle.layout.types use Rect as HeaderRect };
+
+/// What the note beside the switch says.
+#[derive(Clone, Copy)]
+pub enum Note {
+    Absent,
+    /// Windows gave no rights.
+    Refused,
+    /// The fast scan gave no tree for another reason.
+    Failed,
+    /// The map is the ordinary one, and the fast scan is chosen and not done.
+    Behind,
+}
+
+/// The widths of the switch and of a whole note, at 96 dots per inch.
+pub const SWITCH: u32 = 200;
+pub const NOTE: u32 = 300;
+
+/// The most commands and text units that the header's part adds to a picture.
+pub const COMMANDS: usize = 9;
+pub const TEXTS: usize = 160;
+
+/// What to say about a fast scan that gave no tree.
+pub fn trouble(lost: Option<Why>) -> Note
+    ensures { result ≡ specs.trouble lost }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match lost {
+        None => Note::Absent,
+        Some(Why::Declined) => Note::Refused,
+        Some(_) => Note::Failed,
+    }
+}
+
+pub fn is_same_note(one: Note, other: Note) -> bool
+    ensures same { result ≡ true → one ≡ other }
+    ensures different { result ≡ false → one ≡ other → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match (one, other) {
+        (Note::Absent, Note::Absent) => true,
+        (Note::Refused, Note::Refused) => true,
+        (Note::Failed, Note::Failed) => true,
+        (Note::Behind, Note::Behind) => true,
+        _ => false,
+    }
+}
+
+/// Where the switch stands: at the end of the second line, if both ways can read and the window has the room.
+pub fn switch_place(both: bool, width: u32, height: u32, dpi: u32) -> Option<Rect>
+    ensures { result ≡ specs.switch_place both width height dpi }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let margin = crate::scaled(10, dpi);
+    let wide = crate::scaled(SWITCH, dpi);
+    if !both || height < crate::scaled(52, dpi) || width < margin * 2 + wide {
+        return None;
+    }
+    Some(Rect { x: width - margin - wide, y: crate::scaled(26, dpi), width: wide, height: crate::scaled(22, dpi) })
+}
+
+/// Where a note stands: on the second line, before the switch. It gets at most half of what the switch leaves.
+pub fn note_place(both: bool, width: u32, height: u32, dpi: u32) -> Option<Rect>
+    ensures { result ≡ specs.note_place both width height dpi }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let margin = crate::scaled(10, dpi);
+    let line = crate::scaled(52, dpi) / 2;
+    if width <= margin * 2 || height < crate::scaled(52, dpi) {
+        return None;
+    }
+    let taken = match switch_place(both, width, height, dpi) {
+        Some(at) => at.width + margin,
+        None => 0,
+    };
+    let left = (width - margin * 2).saturating_sub(taken);
+    let whole = crate::scaled(NOTE, dpi);
+    let wide = if whole < left / 2 { whole } else { left / 2 };
+    Some(Rect { x: margin + (left - wide), y: line - crate::scaled(3, dpi), width: wide, height: line })
+}
+
+/// The points at the end of the second line that the map's own text leaves free.
+pub fn reserved(both: bool, note: Note, width: u32, height: u32, dpi: u32) -> u32
+    ensures { result ≡ specs.reserve both note width height dpi }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let note_at = match note {
+        Note::Absent => None,
+        _ => note_place(both, width, height, dpi),
+    };
+    match note_at {
+        Some(at) => width.saturating_sub(at.x),
+        None => match switch_place(both, width, height, dpi) {
+            Some(at) => width.saturating_sub(at.x),
+            None => 0,
+        },
+    }
+}
+
+/// The words of a note.
+fn words(note: Note) -> &'static [u8]
+    ensures { result.now ≡ specs.words note }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match note {
+        Note::Absent => b"",
+        Note::Refused => b"Windows gave no rights, so the ordinary scan runs",
+        Note::Failed => b"The fast scan failed, so the ordinary scan runs",
+        Note::Behind => b"This is the ordinary scan. The fast one isn't done yet",
+    }
+}
+
+#[derive(Drop)]
+pub struct Header {
+    /// The left half is the fast scan, the right one the ordinary one.
+    switch: Switch,
+    /// Whether both ways can read this place. Else there is no switch.
+    both: bool,
+    /// Why the fast scan gave no tree.
+    lost: Note,
+    /// The pointer is on the note.
+    pointed: bool,
+    /// How often the person turned the switch. The edge compares it with what it has done.
+    turns: u32,
+}
+
+impl Header {
+    /// Before the edge has told anything: no switch and no note.
+    /// Memory: two nodes.
+    pub fn new() -> Header
+        ensures { specs.header result ≡ specs.no_header }
+    {
+        Header { switch: Switch::new(), both: false, lost: Note::Absent, pointed: false, turns: 0 }
+    }
+
+    /// The way that the switch shows, or `None` where there is no switch.
+    pub fn chosen(&self) -> Option<Way>
+        ensures { result ≡ specs.chosen (specs.header self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        if !self.both {
+            None
+        } else if self.switch.on() == 0 {
+            Some(Way::ByTable)
+        } else {
+            Some(Way::ByFolders)
+        }
+    }
+
+    pub fn lost(&self) -> Note
+        ensures { result ≡ (specs.header self.now).lost }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.lost
+    }
+
+    /// How often the person turned the switch, counted around.
+    pub fn turns(&self) -> u32
+        ensures { result ≡ (specs.header self.now).turns }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.turns
+    }
+
+    /// The points at the end of the header's second line that a map's own text leaves free for this part.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn reserve(&self, note: Note, width: u32, height: u32, dpi: u32) -> u32
+        ensures { result ≡ specs.reserve (specs.header self.now).both note width height dpi }
+        spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+    {
+        reserved(self.both, note, width, height, dpi)
+    }
+
+    /// Whether the switch is shown.
+    pub fn is_shown(&self) -> bool
+        ensures { result ≡ specs.is_shown (specs.header self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        match self.switch.area() {
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    pub fn has_focus(&self) -> bool
+        ensures { result ≡ specs.has_focus (specs.header self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        match self.switch.focus() {
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    /// What the note says. `ordinary`: the window shows a map that the ordinary scan made.
+    pub fn note(&self, ordinary: bool) -> Note
+        ensures { result ≡ specs.note (specs.header self.now) ordinary }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        match self.lost {
+            Note::Absent => {
+                let is_fast = match self.chosen() {
+                    Some(Way::ByTable) => true,
+                    _ => false,
+                };
+                if ordinary && is_fast { Note::Behind } else { Note::Absent }
+            }
+            lost => lost,
+        }
+    }
+
+    /// Puts the switch where a window of this size has it.
+    /// Memory: two nodes.
+    pub fn place(&mut self, width: u32, height: u32, dpi: u32)
+        ensures { specs.header self.new ≡ specs.placed (specs.header self.old) width height dpi }
+    {
+        let area = switch_place(self.both, width, height, dpi);
+        self.switch.place(area);
+    }
+
+    /// Takes what the edge says of the two ways: which one is chosen, if there are two, and why the fast one gave no tree.
+    /// It says whether something changed.
+    /// Memory: two nodes.
+    pub fn tell(&mut self, chosen: Option<Way>, lost: Note, width: u32, height: u32, dpi: u32) -> bool
+        ensures value { specs.header self.new ≡ specs.told (specs.header self.old) chosen lost width height dpi }
+        ensures no_redraw { result ≡ false → specs.header self.new ≡ specs.header self.old }
+        ensures redraw_needed { result ≡ true → specs.header self.new ≡ specs.header self.old → ⊥ }
+        requires { specs.switch_area_of (specs.header self.old) ≡ specs.switch_place (specs.header self.old).both width height dpi }
+    {
+        let both = match chosen {
+            Some(_) => true,
+            None => false,
+        };
+        let on = match chosen {
+            Some(Way::ByTable) => 0,
+            Some(Way::ByFolders) => 1,
+            None => self.switch.on(),
+        };
+        let is_same = both == self.both && is_same_note(lost, self.lost);
+        let turned = self.switch.set(on);
+        if is_same && !turned {
+            return false;
+        }
+        self.both = both;
+        self.lost = lost;
+        self.place(width, height, dpi);
+        true
+    }
+
+    /// Counts a turn by the person. What was said about the way that was chosen before is over.
+    fn count(&mut self)
+        ensures { specs.header self.new ≡ specs.recounted (specs.header self.old) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.turns = if self.turns == u32::MAX { 0 } else { self.turns + 1 };
+        self.lost = Note::Absent;
+    }
+
+    /// A click. `None`: it isn't on the switch. Else whether something looks different.
+    /// Memory: none.
+    pub fn click(&mut self, x: i32, y: i32) -> Option<bool>
+        ensures value { specs.header self.new ≡ specs.clicked (specs.header self.old) x y }
+        ensures missed { result ≡ None → specs.hits (specs.header self.old) x y ≡ false }
+        ensures hit { (redraw : Bool) → result ≡ Some redraw → specs.hits (specs.header self.old) x y ≡ true }
+        ensures no_redraw { result ≡ Some false → specs.header self.new ≡ specs.header self.old }
+        ensures redraw_needed { result ≡ Some true → specs.header self.new ≡ specs.header self.old → ⊥ }
+        ensures none_unchanged { result ≡ None → specs.header self.new ≡ specs.header self.old }
+    {
+        let Some(_) = self.switch.half(x, y) else { return None };
+        let (answer, steps) = self.switch.click(x, y);
+        steps.forget();
+        if answer.turned {
+            self.count();
+        }
+        Some(answer.redraw)
+    }
+
+    /// Enter on the switch. It says whether something looks different.
+    /// Memory: none.
+    /// Steps: constant.
+    pub fn press(&mut self) -> bool
+        ensures value { specs.header self.new ≡ specs.pressed (specs.header self.old) }
+        ensures no_redraw { result ≡ false → specs.header self.new ≡ specs.header self.old }
+        ensures redraw_needed { result ≡ true → specs.header self.new ≡ specs.header self.old → ⊥ }
+    {
+        let answer = self.switch.press();
+        if answer.turned {
+            self.count();
+        }
+        answer.redraw
+    }
+
+    /// Tab, or with `back` Shift+Tab. It says whether something changed.
+    /// Memory: none.
+    pub fn step(&mut self, back: bool) -> bool
+        ensures value { specs.header self.new ≡ specs.stepped (specs.header self.old) back }
+        ensures no_redraw { result ≡ false → specs.header self.new ≡ specs.header self.old }
+        ensures redraw_needed { result ≡ true → specs.header self.new ≡ specs.header self.old → ⊥ }
+    {
+        let (changed, steps) = self.switch.step(back);
+        steps.forget();
+        changed
+    }
+
+    /// Takes the focus off the switch. It says whether it was there.
+    /// Memory: none.
+    pub fn blur(&mut self) -> bool
+        ensures value { specs.header self.new ≡ specs.blurred (specs.header self.old) }
+        ensures no_redraw { result ≡ false → specs.header self.new ≡ specs.header self.old }
+        ensures redraw_needed { result ≡ true → specs.header self.new ≡ specs.header self.old → ⊥ }
+    {
+        self.switch.blur()
+    }
+
+    /// The pointer is here. It says whether it came onto the note or left it.
+    /// Memory: none.
+    pub fn point(&mut self, x: i32, y: i32, note: Note, width: u32, height: u32, dpi: u32) -> bool
+        ensures value { specs.header self.new ≡ specs.pointed (specs.header self.old) x y note width height dpi }
+        ensures no_redraw { result ≡ false → specs.header self.new ≡ specs.header self.old }
+        ensures redraw_needed { result ≡ true → specs.header self.new ≡ specs.header self.old → ⊥ }
+    {
+        let at = match note {
+            Note::Absent => None,
+            _ => note_place(self.both, width, height, dpi),
+        };
+        let pointed = match at {
+            Some(at) => holds(at, x, y),
+            None => false,
+        };
+        let changed = pointed != self.pointed;
+        self.pointed = pointed;
+        changed
+    }
+
+    /// Adds the switch and the note to a picture of a window of this size. A note that has too little room ends with dots,
+    /// which the renderer does, and while the pointer is on it, it stands whole over the header's first line.
+    /// Memory: room for the commands and the texts.
+    /// Steps: constant.
+    pub fn draw(&self, note: Note, width: u32, height: u32, dpi: u32, out: &mut Picture) -> Steps
+        requires commands { length out.old.commands.items + 9 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + 160 ≤ out.old.texts.capacity }
+        ensures drawn { specs.DrawsWays (specs.header self.now) note width height dpi out.old out.new }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 9 }
+        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + 160 }
+        ensures fast { result ≤ 160 }
+    {
+        let mut steps = self.switch.draw(b"Fast scan", b"Ordinary scan", out);
+        let at = match note {
+            Note::Absent => None,
+            _ => note_place(self.both, width, height, dpi),
+        };
+        let Some(at) = at else { return steps };
+        let said = write_note(note, at, Style::Hint, out);
+        steps.add(said);
+        if self.pointed && at.width < crate::scaled(NOTE, dpi) {
+            let margin = crate::scaled(10, dpi);
+            let line = crate::scaled(52, dpi) / 2;
+            out.fill(Rect { x: 0, y: 0, width, height: line }, BACKGROUND, BACKGROUND);
+            let whole = Rect { x: margin, y: 0, width: width.saturating_sub(margin * 2), height: line };
+            let again = write_note(note, whole, Style::Caption, out);
+            steps.add(again);
+        }
+        steps
+    }
+}
+
+/// Whether the point is in the place.
+fn holds(at: Rect, x: i32, y: i32) -> bool
+    ensures { result ≡ specs.holds at x y }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let (left, top) = (at.x as i64, at.y as i64);
+    let (right, bottom) = (left + at.width as i64, top + at.height as i64);
+    left <= x as i64 && (x as i64) < right && top <= y as i64 && (y as i64) < bottom
+}
+
+/// Writes the words of a note into a place.
+/// Memory: room for one command and the words.
+fn write_note(note: Note, at: Rect, style: Style, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items < out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 60 ≤ out.old.texts.capacity }
+    ensures commands {
+        out.new.commands.items
+          ≡ out.old.commands.items ++ [ specs.note_written at style (length out.old.texts.items) (length out.new.texts.items) ]
+    }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.words note }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 60 }
+    ensures fast { result ≤ 60 }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let start = out.texts.len();
+    let steps = out.say(words(note));
+    out.write(at, style, start);
+    steps
+}

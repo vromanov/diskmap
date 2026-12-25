@@ -1,0 +1,156 @@
+-- The header's part for the two ways: it draws inside of the window, and the pointer's inputs do what the specification says.
+from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.draw.specs use filled, written
+from Rattle.draw.types use Caption, Command, Hint
+from Rattle.layout.types use Rect
+from Rattle.map.specs use AllWithin, DrawsNote, DrawsOver, DrawsWays, OnMap, Pictured, PicturedStage, SameReading, SameSizes, ShownInside,
+  Stepped, header, note_of, HeaderState, Within, line_of, note_at, note_left, note_place, note_width, note_written, scaled,
+  switch_place, whole_line, words, PictureView
+from Rattle.engine.types use Answer, Zoom
+from Rattle.map.types use header-Note, Map, program-Browser, program-Stage
+from Rattle.switch.specs use State
+use Rattle.switch.specs as switching
+use Rattle.map.crate.proofs.Frame as frame
+from native.Bool use leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The place lies in a window of this size.
+abbrev Fits : (w h : ℕ) → Rect → Type 0
+Fits w h at = (at.x + at.width ≤ w) × (at.y + at.height ≤ h)
+
+chosen_one : {A : Type 0} (c : Bool) (value found : A) → cond c (some value) none ≡ some found → (c ≡ true) × (value ≡ found)
+chosen_one true value found is = (refl, grind only (is))
+chosen_one false value found is = absurd (grind only (is, cond))
+
+switch_fits : (both : Bool) (w h dpi : ℕ) (at : Rect) → switch_place both w h dpi ≡ some at → Fits w h at
+switch_fits both w h dpi at is =
+  let (held, same) = chosen_one _ _ at is in
+  let (first, wide) = frame.both_yes (both && leb (scaled 52 dpi) h) (leb (scaled 10 dpi * 2 + scaled 200 dpi) w) held in
+  let (_, tall) = frame.both_yes both (leb (scaled 52 dpi) h) first in
+  let tall_enough : scaled 52 dpi ≤ h = (leb-eq-true_iff (scaled 52 dpi) h).0 tall in
+  let wide_enough : scaled 10 dpi * 2 + scaled 200 dpi ≤ w = (leb-eq-true_iff (scaled 10 dpi * 2 + scaled 200 dpi) w).0 wide in
+  subst (Fits w h) same
+    (omega (wide_enough), omega (tall_enough, ap (λ d. 26 * d / 96 + 22 * d / 96) (refl {a = min 960 (max 96 dpi)})))
+
+narrow : (big : Bool) (whole left : ℕ) → (big ≡ true → whole < left / 2) → cond big whole (left / 2) ≤ left
+narrow true whole left holds = omega (holds refl)
+narrow false whole left holds = omega
+
+note_fits : (both : Bool) (w h dpi : ℕ) (at : Rect) → note_place both w h dpi ≡ some at
+  → Fits w h at × (scaled 10 dpi * 2 < w) × (scaled 52 dpi ≤ h)
+note_fits both w h dpi at is =
+  let (held, same) = chosen_one _ _ at is in
+  let (wide, tall) = frame.both_yes (ltb (scaled 10 dpi * 2) w) (leb (scaled 52 dpi) h) held in
+  let wide_enough : scaled 10 dpi * 2 < w = (ltb-eq-true_iff (scaled 10 dpi * 2) w).0 wide in
+  let tall_enough : scaled 52 dpi ≤ h = (leb-eq-true_iff (scaled 52 dpi) h).0 tall in
+  let left = note_left both w h dpi in
+  let less : note_width left dpi ≤ left = narrow (ltb (scaled 300 dpi) (left / 2)) (scaled 300 dpi) left
+    (λ big. (ltb-eq-true_iff (scaled 300 dpi) (left / 2)).0 big) in
+  let within_ : left ≤ w - scaled 10 dpi * 2 = omega in
+  (subst (Fits w h) same (omega (less, within_, wide_enough), omega (tall_enough)), wide_enough, tall_enough)
+
+-- A part of a length that starts after `by` and is shorter by at least that.
+part_fits : (yes : Bool) (x by len less : ℕ) → (yes ≡ true → by ≤ less × less ≤ len)
+  → cond yes (min (x + by) 4294967295) x + cond yes (len - less) 0 ≤ x + len
+part_fits true x by len less holds = let (low, high) = holds refl in omega (low, high)
+part_fits false x by len less holds = omega
+
+fills_within : (w h : ℕ) (area : Rect) (on focused : Bool) → Fits w h area → AllWithin w h (switching.fills area on focused)
+fills_within w h area on false (wide, tall) = frame.just w h _ (wide, tall)
+fills_within w h area on true (wide, tall) =
+  let t = area.height / 11 + 1 in
+  let across : (switching.shrunk area t).x + (switching.shrunk area t).width ≤ area.x + area.width =
+    part_fits (leb t (area.width / 2)) area.x t area.width (t * 2) (λ is. let low : t ≤ area.width / 2 = (leb-eq-true_iff t (area.width / 2)).0 is in (omega, omega (low))) in
+  let down : (switching.shrunk area t).y + (switching.shrunk area t).height ≤ area.y + area.height =
+    part_fits (leb t (area.height / 2)) area.y t area.height (t * 2) (λ is. let low : t ≤ area.height / 2 = (leb-eq-true_iff t (area.height / 2)).0 is in (omega, omega (low))) in
+  frame.both w h [ filled area 16777215 16777215 ] [ filled (switching.shrunk area t) (switching.colour on) (switching.colour on) ]
+    (frame.just w h _ (wide, tall)) (frame.just w h _ (omega (across, wide), omega (down, tall)))
+
+half_within : (w h : ℕ) (area : Rect) (on focused : Bool) (from to : ℕ) → Fits w h area
+  → AllWithin w h (switching.half_commands area on focused from to)
+half_within w h area on focused from to (wide, tall) =
+  let by = area.height / 2 in
+  let across : (switching.indented area by).x + (switching.indented area by).width ≤ area.x + area.width =
+    part_fits (leb by area.width) area.x by area.width by (λ is. let low : by ≤ area.width = (leb-eq-true_iff by area.width).0 is in (omega, low)) in
+  frame.both w h (switching.fills area on focused) [ written (switching.indented area by) (switching.style on) from to ]
+    (fills_within w h area on focused (wide, tall)) (frame.just w h _ (omega (across, wide), tall))
+
+switched_within : (w h : ℕ) (state : State) (start first second : ℕ) → ((at : Rect) → state.area ≡ some at → Fits w h at)
+  → AllWithin w h (switching.commands state start first second)
+switched_within w h state start first second fits = By state.area refl
+  where
+    By : (area : Option Rect) → state.area ≡ area
+      → AllWithin w h (elim area [
+          | none ↦ []
+          | some at ↦ switching.half_commands (switching.left_half at) (switching.is_on state 0) (switching.is_focused state 0) start (start + first)
+              ++ switching.half_commands (switching.right_half at) (switching.is_on state 1) (switching.is_focused state 1) (start + first) (start + first + second)
+        ])
+    By none is = frame.none_out w h
+    By (some at) is =
+      let (wide, tall) = fits at is in
+      frame.both w h _ _
+        (half_within w h (switching.left_half at) (switching.is_on state 0) (switching.is_focused state 0) start (start + first)
+          (omega (wide), tall))
+        (half_within w h (switching.right_half at) (switching.is_on state 1) (switching.is_focused state 1) (start + first)
+          (start + first + second) (omega (wide), tall))
+
+over_within : (w h dpi : ℕ) (note : header-Note) (yes : Bool) (noted new : PictureView)
+  → scaled 10 dpi * 2 < w → scaled 52 dpi ≤ h → DrawsOver yes note w dpi noted new
+  → AllWithin w h noted.commands.items → AllWithin w h new.commands.items
+over_within w h dpi note false noted new room high (cmds, _) before = subst (AllWithin w h) (sym cmds) before
+over_within w h dpi note true noted new room high (cmds, _) before =
+  let fill_ = filled (line_of w dpi) 1972760 1972760 in
+  let text = written (whole_line w dpi) Caption (length noted.texts.items) (length new.texts.items) in
+  subst (AllWithin w h) (sym cmds)
+    (frame.both w h (noted.commands.items ++ [ fill_ ]) [ text ]
+      (frame.both w h noted.commands.items [ fill_ ] before (frame.just w h fill_ (omega, omega (high))))
+      (frame.just w h text (omega (room), omega (high))))
+
+noted_within : (w h dpi : ℕ) (note : header-Note) (over : Rect → Bool) (place : Option Rect) (old new : PictureView)
+  → ((at : Rect) → place ≡ some at → Fits w h at × (scaled 10 dpi * 2 < w) × (scaled 52 dpi ≤ h))
+  → DrawsNote place over note w dpi old new → AllWithin w h old.commands.items → AllWithin w h new.commands.items
+noted_within w h dpi note over none old new fits (cmds, _) before = subst (AllWithin w h) (sym cmds) before
+noted_within w h dpi note over (some at) old new fits (noted, cmds, _, again) before =
+  let ((wide, tall), room, high) = fits at refl in
+  let first_ = written at Hint (length old.texts.items) (length noted.texts.items) in
+  let through : AllWithin w h noted.commands.items =
+    subst (AllWithin w h) (sym cmds) (frame.both w h old.commands.items [ first_ ] before (frame.just w h first_ (wide, tall))) in
+  over_within w h dpi note (over at) noted new room high again through
+
+pub within : (part : HeaderState) (note : header-Note) (w h dpi : ℕ) (old new : PictureView)
+  → part.switch.area ≡ switch_place part.both w h dpi → DrawsWays part note w h dpi old new
+  → AllWithin w h old.commands.items → AllWithin w h new.commands.items
+within part note w h dpi old new placed (switched, cmds, _, noted) before =
+  let after_switch : AllWithin w h switched.commands.items =
+    subst (AllWithin w h) (sym cmds)
+      (frame.both w h old.commands.items _ before
+        (switched_within w h part.switch (length old.texts.items) 9 13 (λ at is. switch_fits part.both w h dpi at (sym placed ∙ is)))) in
+  noted_within w h dpi note _ (note_at part.both note w h dpi) switched new
+    (λ at is. note_fits part.both w h dpi at (At note at is)) noted after_switch
+  where
+    At : (said : header-Note) (at : Rect) → note_at part.both said w h dpi ≡ some at → note_place part.both w h dpi ≡ some at
+    At header-Note.Absent at is = absurd (grind only (is))
+    At header-Note.Refused at is = is
+    At header-Note.Failed at is = is
+    At header-Note.Behind at is = is
+
+-- ---- The program
+
+-- What the window shows before the header's part, with what the stage asks of it.
+pub pictured : (state : program-Browser) (stage : program-Stage) (base picture : PictureView) → state.stage ≡ stage
+  → PicturedStage state stage base
+  → DrawsWays (header state.header) (note_of state) state.width state.height state.dpi base picture → ShownInside stage picture
+  → Pictured state picture
+pictured state stage base picture is drawn ways inside =
+  (base, subst (λ shown. PicturedStage state shown base) (sym is) drawn, ways, subst (λ shown. ShownInside shown picture) (sym is) inside)
+
+pub stepped_at : (does : Map → Map → Option Zoom → Type 0) (marked : Map → Bool) (old new : program-Browser) (answer : Answer)
+  (stage : program-Stage) → old.stage ≡ stage → Stepped does marked old new answer stage → SameSizes old new → SameReading old new
+  → OnMap does marked old new answer
+stepped_at does marked old new answer stage is stepped sizes reading =
+  (subst (λ shown. Stepped does marked old new answer shown) (sym is) stepped, sizes, reading)

@@ -9,6 +9,7 @@ use engine::Zoom;
 use layout::Rect;
 use steps::Steps;
 
+pub mod header;
 pub mod program;
 
 ghost { from Rattle.engine.types use Zoom as EngineZoom };
@@ -699,19 +700,25 @@ impl Map {
         (Some(units), steps)
     }
 
-    /// Makes the picture large enough for `draw`. `false` if no list is that long, and then the picture keeps its size.
+    /// Makes the picture large enough for `draw`, and for so many commands and text units more that the program adds. `false`
+    /// if no list is that long, and then the picture keeps its size.
     /// Memory: the lists of the picture, if they are too small.
-    pub fn make_room(&self, out: &mut Picture) -> (bool, Steps)
+    pub fn make_room(&self, out: &mut Picture, more_commands: usize, more_texts: usize) -> (bool, Steps)
         ensures there {
-            result.0 ≡ true → (3 * length self.now.tiles + 4 ≤ out.new.commands.capacity) × (specs.draw_units self.now ≤ out.new.texts.capacity)
+            result.0 ≡ true → (3 * length self.now.tiles + 4 + more_commands ≤ out.new.commands.capacity)
+              × (specs.draw_units self.now + more_texts ≤ out.new.texts.capacity)
         }
-        ensures refused { result.0 ≡ false → (2 ^ 64 ≤ 3 * length self.now.tiles + 4) ⊎ (2 ^ 64 ≤ specs.draw_units self.now) }
+        ensures refused {
+            result.0 ≡ false → (2 ^ 64 ≤ 3 * length self.now.tiles + 4 + more_commands) ⊎ (2 ^ 64 ≤ specs.draw_units self.now + more_texts)
+        }
         ensures fast { result.1 ≤ specs.room_steps self.now }
     {
         let Some(tiles) = self.tiles.len().checked_mul(3) else { return (false, Steps::none()) };
         let Some(commands) = tiles.checked_add(4) else { return (false, Steps::none()) };
+        let Some(commands) = commands.checked_add(more_commands) else { return (false, Steps::none()) };
         let (texts, steps) = self.text_room(&mut out.room);
         let Some(texts) = texts else { return (false, steps) };
+        let Some(texts) = texts.checked_add(more_texts) else { return (false, steps) };
         out.hold(commands, texts);
         (true, steps)
     }
@@ -756,6 +763,37 @@ impl Map {
         }
         self.hovered = Some(next);
         (self.changed_area(), None, Steps::none())
+    }
+
+    /// Whether the focus is where Tab leaves the tiles: on the last one, or with `back` on the first one.
+    /// Steps: constant.
+    pub fn is_at_end(&self, back: bool) -> bool
+        ensures { result ≡ specs.at_end self.now back }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        match self.hovered {
+            Some(i) => if back { i == 0 } else { i + 1 == self.tiles.len() },
+            None => false,
+        }
+    }
+
+    /// Takes the mark away, for a focus that goes to another part of the window. It gives the area that has to be drawn
+    /// again, if a tile had the mark.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn unmark(&mut self) -> Option<Rect>
+        ensures { specs.Unmarks self.old self.new }
+        ensures no_redraw { result ≡ None → self.new ≡ self.old }
+        ensures redraw_needed { (area : MapRect) → result ≡ Some area → self.new ≡ self.old → ⊥ }
+        ensures area { (area : MapRect) → result ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
+    {
+        match self.hovered {
+            Some(_) => {
+                self.hovered = None;
+                self.changed_area()
+            }
+            None => None,
+        }
     }
 
     /// Whether a tile is under the mouse, or has the focus of the keyboard.
@@ -849,19 +887,20 @@ impl Map {
         }
     }
 
-    /// Draws the two lines above the map, if the window is large enough for them.
+    /// Draws the two lines above the map, if the window is large enough for them. The last `reserve` points of the second
+    /// line stay free, for what the program puts there.
     /// Memory: room for three more commands and for the texts.
-    fn draw_header(&self, out: &mut Picture) -> Steps
+    fn draw_header(&self, out: &mut Picture, reserve: u32) -> Steps
         requires commands { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
         requires texts { length out.old.texts.items + specs.header_units self.now ≤ out.old.texts.capacity }
-        ensures { specs.DrawsHeader self.now out.old out.new }
+        ensures { specs.DrawsHeader self.now reserve out.old out.new }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
         ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 }
         ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.header_units self.now }
         ensures fast { result ≤ specs.header_steps self.now }
-        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         let margin = scaled(10, self.dpi);
         let line = scaled(HEADER, self.dpi) / 2;
@@ -880,16 +919,18 @@ impl Map {
         let start = out.texts.len();
         let hint = self.say_hint(out);
         steps.add(hint);
-        out.write(Rect { x: margin, y: line - scaled(3, self.dpi), width, height: line }, Style::Hint, start);
+        let left = width.saturating_sub(reserve);
+        out.write(Rect { x: margin, y: line - scaled(3, self.dpi), width: left, height: line }, Style::Hint, start);
         steps
     }
 
-    /// Draws the whole window anew: the background, the tiles from the outermost to the innermost, and the header.
+    /// Draws the whole window anew: the background, the tiles from the outermost to the innermost, and the header. The last
+    /// `reserve` points of the header's second line stay free.
     /// Memory: none, once the lists of the picture are long enough.
-    pub fn draw(&self, out: &mut Picture) -> Steps
+    pub fn draw(&self, out: &mut Picture, reserve: u32) -> Steps
         requires commands { 3 * length self.now.tiles + 4 ≤ out.old.commands.capacity }
         requires texts { specs.draw_units self.now ≤ out.old.texts.capacity }
-        ensures drawn { specs.Draws self.now out.new }
+        ensures drawn { specs.Draws self.now reserve out.new }
         ensures inside { specs.AllWithin self.now.width self.now.height out.new.commands.items }
         ensures marks { specs.OneMark self.now out.new.commands.items }
         ensures capacity {
@@ -898,7 +939,7 @@ impl Map {
         ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 * length self.now.tiles + 4 }
         ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.draw_units self.now }
         ensures fast { result ≤ specs.draw_steps self.now }
-        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         out.clear();
         out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND, BACKGROUND);
@@ -911,7 +952,7 @@ impl Map {
             steps.add(drawn);
             i += 1;
         }
-        let header = self.draw_header(out);
+        let header = self.draw_header(out, reserve);
         steps.add(header);
         steps
     }

@@ -8,6 +8,7 @@ use crate::reader::long_path;
 use crate::runner::{Runner, Setup};
 use lent::Files;
 use lent::volume::Volume;
+use map::header::{is_same_note, trouble};
 use map::program::{Browser, News};
 use rights::{View, Way};
 use windows::wide;
@@ -21,6 +22,13 @@ fn both_ways(root: &[u16]) -> bool {
     let mut name = [0u16; 16];
     let length = Volume::open().file_system(path, &mut name);
     rights::both_ways(device.is_some(), ntfs::named_ntfs(&name[..length]))
+}
+
+fn is_same_choice(one: Option<Way>, other: Option<Way>) -> bool {
+    matches!(
+        (one, other),
+        (None, None) | (Some(Way::ByTable), Some(Way::ByTable)) | (Some(Way::ByFolders), Some(Way::ByFolders))
+    )
 }
 
 /// The parameters of the process with the rights. `drive` is the volume's letter.
@@ -39,21 +47,31 @@ pub fn show(folder: &str, cuts: u32) {
     let mut runner = Runner::start(Setup {
         root, both, cuts, verb: "runas", parameters, argument: drive, settings: lent::SETTINGS.to_string(),
     });
-    let mut is_done = false;
-    shell::run("Disk map", Browser::new(), move || {
-        let done = runner.poll();
-        // The window keeps its first map. A header that can change it comes with the switch.
-        if is_done {
-            return None;
+    let mut turns_seen = 0;
+    shell::run("Disk map", Browser::new(), move |program: &Browser| {
+        // What the person did in the window comes first: the runs that it stops can't give a tree any more.
+        while turns_seen != program.turns() {
+            runner.turn();
+            turns_seen = if turns_seen == u32::MAX { 0 } else { turns_seen + 1 };
         }
-        if let Some(done) = done {
-            is_done = true;
-            return Some(News::Done { tree: done.tree, unreadable: done.unread });
+        if program.keeps_map() {
+            runner.opened();
         }
-        let is_table = matches!(runner.view(), View::ProgressOf(Way::ByTable));
+        if let Some(done) = runner.poll() {
+            return Some(News::Done { way: done.way, tree: done.tree, unreadable: done.unread });
+        }
+        let (chosen, lost) = (runner.switch(), runner.lost());
+        if !is_same_choice(chosen, program.chosen()) || !is_same_note(trouble(lost), program.lost()) {
+            return Some(News::Ways { chosen, lost });
+        }
+        let view = runner.view();
+        if let View::MapOf(way) = view {
+            // The scan that was asked for gives no new map: the answer was no, or the person turned back.
+            return if program.is_waiting() && is_same_choice(chosen, Some(way)) { Some(News::Kept) } else { None };
+        }
         match runner.pieces() {
             Some(pieces) => Some(News::Table { read: pieces.read, pieces: pieces.all }),
-            None if is_table => Some(News::Table { read: 0, pieces: 0 }),
+            None if matches!(view, View::ProgressOf(Way::ByTable)) => Some(News::Table { read: 0, pieces: 0 }),
             None => {
                 let found = runner.found();
                 Some(News::Found { files: found.files, folders: found.folders, bytes: found.bytes })

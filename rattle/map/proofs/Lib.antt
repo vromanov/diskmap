@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Ways
 pub mod Counting
 pub mod Drawing
 pub mod Filling
@@ -13,6 +14,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use name, path, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.types use Rect
+from Rattle.map.crate.needs use program-impl-Browser-point-returns-clause-does-goal,
+  program-impl-Browser-hover-returns-clause-does-goal, program-impl-Browser-click_at-returns-clause-does-goal,
+  program-impl-Program-News-for-Browser-view-returns-goal
 from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
   fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
   fill-returns-clause-filled-goal, fill-returns-clause-fast-goal,
@@ -31,9 +35,11 @@ use Rattle.map.crate.proofs.Counting as counting
 use Rattle.map.crate.proofs.Drawing as drawing
 use Rattle.map.crate.proofs.Filling as filling
 use Rattle.map.crate.proofs.Frame as frame
+use Rattle.map.crate.proofs.Ways as ways
 use Rattle.map.crate.proofs.Marks as marking
 use Rattle.map.crate.proofs.Opening as opening
-from Rattle.map.specs use TileOf, AllInside, AllTilesIn, CutBySize, DrawsTile, DrawsTiles, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, has_caption, inner, is_at, path_text, scaled, tile_fills,
+from Rattle.map.specs use AllWithin, Draws, DrawsWays, Points, SameSize, blurred, clicked, merged, pointed, unfocused_over, ReadingText, TableText, building_word, reading_commands, reserve, header, note_of, opens, stage_view, animation_of, drawn_anew, is_marked, quiet,
+  TileOf, AllInside, AllTilesIn, CutBySize, DrawsTile, DrawsTiles, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, has_caption, inner, is_at, path_text, scaled, tile_fills,
   tile_of, tiles_from, under_header, without_mark
 from Rattle.draw.specs use filled, written
 from Rattle.map.specs use caption_units_node, caption_units, tiles_units, header_units, draw_units, Blank, whole
@@ -44,15 +50,19 @@ from Rattle.disk.specs use children_of, large_of, rest_of as rest_below
 from Rattle.map.specs use filling
 from native.List use Perm-length-eq
 from Rattle.draw.types use Caption
-from Rattle.map.types use Tile
+from Rattle.map.types use Event, Tile
 from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.List use drop, get_elem?, get_elem?-eq-none, length, length-append
-from std.Bool use cond, false, true
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+from Rattle.map.types use header-Note, program-Browser, program-Stage
+from Rattle.map.specs use HeaderState
+from RattleGenerated.Prelude use ⊤
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -607,7 +617,7 @@ impl-Map-draw-returns-clause-inside known =
   let is_end : known.loop-tile.tile-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
   let tiles = subst (λ list. DrawsTiles nodes map.tree.names (scaled 20 map.dpi) map.hovered known.loop-tile.i list known.loop-tile.out known.loop-tile.out)
     (sym is_end) refl in
-  frame.within map known.args.out.new (λ i tile at_i. let (is_known, inside, _) = known.ranges.self-invariant.standing.0 i tile at_i in (is_known, inside))
+  frame.within map known.args.reserve known.args.out.new (λ i tile at_i. let (is_known, inside, _) = known.ranges.self-invariant.standing.0 i tile at_i in (is_known, inside))
     (blank, known.loop-tile.out, is_blank, leads known.loop-tile.out tiles, known.draw_header-header.ensures.value)
 
 pub impl-Map-draw-returns-clause-marks {𝓁} : impl-Map-draw-returns-clause-marks-goal {𝓁}
@@ -618,7 +628,7 @@ impl-Map-draw-returns-clause-marks known =
   let is_end : known.loop-tile.tile-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
   let tiles = subst (λ list. DrawsTiles nodes map.tree.names (scaled 20 map.dpi) map.hovered known.loop-tile.i list known.loop-tile.out known.loop-tile.out)
     (sym is_end) refl in
-  marking.marks map known.args.out.new
+  marking.marks map known.args.reserve known.args.out.new
     (blank, known.loop-tile.out, is_blank, leads known.loop-tile.out tiles, known.draw_header-header.ensures.value)
 
 -- A plus, and a number of at most 10 digits.
@@ -652,3 +662,253 @@ impl-Map-say_hint-returns-clause-fast known =
         way.add-in-None-2.ensures.value, way.say_number-steps.ensures.fast, number, way.say-word-in-None.ensures.fast,
         way.say_path-path-in-None.ensures.fast)
   ]
+
+-- ---- The program
+
+-- The pictures of the four stages, each with the header's part over it.
+pub program-impl-Program-News-for-Browser-view-returns {𝓁} : program-impl-Program-News-for-Browser-view-returns-goal {𝓁}
+program-impl-Program-News-for-Browser-view-returns known =
+  let state = known.args.self.now in
+  let out = known.args.out.new in
+  let base = known.match-stage.out in
+  let parts : DrawsWays (header state.header) (note_of state) state.width state.height state.dpi base out =
+    subst (λ said. DrawsWays (header state.header) said state.width state.height state.dpi base out) known.note-note.ensures.value
+      known.draw-more.ensures.drawn in
+  elim known.match-stage.branch [
+    | inl way ↦
+      record {
+        value = ways.pictured state _ base out way.in-Waiting.is 
+          (subst (λ pic. (pic.commands.items ≡ reading_commands state.width state.height (length pic.texts.items))
+                   × (ReadingText way.in-Waiting.files way.in-Waiting.folders way.in-Waiting.bytes pic.texts.items)) (sym way.out-is)
+             (way.draw_reading-steps.ensures.commands, way.draw_reading-steps.ensures.texts)) parts tt;
+        fast = subst (λ stage. known.borrow-add.new ≤ stage_view stage + 160) (sym way.in-Waiting.is)
+          (omega (way.steps-is, way.draw_reading-steps.ensures.fast, known.draw-more.ensures.fast, known.add.ensures.value));
+      }
+    | inr (inl way) ↦
+      record {
+        value = ways.pictured state _ base out way.in-Table.is 
+          (subst (λ pic. (pic.commands.items ≡ reading_commands state.width state.height (length pic.texts.items))
+                   × (TableText way.in-Table.percent pic.texts.items)) (sym way.out-is)
+             (way.draw_table-steps.ensures.commands, way.draw_table-steps.ensures.texts)) parts tt;
+        fast = subst (λ stage. known.borrow-add.new ≤ stage_view stage + 160) (sym way.in-Table.is)
+          (omega (way.steps-is, way.draw_table-steps.ensures.fast, known.draw-more.ensures.fast, known.add.ensures.value));
+      }
+    | inr (inr (inl way)) ↦
+      record {
+        value = ways.pictured state _ base out way.in-Building.is 
+          (subst (λ pic. (pic.commands.items ≡ reading_commands state.width state.height (length pic.texts.items))
+                   × (pic.texts.items ≡ building_word)) (sym way.out-is)
+             (way.draw_building-steps.ensures.commands, way.draw_building-steps.ensures.texts)) parts tt;
+        fast = subst (λ stage. known.borrow-add.new ≤ stage_view stage + 160) (sym way.in-Building.is)
+          (omega (way.steps-is, way.draw_building-steps.ensures.fast, known.draw-more.ensures.fast, known.add.ensures.value));
+      }
+    | inr (inr (inr way)) ↦
+      let map = way.in-Shown.field-0 in
+      let sized : (map.width ≡ state.width) × (map.height ≡ state.height) × (map.dpi ≡ state.dpi) =
+        subst (λ stage. SameSize stage state.width state.height state.dpi) way.in-Shown.is known.ranges.self-invariant.sized in
+      let drawn = subst (λ pic. Draws map (reserve (header state.header).both (note_of state) state.width state.height state.dpi) pic) (sym way.out-is)
+        (subst (λ kept. Draws map kept way.borrow-draw.new)
+           (way.reserve.ensures.value ∙ ap (λ said. reserve (header state.header).both said state.width state.height state.dpi)
+              known.note-note.ensures.value) way.draw-steps.ensures.drawn) in
+      let inside : AllWithin state.width state.height base.commands.items =
+        subst (λ w. AllWithin w state.height base.commands.items) sized.0
+          (subst (λ h. AllWithin map.width h base.commands.items) sized.1
+             (subst (λ pic. AllWithin map.width map.height pic.commands.items) (sym way.out-is) way.draw-steps.ensures.inside)) in
+      let all : AllWithin state.width state.height out.commands.items =
+        ways.within (header state.header) (note_of state) state.width state.height state.dpi base out
+          known.ranges.self-invariant.placed parts inside in
+      let there : AllWithin map.width map.height out.commands.items =
+        subst (λ w. AllWithin w map.height out.commands.items) (sym sized.0)
+          (subst (λ h. AllWithin state.width h out.commands.items) (sym sized.1) all) in
+      record {
+        value = ways.pictured state _ base out way.in-Shown.is drawn parts there;
+        fast = subst (λ stage. known.borrow-add.new ≤ stage_view stage + 160) (sym way.in-Shown.is)
+          (omega (way.steps-is, way.draw-steps.ensures.fast, known.draw-more.ensures.fast, known.add.ensures.value));
+      }
+  ]
+
+-- What the map did with a pointer's event, as a step of the program.
+pub program-impl-Browser-point-returns-clause-does {𝓁} : program-impl-Browser-point-returns-clause-does-goal {𝓁}
+program-impl-Browser-point-returns-clause-does known =
+  let old = known.args.self.old in
+  let new = known.args.self.new in
+  let map = known.in-Shown.field-0 in
+  let next = known.borrow-update.new in
+  let zoom = known.update-area.result.1 in
+  let update = known.update-area.ensures in
+  let stage : new.stage ≡ program-Stage.Shown next =
+    grind only (known.end-self, known.end-value, known.end-map) in
+  let opened : new.opened ≡ opens zoom old.opened = elim known.after-match-zoom.branch [
+      | inl way ↦ grind only (known.end-self, way.in-Some.is, way.self-opened-is, opens)
+      | inr way ↦ grind only (known.end-self, way.in-None.is, way.self-opened-is, opens)
+    ] in
+  let answered : ((next ≡ map) × (known.match-area.value.0 ≡ quiet))
+      ⊎ ((next ≡ map → ⊥) × (known.match-area.value.0
+           ≡ drawn_anew old.width old.height (animation_of zoom (known.args.is_move && is_marked next.hovered)))) =
+    elim known.match-area.branch [
+      | inl way ↦ inr (update.redraw_needed way.in-Some-area.field-0 way.in-Some-area.is,
+          grind only (way.value-is, way.changed.ensures.value, way.animation_of.ensures.value,
+            known.is_marked-marked.ensures.value, way.after-if-is_move.branch, drawn_anew))
+      | inr way ↦ inl (update.no_redraw way.in-None-area.is,
+          grind only (way.value-is, way.nothing-in-None.ensures.value))
+    ] in
+  ways.stepped_at _ _ old new _ (program-Stage.Shown map) known.in-Shown.is
+    (next, zoom, (update.does, update.zooms), stage, opened, answered, update.same_tree)
+    (grind only (known.end-self), grind only (known.end-self), grind only (known.end-self))
+    (grind only (known.end-self), grind only (known.end-self), grind only (known.end-self))
+
+-- What a click did: the switch took it, or else the map got it.
+pub program-impl-Browser-click_at-returns-clause-does {𝓁} : program-impl-Browser-click_at-returns-clause-does-goal {𝓁}
+program-impl-Browser-click_at-returns-clause-does known =
+  let old = known.args.self.old in
+  let new = known.args.self.new in
+  let x = known.args.x in
+  let y = known.args.y in
+  let click = known.click.ensures in
+  elim known.match-click.branch [
+    | inl way ↦
+      let redraw = way.in-Some.field-0 in
+      let state : new ≡ known.match-click.self = known.end-self in
+      let next : header new.header ≡ clicked (header old.header) x y =
+        ap (λ self_. header self_.header) (known.end-self ∙ way.self-is) ∙ click.value in
+      let same : header new.header ≡ header known.borrow-click.new = ap (λ self_. header self_.header) (known.end-self ∙ way.self-is) in
+      let counted_ : (header new.header).turns ≡ way.turns.result =
+        ap (λ part. part.turns) same ∙ sym way.turns.ensures.value in
+      let before_ : known.turns-turns.result ≡ (header old.header).turns = known.turns-turns.ensures.value in
+      let asked : ((header new.header).turns ≡ (header old.header).turns → new.asked ≡ old.asked)
+          × (((header new.header).turns ≡ (header old.header).turns → ⊥) → new.asked ≡ true) =
+        elim way.if-turns-turns.branch [
+          | inl turned ↦
+            (λ still. absurd (turned.if-turns-turns.is (sym counted_ ∙ still ∙ sym before_)),
+             λ _. ap (λ self_. self_.asked) (known.end-self ∙ way.self-is) ∙ turned.self-asked-is)
+          | inr stayed ↦
+            (λ _. ap (λ self_. self_.asked) (known.end-self ∙ way.self-is) ∙ stayed.self-asked-is,
+             λ turned. absurd (turned (counted_ ∙ stayed.if-turns-turns.is ∙ before_)))
+        ] in
+      let other : (redraw ≡ false → header new.header ≡ header old.header) × (redraw ≡ true → header new.header ≡ header old.header → ⊥) =
+        (λ no_. same ∙ click.no_redraw (way.in-Some.is ∙ ap some no_),
+         λ yes_ equal. click.redraw_needed (way.in-Some.is ∙ ap some yes_) (sym same ∙ equal)) in
+      let answer : known.match-click.value.0 ≡ merged old.width old.height quiet redraw =
+        grind only (way.value-is, way.merged.ensures.value, way.nothing.ensures.value) in
+      (λ _. (grind only (known.end-self, way.self-is), grind only (known.end-self, way.self-is),
+          (grind only (known.end-self, way.self-is), grind only (known.end-self, way.self-is), grind only (known.end-self, way.self-is)),
+          grind only (known.end-self, way.self-is), grind only (known.end-self, way.self-is), next,
+          (subst (λ part. part.turns ≡ (header old.header).turns → new.asked ≡ old.asked) next asked.0),
+          (subst (λ part. (part.turns ≡ (header old.header).turns → ⊥) → new.asked ≡ true) next asked.1),
+          (redraw, other.0, other.1, answer)),
+       λ missed. absurd (grind only (click.hit redraw way.in-Some.is, missed)))
+    | inr way ↦
+      let left = way.blur-left.result in
+      let inner = way.point-answer.result.0 in
+      let kept : header known.borrow-click.new ≡ header old.header = click.none_unchanged way.in-None.is in
+      let part : header new.header ≡ header way.borrow-blur.new =
+        ap (λ self_. header self_.header) (known.end-self ∙ way.self-is) ∙ ap header way.point-answer.ensures.same_header in
+      let blurred_ : header new.header ≡ blurred (header old.header) = part ∙ way.blur-left.ensures.value ∙ ap blurred kept in
+      let other : (left ≡ false → header new.header ≡ header old.header) × (left ≡ true → header new.header ≡ header old.header → ⊥) =
+        (λ no_. part ∙ way.blur-left.ensures.no_redraw no_ ∙ kept,
+         λ yes_ equal. way.blur-left.ensures.redraw_needed yes_ (sym part ∙ equal ∙ sym kept)) in
+      let answer : known.match-click.value.0 ≡ merged old.width old.height inner left =
+        let (_, sizes, _) = way.point-answer.ensures.does in
+        grind only (way.value-is, way.merged-in-None.ensures.value, sizes) in
+      let points : Points (Event.Pressed x y) false old new inner =
+        subst (λ self_. Points (Event.Pressed x y) false old self_ inner) (sym (known.end-self ∙ way.self-is))
+          way.point-answer.ensures.does in
+      (λ yes_. absurd (grind only (click.missed way.in-None.is, yes_)),
+       λ _. (inner, points,
+          blurred_, (left, other.0, other.1, answer)))
+  ]
+
+abbrev marked_in : program-Stage → Bool
+marked_in (program-Stage.Shown map) = is_marked map.hovered
+marked_in _ = false
+
+-- A tile that the mouse marks takes the focus from the switch.
+unfocused_is : (stage : program-Stage) (part new : HeaderState) (marked : Bool) → marked ≡ marked_in stage
+  → (marked ≡ true → new ≡ blurred part) → (marked ≡ false → new ≡ part) → new ≡ unfocused_over stage part
+unfocused_is (program-Stage.Shown map) part new true is yes_ no_ = subst (λ c. new ≡ cond c (blurred part) part) is (yes_ refl)
+unfocused_is (program-Stage.Shown map) part new false is yes_ no_ = subst (λ c. new ≡ cond c (blurred part) part) is (no_ refl)
+unfocused_is (program-Stage.Waiting files folders bytes) part new true is yes_ no_ = absurd (grind only (is, marked_in))
+unfocused_is (program-Stage.Waiting files folders bytes) part new false is yes_ no_ = no_ refl
+unfocused_is (program-Stage.Table percent) part new true is yes_ no_ = absurd (grind only (is, marked_in))
+unfocused_is (program-Stage.Table percent) part new false is yes_ no_ = no_ refl
+unfocused_is program-Stage.Building part new true is yes_ no_ = absurd (grind only (is, marked_in))
+unfocused_is program-Stage.Building part new false is yes_ no_ = no_ refl
+
+-- A change of `pointed` alone stays a change, whatever else keeps `pointed`.
+moved_on : (before_ here after_ : HeaderState) (over : Bool) → here ≡ record before_ { pointed = over } → (here ≡ before_ → ⊥)
+  → after_.pointed ≡ here.pointed → after_ ≡ before_ → ⊥
+moved_on before_ here after_ over is changed kept same =
+  changed (grind only (is, kept, same))
+
+pub program-impl-Browser-hover-returns-clause-does {𝓁} : program-impl-Browser-hover-returns-clause-does-goal {𝓁}
+program-impl-Browser-hover-returns-clause-does known =
+  let old = known.args.self.old in
+  let new = known.args.self.new in
+  let x = known.args.x in
+  let y = known.args.y in
+  let inner = known.point-answer.result.0 in
+  let h0 = header old.header in
+  let h1 = header known.borrow-point.new in
+  let point = known.point-pointed.ensures in
+  let h1_is : h1 ≡ pointed h0 x y (note_of old) old.width old.height old.dpi =
+    point.value ∙ ap (λ said. pointed h0 x y said old.width old.height old.dpi) known.note-note.ensures.value in
+  let kept : header known.borrow-point-2.new.header ≡ h1 = ap header known.point-answer.ensures.same_header in
+  let marked : known.match-stage.is_marked ≡ marked_in known.borrow-point-2.new.stage = elim known.match-stage.branch [
+      | inl way ↦ way.is_marked-is ∙ way.is_marked-is_marked.ensures.value ∙ sym (ap marked_in way.in-Shown.is)
+      | inr way ↦ way.is_marked-is ∙ sym (elim way.in_default.is [
+          | inl there ↦ ap marked_in there.is
+          | inr (inl there) ↦ ap marked_in there.is
+          | inr (inr there) ↦ ap marked_in there.is
+        ])
+    ] in
+  let final : header new.header ≡ header known.if-is_marked.self-header = ap (λ self_. header self_.header) known.end-self in
+  let branches : (known.match-stage.is_marked ≡ true → header new.header ≡ blurred h1)
+      × (known.match-stage.is_marked ≡ false → header new.header ≡ h1)
+      × (header new.header).pointed ≡ h1.pointed
+      × (known.if-is_marked.left ≡ true → header new.header ≡ h1 → ⊥)
+      × (known.if-is_marked.left ≡ false → header new.header ≡ h1) =
+    elim known.if-is_marked.branch [
+      | inl way ↦
+        let blur = way.blur-left.ensures in
+        let is : header new.header ≡ header way.borrow-blur.new = final ∙ ap header way.self-header-is in
+        let value : header new.header ≡ blurred h1 = is ∙ blur.value ∙ ap blurred kept in
+        (λ _. value,
+         λ not_. absurd (grind only (way.if-is_marked.is, not_)),
+         grind only (value, blurred),
+         λ yes_ same. blur.redraw_needed (sym way.left-is ∙ yes_) (sym is ∙ same ∙ sym kept),
+         λ no_. is ∙ blur.no_redraw (sym way.left-is ∙ no_) ∙ kept)
+      | inr way ↦
+        let is : header new.header ≡ h1 = final ∙ ap header way.self-header-is ∙ kept in
+        (λ yes_. absurd (grind only (way.if-is_marked.is, yes_)),
+         λ _. is,
+         ap (λ part. part.pointed) is,
+         λ yes_ _. grind only (way.left-is, yes_),
+         λ _. is)
+    ] in
+  let (when_marked, when_not, keeps, changed_left, same_left) = branches in
+  let unfocused : header new.header ≡ unfocused_over new.stage (pointed h0 x y (note_of old) old.width old.height old.dpi) =
+    let moved : header new.header ≡ unfocused_over known.borrow-point-2.new.stage h1 =
+      unfocused_is known.borrow-point-2.new.stage h1 (header new.header) known.match-stage.is_marked marked when_marked when_not in
+    moved ∙ ap (λ self_. unfocused_over self_.stage h1) (sym known.end-self) ∙ ap (unfocused_over new.stage) h1_is in
+  let same_when : known.point-pointed.result ≡ false → h1 ≡ h0 = λ no_. point.no_redraw no_ in
+  let other : (known.after-if-pointed.value ≡ false → header new.header ≡ h0)
+      × (known.after-if-pointed.value ≡ true → header new.header ≡ h0 → ⊥) =
+    elim known.after-if-pointed.branch [
+      | inl way ↦
+        (λ no_. absurd (grind only (way.value-is, no_)),
+         λ _. elim way.after-if-pointed-2.branch [
+           | inl over ↦
+             moved_on h0 h1 (header new.header) _ point.value (point.redraw_needed over.if-pointed.is) keeps
+           | inr left ↦
+             λ same. changed_left left.if-left.is (same ∙ sym (same_when left.if-pointed.is))
+         ])
+      | inr way ↦
+        (λ _. same_left way.if-left.is ∙ same_when way.if-pointed.is,
+         λ yes_. absurd (grind only (way.value-is, yes_)))
+    ] in
+  let answer : known.merged.result ≡ merged old.width old.height inner known.after-if-pointed.value =
+    let (_, sizes, _) = known.point-answer.ensures.does in
+    grind only (known.merged.ensures.value, sizes) in
+  let points : Points (Event.Moved x y) true old new inner =
+    subst (λ self_. Points (Event.Moved x y) true old self_ inner) (sym known.end-self) known.point-answer.ensures.does in
+  (inner, points, unfocused, (known.after-if-pointed.value, other.0, other.1, answer))

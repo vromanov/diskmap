@@ -22,6 +22,7 @@ rattle_binary(
         "//crates/measure",
         "//crates/ntfs",
         "//crates/pictures",
+        "//crates/rights",
         "//crates/scan",
         "//crates/scene",
         "//crates/steps",
