@@ -16,6 +16,7 @@ from Rattle.ntfs.crate.needs use u16_at-returns-goal, u32_at-returns-goal, u64_a
   runs-loop-at-init-goal, runs-returns-else-run-goal, runs-loop-at-preserved-goal, runs-returns-goal,
   name_of-returns-then-length-len-goal, name_of-returns-then-value-eq2-goal, name_of-returns-then-parent-goal,
   name_of-returns-goal, push_units-loop-i-preserved-goal, push_units-returns-clause-units-goal,
+  resident_value-returns-goal,
   all_zero-loop-i-preserved-goal, all_zero-returns-goal, all_zero-returns-then-bytes-ne0-goal,
   root_drive-loop-length-preserved-goal,
   repair_record-loop-i-preserved-goal, repair_record-loop-j-preserved-goal
@@ -29,7 +30,7 @@ from Rattle.ntfs.crate.proofs.Repair use marked_false, restored_low, unmarked, l
   second_differs, both_match, marked_next, restored_step
 from Rattle.ntfs.crate.proofs.Numbers use two-pow-byte, little_snoc, bit_or-high
 from native.Bits use two-pow-pos, two-pow-le-two-pow
-from Rattle.ntfs.specs use all_zero, path_length, root_drive, name_head, units, little, u16_at, u32_at, u64_at, used, runs as specs-runs, run_head, run_list, then_runs, RunHead, with_run, usa_at, usa_count, ends_with_mark, marked, restored, repaired, sealed
+from Rattle.ntfs.specs use resident_value, all_zero, path_length, root_drive, name_head, units, little, u16_at, u32_at, u64_at, used, runs as specs-runs, run_head, run_list, then_runs, RunHead, with_run, usa_at, usa_count, ends_with_mark, marked, restored, repaired, sealed
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 from Rattle.core.contracts use option-Option-make-Some
 from Rattle.core.crate.declarations use option-Option-Value
@@ -575,3 +576,23 @@ mod _ where
       grind (default_tactic, known.length.is, dropped, nonzero, relation) in
     (next_bound, next_relation, omega (counted, known.one.ensures.value, known.length.is))
 
+mod _ where
+  unfolding little u16_at u32_at
+
+  pub resident_value-returns {𝓁} : resident_value-returns-goal {𝓁}
+  resident_value-returns known =
+    let attribute = known.args.attribute.now in
+    let size : known.in_ok-u32_at.field-0 ≡ little attribute 16 4 × 20 ≤ length attribute =
+      (grind (known.u32_at.ensures.value, known.in_ok-u32_at.is),
+        grind (known.u32_at.ensures.value, known.in_ok-u32_at.is)) in
+    let place : known.in_ok-u16_at.field-0 ≡ little attribute 20 2 × 22 ≤ length attribute =
+      (grind (known.u16_at.ensures.value, known.in_ok-u16_at.is),
+        grind (known.u16_at.ensures.value, known.in_ok-u16_at.is)) in
+    let inside : little attribute 20 2 + little attribute 16 4 ≤ length attribute =
+      omega (size.0, place.0, known.offset.is, known.length.is, known.if-offset-len.is, known.if-length-len.is,
+        known.len.ensures.value, known.len-else-offset-len.ensures.value) in
+    let first : ltb (length attribute) 22 ≡ false = grind (place.1) in
+    let second : ltb (length attribute) (little attribute 20 2 + little attribute 16 4) ≡ false = grind (inside) in
+    let cut : take (little attribute 16 4) (drop (little attribute 20 2) attribute) ≡ known.index-2.result.now =
+      grind (known.index.ensures.value, known.index-2.ensures.value, known.offset.is, known.length.is, size.0, place.0) in
+    grind (first, second, cut)

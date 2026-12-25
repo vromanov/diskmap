@@ -379,13 +379,14 @@ pub fn runs(attribute: &[u8]) -> (Option<Vec<Run>>, Steps)
 /// Steps: constant.
 /// Memory: none.
 fn resident_value(attribute: &[u8]) -> Option<&[u8]>
+    ensures value { specs.resident_value attribute.now ≡ elim result [ | None ↦ none | Some found ↦ some found.now ] }
 {
     let length = u32_at(attribute, 16)? as usize;
     let offset = u16_at(attribute, 20)? as usize;
     if offset > attribute.len() || length > attribute.len() - offset {
         return None;
     }
-    Some(&attribute[offset..offset + length])
+    Some(&attribute[offset..][..length])
 }
 
 /// The attribute that `rest` starts with, an empty one if the attributes end there, or `None` if they are damaged there.
