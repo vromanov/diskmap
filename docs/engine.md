@@ -48,6 +48,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/draw` |
 | A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/draw` and `rattle/map` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
+| Steps | a function that counts its rounds in `Steps` can bound them for every input, and its caller can't lose them | proved in `rattle/steps`, used by `rattle/bisect`. Nothing forces a loop to count: step 19 of [todo.md](todo.md) |
 | Tree | it stores: `add` refuses only with no free place and `grow` only when all numbers of places are used | proved in `rattle/tree`. Until 2026-12-25 a store that kept nothing met the contract |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
