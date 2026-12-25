@@ -603,7 +603,8 @@ pub fn used(bitmap: &[u8], rec: u32) -> bool
 /// Says whether a record from `first` to before `last` is used. Without a bitmap each one is.
 /// Memory: none.
 pub fn any_used(bitmap: &[u8], first: u32, last: u32) -> (bool, Steps)
-    ensures { ⊤ }
+    ensures value { result.0 ≡ specs.any_used bitmap.now first last }
+    ensures fast { result.1 ≤ last - first }
 {
     let mut steps = Steps::none();
     if bitmap.is_empty() {

@@ -58,7 +58,10 @@ position = record {
 
 abbrev pub any_used {𝓁} : any_used-given {𝓁, _}
 any_used = record {
-  loop-record = λ now. ⊤;
+  loop-record = λ now. (now.args.first ≤ now.record) × (now.steps + now.args.first ≡ now.record)
+    × ((now.record ≤ now.args.last) ⊎ (now.steps ≡ 0))
+    × (some_used now.bitmap.now now.args.first (now.args.last - now.args.first)
+      ≡ some_used now.bitmap.now now.record (now.args.last - now.record));
   loop-record-measure = λ now. now.args.last - now.record;
 }
 
