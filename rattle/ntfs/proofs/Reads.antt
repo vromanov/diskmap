@@ -1,0 +1,347 @@
+-- The reads of the table: lists of reads that are put together, and whole records in whole blocks.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, min, ◌^◌
+from native.Nat use div-add-mod, mul-mod_left, add-mul, mul_comm, mul-le-mul_right, lt_of_mul-lt-mul_right, mul-div-le,
+  lt-mul-div-succ, mul-sub, add-mul-div_right, add-mul-mod_self_right, mul_assoc
+from native.Bool use eqb, ltb
+from RattleIntegers.Integer use ℤ, pos, negsuc, ◌≤ℤ◌, ◌<ℤ◌, positive_part
+from native.List use get_elem?, length
+from std.Bool use Bool, true, false, cond, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil
+from std.Option use Option, none, some
+from std.Logic use ◌⊎◌, inl, inr
+from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
+from Rattle.ntfs.types use Job, Run
+from Rattle.ntfs.specs use InOrder, InSome, used, some_used, clusters_of, physical, position
+
+pub get_left : {A : Type 0} → (a b : List A) (i : ℕ) (x : A) → get_elem? a i ≡ some x → get_elem? (a ++ b) i ≡ some x
+get_left [] b i x found = absurd (grind (found))
+get_left (y ∷ rest) b zero x found = grind (found)
+get_left (y ∷ rest) b (suc i) x found = get_left rest b i x found
+
+pub get_right : {A : Type 0} → (a b : List A) (j : ℕ) → get_elem? (a ++ b) (length a + j) ≡ get_elem? b j
+get_right [] b j = grind
+get_right (y ∷ rest) b j = grind (get_right rest b j)
+
+pub get_inside : {A : Type 0} → (a : List A) (i : ℕ) (x : A) → get_elem? a i ≡ some x → i < length a
+get_inside [] i x found = absurd (grind (found))
+get_inside (y ∷ rest) zero x found = omega
+get_inside (y ∷ rest) (suc i) x found = omega (get_inside rest i x found)
+
+split_cons : {A : Type 0} (y : A) (rest b : List A) (i : ℕ) (x : A)
+  → (get_elem? rest i ≡ some x) ⊎ ((j : ℕ) × (get_elem? b j ≡ some x) × (i ≡ length rest + j))
+  → (get_elem? (y ∷ rest) (suc i) ≡ some x) ⊎ ((j : ℕ) × (get_elem? b j ≡ some x) × (suc i ≡ length (y ∷ rest) + j))
+split_cons y rest b i x (inl here) = inl here
+split_cons y rest b i x (inr there) =
+  let (j, found, place) = there in inr (j, found, grind (place))
+
+pub get_split : {A : Type 0} → (a b : List A) (i : ℕ) (x : A) → get_elem? (a ++ b) i ≡ some x
+  → (get_elem? a i ≡ some x) ⊎ ((j : ℕ) × (get_elem? b j ≡ some x) × (i ≡ length a + j))
+get_split [] b i x found = inr (i, found, grind)
+get_split (y ∷ rest) b zero x found = inl (grind (found))
+get_split (y ∷ rest) b (suc i) x found = split_cons y rest b i x (get_split rest b i x found)
+
+all_parts : {A : Type 0} {P : A → Type 0} (a b : List A) → ((i : ℕ) (x : A) → get_elem? a i ≡ some x → P x)
+  → ((i : ℕ) (x : A) → get_elem? b i ≡ some x → P x) → (x : A) (i : ℕ)
+  → (get_elem? a i ≡ some x) ⊎ ((j : ℕ) × (get_elem? b j ≡ some x) × (i ≡ length a + j)) → P x
+all_parts a b first second x i (inl here) = first i x here
+all_parts a b first second x i (inr there) = let (j, found, place) = there in second j x found
+
+pub all_join : {A : Type 0} {P : A → Type 0} (a b : List A) → ((i : ℕ) (x : A) → get_elem? a i ≡ some x → P x)
+  → ((i : ℕ) (x : A) → get_elem? b i ≡ some x → P x) → (i : ℕ) (x : A) → get_elem? (a ++ b) i ≡ some x → P x
+all_join a b first second i x found = all_parts a b first second x i (get_split a b i x found)
+
+pub none_in : {A : Type 0} {P : A → Type 0} (i : ℕ) (x : A) → get_elem? [] i ≡ some x → P x
+none_in i x found = absurd (grind (found))
+
+pub one_in : {A : Type 0} {P : A → Type 0} (only : A) → P only → (i : ℕ) (x : A) → get_elem? [ only ] i ≡ some x → P x
+one_in {P = P} only holds zero x found = subst P (grind (found)) holds
+one_in {P = P} only holds (suc i) x found = absurd (grind (found))
+
+pub some_left : (size r : ℕ) (a b : List Job) → InSome size r a → InSome size r (a ++ b)
+some_left size r a b found =
+  let (i, job, there, low, high) = found in (i, job, get_left a b i job there, low, high)
+
+pub some_right : (size r : ℕ) (a b : List Job) → InSome size r b → InSome size r (a ++ b)
+some_right size r a b found =
+  let (i, job, there, low, high) = found in (length a + i, job, get_right a b i ∙ there, low, high)
+
+order_parts : (size mid : ℕ) (a b : List Job) → InOrder size a → InOrder size b
+  → ((i : ℕ) (job : Job) → get_elem? a i ≡ some job → job.first * size + job.length ≤ mid)
+  → ((i : ℕ) (job : Job) → get_elem? b i ≡ some job → mid ≤ job.first * size)
+  → (i j : ℕ) (one other : Job) → i < j
+  → (get_elem? a i ≡ some one) ⊎ ((k : ℕ) × (get_elem? b k ≡ some one) × (i ≡ length a + k))
+  → (get_elem? a j ≡ some other) ⊎ ((k : ℕ) × (get_elem? b k ≡ some other) × (j ≡ length a + k))
+  → one.first * size + one.length ≤ other.first * size
+order_parts size mid a b first second ends starts i j one other below (inl x) (inl y) = first i j one other below x y
+order_parts size mid a b first second ends starts i j one other below (inl x) (inr y) =
+  let (k, found, place) = y in omega (ends i one x, starts k other found)
+order_parts size mid a b first second ends starts i j one other below (inr x) (inl y) =
+  let (k, found, place) = x in absurd (omega (below, place, get_inside a j other y))
+order_parts size mid a b first second ends starts i j one other below (inr x) (inr y) =
+  let (k, found, place) = x in
+  let (l, there, spot) = y in
+  second k l one other (omega (below, place, spot)) found there
+
+pub order_join : (size mid : ℕ) (a b : List Job) → InOrder size a → InOrder size b
+  → ((i : ℕ) (job : Job) → get_elem? a i ≡ some job → job.first * size + job.length ≤ mid)
+  → ((i : ℕ) (job : Job) → get_elem? b i ≡ some job → mid ≤ job.first * size)
+  → InOrder size (a ++ b)
+order_join size mid a b first second ends starts = λ i. λ j. λ one. λ other. λ below. λ x. λ y.
+  order_parts size mid a b first second ends starts i j one other below (get_split a b i one x) (get_split a b j other y)
+
+pub order_none : (size : ℕ) → InOrder size []
+order_none size = λ i. λ j. λ one. λ other. λ below. λ x. λ y. absurd (grind (x))
+
+pub order_one : (size : ℕ) (only : Job) → InOrder size [ only ]
+order_one size only = λ i. λ j. λ one. λ other. λ below. λ x. λ y.
+  absurd (omega (below, get_inside [ only ] j other y))
+
+-- Whole records.
+pub multiple_back : (a s : ℕ) → a % s ≡ 0 → a / s * s ≡ a
+multiple_back a s whole = grind (div-add-mod a s, mul_comm s (a / s), whole)
+
+pub multiple_sum : (a b s : ℕ) → a % s ≡ 0 → b % s ≡ 0 → (a + b) % s ≡ 0
+multiple_sum a b s first second =
+  let both : a + b ≡ (a / s + b / s) * s =
+    ap (λ x. x + b) (sym (multiple_back a s first)) ∙ ap (λ x. a / s * s + x) (sym (multiple_back b s second))
+      ∙ sym (add-mul (a / s) (b / s) s) in
+  ap (λ x. x % s) both ∙ mul-mod_left (a / s + b / s) s
+
+pub before_record : (x y s : ℕ) → x * s < y * s → x < y
+before_record x y s below = lt_of_mul-lt-mul_right s below
+
+pub block_whole : (s : ℕ) → (1048576 / s * s) % s ≡ 0
+block_whole s = mul-mod_left (1048576 / s) s
+
+pub block_fits : (s : ℕ) → 1048576 / s * s ≤ 1048576
+block_fits s = grind (mul-div-le 1048576 s, mul_comm s (1048576 / s))
+
+one_block : (s q : ℕ) → 0 < s → s ≤ 1048576 → 1048576 < s * (q + 1) → s ≤ q * s
+one_block s zero some_size fits over = absurd (omega (fits, over))
+one_block s (suc q) some_size fits over = grind
+
+pub block_holds : (s : ℕ) → 0 < s → s ≤ 1048576 → s ≤ 1048576 / s * s
+block_holds s some_size fits = one_block s (1048576 / s) some_size fits (lt-mul-div-succ 1048576 some_size)
+
+later_of : (first r : ℕ) → (first ≡ r) ⊎ (suc first ≤ r) → (suc first ≡ suc r) ⊎ (suc (suc first) ≤ suc r)
+later_of first r (inl same) = inl (ap suc same)
+later_of first r (inr later) = inr (omega (later))
+
+first_or_later : (first r : ℕ) → first ≤ r → (first ≡ r) ⊎ (suc first ≤ r)
+first_or_later zero zero low = inl refl
+first_or_later zero (suc r) low = inr (omega)
+first_or_later (suc first) zero low = absurd (omega (low))
+first_or_later (suc first) (suc r) low = later_of first r (first_or_later first r (omega (low)))
+
+here_or_later : (bitmap : List ℕ) (n first r : ℕ) → used bitmap first ≡ false → some_used bitmap first (suc n) ≡ false
+  → first ≤ r → r < first + suc n
+  → (some_used bitmap (suc first) n ≡ false → suc first ≤ r → r < suc first + n → used bitmap r ≡ false)
+  → (first ≡ r) ⊎ (suc first ≤ r) → used bitmap r ≡ false
+here_or_later bitmap n first r same none_used low high further (inl here) = ap (λ x. used bitmap x) (sym here) ∙ same
+here_or_later bitmap n first r same none_used low high further (inr later) =
+  further (grind (same, none_used)) later (omega (high))
+
+used_step : (bitmap : List ℕ) (n first r : ℕ) (flag : Bool) → used bitmap first ≡ flag
+  → some_used bitmap first (suc n) ≡ false → first ≤ r → r < first + suc n
+  → (some_used bitmap (suc first) n ≡ false → suc first ≤ r → r < suc first + n → used bitmap r ≡ false)
+  → used bitmap r ≡ false
+used_step bitmap n first r true same none_used low high further = absurd (grind (same, none_used))
+used_step bitmap n first r false same none_used low high further =
+  here_or_later bitmap n first r same none_used low high further (first_or_later first r low)
+
+pub not_used : (bitmap : List ℕ) (n first r : ℕ) → some_used bitmap first n ≡ false → first ≤ r → r < first + n
+  → used bitmap r ≡ false
+not_used bitmap zero first r none_used low high = absurd (omega (low, high))
+not_used bitmap (suc n) first r none_used low high = used_step bitmap n first r (used bitmap first) refl none_used low high
+  (not_used bitmap n (suc first) r)
+
+pub not_after : (x y s : ℕ) → 0 < s → x * s ≤ y * s → x ≤ y
+not_after zero y s some_size below = omega
+not_after (suc x) zero s some_size below = absurd (grind (some_size, below, add-mul x 1 s))
+not_after (suc x) (suc y) s some_size below =
+  omega (not_after x y s some_size (grind (below, add-mul x 1 s, add-mul y 1 s)))
+
+sub-mul : (m n k : ℕ) → (m - n) * k ≡ m * k - n * k
+sub-mul m n k = grind (mul-sub k m n, mul_comm (m - n) k, mul_comm m k, mul_comm n k)
+
+pub multiple_diff : (a b s : ℕ) → a % s ≡ 0 → b % s ≡ 0 → (a - b) % s ≡ 0
+multiple_diff a b s first second =
+  let both : a - b ≡ (a / s - b / s) * s =
+    ap (λ x. x - b) (sym (multiple_back a s first)) ∙ ap (λ x. a / s * s - x) (sym (multiple_back b s second))
+      ∙ sym (sub-mul (a / s) (b / s) s) in
+  ap (λ x. x % s) both ∙ mul-mod_left (a / s - b / s) s
+
+min_up : (a b : ℕ) → (min a b ≡ a) ⊎ (min a b ≡ b) → (min (suc a) (suc b) ≡ suc a) ⊎ (min (suc a) (suc b) ≡ suc b)
+min_up a b (inl left) = inl (grind (left))
+min_up a b (inr right) = inr (grind (right))
+
+min_side : (a b : ℕ) → (min a b ≡ a) ⊎ (min a b ≡ b)
+min_side zero b = inl (grind)
+min_side (suc a) zero = inr (grind)
+min_side (suc a) (suc b) = min_up a b (min_side a b)
+
+either_whole : (a b s : ℕ) → a % s ≡ 0 → b % s ≡ 0 → (min a b ≡ a) ⊎ (min a b ≡ b) → min a b % s ≡ 0
+either_whole a b s first second (inl left) = ap (λ x. x % s) left ∙ first
+either_whole a b s first second (inr right) = ap (λ x. x % s) right ∙ second
+
+pub min_whole : (a b s : ℕ) → a % s ≡ 0 → b % s ≡ 0 → min a b % s ≡ 0
+min_whole a b s first second = either_whole a b s first second (min_side a b)
+
+some_times : (q a s : ℕ) → q * s ≡ a → 0 < a → s ≤ a
+some_times zero a s same some_bytes = absurd (omega (same, some_bytes))
+some_times (suc q) a s same some_bytes = grind (same, add-mul q 1 s)
+
+-- A whole number of records that isn't empty holds one.
+pub holds_one : (a s : ℕ) → a % s ≡ 0 → 0 < a → s ≤ a
+holds_one a s whole some_bytes = some_times (a / s) a s (multiple_back a s whole) some_bytes
+
+-- `n` records that start `first` take these bytes.
+pub between : (first last s : ℕ) → (last - first) * s ≡ last * s - first * s
+between first last s = sub-mul last first s
+
+pub fewer : (a b s : ℕ) → a ≤ b → a * s ≤ b * s
+fewer a b s below = mul-le-mul_right s below
+
+-- Where a byte of one run stands.
+pub clusters_snoc : (before : List Run) (run : Run) → clusters_of (before ++ [ run ]) ≡ clusters_of before + run.clusters
+clusters_snoc [] run = omega
+clusters_snoc (first ∷ rest) run = grind (clusters_snoc rest run)
+
+pub physical_skip : (before more : List Run) (k : ℕ) → physical (before ++ more) (clusters_of before + k) ≡ physical more k
+physical_skip [] more k = ap (physical more) (omega)
+physical_skip (run ∷ rest) more k =
+  let over : ltb (run.clusters + clusters_of rest + k) run.clusters ≡ false = grind in
+  let less : run.clusters + clusters_of rest + k - run.clusters ≡ clusters_of rest + k = omega in
+  grind only (over, less, physical_skip rest more k)
+
+pub physical_past : (runs : List Run) (k : ℕ) → clusters_of runs ≤ k → physical runs k ≡ none
+physical_past [] k past = refl
+physical_past (run ∷ rest) k past =
+  let over : ltb k run.clusters ≡ false = grind (past) in
+  let further : clusters_of rest ≤ k - run.clusters = omega (past) in
+  grind only (over, physical_past rest (k - run.clusters) further)
+
+pub quotient_below : (d n c : ℕ) → 0 < c → d < n * c → d / c < n
+quotient_below d n c some_size below = before_record (d / c) n c (grind (mul-div-le d c, mul_comm c (d / c), below))
+
+hole_here : (lcn : ℤ) → ((first : ℕ) → lcn ≡ pos first → ⊥) → (k n : ℕ) (rest : List Run) → k < n
+  → physical (record { lcn = lcn; clusters = n; } ∷ rest) k ≡ none
+hole_here (pos first) hole k n rest low = absurd (hole first refl)
+hole_here (negsuc m) hole k n rest low = grind (low)
+
+-- The cluster and the byte in it of the byte `b` behind `before`.
+split_byte : (skipped cluster b : ℕ) → 0 < cluster → skipped * cluster ≤ b
+  → (b / cluster ≡ skipped + (b - skipped * cluster) / cluster) × (b % cluster ≡ (b - skipped * cluster) % cluster)
+split_byte skipped cluster b some_size behind =
+  let d = b - skipped * cluster in
+  let whole : b ≡ d + skipped * cluster = omega (behind) in
+  (ap (λ x. x / cluster) whole ∙ add-mul-div_right d skipped some_size ∙ omega,
+    ap (λ x. x % cluster) whole ∙ add-mul-mod_self_right d skipped cluster)
+
+pub position_inside : (before rest : List Run) (run : Run) (first cluster b : ℕ) → run.lcn ≡ pos first → 0 < cluster
+  → first * cluster + run.clusters * cluster < 2 ^ 64 → clusters_of before * cluster ≤ b
+  → b - clusters_of before * cluster < run.clusters * cluster
+  → position (before ++ run ∷ rest) b cluster ≡ some (first * cluster + (b - clusters_of before * cluster))
+position_inside before rest run first cluster b there some_size fits behind inside =
+  let d = b - clusters_of before * cluster in
+  let (quotient, remainder) = split_byte (clusters_of before) cluster b some_size behind in
+  let low : d / cluster < run.clusters = quotient_below d run.clusters cluster some_size inside in
+  let found : physical (before ++ run ∷ rest) (b / cluster) ≡ some (first + d / cluster) =
+    ap (physical (before ++ run ∷ rest)) quotient ∙ physical_skip before (run ∷ rest) (d / cluster)
+      ∙ grind (there, low) in
+  let back : d / cluster * cluster + d % cluster ≡ d = grind (div-add-mod d cluster, mul_comm cluster (d / cluster)) in
+  let byte : (first + d / cluster) * cluster + b % cluster ≡ first * cluster + d =
+    grind (add-mul first (d / cluster) cluster, back, remainder) in
+  let small : first * cluster + d < 2 ^ 64 = omega (fits, inside) in
+  let nonzero : eqb cluster 0 ≡ false = grind (some_size) in
+  grind only (nonzero, found, byte, small)
+
+pub position_hole : (before rest : List Run) (run : Run) (cluster b : ℕ) → ((first : ℕ) → run.lcn ≡ pos first → ⊥)
+  → 0 < cluster → clusters_of before * cluster ≤ b → b - clusters_of before * cluster < run.clusters * cluster
+  → position (before ++ run ∷ rest) b cluster ≡ none
+position_hole before rest run cluster b hole some_size behind inside =
+  let d = b - clusters_of before * cluster in
+  let (quotient, remainder) = split_byte (clusters_of before) cluster b some_size behind in
+  let low : d / cluster < run.clusters = quotient_below d run.clusters cluster some_size inside in
+  let found : physical (before ++ run ∷ rest) (b / cluster) ≡ none =
+    ap (physical (before ++ run ∷ rest)) quotient ∙ physical_skip before (run ∷ rest) (d / cluster)
+      ∙ hole_here run.lcn (hole) (d / cluster) run.clusters rest low in
+  let nonzero : eqb cluster 0 ≡ false = grind (some_size) in
+  grind only (nonzero, found)
+
+succ_back : (n q : ℕ) → n < q + 1 → n ≤ q
+succ_back n q below = omega (below)
+
+below_quotient : (n c b : ℕ) → 0 < c → n * c ≤ b → n ≤ b / c
+below_quotient n c b some_size past =
+  succ_back n (b / c) (before_record n (b / c + 1) c
+    (grind (lt-mul-div-succ b some_size, mul_comm c (b / c + 1), past)))
+
+pub position_past : (runs : List Run) (cluster b : ℕ) → 0 < cluster → clusters_of runs * cluster ≤ b
+  → position runs b cluster ≡ none
+position_past runs cluster b some_size past =
+  let low : clusters_of runs ≤ b / cluster = below_quotient (clusters_of runs) cluster b some_size past in
+  let nothing : physical runs (b / cluster) ≡ none = physical_past runs (b / cluster) low in
+  let nonzero : eqb cluster 0 ≡ false = grind (some_size) in
+  grind only (nonzero, nothing)
+
+min_next : (a b : ℕ) → (min a b ≡ a) × (a ≤ b) ⊎ (min a b ≡ b) × (b ≤ a)
+  → (min (suc a) (suc b) ≡ suc a) × (suc a ≤ suc b) ⊎ (min (suc a) (suc b) ≡ suc b) × (suc b ≤ suc a)
+min_next a b (inl x) = inl (grind (x.0), omega (x.1))
+min_next a b (inr y) = inr (grind (y.0), omega (y.1))
+
+min_either : (a b : ℕ) → (min a b ≡ a) × (a ≤ b) ⊎ (min a b ≡ b) × (b ≤ a)
+min_either zero b = inl (grind, omega)
+min_either (suc a) zero = inr (grind, omega)
+min_either (suc a) (suc b) = min_next a b (min_either a b)
+
+advance_cases : (a b w : ℕ) → a ≤ b → (min a w ≡ a) × (a ≤ w) ⊎ (min a w ≡ w) × (w ≤ a)
+  → (min b w ≡ b) × (b ≤ w) ⊎ (min b w ≡ w) × (w ≤ b) → (min a w + (min b w - a) ≤ min b w) × (min a w ≤ min b w)
+advance_cases a b w ahead (inl x) (inl y) = (omega (ahead, x.0, x.1, y.0, y.1), omega (ahead, x.0, y.0))
+advance_cases a b w ahead (inl x) (inr y) = (omega (ahead, x.0, x.1, y.0, y.1), omega (x.0, x.1, y.0))
+advance_cases a b w ahead (inr x) (inl y) = (omega (ahead, x.0, x.1, y.0, y.1), omega (ahead, x.0, x.1, y.0, y.1))
+advance_cases a b w ahead (inr x) (inr y) = (omega (ahead, x.0, x.1, y.0, y.1), omega (x.0, y.0))
+
+advance : (a b w : ℕ) → a ≤ b → min a w + (min b w - a) ≤ min b w
+advance a b w ahead = (advance_cases a b w ahead (min_either a w) (min_either b w)).0
+
+rising : (a b w : ℕ) → a ≤ b → min a w ≤ min b w
+rising a b w ahead = (advance_cases a b w ahead (min_either a w) (min_either b w)).1
+
+-- Steps: at most two for each record of the table, and one for each run.
+pub steps_all : (steps before count size low whole : ℕ) → 0 < size → steps * size ≤ before * size + 2 * low → low ≤ whole
+  → whole ≡ count * size → steps ≤ before + 2 * count
+steps_all steps before count size low whole some_size counted below is =
+  not_after steps (before + 2 * count) size some_size
+    (grind (counted, below, is, add-mul before (2 * count) size, mul_assoc 2 count size))
+
+pub steps_more : (steps more before size logical run_end whole : ℕ) → steps * size ≤ before * size + 2 * min logical whole
+  → more * size ≤ 2 * (min run_end whole - logical) → logical ≤ run_end
+  → (steps + 1 + more) * size ≤ (before + 1) * size + 2 * min run_end whole
+steps_more steps more before size logical run_end whole counted added ahead =
+  let split : (steps + 1 + more) * size ≡ steps * size + size + more * size =
+    grind (add-mul (steps + 1) more size, add-mul steps 1 size) in
+  let one : (before + 1) * size ≡ before * size + size = grind (add-mul before 1 size) in
+  let moved : min logical whole + (min run_end whole - logical) ≤ min run_end whole =
+    advance logical run_end whole ahead in
+  omega (split, one, moved, counted, added)
+
+pub steps_hole : (steps before size logical run_end whole : ℕ) → steps * size ≤ before * size + 2 * min logical whole
+  → logical ≤ run_end → (steps + 1) * size ≤ (before + 1) * size + 2 * min run_end whole
+steps_hole steps before size logical run_end whole counted ahead =
+  let split : (steps + 1) * size ≡ steps * size + size = grind (add-mul steps 1 size) in
+  let one : (before + 1) * size ≡ before * size + size = grind (add-mul before 1 size) in
+  let moved : min logical whole ≤ min run_end whole = rising logical run_end whole ahead in
+  omega (split, one, moved, counted)
+
+pub not_negative : (z : ℤ) → pos 0 ≤ℤ z → (n : ℕ) × (z ≡ pos n) × (positive_part z ≡ n)
+not_negative (pos n) low = (n, refl, grind)
+not_negative (negsuc m) low = absurd (grind (low))
+
+pub negative : (z : ℤ) → z <ℤ pos 0 → (first : ℕ) → z ≡ pos first → ⊥
+negative (pos n) low first same = absurd (grind (low))
+negative (negsuc m) low first same = absurd (grind (same))
+
+pub some_of : (found : Option ℕ) → elim found [ | some _ ↦ false | none ↦ true ] ≡ false → (x : ℕ) × (found ≡ some x)
+some_of none is_some = absurd (grind (is_some))
+some_of (some x) is_some = (x, refl)

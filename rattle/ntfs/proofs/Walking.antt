@@ -1,0 +1,196 @@
+-- The walk over the attributes of a record: what it has found grows by one fact at a time, and the part with it.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌<◌, ◌+◌, ◌-◌
+from native.Bool use eqb, ltb, leb
+from native.List use length, drop, take, length-append
+from std.Bool use Bool, true, false, cond, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Option use Option, none, some
+from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
+from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
+from Rattle.ntfs.types use Part, Seen, Link
+from Rattle.ntfs.specs use Fact, Name, Walk, facts, fact, attribute_at, found_first, names_of, size_from, link_in, with_name,
+  with_names, with_found, name_fits, seen_of, Room, Kept, first_of, record_facts, has_attributes, attributes_from, takes,
+  seen_after
+
+name_first : (named : Option Name) (rest b : List Fact) → names_of (rest ++ b) ≡ names_of rest ++ names_of b
+  → elim named [ | none ↦ names_of (rest ++ b) | some name ↦ name ∷ names_of (rest ++ b) ]
+    ≡ elim named [ | none ↦ names_of rest | some name ↦ name ∷ names_of rest ] ++ names_of b
+name_first none rest b further = further
+name_first (some name) rest b further = ap (λ items. name ∷ items) further
+
+pub names_append : (a b : List Fact) → names_of (a ++ b) ≡ names_of a ++ names_of b
+names_append [] b = refl
+names_append (one ∷ rest) b = name_first one.name rest b (names_append rest b)
+
+named_step : (owner : ℕ) (named : Option Name) (part : Part)
+  → with_found owner named part ≡ with_names owner (elim named [ | none ↦ [] | some name ↦ [ name ] ]) part
+named_step owner none part = refl
+named_step owner (some name) part = refl
+
+pub with_append : (owner : ℕ) (a b : List Name) (part : Part)
+  → with_names owner (a ++ b) part ≡ with_names owner b (with_names owner a part)
+with_append owner [] b part = refl
+with_append owner (name ∷ rest) b part = with_append owner rest b (with_name owner name part)
+
+pub names_step : (owner : ℕ) (done : List Fact) (one : Fact) (part : Part)
+  → with_found owner one.name (with_names owner (names_of done) part) ≡ with_names owner (names_of (done ++ [ one ])) part
+names_step owner done one part =
+  named_step owner one.name (with_names owner (names_of done) part)
+    ∙ sym (with_append owner (names_of done) (names_of [ one ]) part)
+    ∙ ap (λ n. with_names owner n part) (sym (names_append done [ one ]))
+
+pub size_step : (size : Option ℕ) (done : List Fact) (one : Fact)
+  → size_from size (done ++ [ one ]) ≡ first_of one.size (size_from size done)
+size_step size [] one = refl
+size_step size (x ∷ rest) one = size_step (first_of x.size size) rest one
+
+one_link : (b : Bool) → (b || false) ≡ (false || b)
+one_link true = refl
+one_link false = refl
+
+or_step : (x whole part last : Bool) → whole ≡ (part || last) → (x || whole) ≡ ((x || part) || last)
+or_step true whole part last same = refl
+or_step false whole part last same = same
+
+pub link_step : (done : List Fact) (one : Fact) → link_in (done ++ [ one ]) ≡ (link_in done || one.link)
+link_step [] one = one_link one.link
+link_step (x ∷ rest) one = or_step x.link (link_in (rest ++ [ one ])) (link_in rest) one.link (link_step rest one)
+
+pub seen_step : (done : List Fact) (one : Fact) (seen : Seen) → seen ≡ seen_of done
+  → record { size = first_of one.size seen.size; link = seen.link || one.link; } ≡ seen_of (done ++ [ one ])
+seen_step done one seen before =
+  ap (λ s. record { size = first_of one.size s.size; link = s.link || one.link; }) before
+    ∙ ap (λ x. record { size = x; link = link_in done || one.link; }) (sym (size_step none done one))
+    ∙ ap (λ x. record { size = size_from none (done ++ [ one ]); link = x; }) (sym (link_step done one))
+
+pub walk_snoc : (done : List Fact) (one : Fact) (rest : Walk Fact)
+  → found_first done (found_first [ one ] rest) ≡ found_first (done ++ [ one ]) rest
+walk_snoc done one rest = ap (λ items. (items, rest.1)) (sym (append_assoc done [ one ] rest.0))
+
+pub facts_damaged : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → attribute_at rest ≡ none → facts fuel rest ≡ ([], false)
+facts_damaged zero rest enough damaged = absurd (grind (enough))
+facts_damaged (suc fuel) rest enough damaged = grind (damaged)
+
+pub facts_end : (fuel : ℕ) (rest a : List ℕ) → length rest < fuel → attribute_at rest ≡ some a → length a ≡ 0
+  → facts fuel rest ≡ ([], true)
+facts_end zero rest a enough found empty = absurd (grind (enough))
+facts_end (suc fuel) rest a enough found empty = grind (found, empty)
+
+pub facts_bad : (fuel : ℕ) (rest a : List ℕ) → length rest < fuel → attribute_at rest ≡ some a → length a ≢ 0
+  → fact a ≡ none → facts fuel rest ≡ ([], false)
+facts_bad zero rest a enough found some_size damaged = absurd (grind (enough))
+facts_bad (suc fuel) rest a enough found some_size damaged = grind (found, some_size, damaged)
+
+pub facts_next : (fuel : ℕ) (rest a : List ℕ) (one : Fact) → length rest < fuel → attribute_at rest ≡ some a
+  → 24 ≤ length a → length a ≤ length rest → fact a ≡ some one
+  → (less : ℕ) × (length rest - length a < less)
+    × (facts fuel rest ≡ found_first [ one ] (facts less (drop (length a) rest)))
+facts_next zero rest a one enough found long fits said = absurd (grind (enough))
+facts_next (suc fuel) rest a one enough found long fits said = (fuel, omega, grind (found, long, said))
+
+pub take_front : {A : Type 0} → (xs ys : List A) → take (length xs) (xs ++ ys) ≡ xs
+take_front [] ys = refl
+take_front (x ∷ rest) ys = ap (λ items. x ∷ items) (take_front rest ys)
+
+-- Names that are added stand behind what the part had.
+pub grows : (owner : ℕ) (names : List Name) (part : Part)
+  → (links : List Link) × (units : List ℕ) × ((with_names owner names part).links ≡ part.links ++ links)
+    × ((with_names owner names part).names ≡ part.names ++ units)
+    × ((with_names owner names part).records ≡ part.records) × ((with_names owner names part).bad ≡ part.bad)
+    × ((with_names owner names part).error ≡ part.error)
+grows owner [] part = ([], [], sym (append-nil _), sym (append-nil _), refl, refl, refl)
+grows owner (name ∷ rest) part =
+  let next = with_name owner name part in
+  let (links, units, more_links, more_units, records, bad, error) = grows owner rest next in
+  let link : Link = record { parent = name.0; rec = owner; at = length part.names; len = length name.1; } in
+  (link ∷ links, name.1 ++ units, more_links ∙ append_assoc part.links [ link ] links,
+    more_units ∙ append_assoc part.names name.1 units, records, bad, error)
+
+pub kept : (old new : Part) (links : List Link) (units : List ℕ) → new.links ≡ old.links ++ links
+  → new.names ≡ old.names ++ units → new.records ≡ old.records → new.bad ≡ old.bad → Kept old new
+kept old new links units more_links more_units records bad =
+  (ap (λ items. take (length old.links) items) more_links ∙ take_front old.links links,
+    ap (λ items. take (length old.names) items) more_units ∙ take_front old.names units, records, bad)
+
+pub room_broken : (owner : ℕ) (before : List Name) (name : Name) (after : List Name) (p q : Part)
+  → length p.links ≡ length q.links → length p.names ≡ length q.names
+  → name_fits (some name) (with_names owner before p) ≡ false → Room (before ++ name ∷ after) q → ⊥
+room_broken owner [] name after p q links names full room =
+  absurd (grind (full, links, names, room.0, room.1))
+room_broken owner (first ∷ rest) name after p q links names full room =
+  room_broken owner rest name after (with_name owner first p) (with_name 0 first q)
+    (grind (links, length-append)) (grind (names, length-append)) full room.2
+
+pub no_attributes : (bytes : List ℕ) → has_attributes bytes ≡ false → record_facts bytes ≡ ([], false)
+no_attributes bytes missing = grind (missing)
+
+pub with_attributes : (bytes : List ℕ) → has_attributes bytes ≡ true
+  → record_facts bytes ≡ facts (suc (length bytes)) (attributes_from bytes)
+with_attributes bytes started = grind (started)
+
+-- What a part has after some names: it keeps what it had, and its error stays.
+pub after_names : (owner : ℕ) (names : List Name) (old new : Part) → new ≡ with_names owner names old
+  → Kept old new × (new.error ≡ old.error)
+after_names owner names old new same =
+  let (links, units, more_links, more_units, records, bad, error) = grows owner names old in
+  (kept old new links units (ap (λ p. p.links) same ∙ more_links) (ap (λ p. p.names) same ∙ more_units)
+    (ap (λ p. p.records) same ∙ records) (ap (λ p. p.bad) same ∙ bad),
+    ap (λ p. p.error) same ∙ error)
+
+refused_fits : (fits : Bool) (one : Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → name_fits one.name old ≡ fits
+  → elim fits [
+    | true ↦ (done ≡ true) × (new ≡ with_found owner one.name old) × (seen_new ≡ seen_after one seen_old)
+    | false ↦ (done ≡ false) × (new.error ≢ none) × (new ≡ record old { error = new.error; })
+  ]
+  → done ≡ false
+  → (name_fits one.name old ≡ false) × (new.error ≢ none) × (new ≡ record old { error = new.error; })
+refused_fits true one owner seen_old seen_new old new done fits said stopped = absurd (grind (said.0, stopped))
+refused_fits false one owner seen_old seen_new old new done fits said stopped = (fits, said.1, said.2)
+
+accepted_fits : (fits : Bool) (one : Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → elim fits [
+    | true ↦ (done ≡ true) × (new ≡ with_found owner one.name old) × (seen_new ≡ seen_after one seen_old)
+    | false ↦ (done ≡ false) × (new.error ≢ none) × (new ≡ record old { error = new.error; })
+  ]
+  → done ≡ true → (new ≡ with_found owner one.name old) × (seen_new ≡ seen_after one seen_old)
+accepted_fits true one owner seen_old seen_new old new done said passed = (said.1, said.2)
+accepted_fits false one owner seen_old seen_new old new done said passed = absurd (grind (said.0, passed))
+
+pub refused_takes : (found : Option Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → takes found owner seen_old seen_new old new done → done ≡ false
+  → ((found ≡ none) × (new ≡ old))
+    ⊎ ((one : Fact) × (found ≡ some one) × (name_fits one.name old ≡ false) × (new.error ≢ none)
+      × (new ≡ record old { error = new.error; }))
+refused_takes none owner seen_old seen_new old new done said stopped = inl (refl, said.1)
+refused_takes (some one) owner seen_old seen_new old new done said stopped =
+  let (fits, set, rest) = refused_fits (name_fits one.name old) one owner seen_old seen_new old new done refl said stopped in
+  inr (one, refl, fits, set, rest)
+
+pub accepted_takes : (found : Option Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → takes found owner seen_old seen_new old new done → done ≡ true
+  → (one : Fact) × (found ≡ some one) × (new ≡ with_found owner one.name old) × (seen_new ≡ seen_after one seen_old)
+accepted_takes none owner seen_old seen_new old new done said passed = absurd (grind (said.0, passed))
+accepted_takes (some one) owner seen_old seen_new old new done said passed =
+  let (grown, seen) = accepted_fits (name_fits one.name old) one owner seen_old seen_new old new done said passed in
+  (one, refl, grown, seen)
+
+full_named : (named : Option Name) (owner : ℕ) (done rest : List Fact) (one : Fact) (old now : Part)
+  → one.name ≡ named → now ≡ with_names owner (names_of done) old → name_fits named now ≡ false
+  → Room (names_of (done ++ one ∷ rest)) old → ⊥
+full_named none owner done rest one old now is_named grown full room = absurd (grind (full))
+full_named (some name) owner done rest one old now is_named grown full room =
+  let here : names_of (one ∷ rest) ≡ name ∷ names_of rest =
+    ap (λ n. elim n [ | none ↦ names_of rest | some found ↦ found ∷ names_of rest ]) is_named in
+  let all : names_of (done ++ one ∷ rest) ≡ names_of done ++ name ∷ names_of rest =
+    names_append done (one ∷ rest) ∙ ap (λ items. names_of done ++ items) here in
+  room_broken owner (names_of done) name (names_of rest) old old refl refl
+    (ap (λ p. name_fits (some name) p) (sym grown) ∙ full)
+    (subst (λ names. Room names old) all room)
+
+-- A name that doesn't fit after the names before it breaks the room for all the names of the record.
+pub no_room_for : (owner : ℕ) (done rest : List Fact) (one : Fact) (old now : Part)
+  → now ≡ with_names owner (names_of done) old → name_fits one.name now ≡ false
+  → Room (names_of (done ++ one ∷ rest)) old → ⊥
+no_room_for owner done rest one old now grown full =
+  full_named one.name owner done rest one old now refl grown full

@@ -65,6 +65,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
 | Joined app | a click on an active element names it, and a character or Backspace names the field with the focus. That field is still there afterwards. Without a target nothing changes | proved in `rattle/app` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
+| Master file table | from the boot sector to one record and the reads of the whole table, each part gives what `rattle/ntfs/specs` says | proved in `rattle/ntfs` |
+| Master file table | the tree is the listing from the root folder: each folder has exactly the shown names whose parent it is, and a folder comes once, so a circle in a damaged table ends | proved in `rattle/ntfs` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds. No tile stands in the list that no folder added, not even one with no pixels | proved in `rattle/map` |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
 | Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | proved for `keyboard` in `rattle/map`. A theorem about a whole round of Tab is open |
@@ -170,6 +172,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Reading the disk | the calls of the disk are at most the folders of the tree, so each is listed once. The work of the scan itself is at most two steps for each node, four for each folder, the depth of each folder and two for each listed entry | proved in `rattle/scan`, and counted on all made-up disks of up to 6 nodes |
 | Listing a folder | `add_listing` takes one step for each entry and each unit of its name: for any buffer at least 33 less than its length, as a chain whose names overlap is refused | proved in `rattle/translate` |
 | Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most 8,160 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `rattle/listing` |
+| Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most four for each byte, the reads at most one for each run and two for each record, the tree at most three for each part and link and two for each record | proved in `rattle/ntfs`. The time of the tree's two calls of `rattle/disk` isn't counted |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
 | Frame | it handles only elements that changed, and with no change it does nothing | event area and fixed frame buffers proved in `rattle/map`; a 1,000-element frame measured at 5.6 ms |
 

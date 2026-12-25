@@ -1,0 +1,1308 @@
+-- The names of a folder as the tree takes them.
+from Prim.Native.Nat use ℕ, zero, suc, bit_and, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.types use Entry, Node, Kind, File, Folder, Link as Shortcut
+from Rattle.disk.specs use counted, all_placed, placed, name_in, FolderAt, NoFolder, Grown, alone
+from Rattle.ntfs.crate.proofs.Table use length_set_of, before, before_next, before_zero, same_or_not, entry_same, entry_other
+from RattleGenerated.Prelude use ⊤
+from native.Bool use eqb, ltb, leb
+from native.List use get_elem?, get_or, length, take, drop, set, length-append, length-take, length-drop, replicate, length-replicate, take-length
+from std.Bool use Bool, true, false, cond, ◌||◌, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
+from Rattle.ntfs.types use Link, Part
+from Rattle.ntfs.specs use root_line, listing, used_by, used_in, links_of, named, named_in, in_folder, Line, is_a_folder, under, next_folder, walk, shown_lines, shown_nodes, line_texts, line_owners, Item, Spot, a_folder, sort_of, bytes_of, one_name, link_of, resolved, taken, collected, texts, owners_of, entries_for, Roomy, Resolves, AllResolve
+
+-- The flags of a record decide whether it is a folder.
+pub folder_yes : (f : ℕ) → (bit_and f 2 ≡ 0 → ⊥) → bit_and f 4 ≡ 0 → a_folder f ≡ true
+folder_yes f two four = grind (two, four)
+
+pub folder_no : (f : ℕ) → (bit_and f 2 ≡ 0) ⊎ (bit_and f 4 ≡ 0 → ⊥) → a_folder f ≡ false
+folder_no f (inl two) = grind (two)
+folder_no f (inr four) = grind (four)
+
+-- What a name of a part adds in each case.
+pub outside : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
+  → (length kinds ≤ link.rec) ⊎ ((length sizes ≤ link.rec) ⊎ (length seen ≤ link.rec))
+  → one_name part link sizes kinds seen ≡ ([], seen)
+unfolding one_name
+outside part link sizes kinds seen (inl first) =
+  let gone : leb (length kinds) link.rec ≡ true = grind (first) in grind (gone)
+outside part link sizes kinds seen (inr (inl second)) =
+  let gone : leb (length sizes) link.rec ≡ true = grind (second) in grind (gone)
+outside part link sizes kinds seen (inr (inr third)) =
+  let gone : leb (length seen) link.rec ≡ true = grind (third) in grind (gone)
+
+inside : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
+  → link.rec < length kinds → link.rec < length sizes → link.rec < length seen
+  → (leb (length kinds) link.rec || leb (length sizes) link.rec || leb (length seen) link.rec) ≡ false
+inside part link sizes kinds seen first second third = grind (first, second, third)
+
+pub unused : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
+  → link.rec < length kinds → link.rec < length sizes → link.rec < length seen
+  → bit_and (get_or kinds link.rec 0) 1 ≡ 0
+  → one_name part link sizes kinds seen ≡ ([], seen)
+unfolding one_name
+unused part link sizes kinds seen first second third free =
+  let here = inside part link sizes kinds seen first second third in
+  let empty : eqb (bit_and (get_or kinds link.rec 0) 1) 0 ≡ true = grind (free) in
+  grind (here, empty)
+
+pub seen_before : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
+  → link.rec < length kinds → link.rec < length sizes → link.rec < length seen
+  → (bit_and (get_or kinds link.rec 0) 1 ≡ 0 → ⊥)
+  → a_folder (get_or kinds link.rec 0) ≡ true → get_or seen link.rec false ≡ true
+  → one_name part link sizes kinds seen ≡ ([], seen)
+unfolding one_name
+seen_before part link sizes kinds seen first second third full folder again =
+  let here = inside part link sizes kinds seen first second third in
+  let used : eqb (bit_and (get_or kinds link.rec 0) 1) 0 ≡ false = grind (full) in
+  let twice : (a_folder (get_or kinds link.rec 0) && get_or seen link.rec false) ≡ true = grind (folder, again) in
+  grind (here, used, twice)
+
+pub name_outside : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
+  → link.rec < length kinds → link.rec < length sizes → link.rec < length seen
+  → (bit_and (get_or kinds link.rec 0) 1 ≡ 0 → ⊥)
+  → (a_folder (get_or kinds link.rec 0) && get_or seen link.rec false) ≡ false
+  → (length part.names < link.at) ⊎ (length part.names - link.at < link.len)
+  → one_name part link sizes kinds seen ≡ ([], seen)
+unfolding one_name
+name_outside part link sizes kinds seen first second third full fresh past =
+  let here = inside part link sizes kinds seen first second third in
+  let used : eqb (bit_and (get_or kinds link.rec 0) 1) 0 ≡ false = grind (full) in
+  let gone : (ltb (length part.names) link.at || ltb (length part.names - link.at) link.len) ≡ true =
+    elim past [
+      | inl start ↦ grind (start)
+      | inr size ↦ grind (size)
+    ] in
+  grind (here, used, fresh, gone)
+
+abbrev pub shown_item : Part → Link → List ℕ → ℕ → Item
+shown_item part link sizes f = record {
+  text = between part.names link.at (link.at + link.len);
+  sort = sort_of f;
+  bytes = bytes_of f (get_or sizes link.rec 0);
+  owner = cond (a_folder f) link.rec 4294967295;
+}
+
+pub shown : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool) (f : ℕ)
+  → link.rec < length kinds → link.rec < length sizes → link.rec < length seen
+  → get_or kinds link.rec 0 ≡ f → (bit_and f 1 ≡ 0 → ⊥) → (a_folder f && get_or seen link.rec false) ≡ false
+  → link.at ≤ length part.names → link.len ≤ length part.names - link.at
+  → one_name part link sizes kinds seen
+    ≡ ([ shown_item part link sizes f ], cond (a_folder f) (set seen link.rec true) seen)
+unfolding one_name
+shown part link sizes kinds seen f first second third flags full fresh start size =
+  let here = inside part link sizes kinds seen first second third in
+  let used : eqb (bit_and (get_or kinds link.rec 0) 1) 0 ≡ false = grind (full, flags) in
+  let once : (a_folder (get_or kinds link.rec 0) && get_or seen link.rec false) ≡ false =
+    ap (λ x. a_folder x && get_or seen link.rec false) flags ∙ fresh in
+  let named_ok : (ltb (length part.names) link.at || ltb (length part.names - link.at) link.len) ≡ false =
+    grind (start, size) in
+  let whole : one_name part link sizes kinds seen
+      ≡ ([ shown_item part link sizes (get_or kinds link.rec 0) ],
+         cond (a_folder (get_or kinds link.rec 0)) (set seen link.rec true) seen) =
+    grind (here, used, once, named_ok) in
+  whole ∙ ap (λ x. ([ shown_item part link sizes x ], cond (a_folder x) (set seen link.rec true) seen)) flags
+
+-- A place that names a part and a link.
+pub takes_name : (parts : List Part) (sizes kinds : List ℕ) (seen : List Bool) (spot : Spot) (part : Part) (link : Link)
+  → get_elem? parts spot.0 ≡ some part → get_elem? part.links spot.1 ≡ some link
+  → taken parts sizes kinds seen spot ≡ one_name part link sizes kinds seen
+unfolding taken resolved link_of
+takes_name parts sizes kinds seen spot part link first second =
+  let found : resolved parts spot ≡ some (part, link) =
+    ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) first
+      ∙ ap (λ x. elim x [ | none ↦ none | some one ↦ some (part, one) ]) second in
+  ap (λ x. elim x [ | none ↦ ([], seen) | some hit ↦ one_name hit.0 hit.1 sizes kinds seen ]) found
+
+pub miss_part : (parts : List Part) (spot : Spot) → get_elem? parts spot.0 ≡ none → Resolves parts spot → ⊥
+unfolding resolved
+miss_part parts spot gone resolves =
+  let empty : resolved parts spot ≡ none = ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) gone in
+  grind (empty, resolves.1)
+
+pub miss_link : (parts : List Part) (spot : Spot) (part : Part) → get_elem? parts spot.0 ≡ some part
+  → get_elem? part.links spot.1 ≡ none → Resolves parts spot → ⊥
+unfolding resolved link_of
+miss_link parts spot part found gone resolves =
+  let empty : resolved parts spot ≡ none =
+    ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) found
+      ∙ ap (λ x. elim x [ | none ↦ none | some one ↦ some (part, one) ]) gone in
+  grind (empty, resolves.1)
+
+-- Nothing was added.
+pub nothing : (listed : List Item × List Bool) (seen0 seen : List Bool) (base : ℕ) (e0 entries : List Entry)
+  (n0 names : List ℕ) (o0 owners : List ℕ)
+  → listed ≡ ([], seen0) → seen ≡ seen0 → entries ≡ e0 → names ≡ n0 → owners ≡ o0
+  → (seen ≡ listed.1) × (entries ≡ e0 ++ entries_for base listed.0) × (names ≡ n0 ++ texts listed.0)
+    × (owners ≡ o0 ++ owners_of listed.0)
+unfolding entries_for texts owners_of
+nothing listed seen0 seen base e0 entries n0 names o0 owners is same_seen same_entries same_names same_owners =
+  (same_seen ∙ sym (ap (λ x. x.1) is),
+   same_entries ∙ sym (ap (λ x. e0 ++ entries_for base x.0) is ∙ append-nil e0),
+   same_names ∙ sym (ap (λ x. n0 ++ texts x.0) is ∙ append-nil n0),
+   same_owners ∙ sym (ap (λ x. o0 ++ owners_of x.0) is ∙ append-nil o0))
+
+pub at_flag : (flags : List Bool) (i : ℕ) (v : Bool) → get_elem? flags i ≡ some v → get_or flags i false ≡ v
+at_flag [] zero v found = absurd (grind (found))
+at_flag [] (suc i) v found = absurd (grind (found))
+at_flag (x ∷ rest) zero v found = grind (found)
+at_flag (x ∷ rest) (suc i) v found = at_flag rest i v found
+
+pub sort_link : (f : ℕ) → (bit_and f 4 ≡ 0 → ⊥) → sort_of f ≡ Shortcut
+sort_link f four = grind (four)
+
+pub sort_folder : (f : ℕ) → a_folder f ≡ true → bit_and f 4 ≡ 0 → sort_of f ≡ Folder
+sort_folder f folder four = grind (folder, four)
+
+pub sort_file : (f : ℕ) → a_folder f ≡ false → bit_and f 4 ≡ 0 → sort_of f ≡ File
+sort_file f folder four = grind (folder, four)
+
+pub bytes_none : (f size : ℕ) → (a_folder f ≡ true) ⊎ (bit_and f 4 ≡ 0 → ⊥) → bytes_of f size ≡ 0
+bytes_none f size (inl folder) = grind (folder)
+bytes_none f size (inr four) = grind (four)
+
+pub bytes_plain : (f size : ℕ) → a_folder f ≡ false → bit_and f 4 ≡ 0 → bytes_of f size ≡ size
+bytes_plain f size folder four = grind (folder, four)
+
+pub text_length : (names : List ℕ) (start size : ℕ) → start ≤ length names → size ≤ length names - start
+  → length (between names start (start + size)) ≡ size
+unfolding between
+text_length names start size low high = grind (length-take, length-drop)
+
+pub one_entry : (at other n m : ℕ) (k l : Kind) (s u : ℕ) → at ≡ other → n ≡ m → k ≡ l → s ≡ u
+  → ◌≡◌ {A = List Entry} [ record { name_at = at; name_length = n; kind = k; size = s; } ]
+      [ record { name_at = other; name_length = m; kind = l; size = u; } ]
+one_entry at other n m k l s u first second third fourth =
+  ap (λ x. [ record { name_at = x; name_length = n; kind = k; size = s; } ]) first
+    ∙ ap (λ x. [ record { name_at = other; name_length = x; kind = k; size = s; } ]) second
+    ∙ ap (λ x. [ record { name_at = other; name_length = m; kind = x; size = s; } ]) third
+    ∙ ap (λ x. [ record { name_at = other; name_length = m; kind = l; size = x; } ]) fourth
+
+no_shift : (base : ℕ) → base ≡ base + 0
+no_shift base = omega
+
+shifted_base : (a b c : ℕ) → a + b + c ≡ a + (b + c)
+shifted_base a b c = omega
+
+-- Lists of entries, names and owners of one run of names behind another.
+pub texts_more : (a b : List Item) → texts (a ++ b) ≡ texts a ++ texts b
+unfolding texts
+texts_more [] b = refl
+texts_more (item ∷ rest) b =
+  ap (λ x. item.text ++ x) (texts_more rest b) ∙ sym (append_assoc item.text (texts rest) (texts b))
+
+pub owners_more : (a b : List Item) → owners_of (a ++ b) ≡ owners_of a ++ owners_of b
+unfolding owners_of
+owners_more [] b = refl
+owners_more (item ∷ rest) b = ap (λ x. item.owner ∷ x) (owners_more rest b)
+
+pub entries_more : (base : ℕ) (a b : List Item)
+  → entries_for base (a ++ b) ≡ entries_for base a ++ entries_for (base + length (texts a)) b
+unfolding entries_for texts
+entries_more base [] b = ap (λ x. entries_for x b) (no_shift base)
+entries_more base (item ∷ rest) b =
+  ap (λ x. record { name_at = base; name_length = length item.text; kind = item.sort; size = item.bytes; } ∷ x)
+    (entries_more (base + length item.text) rest b
+      ∙ ap (λ x. entries_for (base + length item.text) rest ++ entries_for x b)
+          (shifted_base base (length item.text) (length (texts rest)) ∙ ap (λ x. base + x) (sym (length-append item.text (texts rest)))))
+
+pub length_entries : (base : ℕ) (items : List Item) → length (entries_for base items) ≡ length items
+unfolding entries_for
+length_entries base [] = grind
+length_entries base (item ∷ rest) = grind (length_entries (base + length item.text) rest)
+
+pub length_owners : (items : List Item) → length (owners_of items) ≡ length items
+unfolding owners_of
+length_owners [] = grind
+length_owners (item ∷ rest) = grind (length_owners rest)
+
+pub none_past : {A : Type 0} (xs : List A) (i : ℕ) → (i < length xs → ⊥) → get_elem? xs i ≡ none
+none_past [] zero past = refl
+none_past [] (suc i) past = refl
+none_past (x ∷ rest) zero past = absurd (past (omega))
+none_past (x ∷ rest) (suc i) past = none_past rest i (λ inside. past (omega (inside)))
+
+pub at_middle : {A : Type 0} (done : List A) (x : A) (rest : List A) → get_elem? (done ++ x ∷ rest) (length done) ≡ some x
+at_middle [] x rest = refl
+at_middle (head ∷ done) x rest = at_middle done x rest
+
+-- What the walk still has to do. The first two fall with each folder that is read, the others keep count of the steps.
+pub pending : List Line → ℕ
+pending [] = 0
+pending (line ∷ rest) = cond (is_a_folder line.1.sort) 1 0 + pending rest
+
+pub load : (parts : List Part) (count : ℕ) → List Line → ℕ
+load parts count [] = 0
+load parts count (line ∷ rest) =
+  cond (is_a_folder line.1.sort) (length (named count line.1.owner 0 parts)) 0 + load parts count rest
+
+pub unseen : List Bool → ℕ
+unseen [] = 0
+unseen (flag ∷ rest) = cond flag 0 1 + unseen rest
+
+pub weight : (parts : List Part) (count first : ℕ) → List Bool → ℕ
+weight parts count first [] = 0
+weight parts count first (flag ∷ rest) =
+  cond flag 0 (length (named count first 0 parts)) + weight parts count (first + 1) rest
+
+nothing_first : (d : ℕ) → 0 + d ≡ d
+nothing_first d = omega
+
+one_first : (i d : ℕ) → suc i + d ≡ suc (i + d)
+one_first i d = omega
+
+nothing_after : (at : ℕ) → at + 0 ≡ at
+nothing_after at = omega
+
+step_over : (at d : ℕ) → at + 1 + d ≡ at + suc d
+step_over at d = omega
+
+back_again : (at j : ℕ) → at ≤ j → at + (j - at) ≡ j
+back_again at j low = omega (low)
+
+-- Elements behind a cut.
+pub get_drop : {A : Type 0} (xs : List A) (i d : ℕ) → get_elem? (drop i xs) d ≡ get_elem? xs (i + d)
+get_drop xs zero d = ap (get_elem? xs) (sym (nothing_first d))
+get_drop [] (suc i) d = grind
+get_drop (x ∷ rest) (suc i) d = get_drop rest i d ∙ sym (ap (get_elem? (x ∷ rest)) (one_first i d))
+
+next_in : (rest : List Line) (at d : ℕ) (line : Line) → get_elem? rest d ≡ some line
+  → is_a_folder line.1.sort ≡ true
+  → ((k : ℕ) (other : Line) → k < d → get_elem? rest k ≡ some other → is_a_folder other.1.sort ≡ false)
+  → next_folder at rest ≡ some (at + d, line.1.owner)
+unfolding next_folder
+next_in [] at d line found folder before_it = absurd (grind (found))
+next_in (head ∷ rest) at zero line found folder before_it =
+  let same : head ≡ line = grind (found) in
+  let yes_it : is_a_folder head.1.sort ≡ true = ap (λ x. is_a_folder x.1.sort) same ∙ folder in
+  ap (λ x. cond x (some (at, head.1.owner)) (next_folder (at + 1) rest)) yes_it
+    ∙ ap (λ x. some (x, head.1.owner)) (sym (nothing_after at)) ∙ ap (λ x. some (at + 0, x.1.owner)) same
+next_in (head ∷ rest) at (suc d) line found folder before_it =
+  let no_head : is_a_folder head.1.sort ≡ false = before_it zero head (omega) refl in
+  ap (λ x. cond x (some (at, head.1.owner)) (next_folder (at + 1) rest)) no_head
+    ∙ next_in rest (at + 1) d line found folder (λ k. λ other. λ early. λ here.
+        before_it (suc k) other (omega (early)) here)
+    ∙ ap (λ x. some (x, line.1.owner)) (step_over at d)
+
+next_out : (rest : List Line) (at : ℕ)
+  → ((k : ℕ) (other : Line) → get_elem? rest k ≡ some other → is_a_folder other.1.sort ≡ false)
+  → next_folder at rest ≡ none
+unfolding next_folder
+next_out [] at none_is = refl
+next_out (head ∷ rest) at none_is =
+  ap (λ x. cond x (some (at, head.1.owner)) (next_folder (at + 1) rest)) (none_is zero head refl)
+    ∙ next_out rest (at + 1) (λ k. λ other. λ here. none_is (suc k) other here)
+
+-- The first folder line from `at` on, and no folder line at all.
+pub next_found : (lines : List Line) (at j : ℕ) (line : Line) → at ≤ j → get_elem? lines j ≡ some line
+  → is_a_folder line.1.sort ≡ true
+  → ((k : ℕ) (other : Line) → at ≤ k → k < j → get_elem? lines k ≡ some other → is_a_folder other.1.sort ≡ false)
+  → next_folder at (drop at lines) ≡ some (j, line.1.owner)
+next_found lines at j line low found folder before_it =
+  let d = j - at in
+  let whole : at + d ≡ j = back_again at j low in
+  next_in (drop at lines) at d line (get_drop lines at d ∙ ap (get_elem? lines) whole ∙ found) folder
+      (λ k. λ other. λ early. λ here. before_it (at + k) other (omega) (omega (early, whole))
+        (sym (get_drop lines at k) ∙ here))
+    ∙ ap (λ x. some (x, line.1.owner)) whole
+
+pub next_none : (lines : List Line) (at : ℕ)
+  → ((k : ℕ) (other : Line) → at ≤ k → get_elem? lines k ≡ some other → is_a_folder other.1.sort ≡ false)
+  → next_folder at (drop at lines) ≡ none
+next_none lines at none_is =
+  next_out (drop at lines) at (λ k. λ other. λ here. none_is (at + k) other (omega)
+    (sym (get_drop lines at k) ∙ here))
+
+-- One step of the walk, and its end.
+pub walk_step : (parts : List Part) (sizes kinds : List ℕ) (fuel at j folder : ℕ) (lines : List Line)
+  (seen : List Bool) → next_folder at (drop at lines) ≡ some (j, folder)
+  → walk parts sizes kinds (suc fuel) at lines seen
+    ≡ walk parts sizes kinds fuel (j + 1)
+        (lines ++ under j (collected parts sizes kinds seen (named (length sizes) folder 0 parts)).0)
+        (collected parts sizes kinds seen (named (length sizes) folder 0 parts)).1
+unfolding walk
+walk_step parts sizes kinds fuel at j folder lines seen found =
+  ap (λ x. elim x [ | none ↦ lines
+        | some hit ↦ walk parts sizes kinds fuel (hit.0 + 1)
+            (lines ++ under hit.0 (collected parts sizes kinds seen (named (length sizes) hit.1 0 parts)).0)
+            (collected parts sizes kinds seen (named (length sizes) hit.1 0 parts)).1 ]) found
+
+pub walk_done : (parts : List Part) (sizes kinds : List ℕ) (fuel at : ℕ) (lines : List Line) (seen : List Bool)
+  → next_folder at (drop at lines) ≡ none → walk parts sizes kinds fuel at lines seen ≡ lines
+unfolding walk
+walk_done parts sizes kinds zero at lines seen none_left = refl
+walk_done parts sizes kinds (suc fuel) at lines seen none_left =
+  ap (λ x. elim x [ | none ↦ lines
+        | some hit ↦ walk parts sizes kinds fuel (hit.0 + 1)
+            (lines ++ under hit.0 (collected parts sizes kinds seen (named (length sizes) hit.1 0 parts)).0)
+            (collected parts sizes kinds seen (named (length sizes) hit.1 0 parts)).1 ]) none_left
+
+-- The walk only adds lines.
+walk_adds_from : (parts : List Part) (sizes kinds : List ℕ) (fuel at : ℕ) (lines : List Line) (seen : List Bool)
+  → ((from : ℕ) (longer : List Line) (marked : List Bool)
+      → (more : List Line) × (walk parts sizes kinds fuel from longer marked ≡ longer ++ more))
+  → (hit : Option (ℕ × ℕ)) → next_folder at (drop at lines) ≡ hit
+  → (more : List Line) × (walk parts sizes kinds (suc fuel) at lines seen ≡ lines ++ more)
+walk_adds_from parts sizes kinds fuel at lines seen rest none is =
+  ([], walk_done parts sizes kinds (suc fuel) at lines seen is ∙ sym (append-nil lines))
+walk_adds_from parts sizes kinds fuel at lines seen rest (some hit) is =
+  let listed = collected parts sizes kinds seen (named (length sizes) hit.1 0 parts) in
+  let further = rest (hit.0 + 1) (lines ++ under hit.0 listed.0) listed.1 in
+  (under hit.0 listed.0 ++ further.0,
+   walk_step parts sizes kinds fuel at hit.0 hit.1 lines seen is ∙ further.1
+     ∙ append_assoc lines (under hit.0 listed.0) further.0)
+
+pub walk_adds : (parts : List Part) (sizes kinds : List ℕ) (fuel at : ℕ) (lines : List Line) (seen : List Bool)
+  → (more : List Line) × (walk parts sizes kinds fuel at lines seen ≡ lines ++ more)
+unfolding walk
+walk_adds parts sizes kinds zero at lines seen = ([], sym (append-nil lines))
+walk_adds parts sizes kinds (suc fuel) at lines seen =
+  walk_adds_from parts sizes kinds fuel at lines seen
+    (λ from. λ longer. λ marked. walk_adds parts sizes kinds fuel from longer marked)
+    (next_folder at (drop at lines)) refl
+
+-- What lines show, their names and their owners, one run behind another.
+pub line_texts_more : (a b : List Line) → line_texts (a ++ b) ≡ line_texts a ++ line_texts b
+unfolding line_texts
+line_texts_more [] b = refl
+line_texts_more (line ∷ rest) b =
+  ap (λ x. line.1.text ++ x) (line_texts_more rest b) ∙ sym (append_assoc line.1.text (line_texts rest) (line_texts b))
+
+pub line_texts_under : (above : ℕ) (items : List Item) → line_texts (under above items) ≡ texts items
+unfolding line_texts under texts
+line_texts_under above [] = refl
+line_texts_under above (item ∷ rest) = ap (λ x. item.text ++ x) (line_texts_under above rest)
+
+pub line_owners_more : (a b : List Line) → line_owners (a ++ b) ≡ line_owners a ++ line_owners b
+unfolding line_owners
+line_owners_more [] b = refl
+line_owners_more (line ∷ rest) b = ap (λ x. line.1.owner ∷ x) (line_owners_more rest b)
+
+pub line_owners_under : (above : ℕ) (items : List Item) → line_owners (under above items) ≡ owners_of items
+unfolding line_owners under owners_of
+line_owners_under above [] = refl
+line_owners_under above (item ∷ rest) = ap (λ x. item.owner ∷ x) (line_owners_under above rest)
+
+pub shown_lines_more : (a b : List Line) → shown_lines (a ++ b) ≡ shown_lines a ++ shown_lines b
+unfolding shown_lines
+shown_lines_more [] b = refl
+shown_lines_more (line ∷ rest) b =
+  ap (λ x. (line.0, line.1.text, line.1.sort, line.1.bytes) ∷ x) (shown_lines_more rest b)
+
+pub length_under : (above : ℕ) (items : List Item) → length (under above items) ≡ length items
+unfolding under
+length_under above [] = grind
+length_under above (item ∷ rest) = grind (length_under above rest)
+
+pub length_shown_lines : (lines : List Line) → length (shown_lines lines) ≡ length lines
+unfolding shown_lines
+length_shown_lines [] = grind
+length_shown_lines (line ∷ rest) = grind (length_shown_lines rest)
+
+pub length_shown_nodes : (names : List ℕ) (nodes : List Node) → length (shown_nodes names nodes) ≡ length nodes
+unfolding shown_nodes
+length_shown_nodes names [] = grind
+length_shown_nodes names (node ∷ rest) = grind (length_shown_nodes names rest)
+
+pub length_line_owners : (lines : List Line) → length (line_owners lines) ≡ length lines
+unfolding line_owners
+length_line_owners [] = grind
+length_line_owners (line ∷ rest) = grind (length_line_owners rest)
+
+pub owner_at : (lines : List Line) (k : ℕ) (line : Line) → get_elem? lines k ≡ some line
+  → get_elem? (line_owners lines) k ≡ some line.1.owner
+unfolding line_owners
+owner_at [] k line found = absurd (grind (found))
+owner_at (head ∷ rest) zero line found =
+  let same : head ≡ line = grind (found) in ap (λ x. some x.1.owner) same
+owner_at (head ∷ rest) (suc k) line found = owner_at rest k line found
+
+tail_same : {A : Type 0} {x y : A} {xs ys : List A} → ◌≡◌ {A = List A} (x ∷ xs) (y ∷ ys) → xs ≡ ys
+tail_same same = ap (λ l. drop 1 l) same
+
+-- The line of a node shows the same.
+pub line_of : (names : List ℕ) (nodes : List Node) (lines : List Line)
+  → shown_nodes names nodes ≡ shown_lines lines → (k : ℕ) (node : Node) → get_elem? nodes k ≡ some node
+  → (line : Line) × (get_elem? lines k ≡ some line) × (line.1.sort ≡ node.kind)
+unfolding shown_nodes shown_lines
+line_of names [] lines same k node found = absurd (grind (found))
+line_of names (head ∷ nodes) [] same k node found = absurd (grind (same))
+line_of names (head ∷ nodes) (line ∷ lines) same zero node found =
+  let first : head ≡ node = grind (found) in
+  let kinds_same : line.1.sort ≡ head.kind = sym (grind (same)) in
+  (line, refl, kinds_same ∙ ap (λ x. x.kind) first)
+line_of names (head ∷ nodes) (line ∷ lines) same (suc k) node found =
+  line_of names nodes lines (tail_same same) k node found
+
+-- A folder is a node that counts no file.
+pub folder_counts : (kind : Kind) → counted kind ≡ 0 → is_a_folder kind ≡ true
+unfolding counted is_a_folder
+folder_counts File none_counted = absurd (grind (none_counted))
+folder_counts Folder none_counted = refl
+folder_counts Shortcut none_counted = absurd (grind (none_counted))
+
+pub file_counts : (kind : Kind) → 0 < counted kind → is_a_folder kind ≡ false
+unfolding counted is_a_folder
+file_counts File some_counted = refl
+file_counts Folder some_counted = absurd (grind (some_counted))
+file_counts Shortcut some_counted = refl
+
+one_later : (first k : ℕ) → first + 1 + k ≡ first + suc k
+one_later first k = omega
+
+one_on : (first i : ℕ) → first + suc i ≡ first + 1 + i
+one_on first i = omega
+
+ranged : (kinds sizes seen at : ℕ) → (leb kinds at || leb sizes at || leb seen at) ≡ false → (at < sizes) × (at < seen)
+ranged kinds sizes seen at all = grind (all)
+
+unseen_before : (folder was : Bool) → folder ≡ true → (folder && was) ≡ false → was ≡ false
+unseen_before folder false yes_it both = refl
+unseen_before folder true yes_it both = absurd (grind (yes_it, both))
+
+resolves_to : (parts : List Part) (spot : Spot) (part : Part) (link : Link)
+  → get_elem? parts spot.0 ≡ some part → get_elem? part.links spot.1 ≡ some link
+  → resolved parts spot ≡ some (part, link)
+unfolding resolved link_of
+resolves_to parts spot part link first second =
+  ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) first
+    ∙ ap (λ x. elim x [ | none ↦ none | some one ↦ some (part, one) ]) second
+
+front_is : (kids ys : List Spot) → ((j : ℕ) → j < length ys → get_elem? kids j ≡ get_elem? ys j)
+  → length ys ≤ length kids → take (length ys) kids ≡ ys
+front_is kids [] same inside = grind
+front_is [] (y ∷ ys) same inside = absurd (grind (inside))
+front_is (x ∷ kids) (y ∷ ys) same inside =
+  let first : x ≡ y = grind (same 0 (omega)) in
+  ap (λ h. h ∷ take (length ys) kids) first
+    ∙ ap (λ tail. y ∷ tail) (front_is kids ys (λ j. λ low. same (suc j) (omega (low))) (grind (inside)))
+
+in_named_one : (count r part first : ℕ) (link : Link) (rest : List Link) (i : ℕ) (spot : Spot) (mine : Bool)
+  → get_elem? (cond mine [ (part, first) ] [] ++ named_in count r part (first + 1) rest) i ≡ some spot
+  → ((j : ℕ) → get_elem? (named_in count r part (first + 1) rest) j ≡ some spot
+      → (k : ℕ) × (spot ≡ (part, first + 1 + k)) × (other : Link) × (get_elem? rest k ≡ some other))
+  → (k : ℕ) × (spot ≡ (part, first + k)) × (other : Link) × (get_elem? (link ∷ rest) k ≡ some other)
+in_named_one count r part first link rest i spot false found further =
+  let (k, is, other, there) = further i found in
+  (suc k, is ∙ ap (λ x. (part, x)) (one_later first k), other, there)
+in_named_one count r part first link rest zero spot true found further =
+  let same : (part, first) ≡ spot = grind (found) in
+  (zero, sym same ∙ ap (λ x. (part, x)) (sym (nothing_after first)), link, refl)
+in_named_one count r part first link rest (suc i) spot true found further =
+  let (k, is, other, there) = further i found in
+  (suc k, is ∙ ap (λ x. (part, x)) (one_later first k), other, there)
+
+-- The names of a folder are places that resolve.
+in_named_in : (count r part first : ℕ) (links : List Link) (i : ℕ) (spot : Spot)
+  → get_elem? (named_in count r part first links) i ≡ some spot
+  → (k : ℕ) × (spot ≡ (part, first + k)) × (link : Link) × (get_elem? links k ≡ some link)
+unfolding named_in
+in_named_in count r part first [] i spot found = absurd (grind (found))
+in_named_in count r part first (link ∷ rest) i spot found =
+  in_named_one count r part first link rest i spot (in_folder link count r) found
+    (λ j. λ later. in_named_in count r part (first + 1) rest j spot later)
+
+either_of : {A : Type 0} (a b : List A) (i : ℕ) (v : A) → get_elem? (a ++ b) i ≡ some v
+  → (get_elem? a i ≡ some v) ⊎ ((j : ℕ) × (get_elem? b j ≡ some v))
+either_of [] b i v found = inr (i, found)
+either_of (x ∷ rest) b zero v found = inl found
+either_of (x ∷ rest) b (suc i) v found = either_of rest b i v found
+
+in_named : (count r first : ℕ) (parts : List Part) (i : ℕ) (spot : Spot)
+  → get_elem? (named count r first parts) i ≡ some spot
+  → (k : ℕ) × (spot.0 ≡ first + k) × (part : Part) × (get_elem? parts k ≡ some part)
+    × (link : Link) × (get_elem? part.links spot.1 ≡ some link)
+unfolding named
+in_named count r first [] i spot found = absurd (grind (found))
+in_named count r first (part ∷ rest) i spot found =
+  elim (either_of (named_in count r first 0 part.links) (named count r (first + 1) rest) i spot found) [
+    | inl here ↦
+      let (k, is, link, there) = in_named_in count r first 0 part.links i spot here in
+      (zero, ap (λ x. x.0) is ∙ sym (nothing_after first), part, refl, link,
+        ap (get_elem? part.links) (ap (λ x. x.1) is ∙ nothing_first k) ∙ there)
+    | inr later ↦
+      let (j, there) = later in
+      let (k, is, other, at_part, link, at_link) = in_named count r (first + 1) rest j spot there in
+      (suc k, is ∙ one_later first k, other, at_part, link, at_link)
+  ]
+
+pub names_resolve : (count r : ℕ) (parts : List Part) → AllResolve parts (named count r 0 parts)
+unfolding Resolves
+names_resolve count r parts = λ i. λ spot. λ found.
+  let (k, is, part, at_part, link, at_link) = in_named count r 0 parts i spot found in
+  let there : get_elem? parts spot.0 ≡ some part = ap (get_elem? parts) (is ∙ nothing_first k) ∙ at_part in
+  ((part, link), resolves_to parts spot part link there at_link)
+
+-- A run of the table that holds the names of a folder is that list.
+pub cut_is : (kids ys : List Spot) (from : ℕ)
+  → ((j : ℕ) → j < length ys → get_elem? kids (from + j) ≡ get_elem? ys j) → from + length ys ≤ length kids
+  → drop from (take (from + length ys) kids) ≡ ys
+cut_is kids ys zero same inside =
+  ap (λ x. take x kids) (nothing_first (length ys)) ∙ front_is kids ys
+    (λ j. λ low. ap (get_elem? kids) (sym (nothing_first j)) ∙ same j low) (omega (inside))
+cut_is [] ys (suc from) same inside = absurd (grind (inside))
+cut_is (x ∷ rest) ys (suc from) same inside =
+  ap (λ n. drop (suc from) (take n (x ∷ rest))) (one_first from (length ys))
+    ∙ cut_is rest ys from (λ j. λ low. sym (ap (get_elem? (x ∷ rest)) (one_first from j)) ∙ same j low)
+        (grind (inside))
+
+-- A link or a folder is what the flags say.
+sort_cases : (two four : Bool)
+  → is_a_folder (cond four (cond (cond two false four) Folder File) Shortcut) ≡ cond two false four
+unfolding is_a_folder
+sort_cases true true = refl
+sort_cases true false = refl
+sort_cases false true = refl
+sort_cases false false = refl
+
+sort_is : (f : ℕ) → is_a_folder (sort_of f) ≡ a_folder f
+unfolding sort_of a_folder
+sort_is f = sort_cases (eqb (bit_and f 2) 0) (eqb (bit_and f 4) 0)
+
+-- What a name adds is nothing, or one item that passed every test.
+tested : {A : Type 0} (c1 c2 c3 c4 : Bool) (none_of full : A)
+  → (cond c1 none_of (cond c2 none_of (cond c3 none_of (cond c4 none_of full))) ≡ none_of)
+    ⊎ ((c1 ≡ false) × (c3 ≡ false)
+       × (cond c1 none_of (cond c2 none_of (cond c3 none_of (cond c4 none_of full))) ≡ full))
+tested true c2 c3 c4 none_of full = inl refl
+tested false true c3 c4 none_of full = inl refl
+tested false false true c4 none_of full = inl refl
+tested false false false true none_of full = inl refl
+tested false false false false none_of full = inr (refl, refl, refl)
+
+-- Items, their folders, and the names that those folders have.
+pub pending_more : (a b : List Line) → pending (a ++ b) ≡ pending a + pending b
+unfolding pending
+pending_more [] b = grind
+pending_more (line ∷ rest) b = grind (pending_more rest b)
+
+pub load_more : (parts : List Part) (count : ℕ) (a b : List Line)
+  → load parts count (a ++ b) ≡ load parts count a + load parts count b
+unfolding load
+load_more parts count [] b = grind
+load_more parts count (line ∷ rest) b = grind (load_more parts count rest b)
+
+pub under_more : (above : ℕ) (a b : List Item) → under above (a ++ b) ≡ under above a ++ under above b
+unfolding under
+under_more above [] b = refl
+under_more above (item ∷ rest) b = ap (λ x. (above, item) ∷ x) (under_more above rest b)
+
+pub pending_under : (a b : ℕ) (items : List Item) → pending (under a items) ≡ pending (under b items)
+unfolding under pending
+pending_under a b [] = refl
+pending_under a b (item ∷ rest) = grind (pending_under a b rest)
+
+pub load_under : (parts : List Part) (count a b : ℕ) (items : List Item)
+  → load parts count (under a items) ≡ load parts count (under b items)
+unfolding under load
+load_under parts count a b [] = refl
+load_under parts count a b (item ∷ rest) = grind (load_under parts count a b rest)
+
+-- Each folder among the items has a record of the table.
+abbrev pub Owned : ℕ → List Item → Type 0
+Owned count [] = ⊤
+Owned count (item ∷ rest) = (is_a_folder item.sort ≡ true → item.owner < count) × Owned count rest
+
+owned_more : (count : ℕ) (a b : List Item) → Owned count a → Owned count b → Owned count (a ++ b)
+owned_more count [] b first second = second
+owned_more count (item ∷ rest) b first second = (first.0, owned_more count rest b first.1 second)
+
+pub owned_at : (count above : ℕ) (items : List Item) → Owned count items → (i : ℕ) (line : Line)
+  → get_elem? (under above items) i ≡ some line → is_a_folder line.1.sort ≡ true → line.1.owner < count
+unfolding under
+owned_at count above [] owned i line found folder = absurd (grind (found))
+owned_at count above (item ∷ rest) owned zero line found folder =
+  let same : (above, item) ≡ line = grind (found) in
+  subst (λ x. is_a_folder x.1.sort ≡ true → x.1.owner < count) same owned.0 folder
+owned_at count above (item ∷ rest) owned (suc i) line found folder =
+  owned_at count above rest owned.1 i line found folder
+
+-- Each folder that the items add was not seen before, and is seen after them.
+abbrev pub Counted : List Part → ℕ → List Bool → List Item → List Bool → Type 0
+Counted parts count seen items after = (length after ≡ length seen)
+  × (unseen after + pending (under 0 items) ≤ unseen seen)
+  × (weight parts count 0 after + load parts count (under 0 items) ≤ weight parts count 0 seen)
+  × Owned count items
+
+counted_nothing : (parts : List Part) (count : ℕ) (seen : List Bool) → Counted parts count seen [] seen
+unfolding under unseen pending weight load
+counted_nothing parts count seen = (refl, omega, omega, tt)
+
+counted_then : (parts : List Part) (count : ℕ) (seen middle after : List Bool) (a b : List Item)
+  → Counted parts count seen a middle → Counted parts count middle b after
+  → Counted parts count seen (a ++ b) after
+unfolding under pending load
+counted_then parts count seen middle after a b first second =
+  let (kept1, folders1, names1, owned1) = first in
+  let (kept2, folders2, names2, owned2) = second in
+  let folders : pending (under 0 (a ++ b)) ≡ pending (under 0 a) + pending (under 0 b) =
+    ap pending (under_more 0 a b) ∙ pending_more (under 0 a) (under 0 b) in
+  let named_all : load parts count (under 0 (a ++ b))
+      ≡ load parts count (under 0 a) + load parts count (under 0 b) =
+    ap (load parts count) (under_more 0 a b) ∙ load_more parts count (under 0 a) (under 0 b) in
+  (kept2 ∙ kept1, omega (folders1, folders2, folders), omega (names1, names2, named_all),
+    owned_more count a b owned1 owned2)
+
+unseen_set : (seen : List Bool) (i : ℕ) → i < length seen → get_or seen i false ≡ false
+  → unseen (set seen i true) + 1 ≡ unseen seen
+unfolding unseen
+unseen_set [] i inside fresh = absurd (grind (inside))
+unseen_set (flag ∷ rest) zero inside fresh =
+  let empty : flag ≡ false = grind (fresh) in grind (empty)
+unseen_set (flag ∷ rest) (suc i) inside fresh = grind (unseen_set rest i (omega (inside)) fresh)
+
+weight_set : (parts : List Part) (count first : ℕ) (seen : List Bool) (i : ℕ) → i < length seen
+  → get_or seen i false ≡ false
+  → weight parts count first (set seen i true) + length (named count (first + i) 0 parts)
+    ≡ weight parts count first seen
+unfolding weight
+weight_set parts count first [] i inside fresh = absurd (grind (inside))
+weight_set parts count first (flag ∷ rest) zero inside fresh =
+  let empty : flag ≡ false = grind (fresh) in
+  let here : length (named count (first + 0) 0 parts) ≡ length (named count first 0 parts) =
+    ap (λ x. length (named count x 0 parts)) (nothing_after first) in
+  grind (empty, here)
+weight_set parts count first (flag ∷ rest) (suc i) inside fresh =
+  let further = weight_set parts count (first + 1) rest i (omega (inside)) fresh in
+  let here : length (named count (first + suc i) 0 parts) ≡ length (named count (first + 1 + i) 0 parts) =
+    ap (λ x. length (named count x 0 parts)) (one_on first i) in
+  grind (further, here)
+
+abbrev no_item : List Bool → List Item × List Bool
+no_item seen = ([], seen)
+
+abbrev one_item : Item → List Bool → List Item × List Bool
+one_item item seen = ([ item ], seen)
+
+counted_item : (parts : List Part) (count : ℕ) (seen : List Bool) (at : ℕ) (item : Item) (folder : Bool)
+  → at < count → at < length seen → (folder ≡ true → get_or seen at false ≡ false)
+  → is_a_folder item.sort ≡ folder → (folder ≡ true → item.owner ≡ at)
+  → Counted parts count seen [ item ] (cond folder (set seen at true) seen)
+unfolding under pending load
+counted_item parts count seen at item false in_table in_seen fresh sort owner =
+  let none_here : pending (under 0 [ item ]) ≡ 0 =
+    ap (λ x. cond x 1 0 + 0) sort ∙ grind in
+  let no_names : load parts count (under 0 [ item ]) ≡ 0 =
+    ap (λ x. cond x (length (named count item.owner 0 parts)) 0 + 0) sort ∙ grind in
+  (refl, omega (none_here), omega (no_names),
+    (λ is_one. absurd (grind (is_one, sort)), tt))
+counted_item parts count seen at item true in_table in_seen fresh sort owner =
+  let one_here : pending (under 0 [ item ]) ≡ 1 = ap (λ x. cond x 1 0 + 0) sort ∙ grind in
+  let its_names : load parts count (under 0 [ item ]) ≡ length (named count at 0 parts) =
+    ap (λ x. cond x (length (named count item.owner 0 parts)) 0 + 0) sort
+      ∙ ap (λ x. length (named count x 0 parts) + 0) (owner refl) ∙ nothing_after (length (named count at 0 parts)) in
+  let was : get_or seen at false ≡ false = fresh refl in
+  let here : length (named count (0 + at) 0 parts) ≡ length (named count at 0 parts) =
+    ap (λ x. length (named count x 0 parts)) (nothing_first at) in
+  (length_set_of seen at true,
+    omega (unseen_set seen at in_seen was, one_here),
+    omega (weight_set parts count 0 seen at in_seen was, here, its_names),
+    (λ is_one. subst (λ x. x < count) (sym (owner refl)) in_table, tt))
+
+counted_name : (parts : List Part) (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
+  → length seen ≡ length sizes
+  → Counted parts (length sizes) seen (one_name part link sizes kinds seen).0 (one_name part link sizes kinds seen).1
+unfolding one_name
+counted_name parts part link sizes kinds seen sized =
+  let count = length sizes in
+  let f = get_or kinds link.rec 0 in
+  let item = shown_item part link sizes f in
+  let after = cond (a_folder f) (set seen link.rec true) seen in
+  elim (tested (leb (length kinds) link.rec || leb (length sizes) link.rec || leb (length seen) link.rec)
+      (eqb (bit_and f 1) 0) (a_folder f && get_or seen link.rec false)
+      (ltb (length part.names) link.at || ltb (length part.names - link.at) link.len)
+      (no_item seen) (one_item item after)) [
+    | inl nothing_of ↦
+      subst (λ x. Counted parts count seen x.0 x.1) (sym nothing_of) (counted_nothing parts count seen)
+    | inr passed ↦
+      let (in_range, fresh, is) = passed in
+      let (below_count, below_seen) = ranged (length kinds) (length sizes) (length seen) link.rec in_range in
+      subst (λ x. Counted parts count seen x.0 x.1) (sym is)
+        (counted_item parts count seen link.rec item (a_folder f) below_count below_seen
+          (λ yes_it. unseen_before (a_folder f) (get_or seen link.rec false) yes_it fresh)
+          (sort_is f)
+          (λ yes_it. ap (λ x. cond x link.rec 4294967295) yes_it))
+  ]
+
+abbrev on_hit : List ℕ → List ℕ → List Bool → Option (Part × Link) → List Item × List Bool
+on_hit sizes kinds seen hit = elim hit [ | none ↦ no_item seen | some one ↦ one_name one.0 one.1 sizes kinds seen ]
+
+counted_hit : (parts : List Part) (sizes kinds : List ℕ) (seen : List Bool) (hit : Option (Part × Link))
+  → length seen ≡ length sizes
+  → Counted parts (length sizes) seen
+      (on_hit sizes kinds seen hit).0 (on_hit sizes kinds seen hit).1
+counted_hit parts sizes kinds seen none sized = counted_nothing parts (length sizes) seen
+counted_hit parts sizes kinds seen (some one) sized = counted_name parts one.0 one.1 sizes kinds seen sized
+
+pub counted_spot : (parts : List Part) (sizes kinds : List ℕ) (seen : List Bool) (spot : Spot)
+  → length seen ≡ length sizes
+  → Counted parts (length sizes) seen (taken parts sizes kinds seen spot).0 (taken parts sizes kinds seen spot).1
+unfolding taken
+counted_spot parts sizes kinds seen spot sized =
+  counted_hit parts sizes kinds seen (resolved parts spot) sized
+
+pub counted_all : (parts : List Part) (sizes kinds : List ℕ) (seen : List Bool) (spots : List Spot)
+  → length seen ≡ length sizes
+  → Counted parts (length sizes) seen (collected parts sizes kinds seen spots).0 (collected parts sizes kinds seen spots).1
+unfolding collected
+counted_all parts sizes kinds seen [] sized = counted_nothing parts (length sizes) seen
+counted_all parts sizes kinds seen (spot ∷ rest) sized =
+  let one = taken parts sizes kinds seen spot in
+  let first = counted_spot parts sizes kinds seen spot sized in
+  let second = counted_all parts sizes kinds one.1 rest (first.0 ∙ sized) in
+  counted_then parts (length sizes) seen one.1 (collected parts sizes kinds one.1 rest).1 one.0
+    (collected parts sizes kinds one.1 rest).0 first second
+
+head_cut : (mid post : List ℕ) → take (length mid) (mid ++ post) ≡ mid
+head_cut [] post = grind
+head_cut (x ∷ mid) post = ap (λ l. x ∷ l) (head_cut mid post)
+
+-- The nodes that the tree adds show what the items show.
+middle_cut : (pre mid post : List ℕ) → drop (length pre) (take (length pre + length mid) (pre ++ mid ++ post)) ≡ mid
+middle_cut [] mid post = ap (λ x. take x (mid ++ post)) (nothing_first (length mid)) ∙ head_cut mid post
+middle_cut (x ∷ pre) mid post =
+  ap (λ n. drop (suc (length pre)) (take n (x ∷ (pre ++ mid ++ post)))) (one_first (length pre) (length mid))
+    ∙ middle_cut pre mid post
+
+pub added_show : (above : ℕ) (names pre : List ℕ) (items : List Item)
+  → shown_nodes (names ++ pre ++ texts items) (all_placed above (length names) (entries_for (length pre) items))
+    ≡ shown_lines (under above items)
+unfolding shown_nodes shown_lines under entries_for texts all_placed placed name_in between
+added_show above names pre [] = refl
+added_show above names pre (item ∷ rest) =
+  let whole : (names ++ pre) ++ (item.text ++ texts rest) ≡ ((names ++ pre) ++ item.text) ++ texts rest =
+    sym (append_assoc (names ++ pre) item.text (texts rest)) in
+  let start : length names + length pre ≡ length (names ++ pre) = sym (length-append names pre) in
+  let text_of : between ((names ++ pre) ++ (item.text ++ texts rest)) (length names + length pre)
+      (length names + length pre + length item.text) ≡ item.text =
+    ap (λ all. drop (length names + length pre) (take (length names + length pre + length item.text) all)) whole
+      ∙ ap (λ n. drop n (take (n + length item.text) (((names ++ pre) ++ item.text) ++ texts rest))) start
+      ∙ middle_cut (names ++ pre) item.text (texts rest) in
+  let longer : length (pre ++ item.text) ≡ length pre + length item.text = length-append pre item.text in
+  let further = added_show above names (pre ++ item.text) rest in
+  let again : (names ++ pre) ++ (item.text ++ texts rest) ≡ (names ++ (pre ++ item.text)) ++ texts rest =
+    whole ∙ ap (λ x. x ++ texts rest) (append_assoc names pre item.text) in
+  let moved : shown_nodes ((names ++ pre) ++ (item.text ++ texts rest))
+        (all_placed above (length names) (entries_for (length pre + length item.text) rest))
+      ≡ shown_lines (under above rest) =
+    ap (λ all. shown_nodes all (all_placed above (length names) (entries_for (length pre + length item.text) rest)))
+        again
+      ∙ ap (λ n. shown_nodes ((names ++ (pre ++ item.text)) ++ texts rest)
+              (all_placed above (length names) (entries_for n rest))) (sym longer)
+      ∙ further in
+  ap (λ x. (above, x, item.sort, item.bytes) ∷ shown_nodes ((names ++ pre) ++ (item.text ++ texts rest))
+        (all_placed above (length names) (entries_for (length pre + length item.text) rest))) text_of
+    ∙ ap (λ x. (above, item.text, item.sort, item.bytes) ∷ x) moved
+
+one_on_top : (d : ℕ) → suc d + 1 ≡ suc (d + 1)
+one_on_top d = omega
+
+moved_one : (n first : ℕ) → n + (first + 1) ≡ suc n + first
+moved_one n first = omega
+
+-- Where an element is, the list goes further.
+pub inside_of : {A : Type 0} (xs : List A) (i : ℕ) (v : A) → get_elem? xs i ≡ some v → i < length xs
+inside_of [] i v found = absurd (grind (found))
+inside_of (x ∷ rest) zero v found = grind
+inside_of (x ∷ rest) (suc i) v found = grind (inside_of rest i v found)
+
+pub element_at : {A : Type 0} (xs : List A) (i : ℕ) → i < length xs → (v : A) × (get_elem? xs i ≡ some v)
+element_at [] i inside = absurd (grind (inside))
+element_at (x ∷ rest) zero inside = (x, refl)
+element_at (x ∷ rest) (suc i) inside = element_at rest i (grind (inside))
+
+pub node_of : (names : List ℕ) (nodes : List Node) (lines : List Line)
+  → shown_nodes names nodes ≡ shown_lines lines → (k : ℕ) (line : Line) → get_elem? lines k ≡ some line
+  → (node : Node) × (get_elem? nodes k ≡ some node) × (line.1.sort ≡ node.kind)
+node_of names nodes lines same k line found =
+  let lengths : length nodes ≡ length lines =
+    sym (length_shown_nodes names nodes) ∙ ap length same ∙ length_shown_lines lines in
+  let there = element_at nodes k (omega (inside_of lines k line found, lengths)) in
+  let (other, at_other, sorts) = line_of names nodes lines same k there.0 there.1 in
+  let equal : line ≡ other = grind (found, at_other) in
+  (there.0, there.1, ap (λ x. x.1.sort) equal ∙ sorts)
+
+-- What a folder line takes from the work that is left.
+pub passed : (parts : List Part) (count : ℕ) (rest : List Line) (d : ℕ) (line : Line)
+  → get_elem? rest d ≡ some line → is_a_folder line.1.sort ≡ true
+  → ((k : ℕ) (other : Line) → k < d → get_elem? rest k ≡ some other → is_a_folder other.1.sort ≡ false)
+  → (pending rest ≡ 1 + pending (drop (d + 1) rest))
+    × (load parts count rest
+        ≡ length (named count line.1.owner 0 parts) + load parts count (drop (d + 1) rest))
+unfolding pending load
+passed parts count [] d line found folder before_it = absurd (grind (found))
+passed parts count (head ∷ rest) zero line found folder before_it =
+  let same : head ≡ line = grind (found) in
+  let yes_it : is_a_folder head.1.sort ≡ true = ap (λ x. is_a_folder x.1.sort) same ∙ folder in
+  let cut : drop (0 + 1) (head ∷ rest) ≡ rest = grind in
+  (ap (λ x. cond x 1 0 + pending rest) yes_it ∙ ap (λ x. 1 + pending x) (sym cut),
+   ap (λ x. cond x (length (named count head.1.owner 0 parts)) 0 + load parts count rest) yes_it
+     ∙ ap (λ x. length (named count x.1.owner 0 parts) + load parts count rest) same
+     ∙ ap (λ x. length (named count line.1.owner 0 parts) + load parts count x) (sym cut))
+passed parts count (head ∷ rest) (suc d) line found folder before_it =
+  let no_head : is_a_folder head.1.sort ≡ false = before_it zero head (omega) refl in
+  let further = passed parts count rest d line found folder
+    (λ k. λ other. λ early. λ here. before_it (suc k) other (omega (early)) here) in
+  let cut : drop (suc d + 1) (head ∷ rest) ≡ drop (d + 1) rest = ap (λ n. drop n (head ∷ rest)) (one_on_top d) in
+  (ap (λ x. cond x 1 0 + pending rest) no_head ∙ nothing_first (pending rest) ∙ further.0 ∙ ap (λ x. 1 + pending x) (sym cut),
+   ap (λ x. cond x (length (named count head.1.owner 0 parts)) 0 + load parts count rest) no_head
+     ∙ nothing_first (load parts count rest) ∙ further.1
+     ∙ ap (λ x. length (named count line.1.owner 0 parts) + load parts count x) (sym cut))
+
+pub folder_pending : (rest : List Line) (d : ℕ) (line : Line) → get_elem? rest d ≡ some line
+  → is_a_folder line.1.sort ≡ true → 1 ≤ pending rest
+unfolding pending
+folder_pending [] d line found folder = absurd (grind (found))
+folder_pending (head ∷ rest) zero line found folder =
+  let same : head ≡ line = grind (found) in
+  let yes_it : is_a_folder head.1.sort ≡ true = ap (λ x. is_a_folder x.1.sort) same ∙ folder in
+  grind (yes_it)
+folder_pending (head ∷ rest) (suc d) line found folder = grind (folder_pending rest d line found folder)
+
+pub drop_more : {A : Type 0} (a b : List A) (n : ℕ) → n ≤ length a → drop n (a ++ b) ≡ drop n a ++ b
+drop_more a b zero low = refl
+drop_more [] b (suc n) low = absurd (grind (low))
+drop_more (x ∷ rest) b (suc n) low = drop_more rest b n (grind (low))
+
+-- The listing holds what the next folder adds, so there is room for it.
+pub room_for : (parts : List Part) (sizes kinds name : List ℕ) (fuel at folder r : ℕ) (lines : List Line)
+  (seen : List Bool)
+  → listing parts sizes kinds name ≡ walk parts sizes kinds (suc fuel) at lines seen
+  → next_folder at (drop at lines) ≡ some (folder, r)
+  → length (listing parts sizes kinds name) ≤ 4294967295
+  → length (line_texts (listing parts sizes kinds name)) ≤ 4294967295
+  → (length lines + length (collected parts sizes kinds seen (named (length sizes) r 0 parts)).0 ≤ 4294967295)
+    × (length (line_texts lines)
+        + length (texts (collected parts sizes kinds seen (named (length sizes) r 0 parts)).0) ≤ 4294967295)
+room_for parts sizes kinds name fuel at folder r lines seen whole found short few =
+  let listed = collected parts sizes kinds seen (named (length sizes) r 0 parts) in
+  let longer = lines ++ under folder listed.0 in
+  let rest = walk_adds parts sizes kinds fuel (folder + 1) longer listed.1 in
+  let all : listing parts sizes kinds name ≡ longer ++ rest.0 =
+    whole ∙ walk_step parts sizes kinds fuel at folder r lines seen found ∙ rest.1 in
+  let count : length (longer ++ rest.0) ≡ length lines + length listed.0 + length rest.0 =
+    length-append longer rest.0
+      ∙ ap (λ x. x + length rest.0) (length-append lines (under folder listed.0)
+          ∙ ap (λ y. length lines + y) (length_under folder listed.0)) in
+  let spelled : line_texts (longer ++ rest.0) ≡ (line_texts lines ++ texts listed.0) ++ line_texts rest.0 =
+    line_texts_more longer rest.0 ∙ ap (λ x. x ++ line_texts rest.0) (line_texts_more lines (under folder listed.0)
+      ∙ ap (λ y. line_texts lines ++ y) (line_texts_under folder listed.0)) in
+  let units : length (line_texts (longer ++ rest.0))
+      ≡ length (line_texts lines) + length (texts listed.0) + length (line_texts rest.0) =
+    ap length spelled ∙ length-append (line_texts lines ++ texts listed.0) (line_texts rest.0)
+      ∙ ap (λ x. x + length (line_texts rest.0)) (length-append (line_texts lines) (texts listed.0)) in
+  (omega (short, ap length all, count), omega (few, ap (λ x. length (line_texts x)) all, units))
+
+-- The nodes of the tree after a folder got its children.
+pub shown_nodes_more : (names : List ℕ) (a b : List Node)
+  → shown_nodes names (a ++ b) ≡ shown_nodes names a ++ shown_nodes names b
+unfolding shown_nodes
+shown_nodes_more names [] b = refl
+shown_nodes_more names (node ∷ rest) b =
+  ap (λ x. (node.parent, name_in names (some node), node.kind, node.size) ∷ x) (shown_nodes_more names rest b)
+
+pub shown_set : (names : List ℕ) (nodes : List Node) (i : ℕ) (node other : Node)
+  → get_elem? nodes i ≡ some node
+  → other.parent ≡ node.parent → other.name_at ≡ node.name_at → other.name_length ≡ node.name_length
+  → other.kind ≡ node.kind → other.size ≡ node.size
+  → shown_nodes names (set nodes i other) ≡ shown_nodes names nodes
+unfolding shown_nodes name_in
+shown_set names [] i node other found p a l k s = grind
+shown_set names (head ∷ rest) zero node other found p a l k s =
+  let same : head ≡ node = grind (found) in
+  let shown_same : (other.parent, name_in names (some other), other.kind, other.size)
+      ≡ (node.parent, name_in names (some node), node.kind, node.size) =
+    ap (λ x. (x, between names other.name_at (other.name_at + other.name_length), other.kind, other.size)) p
+      ∙ ap (λ x. (node.parent, between names x (x + other.name_length), other.kind, other.size)) a
+      ∙ ap (λ x. (node.parent, between names node.name_at (node.name_at + x), other.kind, other.size)) l
+      ∙ ap (λ x. (node.parent, between names node.name_at (node.name_at + node.name_length), x, other.size)) k
+      ∙ ap (λ x. (node.parent, between names node.name_at (node.name_at + node.name_length), node.kind, x)) s in
+  ap (λ x. x ∷ shown_nodes names rest)
+    (shown_same ∙ ap (λ h. (h.parent, name_in names (some h), h.kind, h.size)) (sym same))
+shown_set names (head ∷ rest) (suc i) node other found p a l k s =
+  ap (λ x. (head.parent, name_in names (some head), head.kind, head.size) ∷ x)
+    (shown_set names rest i node other found p a l k s)
+
+take_front : (names extra : List ℕ) (n : ℕ) → n ≤ length names → take n (names ++ extra) ≡ take n names
+take_front names extra zero low = grind
+take_front [] extra (suc n) low = absurd (grind (low))
+take_front (x ∷ rest) extra (suc n) low = ap (λ l. x ∷ l) (take_front rest extra n (grind (low)))
+
+-- Each node's name is inside of the names. More names change none of them.
+abbrev pub Inside : ℕ → List Node → Type 0
+Inside count [] = ⊤
+Inside count (node ∷ rest) = (node.name_at + node.name_length ≤ count) × Inside count rest
+
+pub inside_all : (count : ℕ) (nodes : List Node)
+  → ((i : ℕ) (node : Node) → get_elem? nodes i ≡ some node → node.name_at + node.name_length ≤ count)
+  → Inside count nodes
+inside_all count [] each = tt
+inside_all count (node ∷ rest) each =
+  (each zero node refl, inside_all count rest (λ i. λ other. λ found. each (suc i) other found))
+
+pub shown_longer : (names extra : List ℕ) (nodes : List Node) → Inside (length names) nodes
+  → shown_nodes (names ++ extra) nodes ≡ shown_nodes names nodes
+unfolding shown_nodes name_in between
+shown_longer names extra [] each = refl
+shown_longer names extra (node ∷ rest) each =
+  let kept : take (node.name_at + node.name_length) (names ++ extra) ≡ take (node.name_at + node.name_length) names =
+    take_front names extra (node.name_at + node.name_length) each.0 in
+  ap (λ x. (node.parent, drop node.name_at x, node.kind, node.size) ∷ shown_nodes (names ++ extra) rest) kept
+    ∙ ap (λ x. (node.parent, between names node.name_at (node.name_at + node.name_length), node.kind, node.size) ∷ x)
+        (shown_longer names extra rest each.1)
+
+-- The placed entries have no children, and their names are among the listing's names.
+pub placed_facts : (above base : ℕ) (pre : List ℕ) (items : List Item) (k : ℕ) (node : Node)
+  → get_elem? (all_placed above base (entries_for (length pre) items)) k ≡ some node
+  → (node.children ≡ 0) × (node.name_at + node.name_length ≤ base + length (pre ++ texts items))
+unfolding all_placed placed entries_for texts
+placed_facts above base pre [] k node found = absurd (grind (found))
+placed_facts above base pre (item ∷ rest) zero node found =
+  let units : length (pre ++ (item.text ++ texts rest))
+      ≡ length pre + (length item.text + length (texts rest)) =
+    length-append pre (item.text ++ texts rest) ∙ ap (λ x. length pre + x) (length-append item.text (texts rest)) in
+  (grind (found), grind (found, units))
+placed_facts above base pre (item ∷ rest) (suc k) node found =
+  let longer : length (pre ++ item.text) ≡ length pre + length item.text = length-append pre item.text in
+  let there : get_elem? (all_placed above base (entries_for (length (pre ++ item.text)) rest)) k ≡ some node =
+    ap (λ n. get_elem? (all_placed above base (entries_for n rest)) k) longer ∙ found in
+  let (childless, inside) = placed_facts above base (pre ++ item.text) rest k node there in
+  (childless, omega (inside, ap length (append_assoc pre item.text (texts rest))))
+
+pub entries_named : (pre : List ℕ) (items : List Item) (i : ℕ) (entry : Entry)
+  → get_elem? (entries_for (length pre) items) i ≡ some entry
+  → entry.name_at + entry.name_length ≤ length (pre ++ texts items)
+unfolding entries_for texts
+entries_named pre [] i entry found = absurd (grind (found))
+entries_named pre (item ∷ rest) zero entry found =
+  let units : length (pre ++ (item.text ++ texts rest))
+      ≡ length pre + (length item.text + length (texts rest)) =
+    length-append pre (item.text ++ texts rest) ∙ ap (λ x. length pre + x) (length-append item.text (texts rest)) in
+  grind (found, units)
+entries_named pre (item ∷ rest) (suc i) entry found =
+  let longer : length (pre ++ item.text) ≡ length pre + length item.text = length-append pre item.text in
+  let there : get_elem? (entries_for (length (pre ++ item.text)) rest) i ≡ some entry =
+    ap (λ n. get_elem? (entries_for n rest) i) longer ∙ found in
+  omega (entries_named (pre ++ item.text) rest i entry there, ap length (append_assoc pre item.text (texts rest)))
+
+-- At the start only record 5 is seen.
+pub unseen_none : (n : ℕ) → unseen (replicate n false) ≡ n
+unfolding unseen replicate
+unseen_none zero = grind
+unseen_none (suc n) = grind (unseen_none n)
+
+weight_from : (parts : List Part) (count first n : ℕ)
+  → weight parts count first (replicate n false) + before count parts first ≡ before count parts (n + first)
+unfolding weight replicate
+weight_from parts count first zero =
+  nothing_first (before count parts first) ∙ ap (before count parts) (sym (nothing_first first))
+weight_from parts count first (suc n) =
+  let further = weight_from parts count (first + 1) n in
+  let moved : before count parts (n + (first + 1)) ≡ before count parts (suc n + first) =
+    ap (before count parts) (moved_one n first) in
+  let next : before count parts (first + 1) ≡ before count parts first + length (named count first 0 parts) =
+    before_next count parts first in
+  omega (further, moved, next)
+
+flag_none : (n i : ℕ) → get_or (replicate n false) i false ≡ false
+unfolding replicate
+flag_none zero i = grind
+flag_none (suc n) zero = grind
+flag_none (suc n) (suc i) = flag_none n i
+
+pub start_counts : (parts : List Part) (count : ℕ) → 5 < count
+  → (unseen (set (replicate count false) 5 true) + 1 ≡ count)
+    × (weight parts count 0 (set (replicate count false) 5 true) + length (named count 5 0 parts)
+        ≡ before count parts count)
+start_counts parts count big =
+  let flags = replicate count false in
+  let inside : 5 < length flags = omega (big, length-replicate count false) in
+  let empty : get_or flags 5 false ≡ false = flag_none count 5 in
+  let folder : length (named count (0 + 5) 0 parts) ≡ length (named count 5 0 parts) =
+    ap (λ x. length (named count x 0 parts)) (nothing_first 5) in
+  let whole : before count parts (count + 0) ≡ before count parts count =
+    ap (before count parts) (nothing_after count) in
+  let start : before count parts 0 ≡ 0 = before_zero count parts in
+  (unseen_set flags 5 inside empty ∙ unseen_none count,
+   omega (weight_set parts count 0 flags 5 inside empty, folder, weight_from parts count 0 count, whole, start))
+
+used_length : (count : ℕ) (links : List Link) → used_in count links ≤ length links
+unfolding used_in
+used_length count [] = grind
+used_length count (link ∷ rest) = grind (used_length count rest)
+
+pub used_links : (count : ℕ) (parts : List Part) → used_by count parts ≤ links_of parts
+unfolding used_by links_of
+used_links count [] = grind
+used_links count (part ∷ rest) = omega (used_length count part.links, used_links count rest)
+
+abbrev pub is_one : Option ℕ → Bool
+is_one result = elim result [ none ↦ false | some _ ↦ true ]
+
+pub given_of : (result : Option ℕ) → is_one result ≡ true → (i : ℕ) × (result ≡ some i)
+given_of none yes_it = absurd (grind (yes_it))
+given_of (some i) yes_it = (i, refl)
+
+drop_twice : {A : Type 0} (xs : List A) (a b : ℕ) → drop b (drop a xs) ≡ drop (a + b) xs
+drop_twice xs zero b = ap (λ n. drop n xs) (sym (nothing_first b))
+drop_twice [] (suc a) b = grind
+drop_twice (x ∷ rest) (suc a) b = drop_twice rest a b ∙ sym (ap (λ n. drop n (x ∷ rest)) (one_first a b))
+
+-- The line of the folder that the tree gives next.
+pub folder_line : (names : List ℕ) (nodes : List Node) (lines : List Line) (at folder : ℕ)
+  → shown_nodes names nodes ≡ shown_lines lines → at ≤ folder
+  → FolderAt nodes folder → NoFolder at folder nodes
+  → (line : Line) × (get_elem? lines folder ≡ some line) × (is_a_folder line.1.sort ≡ true)
+    × ((k : ℕ) (other : Line) → at ≤ k → k < folder → get_elem? lines k ≡ some other
+        → is_a_folder other.1.sort ≡ false)
+folder_line names nodes lines at folder same low there before_it =
+  let (node, at_node, none_counted) = there in
+  let (line, at_line, sorts) = line_of names nodes lines same folder node at_node in
+  (line, at_line, ap is_a_folder sorts ∙ folder_counts node.kind none_counted,
+    λ k. λ other. λ early. λ late. λ here.
+      let (between_node, at_between, between_sort) = node_of names nodes lines same k other here in
+      ap is_a_folder between_sort
+        ∙ file_counts between_node.kind (before_it k between_node early late at_between))
+
+pub passed_at : (parts : List Part) (count : ℕ) (lines : List Line) (at folder : ℕ) (line : Line)
+  → at ≤ folder → get_elem? lines folder ≡ some line → is_a_folder line.1.sort ≡ true
+  → ((k : ℕ) (other : Line) → at ≤ k → k < folder → get_elem? lines k ≡ some other
+      → is_a_folder other.1.sort ≡ false)
+  → (pending (drop at lines) ≡ 1 + pending (drop (folder + 1) lines))
+    × (load parts count (drop at lines)
+        ≡ length (named count line.1.owner 0 parts) + load parts count (drop (folder + 1) lines))
+passed_at parts count lines at folder line low found yes_it before_it =
+  let d = folder - at in
+  let whole : at + d ≡ folder = back_again at folder low in
+  let (folders, names_left) = passed parts count (drop at lines) d line
+    (get_drop lines at d ∙ ap (get_elem? lines) whole ∙ found) yes_it
+    (λ k. λ other. λ early. λ here. before_it (at + k) other (omega) (omega (early, whole))
+      (sym (get_drop lines at k) ∙ here)) in
+  let further : drop (d + 1) (drop at lines) ≡ drop (folder + 1) lines =
+    drop_twice lines at (d + 1) ∙ ap (λ n. drop n lines) (omega (whole)) in
+  (folders ∙ ap (λ x. 1 + pending x) further,
+   names_left ∙ ap (λ x. length (named count line.1.owner 0 parts) + load parts count x) further)
+
+-- What one folder's reading leaves to do: less than before by that folder.
+pub work_after : (parts : List Part) (sizes kinds : List ℕ) (seen : List Bool) (lines : List Line)
+  (at folder : ℕ) (line : Line) (left steps more total : ℕ)
+  → length seen ≡ length sizes → at ≤ folder → get_elem? lines folder ≡ some line
+  → is_a_folder line.1.sort ≡ true
+  → ((k : ℕ) (other : Line) → at ≤ k → k < folder → get_elem? lines k ≡ some other
+      → is_a_folder other.1.sort ≡ false)
+  → pending (drop at lines) + unseen seen ≤ left
+  → more ≤ length (named (length sizes) line.1.owner 0 parts)
+  → steps + load parts (length sizes) (drop at lines) + weight parts (length sizes) 0 seen ≤ total
+  → (length (collected parts sizes kinds seen (named (length sizes) line.1.owner 0 parts)).1 ≡ length sizes)
+    × (folder + 1 ≤ length (lines ++ under folder
+        (collected parts sizes kinds seen (named (length sizes) line.1.owner 0 parts)).0))
+    × (pending (drop (folder + 1) (lines ++ under folder
+          (collected parts sizes kinds seen (named (length sizes) line.1.owner 0 parts)).0))
+        + unseen (collected parts sizes kinds seen (named (length sizes) line.1.owner 0 parts)).1 + 1 ≤ left)
+    × (steps + 1 + more
+        + load parts (length sizes) (drop (folder + 1) (lines ++ under folder
+            (collected parts sizes kinds seen (named (length sizes) line.1.owner 0 parts)).0))
+        + weight parts (length sizes) 0
+            (collected parts sizes kinds seen (named (length sizes) line.1.owner 0 parts)).1
+        ≤ total + 1)
+    × Owned (length sizes) (collected parts sizes kinds seen (named (length sizes) line.1.owner 0 parts)).0
+work_after parts sizes kinds seen lines at folder line left steps more total sized low found yes_it before_it
+    counting few spent =
+  let count = length sizes in
+  let spots = named count line.1.owner 0 parts in
+  let listed = collected parts sizes kinds seen spots in
+  let added = under folder listed.0 in
+  let (kept, folders, names_left, owned) = counted_all parts sizes kinds seen spots sized in
+  let (pending_split, load_split) = passed_at parts count lines at folder line low found yes_it before_it in
+  let inside : folder < length lines = inside_of lines folder line found in
+  let cut : drop (folder + 1) (lines ++ added) ≡ drop (folder + 1) lines ++ added =
+    drop_more lines added (folder + 1) (omega (inside)) in
+  let folders_then : pending (drop (folder + 1) (lines ++ added))
+      ≡ pending (drop (folder + 1) lines) + pending (under 0 listed.0) =
+    ap pending cut ∙ pending_more (drop (folder + 1) lines) added
+      ∙ ap (λ x. pending (drop (folder + 1) lines) + x) (pending_under folder 0 listed.0) in
+  let load_then : load parts count (drop (folder + 1) (lines ++ added))
+      ≡ load parts count (drop (folder + 1) lines) + load parts count (under 0 listed.0) =
+    ap (load parts count) cut ∙ load_more parts count (drop (folder + 1) lines) added
+      ∙ ap (λ x. load parts count (drop (folder + 1) lines) + x) (load_under parts count folder 0 listed.0) in
+  let longer : length (lines ++ added) ≡ length lines + length added = length-append lines added in
+  (kept ∙ sized,
+   omega (inside, longer),
+   omega (counting, folders, pending_split, folders_then),
+   omega (spent, names_left, load_split, load_then, few),
+   owned)
+
+pub owned_longer : (count above : ℕ) (lines : List Line) (items : List Item)
+  → ((k : ℕ) (line : Line) → get_elem? lines k ≡ some line → is_a_folder line.1.sort ≡ true → line.1.owner < count)
+  → Owned count items
+  → (k : ℕ) (line : Line) → get_elem? (lines ++ under above items) k ≡ some line
+  → is_a_folder line.1.sort ≡ true → line.1.owner < count
+owned_longer count above lines items old new = λ k. λ line. λ found. λ yes_it.
+  elim (either_of lines (under above items) k line found) [
+    | inl here ↦ old k line here yes_it
+    | inr later ↦ owned_at count above items new later.0 line later.1 yes_it
+  ]
+
+-- Where a node of the longer tree comes from.
+set_split : {A : Type 0} (xs : List A) (i k : ℕ) (v y : A) → i < length xs → get_elem? (set xs i v) k ≡ some y
+  → (k ≡ i) ⊎ (k ≢ i) → ((k ≡ i) × (y ≡ v)) ⊎ ((k ≢ i) × (get_elem? xs k ≡ some y))
+set_split xs i k v y inside found (inl same) =
+  let written : get_elem? (set xs i v) i ≡ some v = entry_same xs i v inside in
+  let both : some y ≡ some v = sym found ∙ ap (get_elem? (set xs i v)) same ∙ written in
+  let equal : y ≡ v = grind (both) in
+  inl (same, equal)
+set_split xs i k v y inside found (inr apart) =
+  inr (apart, sym (entry_other xs i k v (λ same. apart (sym same))) ∙ found)
+
+set_cases : {A : Type 0} (xs : List A) (i k : ℕ) (v y : A) → i < length xs → get_elem? (set xs i v) k ≡ some y
+  → ((k ≡ i) × (y ≡ v)) ⊎ ((k ≢ i) × (get_elem? xs k ≡ some y))
+set_cases xs i k v y inside found = set_split xs i k v y inside found (same_or_not k i)
+
+pub nodes_after : (nodes placed_ones : List Node) (folder k : ℕ) (marked node : Node)
+  → folder < length nodes → get_elem? (set nodes folder marked ++ placed_ones) k ≡ some node
+  → ((k ≡ folder) × (node ≡ marked)) ⊎ (((k ≢ folder) × (get_elem? nodes k ≡ some node))
+      ⊎ ((j : ℕ) × (get_elem? placed_ones j ≡ some node)))
+nodes_after nodes placed_ones folder k marked node inside found =
+  elim (either_of (set nodes folder marked) placed_ones k node found) [
+    | inl here ↦ elim (set_cases nodes folder k marked node inside here) [
+        | inl same ↦ inl same
+        | inr other ↦ inr (inl other)
+      ]
+    | inr later ↦ inr (inr later)
+  ]
+
+pub between_all : (names : List ℕ) → between names 0 (length names) ≡ names
+unfolding between
+between_all names = take-length names
+
+pub empty_of : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
+empty_of [] none_in = refl
+empty_of (x ∷ rest) none_in = absurd (grind (none_in))
+
+pub none_of_flag : (result : Option ℕ) → is_one result ≡ false → result ≡ none
+none_of_flag none no_it = refl
+none_of_flag (some i) no_it = absurd (grind (no_it))
+
+-- No folder node is left, so no folder line is.
+pub nothing_left : (names : List ℕ) (nodes : List Node) (lines : List Line) (at : ℕ)
+  → shown_nodes names nodes ≡ shown_lines lines → NoFolder at (length nodes) nodes
+  → next_folder at (drop at lines) ≡ none
+nothing_left names nodes lines at same no_folder =
+  next_none lines at (λ k. λ other. λ low. λ here.
+    let (node, at_node, sorts) = node_of names nodes lines same k other here in
+    ap is_a_folder sorts
+      ∙ file_counts node.kind (no_folder k node low (inside_of nodes k node at_node) at_node))
+
+-- The tree and the work before the first folder.
+pub start_shown : (name : List ℕ) → shown_nodes name [ alone (length name) ] ≡ shown_lines [ root_line name ]
+unfolding shown_nodes shown_lines alone name_in root_line
+start_shown name =
+  let ending : 0 + length name ≡ length name = nothing_first (length name) in
+  ap (λ e. [ (0, between name 0 e, Folder, 0) ]) ending ∙ ap (λ x. [ (0, x, Folder, 0) ]) (between_all name)
+
+pub start_nodes : (name : List ℕ) (i : ℕ) (node : Node) → get_elem? [ alone (length name) ] i ≡ some node
+  → (node.name_at + node.name_length ≤ length name) × (node.children ≡ 0)
+unfolding alone
+start_nodes name zero node found =
+  let same : alone (length name) ≡ node = grind (found) in
+  (subst (λ x. x.name_at + x.name_length ≤ length name) same (omega), sym (ap (λ x. x.children) same))
+start_nodes name (suc i) node found = absurd (grind (found))
+
+pub start_owned : (name : List ℕ) (count : ℕ) → 5 < count → (k : ℕ) (line : Line)
+  → get_elem? [ root_line name ] k ≡ some line → is_a_folder line.1.sort ≡ true → line.1.owner < count
+unfolding root_line
+start_owned name count big zero line found yes_it =
+  let same : root_line name ≡ line = grind (found) in
+  subst (λ x. x.1.owner < count) same big
+start_owned name count big (suc k) line found yes_it = absurd (grind (found))
+
+pub start_work : (parts : List Part) (count : ℕ) (name : List ℕ) → 5 < count
+  → (pending [ root_line name ] + unseen (set (replicate count false) 5 true) ≡ count)
+    × (load parts count [ root_line name ] + weight parts count 0 (set (replicate count false) 5 true)
+        ≡ before count parts count)
+unfolding pending load root_line is_a_folder
+start_work parts count name big =
+  let (flags_left, names_left) = start_counts parts count big in
+  (omega (flags_left), omega (names_left))
+
+-- What the steps of the walk can reach.
+pub in_budget : (steps more work len count links names left : ℕ)
+  → steps + work ≤ len + (count + 2) + 2 * (len + links) + names + (count - left)
+  → more ≤ work → names ≤ links → steps + 1 + more ≤ 3 * len + 3 * links + 2 * count + 3
+in_budget steps more work len count links names left spent small few = omega (spent, small, few)
+
+-- A folder got its children.
+pub grown_view : (names longer_names : List ℕ) (nodes longer : List Node) (lines : List Line)
+  (folder : ℕ) (node : Node) (items : List Item)
+  → shown_nodes names nodes ≡ shown_lines lines
+  → ((i : ℕ) (other : Node) → get_elem? nodes i ≡ some other → other.name_at + other.name_length ≤ length names)
+  → get_elem? nodes folder ≡ some node → longer_names ≡ names ++ texts items
+  → Grown folder (entries_for 0 items) (length names) nodes longer
+  → (shown_nodes longer_names longer ≡ shown_lines (lines ++ under folder items))
+    × ((i : ℕ) (other : Node) → get_elem? longer i ≡ some other
+        → other.name_at + other.name_length ≤ length longer_names)
+    × ((at : ℕ) → at ≤ folder
+        → ((k : ℕ) (other : Node) → at ≤ k → get_elem? nodes k ≡ some other → other.children ≡ 0)
+        → (k : ℕ) (other : Node) → folder + 1 ≤ k → get_elem? longer k ≡ some other → other.children ≡ 0)
+unfolding Grown
+grown_view names longer_names nodes longer lines folder node items same named there spelled grown =
+  let marked : Node = record {
+    size = node.size; files = node.files; parent = node.parent; first_child = length nodes;
+    children = length (entries_for 0 items); name_at = node.name_at; name_length = node.name_length;
+    kind = node.kind;
+  } in
+  let placed_ones = all_placed folder (length names) (entries_for 0 items) in
+  let shape : longer ≡ set nodes folder marked ++ placed_ones = grown node there in
+  let inside : folder < length nodes = inside_of nodes folder node there in
+  let count : length longer_names ≡ length names + length (texts items) =
+    ap length spelled ∙ length-append names (texts items) in
+  let kept : shown_nodes longer_names (set nodes folder marked) ≡ shown_lines lines =
+    shown_set longer_names nodes folder node marked there refl refl refl refl refl
+      ∙ ap (λ n. shown_nodes n nodes) spelled
+      ∙ shown_longer names (texts items) nodes (inside_all (length names) nodes named)
+      ∙ same in
+  let added : shown_nodes longer_names placed_ones ≡ shown_lines (under folder items) =
+    ap (λ n. shown_nodes n placed_ones) (spelled ∙ ap (λ x. x ++ texts items) (sym (append-nil names)))
+      ∙ added_show folder names [] items in
+  let shown_all : shown_nodes longer_names longer ≡ shown_lines (lines ++ under folder items) =
+    ap (shown_nodes longer_names) shape ∙ shown_nodes_more longer_names (set nodes folder marked) placed_ones
+      ∙ ap (λ x. x ++ shown_nodes longer_names placed_ones) kept
+      ∙ ap (λ x. shown_lines lines ++ x) added ∙ sym (shown_lines_more lines (under folder items)) in
+  (shown_all,
+   λ i. λ other. λ found.
+     elim (nodes_after nodes placed_ones folder i marked other inside
+         (ap (λ l. get_elem? l i) (sym shape) ∙ found)) [
+       | inl changed ↦
+         let fits : node.name_at + node.name_length ≤ length names = named folder node there in
+         let moved : other.name_at + other.name_length ≡ node.name_at + node.name_length =
+           ap (λ x. x.name_at + x.name_length) changed.1 in
+         omega (fits, moved, count)
+       | inr rest ↦ elim rest [
+           | inl old ↦ omega (named i other old.1, count)
+           | inr new ↦
+             let (childless, within) =
+               placed_facts folder (length names) [] items new.0 other new.1 in
+             omega (within, count)
+         ]
+     ],
+   λ at. λ low. λ childless. λ k. λ other. λ far. λ found.
+     elim (nodes_after nodes placed_ones folder k marked other inside
+         (ap (λ l. get_elem? l k) (sym shape) ∙ found)) [
+       | inl changed ↦ absurd (omega (changed.0, far))
+       | inr rest ↦ elim rest [
+           | inl old ↦ childless k other (omega (low, far)) old.1
+           | inr new ↦ (placed_facts folder (length names) [] items new.0 other new.1).0
+         ]
+     ])
+
+pub back_at : (at j : ℕ) → at ≤ j → at + (j - at) ≡ j
+back_at at j low = back_again at j low
+
+pub walk_zero : (parts : List Part) (sizes kinds : List ℕ) (at : ℕ) (lines : List Line) (seen : List Bool)
+  → walk parts sizes kinds 0 at lines seen ≡ lines
+unfolding walk
+walk_zero parts sizes kinds at lines seen = refl

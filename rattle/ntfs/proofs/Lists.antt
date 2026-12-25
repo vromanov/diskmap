@@ -1,0 +1,18 @@
+-- Small facts about lists of bytes.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌
+from native.List use get_elem?, get_or, length, drop
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
+
+pub at_value : (bytes : List ℕ) (i v : ℕ) → get_elem? bytes i ≡ some v → get_or bytes i 0 ≡ v
+at_value [] zero v found = absurd (grind found)
+at_value [] (suc i) v found = absurd (grind found)
+at_value (x ∷ rest) zero v found = grind (found)
+at_value (x ∷ rest) (suc i) v found = at_value rest i v found
+
+pub drop_end : (xs : List ℕ) (n : ℕ) → length xs ≤ n → drop n xs ≡ []
+drop_end [] zero past = refl
+drop_end [] (suc n) past = refl
+drop_end (x ∷ rest) zero past = absurd (grind past)
+drop_end (x ∷ rest) (suc n) past = drop_end rest n (grind (past))

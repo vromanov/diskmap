@@ -1,0 +1,228 @@
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ntfs.crate.given use
+  add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
+  parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
+  runs-given, count_links-given, add_up-given, place_links-given, children_table-given, tree_from_parts-given, take_names-given, uint-given, validate_parts-given
+from Prim.Native.Nat use ℕ, min, ◌%◌, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
+from native.List use length, drop, take, get_or, get_elem?
+from native.Bool use ltb, leb
+from std.Bool use cond, ◌||◌
+from Rattle.ntfs.specs use counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
+from Rattle.ntfs.types use Run, Link, Part
+from Rattle.ntfs.specs use Item, Spot, collected, texts, owners_of, entries_for, Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners, is_a_folder
+from Rattle.disk.types use Node
+from Rattle.disk.specs use Named
+from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight
+from Rattle.ntfs.crate.proofs.Table use before
+from std.Bool use true
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some
+
+abbrev pub uint {𝓁} : uint-given {𝓁, _}
+uint = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.count ≤ 8) × (now.value ≡ little now.bytes.now now.at now.i)
+    × (now.value < 2 ^ (now.i * 8)) × (now.steps ≡ now.i) × ((now.i ≡ 0) ⊎ (now.at + now.i ≤ length now.bytes.now));
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub repair_record {𝓁} : repair_record-given {𝓁, _}
+repair_record = record {
+  loop-i = λ now. (1 ≤ now.i) × (now.i ≤ now.count) × (marked now.args.bytes.old (now.i - 1) ≡ true)
+    × (now.steps + 1 ≡ now.i);
+  loop-i-measure = λ now. now.count - now.i;
+  loop-j = λ now. (1 ≤ now.j) × (now.j ≤ now.count) × (now.bytes.old ≡ restored now.args.bytes.old (now.j - 1))
+    × (now.steps + 2 ≡ now.count + now.j);
+  loop-j-measure = λ now. now.count - now.j;
+}
+
+abbrev pub runs {𝓁} : runs-given {𝓁, _}
+runs = record {
+  loop-at = λ now. (now.at ≤ length now.attribute.now) × (now.steps + now.start ≤ now.at)
+    × ((fuel : ℕ) × (length now.attribute.now - now.at < fuel)
+      × (specs-runs now.attribute.now ≡ then_runs now.result (run_list fuel (drop now.at now.attribute.now) now.lcn)));
+  loop-at-measure = λ now. length now.attribute - now.at;
+}
+
+abbrev pub mft_layout {𝓁} : mft_layout-given {𝓁, _}
+mft_layout = record {
+  loop-at = λ now. (now.at ≤ length now.record.now) × (now.steps ≤ 2 * now.at)
+    × ((fuel : ℕ) × (length now.record.now - now.at < fuel)
+      × (pieces (suc (length now.record.now)) (attributes_from now.record.now)
+        ≡ joined_maybe (view now.all) (pieces fuel (drop now.at now.record.now))));
+  loop-at-measure = λ now. length now.record - now.at;
+}
+
+abbrev pub add_extensions {𝓁} : add_extensions-given {𝓁, _}
+add_extensions = record {
+  loop-at = λ now. (now.at ≤ length now.list.now) × (now.steps ≤ now.at)
+    × ((fuel : ℕ) × (length now.list.now - now.at < fuel)
+      × (added_walk now.args.into.old (listed (length now.list.now + 1) now.list.now)
+        ≡ added_walk now.into.old (listed fuel (drop now.at now.list.now))));
+  loop-at-measure = λ now. length now.list - now.at;
+}
+
+abbrev pub position {𝓁} : position-given {𝓁, _}
+position = record {
+  loop-run = λ now. (physical now.args.runs.now (now.args.offset / now.args.cluster_size) ≡ physical now.run-iterator now.cluster)
+    × (now.steps + length now.run-iterator ≡ length now.args.runs.now);
+}
+
+abbrev pub any_used {𝓁} : any_used-given {𝓁, _}
+any_used = record {
+  loop-record = λ now. (now.args.first ≤ now.record) × (now.steps + now.args.first ≡ now.record)
+    × ((now.record ≤ now.args.last) ⊎ (now.steps ≡ 0))
+    × (some_used now.bitmap.now now.args.first (now.args.last - now.args.first)
+      ≡ some_used now.bitmap.now now.record (now.args.last - now.record));
+  loop-record-measure = λ now. now.args.last - now.record;
+}
+
+abbrev pub push_jobs {𝓁} : push_jobs-given {𝓁, _}
+push_jobs = record {
+  loop-at = λ now. (now.args.from ≤ now.at) × ((now.at ≤ now.args.to) ⊎ (now.at ≡ now.args.from))
+    × (now.at % now.args.record_size ≡ 0) × (now.steps * now.args.record_size ≤ 2 * (now.at - now.args.from))
+    × AddsReads now.args.record_size now.args.from now.at now.args.start now.args.bitmap.now now.args.jobs.old now.jobs.old;
+  loop-at-measure = λ now. now.args.to - now.at;
+}
+
+abbrev pub make_jobs {𝓁} : make_jobs-given {𝓁, _}
+make_jobs = record {
+  loop-run = λ now. (before : List Run) × (now.args.runs.now ≡ before ++ now.run-iterator)
+    × (now.logical % now.record_size ≡ 0)
+    × (ReadableRuns now.args.boot.cluster_size now.record_size 0 now.args.runs.now
+      → ReadableRuns now.args.boot.cluster_size now.record_size now.logical now.run-iterator)
+    × (now.steps * now.record_size ≤ length before * now.record_size + 2 * min now.logical now.size)
+    × PlannedSoFar now.args.runs.now before now.args.boot.cluster_size now.record_size now.args.bitmap.now now.args.count
+        now.logical now.jobs;
+}
+
+abbrev pub all_zero {𝓁} : all_zero-given {𝓁, _}
+all_zero = record {
+  loop-i = λ now. (now.i ≤ length now.bytes.now) × (zero_test (take now.i now.bytes.now) ≡ true) × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub push_units {𝓁} : push_units-given {𝓁, _}
+push_units = record {
+  loop-i = λ now. (now.i ≤ now.args.count) × (now.steps ≡ now.i)
+    × (now.names.old ++ units (drop (66 + now.i * 2) now.value.now) (now.args.count - now.i)
+      ≡ now.args.names.old ++ units (drop 66 now.value.now) now.args.count);
+  loop-i-measure = λ now. now.args.count - now.i;
+}
+
+abbrev pub parse_attributes {𝓁} : parse_attributes-given {𝓁, _}
+parse_attributes = record {
+  loop-at = λ now. (now.at ≤ length now.bytes.now) × (now.steps ≤ 2 * now.at)
+    × ((fuel : ℕ) × (length now.bytes.now - now.at < fuel)
+      × ((done : List Fact)
+        × (facts (suc (length now.bytes.now)) (attributes_from now.bytes.now)
+          ≡ found_first done (facts fuel (drop now.at now.bytes.now)))
+        × (now.part.old ≡ with_names now.owner (names_of done) now.args.part.old)
+        × (now.seen ≡ seen_of done)));
+  loop-at-measure = λ now. length now.bytes - now.at;
+}
+
+abbrev pub root_drive {𝓁} : root_drive-given {𝓁, _}
+root_drive = record {
+  loop-length = λ now. (now.length ≤ length now.path.now)
+    × (now.length + path_length (drop now.length now.path.now) ≡ path_length now.path.now) × (now.steps ≡ now.length);
+  loop-length-measure = λ now. length now.path - now.length;
+}
+
+abbrev pub validate_parts {𝓁} : validate_parts-given {𝓁, _}
+validate_parts = record {
+  loop-part = λ now. (validate_parts_loop now.parts.now ≡ validate_parts_loop now.part-iterator)
+    × (now.steps + length now.part-iterator ≡ length now.parts.now);
+}
+
+abbrev pub count_links {𝓁} : count_links-given {𝓁, _}
+count_links = record {
+  loop-link = λ now. (done : List Link) × (now.args.links.now ≡ done ++ now.link-iterator)
+    × (length now.start.old ≡ now.args.count + 2)
+    × ((i : ℕ) → get_or now.start.old i 0 ≡ counted_at now.args.count done i (get_or now.args.start.old i 0))
+    × (now.total.old ≡ min 18446744073709551615 (now.args.total.old + used_in now.args.count done))
+    × (now.steps ≡ length done);
+}
+
+abbrev pub add_up {𝓁} : add_up-given {𝓁, _}
+add_up = record {
+  loop-i = λ now. (2 ≤ now.i) × (now.steps + 2 ≡ now.i) × (length now.start.old ≡ length now.args.start.old)
+    × ((now.i ≤ length now.args.start.old) ⊎ (now.i ≡ 2))
+    × ((k : ℕ) → k < 2 → get_or now.start.old k 0 ≡ get_or now.args.start.old k 0)
+    × ((k : ℕ) → 2 ≤ k → k < now.i → get_or now.start.old k 0
+        ≡ min 4294967295 (get_or now.start.old (k - 1) 0 + get_or now.args.start.old k 0))
+    × ((k : ℕ) → now.i ≤ k → get_or now.start.old k 0 ≡ get_or now.args.start.old k 0);
+  loop-i-measure = λ now. length now.start - now.i;
+}
+
+abbrev pub place_links {𝓁} : place_links-given {𝓁, _}
+place_links = record {
+  loop-current = λ now. (now.current ≤ length now.args.links.now) × (now.steps ≡ now.current)
+    × Placed now.args.count now.args.part (take now.current now.args.links.now) now.args.start.old now.start.old
+        now.args.kids.old now.kids.old;
+  loop-current-measure = λ now. length now.links - now.current;
+}
+
+abbrev pub children_table {𝓁} : children_table-given {𝓁, _}
+children_table = record {
+  loop-part = λ now. (done : List Part) × (now.args.parts.now ≡ done ++ now.part-iterator)
+    × (length now.start ≡ now.args.count + 2)
+    × ((i : ℕ) → get_or now.start i 0 ≡ cond (ltb i 2 || leb (now.args.count + 2) i) 0
+        (min 4294967295 (length (named now.args.count (i - 2) 0 done))))
+    × (now.total ≡ min 18446744073709551615 (used_by now.args.count done))
+    × (now.steps ≤ length done + links_of done);
+  loop-place_part = λ now. (now.place_part ≤ length now.args.parts.now)
+    × (now.steps ≤ length now.args.parts.now + links_of now.args.parts.now + (now.args.count + 2) + now.place_part
+        + links_of (take now.place_part now.args.parts.now))
+    × (used_by now.args.count now.args.parts.now ≤ 4294967295)
+    × (length now.start ≡ now.args.count + 2) × (length now.kids ≡ used_by now.args.count now.args.parts.now)
+    × (get_or now.start 0 0 ≡ 0)
+    × ((r : ℕ) → r < now.args.count → get_or now.start (r + 1) 0
+        ≡ before now.args.count now.args.parts.now r
+          + length (named now.args.count r 0 (take now.place_part now.args.parts.now)))
+    × ((r j : ℕ) → r < now.args.count → j < length (named now.args.count r 0 (take now.place_part now.args.parts.now))
+        → get_elem? now.kids (before now.args.count now.args.parts.now r + j)
+          ≡ get_elem? (named now.args.count r 0 (take now.place_part now.args.parts.now)) j);
+  loop-place_part-measure = λ now. length now.parts - now.place_part;
+}
+
+abbrev pub tree_from_parts {𝓁} : tree_from_parts-given {𝓁, _}
+tree_from_parts = record {
+  loop-remaining = λ now. (lines : List Line)
+    × (walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.count 0 [ root_line now.args.root_name.now ]
+          (only_root now.count)
+        ≡ walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.remaining now.tree.next lines now.seen)
+    × (shown_nodes now.tree.names now.tree.nodes ≡ shown_lines lines)
+    × (now.tree.names ≡ line_texts lines)
+    × (now.owners ≡ line_owners lines)
+    × Named now.tree.nodes (length now.tree.names)
+    × ((k : ℕ) (node : Node) → now.tree.next ≤ k → get_elem? now.tree.nodes k ≡ some node → node.children ≡ 0)
+    × ((k : ℕ) (line : Line) → get_elem? lines k ≡ some line → is_a_folder line.1.sort ≡ true
+        → line.1.owner < now.count)
+    × (length now.seen ≡ now.count)
+    × (now.tree.next ≤ length lines)
+    × (pending (drop now.tree.next lines) + unseen now.seen ≤ now.remaining)
+    × (now.remaining ≤ now.count)
+    × (now.steps + load now.args.parts.now now.count (drop now.tree.next lines)
+          + weight now.args.parts.now now.count 0 now.seen
+        ≤ length now.args.parts.now + (now.count + 2)
+            + 2 * (length now.args.parts.now + links_of now.args.parts.now)
+            + before now.count now.args.parts.now now.count + (now.count - now.remaining));
+  loop-remaining-measure = λ now. now.remaining;
+}
+
+abbrev pub take_names {𝓁} : take_names-given {𝓁, _}
+take_names = record {
+  loop-spot = λ now. (done : List Spot) × (items : List Item) × (now.args.spots.now ≡ done ++ now.spot-iterator)
+    × (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.args.seen.old now.args.spots.now
+        ≡ (items ++ (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.seen.old
+                      now.spot-iterator).0,
+           (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.seen.old now.spot-iterator).1))
+    × (now.entries.old ≡ now.args.entries.old ++ entries_for (length now.args.names.old) items)
+    × (now.names.old ≡ now.args.names.old ++ texts items)
+    × (now.owners.old ≡ now.args.owners.old ++ owners_of items)
+    × (now.steps ≡ length done);
+}

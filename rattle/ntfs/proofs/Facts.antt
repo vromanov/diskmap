@@ -1,0 +1,130 @@
+-- What one attribute says about its record, kind by kind, and what that does to the part.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌
+from native.Bool use eqb, ltb, leb
+from native.List use length, drop
+from std.Bool use Bool, true, false, cond, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
+from Rattle.ntfs.types use Part, Seen
+from Rattle.ntfs.specs use Fact, no_fact, fact, name_fact, data_fact, link_fact, unnamed, resident, attribute_type, resident_value,
+  name_of, name_head, with_units, units, little, Name, takes, name_fits, with_found, seen_after, first_of
+
+pub units_length : (rest : List ℕ) (n : ℕ) → length (units rest n) ≡ n
+units_length rest zero = refl
+units_length rest (suc n) = ap suc (units_length (drop 2 rest) n)
+
+pub or_false : (b : Bool) → b ≡ (b || false)
+or_false true = refl
+or_false false = refl
+
+pub or_true : (b : Bool) → true ≡ (b || true)
+or_true true = refl
+or_true false = refl
+
+pub part_is : (a b : Part) → a.links ≡ b.links → a.names ≡ b.names → a.records ≡ b.records → a.bad ≡ b.bad → a.error ≡ b.error
+  → a ≡ b
+part_is a b links names records bad error =
+  ap (λ x. record a { links = x; }) links
+    ∙ ap (λ x. record a { links = b.links; names = x; }) names
+    ∙ ap (λ x. record a { links = b.links; names = b.names; records = x; }) records
+    ∙ ap (λ x. record a { links = b.links; names = b.names; records = b.records; bad = x; }) bad
+    ∙ ap (λ x. record b { error = x; }) error
+
+pub seen_is : (new old : Seen) (one : Fact) → new.size ≡ first_of one.size old.size → new.link ≡ (old.link || one.link)
+  → new ≡ seen_after one old
+seen_is new old one size link =
+  ap (λ x. record new { size = x; }) size ∙ ap (λ x. record (seen_after one old) { link = x; }) link
+
+pub refused : (found : Option Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → found ≡ none → done ≡ false → new ≡ old → takes found owner seen_old seen_new old new done
+refused none owner seen_old seen_new old new done same is_done kept = (is_done, kept)
+refused (some one) owner seen_old seen_new old new done same is_done kept = absurd (grind (same))
+
+taken_true : (fits : Bool) (one : Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → name_fits one.name old ≡ fits → fits ≡ true → done ≡ true → new ≡ with_found owner one.name old
+  → seen_new ≡ seen_after one seen_old → takes (some one) owner seen_old seen_new old new done
+taken_true false one owner seen_old seen_new old new done same fits is_done grown seen = absurd (grind (fits))
+taken_true true one owner seen_old seen_new old new done same fits is_done grown seen =
+  subst (λ b. elim b [
+    | true ↦ (done ≡ true) × (new ≡ with_found owner one.name old) × (seen_new ≡ seen_after one seen_old)
+    | false ↦ (done ≡ false) × (new.error ≢ none) × (new ≡ record old { error = new.error; })
+  ]) (sym same) (is_done, grown, seen)
+
+pub taken : (found : Option Fact) (one : Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → found ≡ some one → name_fits one.name old ≡ true → done ≡ true → new ≡ with_found owner one.name old
+  → seen_new ≡ seen_after one seen_old → takes found owner seen_old seen_new old new done
+taken none one owner seen_old seen_new old new done same fits is_done grown seen = absurd (grind (same))
+taken (some other) one owner seen_old seen_new old new done same fits is_done grown seen =
+  subst (λ o. takes o owner seen_old seen_new old new done) (sym same)
+    (taken_true true one owner seen_old seen_new old new done fits refl is_done grown seen)
+
+full_false : (fits : Bool) (one : Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → name_fits one.name old ≡ fits → fits ≡ false → done ≡ false → new.error ≢ none → new ≡ record old { error = new.error; }
+  → takes (some one) owner seen_old seen_new old new done
+full_false true one owner seen_old seen_new old new done same fits is_done set kept = absurd (grind (fits))
+full_false false one owner seen_old seen_new old new done same fits is_done set kept =
+  subst (λ b. elim b [
+    | true ↦ (done ≡ true) × (new ≡ with_found owner one.name old) × (seen_new ≡ seen_after one seen_old)
+    | false ↦ (done ≡ false) × (new.error ≢ none) × (new ≡ record old { error = new.error; })
+  ]) (sym same) (is_done, set, kept)
+
+pub no_room : (found : Option Fact) (one : Fact) (owner : ℕ) (seen_old seen_new : Seen) (old new : Part) (done : Bool)
+  → found ≡ some one → name_fits one.name old ≡ false → done ≡ false → new.error ≢ none
+  → new ≡ record old { error = new.error; } → takes found owner seen_old seen_new old new done
+no_room none one owner seen_old seen_new old new done same full is_done set kept = absurd (grind (same))
+no_room (some other) one owner seen_old seen_new old new done same full is_done set kept =
+  subst (λ o. takes o owner seen_old seen_new old new done) (sym same)
+    (full_false false one owner seen_old seen_new old new done full refl is_done set kept)
+
+pub fact_named : (a : List ℕ) → unnamed a ≡ false → fact a ≡ some no_fact
+fact_named a named = grind (named)
+
+pub fact_name : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 48 → resident a ≡ true → fact a ≡ name_fact a
+fact_name a plain kind here = grind (plain, kind, here)
+
+pub fact_data : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 128 → fact a ≡ data_fact a
+fact_data a plain kind = grind (plain, kind)
+
+pub fact_link : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 192 → resident a ≡ true → fact a ≡ link_fact a
+fact_link a plain kind here = grind (plain, kind, here)
+
+pub fact_other : (a : List ℕ) → unnamed a ≡ true → (eqb (attribute_type a) 48 && resident a) ≡ false
+  → attribute_type a ≢ 128 → (eqb (attribute_type a) 192 && resident a) ≡ false → fact a ≡ some no_fact
+fact_other a plain not_name not_data not_link = grind (plain, not_name, not_data, not_link)
+
+pub name_no_value : (a : List ℕ) → resident_value a ≡ none → name_fact a ≡ none
+name_no_value a damaged = grind (damaged)
+
+pub name_damaged : (a value : List ℕ) → resident_value a ≡ some value → name_head value ≡ none → name_fact a ≡ none
+name_damaged a value found damaged = grind (found, damaged)
+
+pub name_found : (a value : List ℕ) (parent count : ℕ) → resident_value a ≡ some value
+  → name_head value ≡ some (some (parent, count))
+  → name_fact a ≡ some (record no_fact { name = some (parent, units (drop 66 value) count); })
+name_found a value parent count found head = grind (found, head)
+
+pub data_here : (a : List ℕ) → resident a ≡ true → 20 ≤ length a
+  → data_fact a ≡ some (record no_fact { size = some (little a 16 4); })
+data_here a here long = grind (here, long)
+
+pub data_later_fact : (a : List ℕ) → resident a ≡ false → 24 ≤ length a → little a 16 8 ≢ 0 → data_fact a ≡ some no_fact
+data_later_fact a away long later = grind (away, long, later)
+
+pub data_first_fact : (a : List ℕ) → resident a ≡ false → 56 ≤ length a → little a 16 8 ≡ 0
+  → data_fact a ≡ some (record no_fact { size = some (little a 48 8); })
+data_first_fact a away long first = grind (away, long, first)
+
+pub data_short_fact : (a : List ℕ) → resident a ≡ false → little a 16 8 ≡ 0 → length a < 56 → data_fact a ≡ none
+data_short_fact a away first short = grind (away, first, short)
+
+pub link_no_value : (a : List ℕ) → resident_value a ≡ none → link_fact a ≡ none
+link_no_value a damaged = grind (damaged)
+
+pub link_short : (a value : List ℕ) → resident_value a ≡ some value → length value < 4 → link_fact a ≡ none
+link_short a value found short = grind (found, short)
+
+pub link_found : (a value : List ℕ) → resident_value a ≡ some value → 4 ≤ length value
+  → link_fact a ≡ some (record no_fact { link = eqb (little value 0 4 / 536870912 % 2) 1; })
+link_found a value found long = grind (found, long)

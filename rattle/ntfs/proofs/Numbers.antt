@@ -1,0 +1,34 @@
+-- Little-endian numbers and the bits of a shifted byte.
+from Prim.Native.Nat use ℕ, zero, suc, bit_and, bit_or, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.ntfs.specs use little
+from native.Bits use bit_and_step, bit_or-eq-add, zero-bit_and
+from native.List use get_or
+from std.List use List
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
+
+pub two-pow-byte : (i : ℕ) → 2 ^ ((i + 1) * 8) ≡ 256 * 2 ^ (i * 8)
+two-pow-byte i = grind
+
+pub little_snoc : (bytes : List ℕ) (at i : ℕ) →
+  little bytes at (suc i) ≡ little bytes at i + get_or bytes (at + i) 0 * 2 ^ (i * 8)
+little_snoc bytes at zero = grind
+little_snoc bytes at (suc i) = grind (little_snoc bytes (at + 1) i, two-pow-byte i)
+
+pub two-pow-double : (k : ℕ) → 2 ^ suc k ≡ 2 * 2 ^ k
+two-pow-double k = grind
+
+pub bit_and-high : (k a b : ℕ) → a < 2 ^ k → bit_and a (b * 2 ^ k) ≡ 0
+bit_and-high zero a b small =
+  let none_of_a : a ≡ 0 = omega small in
+  ap (λ x. bit_and x (b * 2 ^ zero)) none_of_a ∙ zero-bit_and (b * 2 ^ zero)
+bit_and-high (suc k) a b small =
+  let double : 2 ^ suc k ≡ 2 * 2 ^ k = two-pow-double k in
+  let shifted : b * 2 ^ suc k ≡ 2 * (b * 2 ^ k) = grind (double) in
+  let half : a / 2 < 2 ^ k = omega (small, double) in
+  let rest : bit_and (a / 2) (b * 2 ^ k) ≡ 0 = bit_and-high k (a / 2) b half in
+  let even : (2 * (b * 2 ^ k)) % 2 ≡ 0 = omega in
+  let halved : (2 * (b * 2 ^ k)) / 2 ≡ b * 2 ^ k = omega in
+  grind only (bit_and_step a (2 * (b * 2 ^ k)), shifted, rest, even, halved)
+
+pub bit_or-high : (k a b : ℕ) → a < 2 ^ k → bit_or a (b * 2 ^ k) ≡ a + b * 2 ^ k
+bit_or-high k a b small = bit_or-eq-add a (b * 2 ^ k) (bit_and-high k a b small)

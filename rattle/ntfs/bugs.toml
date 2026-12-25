@@ -1,0 +1,274 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "number_big_endian"
+meaning = "a two byte number is read from its high byte"
+old = "Some(u16::from_le_bytes([bytes[at], bytes[at + 1]]))"
+new = "Some(u16::from_be_bytes([bytes[at], bytes[at + 1]]))"
+
+[[bug]]
+name = "cluster_code_128"
+meaning = "the code 128 is read as a power of two"
+old = """if code <= 128 {
+        code as u64"""
+new = """if code < 128 {
+        code as u64"""
+
+[[bug]]
+name = "record_of_any_size"
+meaning = "a record larger than 64 KiB is accepted"
+old = "if record < 512 || record > RECORD_LIMIT {"
+new = "if record < 512 {"
+
+[[bug]]
+name = "second_mark_ignored"
+meaning = "a sector whose second mark byte differs is accepted"
+old = "if bytes[end] != bytes[usa] || bytes[end + 1] != bytes[usa + 1] {"
+new = "if bytes[end] != bytes[usa] {"
+
+[[bug]]
+name = "repair_one_byte"
+meaning = "the repair puts back only one of the two bytes"
+old = """        bytes[end + 1] = high;
+"""
+new = ""
+
+[[bug]]
+name = "step_never_back"
+meaning = "a negative step of a run list goes forward"
+old = "lcn.checked_sub(back)?"
+new = "lcn.checked_add(back)?"
+
+[[bug]]
+name = "hole_is_cluster_zero"
+meaning = "a hole gets the cluster 0 instead of no place"
+old = "Run { lcn: -1, clusters: count }"
+new = "Run { lcn: 0, clusters: count }"
+
+[[bug]]
+name = "cut_run_list"
+meaning = "a cut off run list gives what was read"
+old = "let Some((run, next, length)) = run else { return (None, steps) };"
+new = "let Some((run, next, length)) = run else { break };"
+
+[[bug]]
+name = "value_one_short"
+meaning = "the value of a resident attribute lacks its last byte"
+old = "Some(&attribute[offset..][..length])"
+new = "Some(&attribute[offset..][..length.saturating_sub(1)])"
+
+[[bug]]
+name = "named_stream_counts"
+meaning = "another stream of a file is taken as its data"
+old = """    let mut steps = Steps::none();
+    // An attribute with a name is another stream.
+    if attribute[9] != 0 {
+        return (true, steps);
+    }
+    let Some(kind) = u32_at(attribute, 0) else { return (false, steps) };
+    let resident = attribute[8] == 0;
+    if kind == 0x80 {
+        if resident {
+            let Some(size) = u32_at(attribute, 16) else { return (false, steps) };
+            into.size"""
+new = """    let mut steps = Steps::none();
+    let Some(kind) = u32_at(attribute, 0) else { return (false, steps) };
+    let resident = attribute[8] == 0;
+    if kind == 0x80 {
+        if resident {
+            let Some(size) = u32_at(attribute, 16) else { return (false, steps) };
+            into.size"""
+
+[[bug]]
+name = "last_size_wins"
+meaning = "a later piece of the table replaces its size"
+old = "into.size = into.size.or(Some(size));"
+new = "into.size = Some(size);"
+
+[[bug]]
+name = "listed_twice"
+meaning = "a record that the list names twice is read twice"
+old = " && !into.contains(&(record as u32))"
+new = ""
+
+[[bug]]
+name = "run_end_inside"
+meaning = "the byte behind a run is taken from that run"
+old = "if cluster < run.clusters {"
+new = "if cluster <= run.clusters {"
+
+[[bug]]
+name = "no_bitmap_no_record"
+meaning = "without a bitmap no record is read"
+old = """if bitmap.is_empty() {
+        return (true, steps);"""
+new = """if bitmap.is_empty() {
+        return (false, steps);"""
+
+[[bug]]
+name = "job_at_run_start"
+meaning = "each read of a run starts at the run's first byte"
+old = "offset: start + (at - from)"
+new = "offset: start"
+
+[[bug]]
+name = "half_record_at_run_end"
+meaning = "a run may end inside of a record"
+old = "if run_end % record_size != 0 {"
+new = "if run_end % record_size > record_size {"
+
+[[bug]]
+name = "zero_from_the_start"
+meaning = "a record counts as empty when its first byte is zero"
+old = "if bytes[i] != 0 {"
+new = "if i == 0 && bytes[i] != 0 {"
+
+[[bug]]
+name = "dos_name_kept"
+meaning = "the short DOS name stands beside the long one"
+old = "if value[65] == 2 {"
+new = "if value[65] == 3 {"
+
+[[bug]]
+name = "no_link"
+meaning = "a junction is taken as a folder"
+old = "if tag / LINK_TAG % 2 == 1 {"
+new = "if tag / LINK_TAG % 4 == 1 {"
+
+[[bug]]
+name = "damage_ends_quietly"
+meaning = "a damaged attribute ends the record as if it were complete"
+old = "let Some(attribute) = attribute_at(&bytes[at..]) else { return (None, steps) };"
+new = "let Some(attribute) = attribute_at(&bytes[at..]) else { break };"
+
+[[bug]]
+name = "names_stay"
+meaning = "a damaged record keeps the names read before the damage"
+old = """        part.names.truncate(names_before);
+"""
+new = ""
+
+[[bug]]
+name = "bad_not_counted"
+meaning = "a record with a broken repair mark isn't counted"
+old = """if !sealed || number >= count {
+        part.bad = part.bad.saturating_add(1);"""
+new = """if !sealed || number >= count {
+        part.bad = part.bad;"""
+
+[[bug]]
+name = "folder_bit"
+meaning = "a base folder is taken as a file"
+old = "kind = if flags / 2 % 2 == 1 { 3 } else { 1 };"
+new = "kind = if flags / 2 % 2 == 1 { 1 } else { 1 };"
+
+[[bug]]
+name = "system_records_shown"
+meaning = "NTFS's own files are listed"
+old = "link.rec >= 16 && "
+new = ""
+
+[[bug]]
+name = "part_error_dropped"
+meaning = "the error of a thread is forgotten"
+old = """if let Some(error) = part.error {
+            return (Err(error), steps);
+        }
+"""
+new = ""
+
+[[bug]]
+name = "lazy_no_jobs"
+meaning = "no read is planned at all"
+old = """    let mut steps = Steps::none();
+    let block = BLOCK / record_size * record_size;"""
+new = """    let mut steps = Steps::none();
+    if from <= to {
+        return steps;
+    }
+    let block = BLOCK / record_size * record_size;"""
+
+[[bug]]
+name = "part_reserves"
+meaning = "an empty result takes memory"
+old = "Part { links: Vec::new(),"
+new = "Part { links: Vec::with_capacity(1024),"
+
+[[bug]]
+name = "folder_twice"
+meaning = "a folder that was seen is listed again, so a circle does not end"
+old = """if is_folder && seen[owner] {
+        return true;
+    }
+"""
+new = ""
+
+[[bug]]
+name = "folder_not_marked"
+meaning = "a listed folder is not remembered"
+old = """    if is_folder {
+        seen[owner] = true;
+    }
+"""
+new = ""
+
+[[bug]]
+name = "unused_shown"
+meaning = "a record that is not used is listed"
+old = """if kind_bits & 1 == 0 {
+        return true;
+    }
+"""
+new = ""
+
+[[bug]]
+name = "link_followed"
+meaning = "a junction to a folder is read as a folder"
+old = "let is_folder = kind_bits & 2 != 0 && kind_bits & 4 == 0;"
+new = "let is_folder = kind_bits & 2 != 0;"
+
+[[bug]]
+name = "folder_size_counted"
+meaning = "a folder has the size of its record"
+old = "let size = if is_folder || kind_bits & 4 != 0 { 0 } else { sizes[owner] };"
+new = "let size = if kind_bits & 4 != 0 { 0 } else { sizes[owner] };"
+
+[[bug]]
+name = "name_one_short"
+meaning = "a name lacks its last unit"
+old = "&part.names[name_start..name_start + name_length]"
+new = "&part.names[name_start..name_start + name_length.saturating_sub(1)]"
+
+[[bug]]
+name = "last_name_dropped"
+meaning = "the last name of each folder is left out"
+old = "&kids[first..last]"
+new = "&kids[first..last.saturating_sub(1).max(first)]"
+
+[[bug]]
+name = "root_only"
+meaning = "only the root folder is read"
+old = "while remaining > 0 {"
+new = "while remaining > 0 && remaining == count {"
+
+[[bug]]
+name = "wrong_root"
+meaning = "the walk starts at record 0"
+old = "let mut owners = vec![5u32];"
+new = "let mut owners = vec![0u32];"
+
+[[bug]]
+name = "names_numbered_wrong"
+meaning = "the table names a place, not the link"
+old = "kids[at] = (part, current as u32);"
+new = "kids[at] = (part, at as u32);"
+
+[[bug]]
+name = "first_part_only"
+meaning = "only the first thread's names are counted"
+old = """for part in parts {
+        steps.one();
+        let more = count_links"""
+new = """for part in parts.first() {
+        steps.one();
+        let more = count_links"""

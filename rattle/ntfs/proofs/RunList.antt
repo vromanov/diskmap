@@ -1,0 +1,56 @@
+-- One run of a run list, and the runs that the rest of a list adds to those that were read.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use eqb, ltb
+from Rattle.ntfs.specs use run_head, run_list, with_run, then_runs, stepped, RunHead
+from Rattle.ntfs.types use Run
+from native.List use get_elem?, get_or, length, drop, drop-drop
+from std.Bool use cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌
+
+pub then_nothing : (found : Option (List Run)) → then_runs [] found ≡ found
+then_nothing none = refl
+then_nothing (some more) = refl
+
+pub then_one : (done : List Run) (run : Run) (found : Option (List Run)) →
+  then_runs done (with_run run found) ≡ then_runs (done ++ [ run ]) found
+then_one done run none = refl
+then_one done run (some more) = ap some (sym (append_assoc done [ run ] more))
+
+pub then_end : (done : List Run) → then_runs done (some []) ≡ some done
+then_end done = ap some (append-nil done)
+
+pub no_more : (fuel : ℕ) (lcn : ℕ) → 0 < fuel → run_list fuel [] lcn ≡ some []
+no_more zero lcn some_fuel = absurd omega
+no_more (suc fuel) lcn some_fuel = refl
+
+pub end_byte : (fuel : ℕ) (rest : List ℕ) (lcn : ℕ) → 0 < fuel → run_list fuel (0 ∷ rest) lcn ≡ some []
+end_byte zero rest lcn some_fuel = absurd omega
+end_byte (suc fuel) rest lcn some_fuel = refl
+
+pub refused_run : (fuel : ℕ) (header : ℕ) (rest : List ℕ) (lcn : ℕ) → 0 < fuel → eqb header 0 ≡ false →
+  run_head (header ∷ rest) lcn ≡ none → run_list fuel (header ∷ rest) lcn ≡ none
+refused_run zero header rest lcn some_fuel nonzero refused = absurd omega
+refused_run (suc fuel) header rest lcn some_fuel nonzero refused =
+  ap (λ test. cond test (some []) (elim (run_head (header ∷ rest) lcn) [
+      | none ↦ none
+      | some head ↦ with_run head.0 (run_list fuel (drop head.2 (header ∷ rest)) head.1)
+    ])) nonzero
+  ∙ ap (λ head. elim head [
+      | none ↦ none
+      | some found ↦ with_run found.0 (run_list fuel (drop found.2 (header ∷ rest)) found.1)
+    ]) refused
+
+pub read_run : (fuel : ℕ) (header : ℕ) (rest : List ℕ) (lcn : ℕ) (head : RunHead) → eqb header 0 ≡ false →
+  run_head (header ∷ rest) lcn ≡ some head →
+  run_list (suc fuel) (header ∷ rest) lcn ≡ with_run head.0 (run_list fuel (drop head.2 (header ∷ rest)) head.1)
+read_run fuel header rest lcn head nonzero found =
+  ap (λ test. cond test (some []) (elim (run_head (header ∷ rest) lcn) [
+      | none ↦ none
+      | some one ↦ with_run one.0 (run_list fuel (drop one.2 (header ∷ rest)) one.1)
+    ])) nonzero
+  ∙ ap (λ one. elim one [
+      | none ↦ none
+      | some it ↦ with_run it.0 (run_list fuel (drop it.2 (header ∷ rest)) it.1)
+    ]) found

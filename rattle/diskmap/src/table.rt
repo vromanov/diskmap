@@ -1,0 +1,236 @@
+//! Reads an NTFS table through the Windows edge, on at most eight threads.
+
+#![dialect(Rust)]
+
+use lent::volume::{Volume, VolumeHandle};
+use ntfs::{self, Boot, Job, MftLayout, OpenAnswer, Part, Run, Way};
+use scan::Scan;
+use steps::Steps;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::thread;
+use std::time::Instant;
+use windows::wide;
+
+const THREAD_CUTS: u32 = 3;
+
+pub struct TableScan {
+    pub scan: Scan,
+    pub head_us: u128,
+    pub read_us: u128,
+    pub tree_us: u128,
+}
+
+/// The edge promises nothing about time, so it forgets what a library counted.
+fn forget<T>(counted: (T, Steps)) -> T {
+    let (value, steps) = counted;
+    steps.forget();
+    value
+}
+
+fn at_step<T>(step: &str, value: Option<T>) -> Result<T, String> {
+    match value {
+        Some(value) => Ok(value),
+        None => Err(format!("{step}: invalid or unreadable data")),
+    }
+}
+
+fn read_runs(handle: &VolumeHandle, runs: &[Run], cluster: u64, size: u64) -> Option<Vec<u8>> {
+    let wanted = usize::try_from(size).ok()?;
+    let mut out = Vec::with_capacity(wanted);
+    for run in runs {
+        if out.len() >= wanted {
+            break;
+        }
+        let run_size = run.clusters.checked_mul(cluster)?;
+        let take = run_size.min((wanted - out.len()) as u64);
+        if take == 0 {
+            continue;
+        }
+        let count = usize::try_from(take).ok()?;
+        if run.lcn < 0 {
+            out.resize(out.len() + count, 0);
+        } else {
+            let offset = (run.lcn as u64).checked_mul(cluster)?;
+            let mut part = handle.read_at(offset, count)?;
+            out.append(&mut part);
+        }
+    }
+    if out.len() < wanted {
+        return None;
+    }
+    out.truncate(wanted);
+    Some(out)
+}
+
+fn extension_list(handle: &VolumeHandle, layout: &MftLayout, cluster: u64) -> Option<Vec<u8>> {
+    if !layout.resident_list.is_empty() {
+        return Some(layout.resident_list.clone());
+    }
+    read_runs(handle, &layout.list, cluster, layout.list_size)
+}
+
+fn parse_open(
+    handle: &VolumeHandle, jobs: &[Job], boot: Boot, bitmap: &[u8], count: u32,
+    sizes: &[AtomicU64], kinds: &[AtomicU8],
+) -> Option<Part> {
+    let mut part = Part::new();
+    for job in jobs {
+        let mut bytes = handle.read_at(job.offset, job.length)?;
+        let mut at = 0;
+        while at + boot.record_size <= bytes.len() {
+            let number = job.first as usize + at / boot.record_size;
+            if number >= count as usize {
+                break;
+            }
+            if ntfs::used(bitmap, number as u32) {
+                if let Some(update) = forget(ntfs::parse_record(
+                    &mut bytes[at..at + boot.record_size], number as u32, count, &mut part,
+                )) {
+                    if let Some(size) = update.size {
+                        sizes[update.owner as usize].store(size, Ordering::Relaxed);
+                    }
+                    if update.kind != 0 {
+                        kinds[update.owner as usize].fetch_or(update.kind, Ordering::Relaxed);
+                    }
+                }
+            }
+            at += boot.record_size;
+        }
+    }
+    Some(part)
+}
+
+fn parse_jobs(
+    volume: Volume, path: &[u16], jobs: &[Job], boot: Boot, bitmap: &[u8], count: u32,
+    no_buffering: bool, sizes: &[AtomicU64], kinds: &[AtomicU8],
+) -> Option<Part> {
+    let handle = volume.open_path(path, no_buffering)?;
+    let result = parse_open(&handle, jobs, boot, bitmap, count, sizes, kinds);
+    handle.close();
+    result
+}
+
+fn parse_split(
+    volume: Volume, path: &[u16], jobs: &[Job], boot: Boot, bitmap: &[u8], count: u32,
+    cuts: u32, no_buffering: bool, sizes: &[AtomicU64], kinds: &[AtomicU8],
+) -> Option<Vec<Part>> {
+    if jobs.is_empty() {
+        return Some(Vec::new());
+    }
+    if cuts == 0 || jobs.len() < 2 {
+        return parse_jobs(volume, path, jobs, boot, bitmap, count, no_buffering, sizes, kinds)
+            .map(|part| vec![part]);
+    }
+    let less = cuts - 1;
+    let (left, right) = jobs.split_at(jobs.len() / 2);
+    let left_path = path.to_vec();
+    let right_path = path.to_vec();
+    let (mut first, mut second) = thread::join(
+        move || parse_split(volume, &left_path, left, boot, bitmap, count, less, no_buffering, sizes, kinds),
+        move || parse_split(volume, &right_path, right, boot, bitmap, count, less, no_buffering, sizes, kinds),
+    );
+    let mut all = first?;
+    all.append(&mut second?);
+    Some(all)
+}
+
+fn read_open(
+    volume: Volume, handle: &VolumeHandle, path: &[u16], root: &[u16], no_buffering: bool,
+) -> Result<TableScan, String> {
+    let head_start = Instant::now();
+    let header = at_step("head read", handle.read_at(0, 512))?;
+    let boot = at_step("head parse", ntfs::boot_sector(&header))?;
+    let mut first = at_step("record 0 read", handle.read_at(boot.mft_offset, boot.record_size))?;
+    if !forget(ntfs::repair_record(&mut first)) {
+        return Err("record 0 repair: bad update sequence".into());
+    }
+    let mut layout = at_step("record 0 layout", forget(ntfs::mft_layout(&first)))?;
+    let list = at_step("attribute list", extension_list(handle, &layout, boot.cluster_size))?;
+    let mut extensions = Vec::new();
+    at_step("attribute list parse", forget(ntfs::add_extensions(&mut extensions, &list)))?;
+    let mut index = 0;
+    while index < extensions.len() {
+        let number = extensions[index] as u64;
+        let logical = number.checked_mul(boot.record_size as u64)
+            .ok_or_else(|| "MFT extension: offset overflow".to_string())?;
+        let offset = at_step("MFT extension position", forget(ntfs::position(&layout.data, logical, boot.cluster_size)))?;
+        let mut raw = at_step("MFT extension read", handle.read_at(offset, boot.record_size))?;
+        if !forget(ntfs::repair_record(&mut raw)) {
+            return Err("MFT extension repair: bad update sequence".into());
+        }
+        let extra = at_step("MFT extension layout", forget(ntfs::mft_layout(&raw)))?;
+        let extra_list = at_step("MFT extension attribute list", extension_list(handle, &extra, boot.cluster_size))?;
+        at_step("MFT extension attribute parse", forget(ntfs::add_extensions(&mut extensions, &extra_list)))?;
+        layout.data.extend_from_slice(&extra.data);
+        layout.bitmap.extend_from_slice(&extra.bitmap);
+        index += 1;
+    }
+    let count = at_step("mft layout", ntfs::record_count(&layout, boot.record_size))?;
+    let mut bitmap = at_step(
+        "bitmap read", read_runs(handle, &layout.bitmap, boot.cluster_size, layout.bitmap_size),
+    )?;
+    if bitmap.is_empty() {
+        bitmap = vec![255; count as usize / 8 + 1];
+    }
+    let jobs = at_step("job list", forget(ntfs::make_jobs(&layout.data, boot, &bitmap, count)))?;
+    let sizes: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
+    let kinds: Vec<AtomicU8> = (0..count as usize).map(|_| AtomicU8::new(0)).collect();
+    let head_us = head_start.elapsed().as_micros();
+    let read_start = Instant::now();
+    let parts = at_step(
+        "record read",
+        parse_split(volume, path, &jobs, boot, &bitmap, count, THREAD_CUTS, no_buffering, &sizes, &kinds),
+    )?;
+    let read_us = read_start.elapsed().as_micros();
+    let tree_start = Instant::now();
+    let sizes: Vec<u64> = sizes.into_iter().map(|value| value.into_inner()).collect();
+    let kinds: Vec<u8> = kinds.into_iter().map(|value| value.into_inner()).collect();
+    let mut unreadable = 0u64;
+    for part in &parts {
+        if let Some(error) = part.error {
+            return Err(format!("records: {}", error.reason()));
+        }
+        unreadable = unreadable.saturating_add(part.bad);
+    }
+    if let Err(error) = forget(ntfs::validate_parts(&parts)) {
+        return Err(format!("tree: {}", error.reason()));
+    }
+    let tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &kinds, root)))?;
+    let tree_us = tree_start.elapsed().as_micros();
+    drop(parts);
+    drop(sizes);
+    drop(kinds);
+    Ok(TableScan {
+        scan: Scan { tree, unreadable }, head_us, read_us, tree_us,
+    })
+}
+
+/// Reads a volume or an image. Every failure carries the step that refused it.
+pub fn read_table(path: &str) -> Result<TableScan, String> {
+    let volume = Volume::open();
+    let units = wide(path);
+    let mut root = units.clone();
+    root.pop();
+    let device = forget(ntfs::volume_path(&root));
+    let no_buffering = device.is_some();
+    let answer = if no_buffering { OpenAnswer::Volume } else { OpenAnswer::Image };
+    match forget(ntfs::choose(&root, answer)) {
+        Way::Scan => return Err("choose: ordinary scan required".into()),
+        Way::Table => {}
+    }
+    let open_path = if no_buffering {
+        match device {
+            Some(device) => device,
+            None => return Err("choose: no volume device path".into()),
+        }
+    } else {
+        units
+    };
+    let handle = match volume.open_path(&open_path, no_buffering) {
+        Some(handle) => handle,
+        None => return Err(format!("open: cannot open {path}")),
+    };
+    let result = read_open(volume, &handle, &open_path, &root, no_buffering);
+    handle.close();
+    result
+}

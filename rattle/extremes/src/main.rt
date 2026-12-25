@@ -20,6 +20,7 @@ use layout::Rect;
 use list::{focus_into_view, visible_rows, wheel, Scroll};
 use map::program::{Browser, News};
 use map::{Event, KeyboardEvent, Map};
+use ntfs::{Link, Part, parse_record, tree_from_parts};
 use pictures::{Picture, Table};
 use scan::{Folders, Listing, Progress, heard};
 use steps::Steps;
@@ -194,6 +195,84 @@ fn listing_chain(n: usize) -> Vec<u16> {
     buffer
 }
 
+/// The steps exist only in the proof.
+fn forget<T>(counted: (T, Steps)) -> T {
+    let (value, steps) = counted;
+    steps.forget();
+    value
+}
+
+/// A repaired-to-be file record of 1024 bytes: in use, with one name "a" in the folder `parent`.
+#[unconfined]
+#[partial]
+fn file_record(parent: u8) -> Vec<u8> {
+    let mut record = vec![0u8; 1024];
+    let fields: [(usize, u8); 19] = [
+        (0, b'F'), (1, b'I'), (2, b'L'), (3, b'E'), (4, 48), (6, 3), (20, 56), (22, 1), (48, 1), (510, 1), (1022, 1),
+        (56, 0x30), (60, 96), (72, 68), (76, 24), (80, parent), (144, 1), (145, 1), (146, b'a'),
+    ];
+    for (at, byte) in fields {
+        record[at] = byte;
+    }
+    for at in 152..156 {
+        record[at] = 0xff;
+    }
+    record
+}
+
+/// Parses `n` records, the same buffer again and again. `made` records are whole files. `noise` ones keep only the header
+/// of a record, with random bytes behind it, so the parser goes into attributes that mean nothing.
+#[unconfined]
+#[partial]
+fn ntfs_records(shape: &str, n: usize) {
+    let whole = file_record(5);
+    let mut noise = file_record(5);
+    let mut seed = 1u64;
+    let records: Vec<Vec<u8>> = (0..64).map(|_| {
+        for at in 56..1022 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            if at != 510 && at != 511 {
+                noise[at] = (seed >> 33) as u8;
+            }
+        }
+        noise.clone()
+    }).collect();
+    probe::measure(1, || {
+        let mut part = Part::new();
+        let mut buffer = vec![0u8; 1024];
+        for i in 0..n {
+            buffer.copy_from_slice(if shape == "made" { &whole } else { &records[i % 64] });
+            black_box(forget(parse_record(&mut buffer, 16, 32, &mut part)));
+        }
+        black_box(part.records + part.bad);
+    });
+}
+
+/// The volume arrays of a table with `n` records beyond the system ones. `flat` puts each name in the root. `deep` puts each
+/// folder in the one before it. `circle` does the same and names the first folder in the last one as well.
+#[unconfined]
+#[partial]
+fn ntfs_tree(shape: &str, n: usize) {
+    let count = n + 16;
+    let mut part = Part::new();
+    for i in 0..n {
+        let rec = (16 + i) as u32;
+        let parent = if shape == "flat" || i == 0 { 5 } else { rec - 1 };
+        part.links.push(Link { parent, rec, at: i as u32, len: 1 });
+        part.names.push(97);
+    }
+    if shape == "circle" {
+        part.links.push(Link { parent: (count - 1) as u32, rec: 16, at: 0, len: 1 });
+    }
+    let parts = vec![part];
+    let sizes = vec![1u64; count];
+    let kinds = vec![if shape == "flat" { 1u8 } else { 3u8 }; count];
+    let tree = forget(tree_from_parts(&parts, &sizes, &kinds, &[67]));
+    assert!(tree.unwrap().len() == n + 1);
+    // The allocator's reserve for the flat tree grows for more than five rounds. After thirty it holds still.
+    probe::measure_rounds(30, 1, || { black_box(forget(tree_from_parts(black_box(&parts), &sizes, &kinds, &[67]))); });
+}
+
 #[unconfined]
 #[partial]
 fn main() -> u8 {
@@ -270,6 +349,11 @@ fn main() -> u8 {
         println!("app_press:flat n 0");
         println!("field:insert-at-the-start n n");
         println!("field:insert-at-the-end 1 n");
+        println!("ntfs_records:made n n");
+        println!("ntfs_records:noise n 0");
+        println!("ntfs_tree:flat n n");
+        println!("ntfs_tree:deep n n");
+        println!("ntfs_tree:circle n n");
         return 0;
     }
     let (what, shape) = given[0].split_once(":").unwrap();
@@ -552,6 +636,8 @@ fn main() -> u8 {
                 }
             });
         }
+        "ntfs_records" => ntfs_records(shape, n),
+        "ntfs_tree" => ntfs_tree(shape, n),
         "input_of" => probe::measure(1, || {
             for i in 0..n {
                 let message = if i % 2 == 0 { 0x0100 } else { 0x0200 };
