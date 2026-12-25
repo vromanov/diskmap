@@ -653,6 +653,28 @@ impl Ways {
         }
     }
 
+    /// Whether this news is of the run that is under way, so what came with it counts. The edge asks before `on`.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn current(&self, event: Happened) -> bool
+        ensures yes { result ≡ true → specs.stale (specs.state self.now) event ≡ false }
+        ensures no { result ≡ false → specs.stale (specs.state self.now) event ≡ true }
+    {
+        match event {
+            Happened::Turned => true,
+            Happened::Accepted(turn) => turn == self.table_turn && match self.table {
+                Table::Asking => true,
+                _ => false,
+            },
+            Happened::Arrived(turn) => turn == self.table_turn && is_at_work(self.table),
+            Happened::Failed { turn, why: _ } => turn == self.table_turn && is_at_work(self.table),
+            Happened::Finished(turn) => turn == self.walk_turn && match self.walk {
+                Walk::Walking | Walk::Paused => true,
+                Walk::NotWalking | Walk::Walked => false,
+            },
+        }
+    }
+
     /// The position of the switch, or `None` where there is no switch.
     /// Steps: constant.
     /// Memory: none.

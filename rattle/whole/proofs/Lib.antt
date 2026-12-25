@@ -40,7 +40,8 @@ from std.Option use some
 from std.Logic use inl, inr
 from RattleGenerated.Prelude use Some, true, false
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-from Rattle.scan.specs use as_folder, total
+from Rattle.scan.specs use as_folder, total, Costs, Finished, Once
+from std.Option use some
 from native.List use drop
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
@@ -69,9 +70,15 @@ reading-read_disk-returns-clause-fast known =
   let (names_are, next_is, nodes_are) = known.new-tree.ensures.made first known.in-Some.is in
   let root_is : known.deref.result.now ≡ [ 82 ] =
     grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
-  let tree = known.scan-tree.result.0.tree in
-  let (folders, listings, taken, answered, added, paid) = known.scan-tree.ensures.fast in
-  let done = made_up size first tree known.scan-tree.result.0.unreadable folders listings
+  let scanned = known.in-Some-found.field-0 in
+  let tree = scanned.tree in
+  let costs : Costs Lists record { file_size = size; } first (some scanned) known.scan-found.result.2 =
+    subst (λ found. Costs Lists record { file_size = size; } first found known.scan-found.result.2) known.in-Some-found.is
+      known.scan-found.ensures.fast in
+  let counted : Once first.next (some scanned) known.scan-found.result.1 =
+    subst (λ found. Once first.next found known.scan-found.result.1) known.in-Some-found.is known.scan-found.ensures.once in
+  let (folders, listings, taken, answered, added, paid) = costs in
+  let done = made_up size first tree scanned.unreadable folders listings
     (names_are ∙ root_is) next_is (nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is) taken answered added in
   let reading : ReadCost tree.nodes folders ≡ 5 =
     subst (λ l. ReadCost l folders ≡ 5) (sym done.0) (subst (λ f. ReadCost (finished size) f ≡ 5) (sym done.2) refl) in
@@ -81,7 +88,7 @@ reading-read_disk-returns-clause-fast known =
   let once : total as_folder (drop first.next tree.nodes) ≡ 2 =
     subst (λ low. total as_folder (drop low tree.nodes) ≡ 2) (sym next_is)
       (subst (λ l. total as_folder (drop 0 l) ≡ 2) (sym done.0) refl) in
-  omega (paid, next_is, known.scan-tree.ensures.once, once, reading, adding, four, two,
+  omega (paid, next_is, counted, once, reading, adding, four, two,
     known.roll_up-summed.ensures.fast, known.add.ensures.value, known.add-2.ensures.value)
 
 -- The scan leaves the four nodes of the made-up disk, and `roll_up` gives `R` the bytes and the files of all.
@@ -92,8 +99,11 @@ reading-read_disk-returns known =
   let (names_are, next_is, nodes_are) = known.new-tree.ensures.made first known.in-Some.is in
   let root_is : known.deref.result.now ≡ [ 82 ] =
     grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
-  let (folders, listings, taken, answered, added) = known.scan-tree.ensures.read in
-  let is_finished = made_up size first known.scan-tree.result.0.tree known.scan-tree.result.0.unreadable folders listings
+  let scanned = known.in-Some-found.field-0 in
+  let finished : Finished Lists (λ _. ⊥) record { file_size = size; } first (some scanned) =
+    subst (Finished Lists (λ _. ⊥) record { file_size = size; } first) known.in-Some-found.is known.scan-found.ensures.read in
+  let (folders, listings, taken, answered, added) = finished.0 in
+  let is_finished = made_up size first scanned.tree scanned.unreadable folders listings
     (names_are ∙ root_is) next_is (nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is) taken answered added in
   let summed = rolled size known.borrow-roll_up.new.nodes known.requires
     (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up-summed.ensures.sizes)

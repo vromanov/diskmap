@@ -1,0 +1,265 @@
+//! Carries out what `rights::Ways` says: starts, pauses and stops the two ways to read, and writes the choice down. It has
+//! no window, so the test program runs it as the window does.
+
+#![dialect(Rust)]
+
+use crate::helper::{self, Heard, Outcome};
+use crate::reader::{Pieces, Shared, read_all};
+use crate::table::read_table;
+use disk::Tree;
+use lent::Files;
+use lent::volume::Volume;
+use map::Unread;
+use rights::{Happened, Order, Orders, View, Way, Ways, Why};
+use scan::Progress;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+/// What is read, and how the fast way is started.
+pub struct Setup {
+    /// The path as `long_path` gives it.
+    pub root: Vec<u16>,
+    /// Whether both ways can read it.
+    pub both: bool,
+    /// The threads of the ordinary scan are 2 to this.
+    pub cuts: u32,
+    /// The verb that starts the process for the table, and the parameters that it gets from the pipe's number and from
+    /// `argument`. The window gives `runas` and `rights::command_line`, and a test gives its own.
+    pub verb: &'static str,
+    pub parameters: fn(number: &[u16], argument: &str) -> Vec<u16>,
+    pub argument: String,
+    /// Where the choice is kept, below `HKEY_CURRENT_USER`.
+    pub settings: String,
+}
+
+/// A tree that is ready to be shown, summed up.
+pub struct Done {
+    pub way: Way,
+    pub tree: Tree,
+    pub unread: Unread,
+}
+
+/// What a thread of the fast way says. The number is that of its run.
+enum Said {
+    Accepted(u32),
+    Ended(u32, Outcome),
+}
+
+/// The ordinary run.
+struct Walking {
+    turn: u32,
+    shared: Arc<Shared>,
+}
+
+/// The fast run.
+struct Reading {
+    closed: Arc<AtomicBool>,
+    /// Told the pieces that are read.
+    shared: Arc<Shared>,
+}
+
+pub struct Runner {
+    ways: Ways,
+    setup: Arc<Setup>,
+    walk: Walking,
+    table: Option<Reading>,
+    said: Arc<Mutex<Vec<Said>>>,
+}
+
+/// Whether this process can open the volume itself: somebody started it with the rights.
+fn has_rights(root: &[u16]) -> bool {
+    let (device, steps) = ntfs::volume_path(&root[4..]);
+    steps.forget();
+    let Some(device) = device else { return false };
+    match Volume::open().open_path(&device, true) {
+        Some(handle) => {
+            handle.close();
+            true
+        }
+        None => false,
+    }
+}
+
+/// The ordinary scan. Where the table is no way of its own, this one still takes it if it can be read without asking.
+fn walk(setup: &Setup, shared: &Arc<Shared>) {
+    let listed = || read_all(Files::open(), shared, &setup.root, setup.cuts).map(|scan| {
+        let unread = scan.unreadable;
+        (scan, Unread::Folders(unread))
+    });
+    let read = if setup.both {
+        listed()
+    } else {
+        match read_table(&setup.root, shared) {
+            Ok(table) => {
+                let damaged = table.scan.unreadable;
+                Some((table.scan, Unread::Records(damaged)))
+            }
+            Err(_) => {
+                shared.table_given_up();
+                listed()
+            }
+        }
+    };
+    if let Some((mut scan, unread)) = read {
+        scan.tree.roll_up().forget();
+        shared.finish(scan, unread);
+    }
+    shared.end();
+}
+
+/// The fast way: the table, read here if this process may, and else by a process that asks for the rights.
+fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &Mutex<Vec<Said>>) {
+    let say = |what| said.lock().unwrap().push(what);
+    let outcome = if has_rights(&setup.root) {
+        say(Said::Accepted(turn));
+        match read_table(&setup.root, shared) {
+            Ok(read) => Outcome::Tree(handover::Received {
+                tree: read.scan.tree,
+                unreadable: read.scan.unreadable.min(u32::MAX as u64) as u32,
+            }),
+            Err(_) => Outcome::Ordinary(Why::Reason(rights::NO_TABLE)),
+        }
+    } else {
+        let parameters = |number: &[u16]| (setup.parameters)(number, &setup.argument);
+        helper::ask(setup.verb, &helper::this_program(), parameters, closed, |heard| match heard {
+            Heard::Started => say(Said::Accepted(turn)),
+            Heard::Progress(progress) => shared.table_is(
+                progress.done.min(u32::MAX as u64) as u32, progress.total.min(u32::MAX as u64) as u32,
+            ),
+        })
+        .0
+    };
+    let outcome = match outcome {
+        Outcome::Tree(mut received) => {
+            received.tree.roll_up().forget();
+            Outcome::Tree(received)
+        }
+        other => other,
+    };
+    say(Said::Ended(turn, outcome));
+}
+
+impl Runner {
+    /// Reads what is remembered and starts what has to run.
+    pub fn start(setup: Setup) -> Runner {
+        let (status, number) = lent::scan_setting(&setup.settings);
+        let (ways, orders) = Ways::new(setup.both, rights::remembered(status, number));
+        let walk = Walking { turn: 0, shared: Arc::new(Shared::new()) };
+        let mut runner =
+            Runner { ways, setup: Arc::new(setup), walk, table: None, said: Arc::new(Mutex::new(Vec::new())) };
+        runner.obey(orders);
+        runner
+    }
+
+    fn obey(&mut self, orders: Orders) {
+        match orders.walk {
+            Order::Keep => {}
+            Order::Begin(turn) => {
+                let shared = Arc::new(Shared::new());
+                self.walk = Walking { turn, shared: shared.clone() };
+                let setup = self.setup.clone();
+                thread::spawn(move || walk(&setup, &shared));
+            }
+            Order::Pause => self.walk.shared.pause(),
+            Order::Resume => self.walk.shared.resume(),
+            Order::Stop => self.walk.shared.stop(),
+        }
+        match orders.table {
+            Order::Begin(turn) => {
+                let closed = Arc::new(AtomicBool::new(false));
+                let shared = Arc::new(Shared::new());
+                self.table = Some(Reading { closed: closed.clone(), shared: shared.clone() });
+                let (setup, said) = (self.setup.clone(), self.said.clone());
+                thread::spawn(move || table(&setup, turn, &closed, &shared, &said));
+            }
+            Order::Stop => {
+                if let Some(table) = &self.table {
+                    table.closed.store(true, Ordering::Relaxed);
+                }
+            }
+            Order::Keep | Order::Pause | Order::Resume => {}
+        }
+        if let Some(way) = orders.remember {
+            // A setting that can't be written changes nothing for this window.
+            let _ = lent::keep_scan_setting(&self.setup.settings, rights::written(way));
+        }
+    }
+
+    fn take(&mut self, event: Happened) {
+        let orders = self.ways.on(event);
+        self.obey(orders);
+    }
+
+    /// The person turns the switch.
+    pub fn turn(&mut self) {
+        self.take(Happened::Turned);
+    }
+
+    /// Takes what the threads say, and gives a tree that is ready.
+    pub fn poll(&mut self) -> Option<Done> {
+        loop {
+            let next = {
+                let mut said = self.said.lock().unwrap();
+                if said.is_empty() { None } else { Some(said.remove(0)) }
+            };
+            match next {
+                None => break,
+                Some(Said::Accepted(turn)) => self.take(Happened::Accepted(turn)),
+                Some(Said::Ended(turn, Outcome::Ordinary(why))) => self.take(Happened::Failed { turn, why }),
+                Some(Said::Ended(_, Outcome::Left)) => {}
+                Some(Said::Ended(turn, Outcome::Tree(received))) => {
+                    let is_current = self.ways.current(Happened::Arrived(turn));
+                    self.take(Happened::Arrived(turn));
+                    if is_current {
+                        let unread = Unread::Records(received.unreadable as u64);
+                        return Some(Done { way: Way::ByTable, tree: received.tree, unread });
+                    }
+                }
+            }
+        }
+        let (scan, unread) = self.walk.shared.take()?;
+        let finished = Happened::Finished(self.walk.turn);
+        let is_current = self.ways.current(finished);
+        self.take(finished);
+        if is_current { Some(Done { way: Way::ByFolders, tree: scan.tree, unread }) } else { None }
+    }
+
+    pub fn view(&self) -> View {
+        self.ways.view()
+    }
+
+    pub fn switch(&self) -> Option<Way> {
+        self.ways.switch()
+    }
+
+    pub fn lost(&self) -> Option<Why> {
+        self.ways.lost()
+    }
+
+    /// How far the ordinary scan is.
+    pub fn found(&self) -> Progress {
+        self.walk.shared.progress()
+    }
+
+    /// The pieces of the table that are read, where one is read: by the fast way, or by the only way there is.
+    pub fn pieces(&self) -> Option<Pieces> {
+        match (self.ways.view(), &self.table) {
+            (View::ProgressOf(Way::ByTable), Some(table)) => Some(table.shared.table().unwrap_or(Pieces { read: 0, all: 0 })),
+            _ => self.walk.shared.table(),
+        }
+    }
+
+    /// The folders that the ordinary run had Windows list, and whether its thread is at its end.
+    pub fn walked(&self) -> (u32, bool) {
+        (self.walk.shared.listed(), self.walk.shared.is_over())
+    }
+
+    /// The window is closed: both ways end. A process with the rights ends as its pipe closes.
+    pub fn close(&mut self) {
+        self.walk.shared.stop();
+        if let Some(table) = &self.table {
+            table.closed.store(true, Ordering::Relaxed);
+        }
+    }
+}

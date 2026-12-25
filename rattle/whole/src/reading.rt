@@ -14,9 +14,11 @@ pub struct MadeUp {
 
 impl Folders for MadeUp {
     ghost lists = { λ disk path listing. listing ≡ specs.answer disk.file_size path };
+    /// This disk never says to stop.
+    ghost stops = { λ _. ⊥ };
 
     /// Memory: that of the listing.
-    fn list(&self, path: &[u16]) -> (Listing, Steps) {
+    fn list(&self, path: &[u16]) -> (Option<Listing>, Steps) {
         let mut once = Steps::none();
         once.one();
         let mut entries = Vec::new();
@@ -26,14 +28,14 @@ impl Folders for MadeUp {
             entries.push(Entry { name_at: 1, name_length: 1, kind: Kind::File, size: self.file_size });
             names.push(100);
             names.push(97);
-            return (Listing { is_read: true, entries, names }, once);
+            return (Some(Listing { is_read: true, entries, names }), once);
         }
         if path.len() == 3 && path[0] == 82 && path[1] == 92 && path[2] == 100 {
             entries.push(Entry { name_at: 0, name_length: 1, kind: Kind::File, size: 2 });
             names.push(98);
-            return (Listing { is_read: true, entries, names }, once);
+            return (Some(Listing { is_read: true, entries, names }), once);
         }
-        (Listing { is_read: false, entries, names }, once)
+        (Some(Listing { is_read: false, entries, names }), once)
     }
 
     /// Steps: none. There is no window to tell.
@@ -71,7 +73,8 @@ pub fn read_disk(file_size: u64) -> (Read, Steps)
         let nothing = Read { tree: Tree::new(&[]).unwrap(), report: Report { bytes: 0, files: 0, nodes: 0, unreadable: 0 } };
         return (nothing, Steps::none());
     };
-    let (Scan { mut tree, unreadable }, asked, walked) = scan(&MadeUp { file_size }, tree, 8, 3);
+    let (found, asked, walked) = scan(&MadeUp { file_size }, tree, 8, 3);
+    let Some(Scan { mut tree, unreadable }) = found else { unreachable!() };
     let mut steps = asked;
     steps.add(walked);
     let summed = tree.roll_up();

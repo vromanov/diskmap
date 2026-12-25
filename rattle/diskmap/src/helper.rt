@@ -45,11 +45,18 @@ fn outcome(next: Next) -> Outcome {
     }
 }
 
+/// What the window hears while it waits for a tree.
+pub enum Heard {
+    /// The person said yes: the process is there.
+    Started,
+    Progress(Progress),
+}
+
 /// The window's side. Starts `program`, which ends in a zero, with the verb `verb` and the parameters that `parameters`
-/// makes from the number of the pipe, and takes the tree that it sends. `heard` gets the reading's progress. A `closed` that
+/// makes from the number of the pipe, and takes the tree that it sends. `heard` gets the start and the progress. A `closed` that
 /// turns true ends the wait. The process is given back for who wants to see its end: the pipe is closed by then.
 pub fn ask(
-    verb: &str, program: &[u16], parameters: impl FnOnce(&[u16]) -> Vec<u16>, closed: &AtomicBool, mut heard: impl FnMut(Progress),
+    verb: &str, program: &[u16], parameters: impl FnOnce(&[u16]) -> Vec<u16>, closed: &AtomicBool, mut heard: impl FnMut(Heard),
 ) -> (Outcome, Option<Process>) {
     // Without a number or a pipe no process is started.
     let Some(random) = pipe::random() else { return (Outcome::Ordinary(Why::NotStarted(0)), None) };
@@ -65,6 +72,7 @@ pub fn ask(
         Ok(process) => process,
         Err(error) => return (outcome(Watch::new(0).next(Event::StartFailed(error), 0)), None),
     };
+    heard(Heard::Started);
     let began = Instant::now();
     let now = || began.elapsed().as_millis() as u64;
     let mut watch = Watch::new(now());
@@ -88,7 +96,7 @@ pub fn ask(
                     Read::Bytes(count) => {
                         receiver.take(server.bytes(count)).forget();
                         if let Some(progress) = receiver.progress() {
-                            heard(progress);
+                            heard(Heard::Progress(progress));
                         }
                         next = watch.next(Event::Took { bytes: count, refusal: receiver.refusal() }, now());
                     }
@@ -114,11 +122,16 @@ pub fn ask(
     }
 }
 
-/// Asks Windows for the rights and reads the volume with the letter `drive` in a process of its own.
-pub fn ask_for(drive: u16, closed: &AtomicBool, heard: impl FnMut(Progress)) -> Outcome {
+/// The path of this program, ending in a zero.
+pub fn this_program() -> Vec<u16> {
     let mut program = pipe::own_image();
     program.push(0);
-    ask("runas", &program, |number| rights::command_line(number, drive), closed, heard).0
+    program
+}
+
+/// Asks Windows for the rights and reads the volume with the letter `drive` in a process of its own.
+pub fn ask_for(drive: u16, closed: &AtomicBool, heard: impl FnMut(Heard)) -> Outcome {
+    ask("runas", &this_program(), |number| rights::command_line(number, drive), closed, heard).0
 }
 
 /// The other side. Reads the volume or image at `root`, in the form of `long_path`, and sends its tree to the pipe of
@@ -225,7 +238,11 @@ pub fn ask_command(words: &[String]) -> u8 {
     };
     let began = Instant::now();
     let mut told = (0, 0);
-    let outcome = ask_for(drive, &AtomicBool::new(false), |progress| told = (progress.done, progress.total));
+    let outcome = ask_for(drive, &AtomicBool::new(false), |heard| {
+        if let Heard::Progress(progress) = heard {
+            told = (progress.done, progress.total);
+        }
+    });
     match outcome {
         Outcome::Tree(received) => {
             let mut tree = received.tree;

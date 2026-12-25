@@ -35,10 +35,14 @@ pub trait Folders {
     /// Whether this can be the answer for a path. A disk changes while it is read, so there can be more than one.
     ghost lists: { Self → List ℕ → types.Listing → Type 0 };
 
-    /// Lists one folder. A call is one step: the work of the disk, whatever it does for it.
+    /// Whether the scan can have been told to stop. A disk that never says so gives a whole tree.
+    ghost stops: { Self → Type 0 };
+
+    /// Lists one folder, or says by `None` that the scan is not wanted any more. A call is one step: the work of the disk,
+    /// whatever it does for it.
     /// Memory: that of the listing.
-    fn list(&self, path: &[u16]) -> (Listing, Steps)
-        ensures { lists self.now path.now result.0 }
+    fn list(&self, path: &[u16]) -> (Option<Listing>, Steps)
+        ensures { specs.Replies lists stops self.now path.now result.0 }
         ensures fast { result.1 ≡ 1 };
 
     /// Hears after each round how much was found: exactly what the tree has then.
@@ -50,12 +54,14 @@ pub trait Folders {
 }
 
 /// Lists folders one after the other. A path that is longer than Windows can have is not read. Gives the answers, the calls of the
-/// disk and the steps of its own work.
+/// disk and the steps of its own work. After the disk says `None` it is asked nothing more, and the answers end there.
 /// Memory: 64 KB for a path, and the listings.
 fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> (Vec<Listing>, Steps, Steps)
     requires { specs.AllKnown (length tree.now.nodes) folders.now }
-    ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names folders.now result.0 }
-    ensures asked { result.1 ≤ length folders.now }
+    ensures answered { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names (take (length result.0) folders.now) result.0 }
+    ensures within { length result.0 ≤ length folders.now }
+    ensures short { length result.0 < length folders.now → F-Folders.stops from.now }
+    ensures asked { (result.1 ≤ length folders.now) × (result.1 ≤ length result.0 + 1) }
     ensures fast { result.2 ≤ specs.ReadCost tree.now.nodes folders.now }
     total_if { (call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path }
     panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
@@ -68,14 +74,16 @@ fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> (Vec<Listing
         steps.one();
         let (found, walked) = tree.path_into(folder, &mut room);
         steps.add(walked);
-        listings.push(match found {
+        let listing = match found {
             Some(start) => {
-                let (listing, once) = from.list(&room[start..]);
+                let (answer, once) = from.list(&room[start..]);
                 asked.add(once);
+                let Some(listing) = answer else { return (listings, asked, steps) };
                 listing
             }
             None => Listing { is_read: false, entries: Vec::new(), names: Vec::new() },
-        });
+        };
+        listings.push(listing);
     }
     (listings, asked, steps)
 }
@@ -85,9 +93,9 @@ fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> (Vec<Listing
 /// starting one takes as long as listing a small folder.
 /// Memory: that of `read_some` for each thread.
 /// Depth: one call for each cut.
-fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) -> (Vec<Listing>, Steps, Steps)
+fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) -> (Option<Vec<Listing>>, Steps, Steps)
     requires { specs.AllKnown (length tree.now.nodes) folders.now }
-    ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names folders.now result.0 }
+    ensures { specs.Got F-Folders.lists F-Folders.stops from.now tree.now.nodes tree.now.names folders.now result.0 }
     ensures asked { result.1 ≤ length folders.now }
     ensures fast { result.2 ≤ specs.ReadCost tree.now.nodes folders.now + max 1 (2 * length folders.now - 1) }
     total_if { (cuts + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
@@ -98,14 +106,15 @@ fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) ->
     if cuts == 0 || folders.len() < 2 {
         let (listings, asked, walked) = read_some(from, tree, folders);
         steps.add(walked);
-        return (listings, asked, steps);
+        let all = if listings.len() == folders.len() { Some(listings) } else { None };
+        return (all, asked, steps);
     }
     let less = cuts - 1;
     let (left, right) = folders.split_at(folders.len() / 2);
-    let ((mut first, mut asked, first_steps), (mut second, second_asked, second_steps)) = thread::join(
+    let ((first, mut asked, first_steps), (second, second_asked, second_steps)) = thread::join(
         move ||
             requires { specs.AllKnown (length tree.now.nodes) left.now }
-            ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names left.now result.0 }
+            ensures { specs.Got F-Folders.lists F-Folders.stops from.now tree.now.nodes tree.now.names left.now result.0 }
             ensures asked { result.1 ≤ length left.now }
             ensures fast { result.2 ≤ specs.ReadCost tree.now.nodes left.now + max 1 (2 * length left.now - 1) }
             total_if { (less + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
@@ -113,18 +122,27 @@ fn read<F: Folders + Sync>(from: &F, tree: &Tree, folders: &[u32], cuts: u32) ->
         { read(from, tree, left, less) },
         move ||
             requires { specs.AllKnown (length tree.now.nodes) right.now }
-            ensures { specs.Answered F-Folders.lists from.now tree.now.nodes tree.now.names right.now result.0 }
+            ensures { specs.Got F-Folders.lists F-Folders.stops from.now tree.now.nodes tree.now.names right.now result.0 }
             ensures asked { result.1 ≤ length right.now }
             ensures fast { result.2 ≤ specs.ReadCost tree.now.nodes right.now + max 1 (2 * length right.now - 1) }
             total_if { (less + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path) }
             panics_only_if { (call : _) × (disk : _) × (path : _) × F-Folders.list-allows call disk path panic }
         { read(from, tree, right, less) },
     );
-    first.append(&mut second);
     asked.add(second_asked);
     steps.add(first_steps);
     steps.add(second_steps);
-    (first, asked, steps)
+    let all = match first {
+        Some(mut first) => match second {
+            Some(mut second) => {
+                first.append(&mut second);
+                Some(first)
+            }
+            None => None,
+        },
+        None => None,
+    };
+    (all, asked, steps)
 }
 
 /// Takes the next folders to read, at most `most` of them.
@@ -260,13 +278,14 @@ pub struct Scan {
 /// Reads all folders of the tree that were not read yet, and all that they hold. Each round reads at most `most` folders, on
 /// 2^`cuts` threads. Neither number changes what the tree can be.
 /// Gives the result, the calls of the disk and the steps of its own work: each folder is listed once.
+/// `None`: the disk said to stop. A thread that hears it asks the disk nothing more, so after the word at most one folder for
+/// each thread is still listed: the one that it already asked for. No new round starts.
 /// Memory: the tree, and the listings of one round.
-pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> (Scan, Steps, Steps)
+pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> (Option<Scan>, Steps, Steps)
     requires { 0 < most }
-    ensures read { specs.Scanned F-Folders.lists from.now tree result.0.tree result.0.unreadable }
-    ensures all { result.0.tree.next ≡ length result.0.tree.nodes }
-    ensures once { result.1 ≤ specs.total specs.as_folder (specs.drop tree.next result.0.tree.nodes) }
-    ensures fast { specs.Walked F-Folders.lists from.now tree result.0.tree result.0.unreadable result.2 }
+    ensures read { specs.Finished F-Folders.lists F-Folders.stops from.now tree result.0 }
+    ensures once { specs.Once tree.next result.0 result.1 }
+    ensures fast { specs.Costs F-Folders.lists from.now tree result.0 result.2 }
     total_if {
         (cuts + 2 < this-call.lock_limit) × ((call : _) (disk : _) (path : _) → F-Folders.list-total_if call disk path)
         × ((call : _) (disk : _) (tree : _) (progress : _) → F-Folders.tell-total_if call disk tree progress)
@@ -285,16 +304,17 @@ pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> 
         let (folders, taken) = take_some(&mut tree, most);
         steps.add(taken);
         if folders.is_empty() {
-            return (Scan { tree, unreadable }, asked, steps);
+            return (Some(Scan { tree, unreadable }), asked, steps);
         }
         let (listings, calls, walked) = read(from, &tree, &folders, cuts);
         asked.add(calls);
+        steps.add(walked);
+        let Some(listings) = listings else { return (None, asked, steps) };
         let old = tree.len();
         let (bad, added) = add_all(&mut tree, unreadable, &folders, &listings);
         unreadable = bad;
         let (found, counted) = count(&tree, old, progress);
         progress = found;
-        steps.add(walked);
         steps.add(added);
         steps.add(counted);
         from.tell(&tree, progress);

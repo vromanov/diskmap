@@ -14,6 +14,7 @@
 
 mod helper;
 mod reader;
+mod runner;
 mod table;
 mod window;
 
@@ -34,7 +35,8 @@ fn print_scan(folder: &str, cuts: u32) {
     let files = Files::open();
     let shared = Arc::new(Shared::new());
     let start = Instant::now();
-    let mut done = read_all(files, &shared, &long_path(&files, &wide(folder)), cuts);
+    let root = long_path(&files, &wide(folder));
+    let mut done = read_all(files, &shared, &root, cuts).expect("nothing stops this scan");
     let read = start.elapsed().as_micros();
     let start = Instant::now();
     done.tree.roll_up().forget();

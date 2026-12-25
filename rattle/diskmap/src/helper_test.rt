@@ -4,21 +4,24 @@
 //! helper_test IMAGE SQUATTER DISKMAP   IMAGE is an NTFS image, SQUATTER a copy of this program under another name, and
 //!                                      DISKMAP the program of the disk map. It ends with the number of the cases that failed.
 //! helper_test --big NODES              what the pipe costs for a tree of this many nodes
+//! helper_test --window IMAGE FOLDER    what the window does with the two ways, without a window. FOLDER takes seconds to list
 
 #![dialect(Rust)]
 #![targets("x86_64-windows")]
 
 mod helper;
 mod reader;
+mod runner;
 mod table;
 
-use crate::helper::Outcome;
+use crate::helper::{Heard, Outcome, this_program};
+use crate::runner::{Done, Runner, Setup};
 use crate::reader::{Shared, long_path};
 use disk::{Entry, Kind, Tree};
 use handover::{Receiver, Sender};
 use lent::Files;
 use lent::pipe::{self, Client, Process, Read, Server};
-use rights::Why;
+use rights::{View, Way, Why};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -27,13 +30,6 @@ use windows::wide;
 
 fn sleep(milliseconds: u64) {
     thread::sleep(Duration::from_millis(milliseconds));
-}
-
-/// The path of this program, ending in a zero.
-fn this_program() -> Vec<u16> {
-    let mut program = pipe::own_image();
-    program.push(0);
-    program
 }
 
 fn parameters(mode: &str, number: &[u16], argument: &str) -> Vec<u16> {
@@ -407,9 +403,11 @@ fn big(nodes: usize) -> u8 {
         let began = Instant::now();
         let (outcome, process) = helper::ask(
             "open", &this_program(), |number| parameters("big", number, &nodes.to_string()), &AtomicBool::new(false),
-            |progress| {
-                if progress.done == 1 && first.is_none() {
-                    first = Some(Instant::now());
+            |heard| {
+                if let Heard::Progress(progress) = heard {
+                    if progress.done == 1 && first.is_none() {
+                        first = Some(Instant::now());
+                    }
                 }
             },
         );
@@ -426,11 +424,172 @@ fn big(nodes: usize) -> u8 {
     0
 }
 
+/// The settings of the test, so the person's own stay as they are.
+const SETTINGS: &str = "Software\\Disk map test";
+
+/// The arguments of a child that stands for the process with the rights: the mode, and after a space its argument.
+fn launch(number: &[u16], argument: &str) -> Vec<u16> {
+    let (mode, rest) = argument.split_once(' ').unwrap_or((argument, ""));
+    parameters(mode, number, rest)
+}
+
+fn setup(folder: &str, both: bool, verb: &'static str, argument: String) -> Setup {
+    Setup {
+        root: long_path(&Files::open(), &wide(folder)), both, cuts: 3, verb, parameters: launch, argument,
+        settings: SETTINGS.to_string(),
+    }
+}
+
+fn forget_settings() {
+    let advapi = windows::Library::load("advapi32.dll").unwrap();
+    let key = wide(SETTINGS);
+    // HKEY_CURRENT_USER.
+    unsafe { advapi.get("RegDeleteKeyW").call(&[0xffff_ffff_8000_0001, key.as_ptr() as usize]) };
+}
+
+fn setting() -> (u32, u32) {
+    lent::scan_setting(SETTINGS)
+}
+
+/// Runs the window's loop until `ends` says so, or a minute is over. Gives the trees that came.
+fn run_until(runner: &mut Runner, mut ends: impl FnMut(&Runner) -> bool) -> Vec<Done> {
+    let began = Instant::now();
+    let mut done = Vec::new();
+    while !ends(runner) && began.elapsed() < Duration::from_secs(120) {
+        if let Some(tree) = runner.poll() {
+            done.push(tree);
+        }
+        sleep(10);
+    }
+    done
+}
+
+fn run_for(runner: &mut Runner, milliseconds: u64) -> Vec<Done> {
+    let began = Instant::now();
+    run_until(runner, |_| began.elapsed() > Duration::from_millis(milliseconds))
+}
+
+fn shows_map(runner: &Runner, way: Way) -> bool {
+    matches!(runner.view(), View::MapOf(shown) if shown as u8 == way as u8)
+}
+
+fn is_chosen(runner: &Runner, way: Way) -> bool {
+    matches!(runner.switch(), Some(chosen) if chosen as u8 == way as u8)
+}
+
+/// Ends the ordinary run, and gives the folders that were still listed after the word and how long its thread took to end.
+fn stopped(runner: &mut Runner) -> (u32, u128) {
+    let before = runner.walked().0;
+    let began = Instant::now();
+    runner.close();
+    while !runner.walked().1 && began.elapsed() < Duration::from_secs(20) {
+        sleep(1);
+    }
+    let took = began.elapsed().as_millis();
+    (runner.walked().0 - before, took)
+}
+
+fn window(image: &str, folder: &str) -> u8 {
+    let mut tally = Tally { failed: 0, all: 0 };
+    forget_settings();
+
+    // Yes: the table's tree comes, and the ordinary scan ends.
+    let mut runner = Runner::start(setup(folder, true, "open", format!("table {image}")));
+    let done = run_until(&mut runner, |runner| shows_map(runner, Way::ByTable));
+    let nodes = done.first().map_or(0, |done| done.tree.len());
+    let later = run_for(&mut runner, 500);
+    let (listed, is_over) = runner.walked();
+    run_for(&mut runner, 500);
+    let fine = done.len() == 1 && later.is_empty() && nodes > 1000 && is_chosen(&runner, Way::ByTable)
+        && is_over && runner.walked().0 == listed && setting().0 != 0;
+    tally.check("yes", fine, format!("the table's map of {nodes} nodes. The ordinary scan ended after {listed} folders"));
+
+    // The table fails after the yes: the ordinary scan goes on from where it was.
+    let mut runner = Runner::start(setup(folder, true, "open", "half".to_string()));
+    let mut last = 0;
+    let mut is_falling = false;
+    let done = run_until(&mut runner, |runner| {
+        let listed = runner.walked().0;
+        is_falling |= listed < last;
+        last = listed;
+        shows_map(runner, Way::ByFolders)
+    });
+    let folders = done.first().map_or(0, |done| done.tree.len());
+    let why = runner.lost().map(helper::reason).unwrap_or_default();
+    let fine = done.len() == 1 && !is_falling && is_chosen(&runner, Way::ByFolders) && !why.is_empty() && setting().0 != 0;
+    tally.check("the table fails in the middle", fine, format!("{why}. The ordinary map of {folders} nodes, {last} folders listed"));
+
+    // Windows starts nothing: the ordinary scan is never held, and nothing is written down.
+    let mut runner = Runner::start(setup(folder, true, "no-such-verb", "never".to_string()));
+    let done = run_until(&mut runner, |runner| runner.lost().is_some());
+    let at = runner.walked().0;
+    run_for(&mut runner, 300);
+    let why = runner.lost().map(helper::reason).unwrap_or_default();
+    let fine = done.is_empty() && runner.walked().0 > at && is_chosen(&runner, Way::ByFolders) && setting().0 != 0;
+    tally.check("Windows starts nothing", fine, format!("{why}. The ordinary scan went on"));
+    let (more, took) = stopped(&mut runner);
+    tally.check(
+        "the window is closed during the ordinary scan", more <= 8 && runner.walked().1,
+        format!("{more} more folders listed, the thread ended after {took} ms"),
+    );
+
+    // The person says yes, and the table's process takes long. Then the switch turns, in each scan.
+    let mut runner = Runner::start(setup(folder, true, "open", "mute".to_string()));
+    run_until(&mut runner, |runner| matches!(runner.view(), View::ProgressOf(Way::ByTable)));
+    run_for(&mut runner, 200);
+    let held = runner.walked().0;
+    run_for(&mut runner, 1000);
+    let still = runner.walked().0;
+    tally.check("the ordinary scan waits", held == still && held > 0, format!("{held} folders listed, and {still} a second later"));
+    runner.turn();
+    run_for(&mut runner, 500);
+    let resumed = runner.walked().0;
+    let fine = is_chosen(&runner, Way::ByFolders) && matches!(runner.view(), View::ProgressOf(Way::ByFolders))
+        && resumed > still && setting() == (0, 1);
+    tally.check("the switch turned during the table", fine, format!("folders again, from {still} to {resumed} listed, written 1"));
+    runner.turn();
+    run_until(&mut runner, |runner| matches!(runner.view(), View::ProgressOf(Way::ByTable)));
+    let fine = is_chosen(&runner, Way::ByTable) && setting() == (0, 0);
+    tally.check("the switch turned during the ordinary scan", fine, "the table again, written 0".to_string());
+    let (more, took) = stopped(&mut runner);
+    tally.check(
+        "the window is closed during the table", more <= 8 && runner.walked().1,
+        format!("{more} more folders listed, the thread ended after {took} ms"),
+    );
+
+    // A no is written down as the ordinary way. The next start asks for nothing.
+    lent::keep_scan_setting(SETTINGS, rights::written(Way::ByFolders));
+    let mut runner = Runner::start(setup(folder, true, "open", format!("table {image}")));
+    let done = run_for(&mut runner, 500);
+    let fine = done.is_empty() && is_chosen(&runner, Way::ByFolders) && matches!(runner.view(), View::ProgressOf(Way::ByFolders));
+    tally.check("a second start after a no", fine, "nothing was asked, the folders are listed".to_string());
+    stopped(&mut runner);
+
+    // A number that nobody wrote means the fast way.
+    lent::keep_scan_setting(SETTINGS, 7);
+    let mut runner = Runner::start(setup(folder, true, "open", format!("table {image}")));
+    let done = run_until(&mut runner, |runner| shows_map(runner, Way::ByTable));
+    tally.check("a broken value", done.len() == 1, "the fast way, which is the default".to_string());
+    stopped(&mut runner);
+
+    // Where the table is no way of its own, there is no switch and nothing is asked: an image is read, a folder listed.
+    let mut runner = Runner::start(setup(image, false, "open", "never".to_string()));
+    let done = run_until(&mut runner, |runner| shows_map(runner, Way::ByFolders));
+    runner.turn();
+    let fine = done.len() == 1 && runner.switch().is_none() && shows_map(&runner, Way::ByFolders);
+    tally.check("an image", fine, format!("a map of {} nodes and no switch", done.first().map_or(0, |done| done.tree.len())));
+
+    forget_settings();
+    println!("{} of {} cases as expected", tally.all - tally.failed as u32, tally.all);
+    tally.failed
+}
+
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let code = match words.first().map(String::as_str) {
         Some("--child") if words.len() == 4 => child(&words[1], &words[2].encode_utf16().collect::<Vec<u16>>(), &words[3]),
         Some("--big") if words.len() == 2 => big(words[1].parse().unwrap()),
+        Some("--window") if words.len() == 3 => window(&words[1], &words[2]),
         Some(image) if words.len() == 3 => cases(image, &words[1], &words[2]),
         _ => {
             eprintln!("usage: helper_test IMAGE SQUATTER DISKMAP, or helper_test --big NODES");

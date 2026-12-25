@@ -8,7 +8,10 @@ use map::Unread;
 use listing::kernel::Windows;
 use scan::{heard, Folders, Listing, Progress, Scan};
 use steps::Steps;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 const BACKSLASH: u16 = 92;
 const QUESTION_MARK: u16 = 63;
@@ -16,6 +19,11 @@ const QUESTION_MARK: u16 = 63;
 /// Folders that one round reads at most. At the end of a round the threads wait for the slowest one, so few and large rounds are the
 /// fastest. The listings of a round take memory until they are added to the tree.
 const ROUND: usize = 4096;
+
+/// What the ordinary scan does: it lists folders, it waits with all that it has found, or it ends.
+const RUNS: u8 = 0;
+const WAITS: u8 = 1;
+const ENDS: u8 = 2;
 
 /// How many pieces of a volume's file table are read, and how many it has. Both are 0 until the pieces are known.
 #[derive(Clone, Copy)]
@@ -30,12 +38,55 @@ pub struct Shared {
     /// There while the file table of a volume is read, and not while folders are listed.
     table: Mutex<Option<Pieces>>,
     done: Mutex<Option<(Scan, Unread)>>,
+    pace: AtomicU8,
+    /// The folders that Windows was asked to list.
+    listed: AtomicU32,
+    over: AtomicBool,
 }
 
 impl Shared {
     pub fn new() -> Shared {
         let progress = Mutex::new(Progress { files: 0, folders: 0, bytes: 0 });
-        Shared { progress, table: Mutex::new(None), done: Mutex::new(None) }
+        Shared { progress, table: Mutex::new(None), done: Mutex::new(None), pace: AtomicU8::new(RUNS),
+            listed: AtomicU32::new(0), over: AtomicBool::new(false) }
+    }
+
+    pub fn listed(&self) -> u32 {
+        self.listed.load(Ordering::Relaxed)
+    }
+
+    /// The ordinary run's thread is at its end.
+    pub fn end(&self) {
+        self.over.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.over.load(Ordering::Relaxed)
+    }
+
+    /// No folder is listed from now on, until `resume`. The listings that Windows has already are finished.
+    pub fn pause(&self) {
+        let _ = self.pace.compare_exchange(RUNS, WAITS, Ordering::Relaxed, Ordering::Relaxed);
+    }
+
+    pub fn resume(&self) {
+        let _ = self.pace.compare_exchange(WAITS, RUNS, Ordering::Relaxed, Ordering::Relaxed);
+    }
+
+    /// The scan ends: each of its threads lists at most the folder that it is in. There is no way back.
+    pub fn stop(&self) {
+        self.pace.store(ENDS, Ordering::Relaxed);
+    }
+
+    /// Waits while the scan is paused. `false`: it is stopped.
+    fn may_list(&self) -> bool {
+        loop {
+            match self.pace.load(Ordering::Relaxed) {
+                RUNS => return true,
+                WAITS => thread::sleep(Duration::from_millis(10)),
+                _ => return false,
+            }
+        }
     }
 
     pub fn table(&self) -> Option<Pieces> {
@@ -52,6 +103,11 @@ impl Shared {
         if let Some(pieces) = *table {
             *table = Some(Pieces { read: pieces.read.saturating_add(1), all: pieces.all });
         }
+    }
+
+    /// So many pieces of so many are read, as the process with the rights says.
+    pub fn table_is(&self, read: u32, all: u32) {
+        *self.table.lock().unwrap() = Some(Pieces { read, all });
     }
 
     /// The table can't be read: the folders are listed.
@@ -80,9 +136,16 @@ struct Reader {
 impl Folders for Reader {
     /// Windows promises nothing, so any answer has to be good enough for the scan.
     ghost lists = { λ _ _ _. ⊤ };
+    ghost stops = { λ _. ⊤ };
 
     /// A call is one step for the scan. The steps of the listing itself are the disk's work, and are dropped.
-    fn list(&self, path: &[u16]) -> (Listing, Steps) {
+    fn list(&self, path: &[u16]) -> (Option<Listing>, Steps) {
+        let mut once = Steps::none();
+        once.one();
+        if !self.shared.may_list() {
+            return (None, once);
+        }
+        self.shared.listed.fetch_add(1, Ordering::Relaxed);
         let (listing, walked) = listing::list(&Windows, path);
         walked.forget();
         if listing.is_read {
@@ -91,9 +154,7 @@ impl Folders for Reader {
             heard_steps.forget();
             *progress = now;
         }
-        let mut once = Steps::none();
-        once.one();
-        (listing, once)
+        (Some(listing), once)
     }
 
     /// The numbers of the tree take the place of those that `list` added up.
@@ -113,8 +174,8 @@ pub fn long_path(files: &Files, path: &[u16]) -> Vec<u16> {
     long
 }
 
-/// Reads all that the folder holds, on 2^`cuts` threads.
-pub fn read_all(_files: Files, shared: &Arc<Shared>, root: &[u16], cuts: u32) -> Scan {
+/// Reads all that the folder holds, on 2^`cuts` threads. `None` if `shared` was told to stop.
+pub fn read_all(_files: Files, shared: &Arc<Shared>, root: &[u16], cuts: u32) -> Option<Scan> {
     let tree = Tree::new(root).expect("the path of a folder is shorter than 65536");
     let (scan, asked, walked) = scan::scan(&Reader { shared: shared.clone() }, tree, ROUND, cuts);
     asked.forget();
