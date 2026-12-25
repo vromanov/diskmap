@@ -1121,6 +1121,96 @@ fn children_table(parts: &[Part], count: usize) -> (Option<(Vec<u32>, Vec<(u16, 
     (Some((start, kids)), steps)
 }
 
+/// Adds one name of a folder to its listing, if it is shown. A folder that was seen before is not. Says whether
+/// there was room for the name.
+/// Memory: the entry, its owner and the name.
+fn take_name(
+    parts: &[Part], sizes: &[u64], kinds: &[u8], spot: (u16, u32),
+    seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>,
+) -> bool
+    ensures kept {
+        result ≡ true → let listed = specs.taken parts.now sizes.now kinds.now seen.old spot in
+        (seen.new ≡ listed.1) × (entries.new ≡ entries.old ++ specs.entries_for (length names.old) listed.0)
+        × (names.new ≡ names.old ++ specs.texts listed.0) × (owners.new ≡ owners.old ++ specs.owners_of listed.0)
+    }
+    ensures refused {
+        result ≡ false → specs.Resolves parts.now spot
+        → specs.Roomy (length entries.old) (length names.old) (specs.taken parts.now sizes.now kinds.now seen.old spot).0
+        → ⊥
+    }
+{
+    let (part_index, link_index) = spot;
+    let Some(part) = parts.get(part_index as usize) else { return false };
+    let Some(link) = part.links.get(link_index as usize).copied() else { return false };
+    let owner = link.rec as usize;
+    if owner >= kinds.len() || owner >= sizes.len() || owner >= seen.len() {
+        return true;
+    }
+    let kind_bits = kinds[owner];
+    if kind_bits & 1 == 0 {
+        return true;
+    }
+    let is_folder = kind_bits & 2 != 0 && kind_bits & 4 == 0;
+    if is_folder && seen[owner] {
+        return true;
+    }
+    let name_start = link.at as usize;
+    let name_length = link.len as usize;
+    if name_start > part.names.len() || name_length > part.names.len() - name_start {
+        return true;
+    }
+    if name_length > LIMIT || names.len() > LIMIT - name_length || entries.len() >= LIMIT {
+        return false;
+    }
+    let kind = if kind_bits & 4 != 0 {
+        Kind::Link
+    } else if is_folder {
+        Kind::Folder
+    } else {
+        Kind::File
+    };
+    let size = if is_folder || kind_bits & 4 != 0 { 0 } else { sizes[owner] };
+    entries.push(Entry {
+        name_at: names.len() as u32, name_length: name_length as u16, kind, size,
+    });
+    names.extend_from_slice(&part.names[name_start..name_start + name_length]);
+    owners.push(if is_folder { link.rec } else { u32::MAX });
+    if is_folder {
+        seen[owner] = true;
+    }
+    true
+}
+
+/// Adds what one folder holds, in the order of the table. Says whether there was room for it.
+/// Steps: one for each name of the folder.
+/// Memory: the listing.
+fn take_names(
+    parts: &[Part], sizes: &[u64], kinds: &[u8], spots: &[(u16, u32)],
+    seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>,
+) -> (bool, Steps)
+    ensures kept {
+        result.0 ≡ true → let listed = specs.collected parts.now sizes.now kinds.now seen.old spots.now in
+        (seen.new ≡ listed.1) × (entries.new ≡ entries.old ++ specs.entries_for (length names.old) listed.0)
+        × (names.new ≡ names.old ++ specs.texts listed.0) × (owners.new ≡ owners.old ++ specs.owners_of listed.0)
+    }
+    ensures refused {
+        result.0 ≡ false → specs.AllResolve parts.now spots.now
+        → specs.Roomy (length entries.old) (length names.old)
+            (specs.collected parts.now sizes.now kinds.now seen.old spots.now).0
+        → ⊥
+    }
+    ensures fast { result.1 ≤ length spots.now }
+{
+    let mut steps = Steps::none();
+    for &spot in spots {
+        steps.one();
+        if !take_name(parts, sizes, kinds, spot, seen, entries, names, owners) {
+            return (false, steps);
+        }
+    }
+    (true, steps)
+}
+
 /// Builds a disk tree from flat thread parts and the volume arrays.
 /// A folder occurs once, so a circle in a damaged table ends.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
@@ -1168,53 +1258,12 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
         let mut entries = Vec::new();
         let mut names = Vec::new();
         let mut entry_owners = Vec::new();
-        let mut child = first;
-        while child < last {
-            steps.one();
-            let current = child;
-            child += 1;
-            if current >= kids.len() {
-                return (None, steps);
-            }
-            let (part_index, link_index) = kids[current];
-            let Some(part) = parts.get(part_index as usize) else { return (None, steps) };
-            let Some(link) = part.links.get(link_index as usize).copied() else { return (None, steps) };
-            let owner = link.rec as usize;
-            if owner >= kinds.len() || owner >= sizes.len() || owner >= seen.len() {
-                continue;
-            }
-            let kind_bits = kinds[owner];
-            if kind_bits & 1 == 0 {
-                continue;
-            }
-            let is_folder = kind_bits & 2 != 0 && kind_bits & 4 == 0;
-            if is_folder && seen[owner] {
-                continue;
-            }
-            let name_start = link.at as usize;
-            let name_length = link.len as usize;
-            if name_start > part.names.len() || name_length > part.names.len() - name_start {
-                continue;
-            }
-            if name_length > LIMIT || names.len() > LIMIT - name_length || entries.len() >= LIMIT {
-                return (None, steps);
-            }
-            let kind = if kind_bits & 4 != 0 {
-                Kind::Link
-            } else if is_folder {
-                Kind::Folder
-            } else {
-                Kind::File
-            };
-            let size = if is_folder || kind_bits & 4 != 0 { 0 } else { sizes[owner] };
-            entries.push(Entry {
-                name_at: names.len() as u32, name_length: name_length as u16, kind, size,
-            });
-            names.extend_from_slice(&part.names[name_start..name_start + name_length]);
-            entry_owners.push(if is_folder { link.rec } else { u32::MAX });
-            if is_folder {
-                seen[owner] = true;
-            }
+        let (fits, more) = take_names(
+            parts, sizes, kinds, &kids[first..last], &mut seen, &mut entries, &mut names, &mut entry_owners,
+        );
+        steps.add(more);
+        if !fits {
+            return (None, steps);
         }
         if entries.is_empty() {
             continue;

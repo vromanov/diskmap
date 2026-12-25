@@ -1,10 +1,13 @@
 -- What the bytes of an NTFS volume mean, and what the functions of the library give for them.
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, min
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, min, bit_and
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.specs use name_in
+from Rattle.disk.types use Node, Entry, Kind, File, Folder, Link as Shortcut
 from RattleGenerated.Prelude use ⊤, Result, Ok, Err
 from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, Gathered, Seen, NamesTooLong, LinkIndexTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
 from RattleIntegers.Integer use ℤ, pos, negsuc
 from native.Bool use eqb, ltb, leb
-from native.List use get_elem?, get_or, length, take, drop, set
+from native.List use get_elem?, get_or, length, take, drop, set, replicate
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
@@ -884,3 +887,86 @@ tabled parts count result = elim result [
   | none ↦ 4294967295 < used_by count parts
   | some table ↦ (used_by count parts ≤ 4294967295) × (length table.0 ≡ count + 2) × NameTable parts count table.0 table.1
 ]
+
+-----------------------------------------------------------------------------------------------------------------------------------
+-- The tree: each folder has the shown names whose parent it is, and a folder comes once.
+
+-- One shown name: its units, its kind, its size, and its record if it is a folder, or else the largest 32-bit number.
+pub record Item : Type 0 where
+  pub text : List ℕ
+  pub sort : Kind
+  pub bytes : ℕ
+  pub owner : ℕ
+
+-- The flags of a record: 1 it is used, 2 it is a folder, 4 it is a link.
+abbrev pub a_folder : ℕ → Bool
+a_folder flags = cond (eqb (bit_and flags 2) 0) false (eqb (bit_and flags 4) 0)
+
+abbrev pub sort_of : ℕ → Kind
+sort_of flags = cond (eqb (bit_and flags 4) 0) (cond (a_folder flags) Folder File) Shortcut
+
+abbrev pub bytes_of : ℕ → ℕ → ℕ
+bytes_of flags size = cond (a_folder flags) 0 (cond (eqb (bit_and flags 4) 0) size 0)
+
+-- What a name of a part adds, given the folders that were seen. It is not shown if its record has no size or flags,
+-- is not used, is a folder that was seen before, or if the name is outside of the part's names.
+abbrev pub one_name : Part → Link → List ℕ → List ℕ → List Bool → List Item × List Bool
+one_name part link sizes kinds seen =
+  cond (leb (length kinds) link.rec || leb (length sizes) link.rec || leb (length seen) link.rec) ([], seen)
+    (cond (eqb (bit_and (get_or kinds link.rec 0) 1) 0) ([], seen)
+    (cond (a_folder (get_or kinds link.rec 0) && get_or seen link.rec false) ([], seen)
+    (cond (ltb (length part.names) link.at || ltb (length part.names - link.at) link.len) ([], seen)
+      ([ record {
+          text = between part.names link.at (link.at + link.len);
+          sort = sort_of (get_or kinds link.rec 0);
+          bytes = bytes_of (get_or kinds link.rec 0) (get_or sizes link.rec 0);
+          owner = cond (a_folder (get_or kinds link.rec 0)) link.rec 4294967295;
+        } ],
+        cond (a_folder (get_or kinds link.rec 0)) (set seen link.rec true) seen))))
+
+-- The part and the link that a place in the table names.
+abbrev pub link_of : Part → ℕ → Option (Part × Link)
+link_of part i = elim (get_elem? part.links i) [ | none ↦ none | some link ↦ some (part, link) ]
+
+abbrev pub resolved : List Part → Spot → Option (Part × Link)
+resolved parts spot = elim (get_elem? parts spot.0) [ | none ↦ none | some part ↦ link_of part spot.1 ]
+
+abbrev pub taken : List Part → List ℕ → List ℕ → List Bool → Spot → List Item × List Bool
+taken parts sizes kinds seen spot = elim (resolved parts spot) [
+  | none ↦ ([], seen)
+  | some hit ↦ one_name hit.0 hit.1 sizes kinds seen
+]
+
+-- The names at these places, one after another.
+abbrev pub collected : List Part → List ℕ → List ℕ → List Bool → List Spot → List Item × List Bool
+collected parts sizes kinds seen [] = ([], seen)
+collected parts sizes kinds seen (spot ∷ rest) =
+  let one = taken parts sizes kinds seen spot in
+  let more = collected parts sizes kinds one.1 rest in
+  (one.0 ++ more.0, more.1)
+
+-- All names one after another, as the tree keeps them.
+abbrev pub texts : List Item → List ℕ
+texts [] = []
+texts (item ∷ rest) = item.text ++ texts rest
+
+abbrev pub owners_of : List Item → List ℕ
+owners_of [] = []
+owners_of (item ∷ rest) = item.owner ∷ owners_of rest
+
+-- The entries that stand for the names, the first of which starts at `base`.
+abbrev pub entries_for : ℕ → List Item → List Entry
+entries_for base [] = []
+entries_for base (item ∷ rest) =
+  record { name_at = base; name_length = length item.text; kind = item.sort; size = item.bytes; }
+    ∷ entries_for (base + length item.text) rest
+
+-- The listing of a folder has room, behind `count` entries and `units` units of names.
+abbrev pub Roomy : ℕ → ℕ → List Item → Type 0
+Roomy count units items = (count + length items ≤ 4294967295) × (units + length (texts items) ≤ 4294967295)
+
+abbrev pub Resolves : List Part → Spot → Type 0
+Resolves parts spot = (hit : Part × Link) × (resolved parts spot ≡ some hit)
+
+abbrev pub AllResolve : List Part → List Spot → Type 0
+AllResolve parts spots = (i : ℕ) (spot : Spot) → get_elem? spots i ≡ some spot → Resolves parts spot

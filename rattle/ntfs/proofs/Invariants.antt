@@ -4,13 +4,14 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.ntfs.crate.given use
   add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
   parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
-  runs-given, count_links-given, add_up-given, place_links-given, children_table-given, tree_from_parts-given, uint-given, validate_parts-given
+  runs-given, count_links-given, add_up-given, place_links-given, children_table-given, tree_from_parts-given, take_names-given, uint-given, validate_parts-given
 from Prim.Native.Nat use ℕ, min, ◌%◌, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take, get_or, get_elem?
 from native.Bool use ltb, leb
 from std.Bool use cond, ◌||◌
 from Rattle.ntfs.specs use counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
 from Rattle.ntfs.types use Run, Link, Part
+from Rattle.ntfs.specs use Item, Spot, collected, texts, owners_of, entries_for
 from Rattle.ntfs.crate.proofs.Table use before
 from std.Bool use true
 from std.Logic use ◌⊎◌
@@ -188,6 +189,17 @@ abbrev pub tree_from_parts {𝓁} : tree_from_parts-given {𝓁, _}
 tree_from_parts = record {
   loop-remaining = λ now. ⊤;
   loop-remaining-measure = λ now. now.remaining;
-  loop-child = λ now. ⊤;
-  loop-child-measure = λ now. now.last - now.child;
+}
+
+abbrev pub take_names {𝓁} : take_names-given {𝓁, _}
+take_names = record {
+  loop-spot = λ now. (done : List Spot) × (items : List Item) × (now.args.spots.now ≡ done ++ now.spot-iterator)
+    × (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.args.seen.old now.args.spots.now
+        ≡ (items ++ (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.seen.old
+                      now.spot-iterator).0,
+           (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.seen.old now.spot-iterator).1))
+    × (now.entries.old ≡ now.args.entries.old ++ entries_for (length now.args.names.old) items)
+    × (now.names.old ≡ now.args.names.old ++ texts items)
+    × (now.owners.old ≡ now.args.owners.old ++ owners_of items)
+    × (now.steps ≡ length done);
 }
