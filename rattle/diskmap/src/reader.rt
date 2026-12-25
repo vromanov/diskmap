@@ -6,6 +6,7 @@ use disk::Tree;
 use lent::Files;
 use listing::kernel::Windows;
 use scan::{heard, Folders, Listing, Progress, Scan};
+use steps::Steps;
 use std::sync::{Arc, Mutex};
 
 const BACKSLASH: u16 = 92;
@@ -48,13 +49,19 @@ impl Folders for Reader {
     /// Windows promises nothing, so any answer has to be good enough for the scan.
     ghost lists = { λ _ _ _. ⊤ };
 
-    fn list(&self, path: &[u16]) -> Listing {
-        let listing = listing::list(&Windows, path);
+    /// A call is one step for the scan. The steps of the listing itself are the disk's work, and are dropped.
+    fn list(&self, path: &[u16]) -> (Listing, Steps) {
+        let (listing, walked) = listing::list(&Windows, path);
+        walked.forget();
         if listing.is_read {
             let mut progress = self.shared.progress.lock().unwrap();
-            *progress = heard(*progress, &listing);
+            let (now, heard_steps) = heard(*progress, &listing);
+            heard_steps.forget();
+            *progress = now;
         }
-        listing
+        let mut once = Steps::none();
+        once.one();
+        (listing, once)
     }
 
     /// The numbers of the tree take the place of those that `list` added up.
@@ -77,5 +84,8 @@ pub fn long_path(files: &Files, path: &[u16]) -> Vec<u16> {
 /// Reads all that the folder holds, on 2^`cuts` threads.
 pub fn read_all(_files: Files, shared: &Arc<Shared>, root: &[u16], cuts: u32) -> Scan {
     let tree = Tree::new(root).expect("the path of a folder is shorter than 65536");
-    scan::scan(&Reader { shared: shared.clone() }, tree, ROUND, cuts)
+    let (scan, asked, walked) = scan::scan(&Reader { shared: shared.clone() }, tree, ROUND, cuts);
+    asked.forget();
+    walked.forget();
+    scan
 }

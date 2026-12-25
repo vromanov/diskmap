@@ -11,6 +11,7 @@ use disk::Kind;
 use listing::kernel::{Search, Windows};
 use listing::{Buffer, Kernel, Thread};
 use scan::Listing;
+use steps::Steps;
 use std::cell::Cell;
 use windows::Library;
 
@@ -71,7 +72,8 @@ fn unit(buffer: &[u16], at: usize) -> usize {
     buffer[at] as usize + 65536 * buffer[at + 1] as usize
 }
 
-/// What `Chain` of `translate` says: entries from the start of the buffer, each inside of it, up to one with no next one.
+/// What `Chain` of `translate` says: entries from the start of the buffer, each inside of it and behind the name before it, up to
+/// one with no next one.
 fn is_chain(buffer: &[u16]) -> bool {
     let mut at = 0;
     loop {
@@ -86,7 +88,7 @@ fn is_chain(buffer: &[u16]) -> bool {
             return true;
         }
         let following = at + next / 2;
-        if following <= at || following >= buffer.len() {
+        if following < at + 34 + name_bytes / 2 || following >= buffer.len() {
             return false;
         }
         at = following;
@@ -102,13 +104,14 @@ impl Kernel<Search> for Checking {
     ghost Ends = { λ _ _. ⊥ };
     ghost left = { λ _ _. 0 };
     ghost most = { 0 };
+    ghost opening = { λ _ path. length path };
 
-    fn create(&self, path: &[u16], thread: &mut Thread) -> Option<Search> {
-        let folder = Windows.create(path, thread);
+    fn create(&self, path: &[u16], thread: &mut Thread) -> (Option<Search>, Steps) {
+        let (folder, steps) = Windows.create(path, thread);
         if folder.is_some() {
             self.created.set(self.created.get() + 1);
         }
-        folder
+        (folder, steps)
     }
 
     fn information(&self, folder: &mut Search, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
@@ -160,7 +163,8 @@ fn walk(checking: &Checking, root: &str) -> (u64, u64) {
     let (mut read, mut unread) = (0, 0);
     let mut waiting = vec![whole(root)];
     while let Some(path) = waiting.pop() {
-        let listing: Listing = listing::list(checking, &path);
+        let (listing, steps): (Listing, Steps) = listing::list(checking, &path);
+        steps.forget();
         if !listing.is_read {
             unread += 1;
             continue;
@@ -201,8 +205,12 @@ fn main() {
     // The check of a chain has to refuse what is none.
     let mut broken = [0u16; 8192];
     broken[1] = 16;
-    println!("the check of a chain accepts a buffer of zeros: {}, and an entry that leaves the buffer: {}",
-             is_chain(&[0u16; 8192]), is_chain(&broken));
+    // Two units of name from unit 34 on, and the next entry at unit 35.
+    let mut overlapping = [0u16; 8192];
+    overlapping[0] = 70;
+    overlapping[30] = 4;
+    println!("the check of a chain accepts a buffer of zeros: {}, an entry that leaves the buffer: {}, and names that overlap: {}",
+             is_chain(&[0u16; 8192]), is_chain(&broken), is_chain(&overlapping));
 
     let before = handles();
     let checking = Checking::default();
@@ -217,7 +225,8 @@ fn main() {
     ];
     for (name, path, is_read) in cases {
         let units = whole(path);
-        let listing = listing::list(&checking, &units);
+        let (listing, steps) = listing::list(&checking, &units);
+        steps.forget();
         let state = if listing.is_read == is_read { "as expected" } else { "UNEXPECTED" };
         println!("{state}: {name}, {} units of path: read {}, {} entries", units.len(), listing.is_read, listing.entries.len());
     }

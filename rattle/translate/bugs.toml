@@ -45,8 +45,8 @@ new = "    listing.names.extend_from_slice(&name[..count]);\n    listing.entries
 [[bug]]
 name = "full_listing_not_told"
 meaning = "a listing without room for a name seems to be whole"
-old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return false;"
-new = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return true;"
+old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return (false, steps);"
+new = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return (true, steps);"
 
 [[bug]]
 name = "always_dark"
@@ -63,8 +63,8 @@ new = "    status == 0 && light == 0"
 [[bug]]
 name = "skipped_buffer_entry"
 meaning = "a buffer entry is left out of the listing"
-old = "if !add_buffer_entry(listing, buffer, at) {\n            return false;\n        }"
-new = "if !add_buffer_entry(listing, buffer, at) {\n        }"
+old = "if !added {\n            return (false, steps);\n        }"
+new = "if !added {\n        }"
 
 [[bug]]
 name = "entry_twice"
@@ -87,8 +87,8 @@ new = "let name_length = name_bytes as usize;\n    let name_end = name_start + n
 [[bug]]
 name = "chain_never_moves"
 meaning = "a valid chain is refused because its next offset does not move"
-old = "        if next_bytes == 0 {\n            return true;\n        }\n        let next = at + (next_bytes / 2) as usize;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return false;\n        }\n        at = next;"
-new = "        if next_bytes == 0 {\n            return false;\n        }\n        let next = at + 0;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return false;\n        }\n        at = next;"
+old = "        if next_bytes == 0 {\n            return (true, steps);\n        }\n        let next = at + (next_bytes / 2) as usize;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return (false, steps);\n        }\n        at = next;"
+new = "        if next_bytes == 0 {\n            return (false, steps);\n        }\n        let next = at + 0;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return (false, steps);\n        }\n        at = next;"
 
 [[bug]]
 name = "name_past_buffer"
@@ -129,11 +129,29 @@ new = "if next >= buffer.len() || !valid_entry(buffer, next) {"
 [[bug]]
 name = "always_false_chain"
 meaning = "a valid chain with room is refused"
-old = "    if !valid_entry(buffer, 0) {\n        return false;\n    }"
-new = "    if true {\n        return false;\n    }"
+old = "    if !valid_entry(buffer, 0) {\n        return (false, steps);\n    }"
+new = "    if true {\n        return (false, steps);\n    }"
 
 [[bug]]
 name = "always_false_found"
 meaning = "a name with room is refused"
-old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return false;\n    }"
-new = "    if true {\n        return false;\n    }"
+old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return (false, steps);\n    }"
+new = "    if true {\n        return (false, steps);\n    }"
+
+[[bug]]
+name = "name_measured_twice"
+meaning = "the entry is right, but each name is walked twice to find its end"
+old = "let (count, steps) = before_zero(name);"
+new = "let (_, again) = before_zero(name);\n    let (count, mut steps) = before_zero(name);\n    steps.add(again);"
+
+[[bug]]
+name = "overlapping_names_accepted"
+meaning = "a chain whose names overlap is accepted, and its steps can grow with the square of the buffer"
+old = "next < name_start + name_length"
+new = "next <= at"
+
+[[bug]]
+name = "entry_read_twice"
+meaning = "the listing is right, but each entry of the buffer is read a second time"
+old = "        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
+new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"

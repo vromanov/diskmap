@@ -39,9 +39,13 @@ pub fn reach() -> Reached
         Layer { left: 0, top: 0, right: 10, bottom: 10, modal: false },
         Layer { left: 20, top: 20, right: 30, bottom: 30, modal: true },
     ];
-    let beneath = layers::clicked(&windows, 5, 5);
-    let above = layers::clicked(&windows, 25, 25);
-    Reached { beneath, above, keys: layers::typed(&windows, 0) }
+    let (beneath, steps) = layers::clicked(&windows, 5, 5);
+    steps.forget();
+    let (above, steps) = layers::clicked(&windows, 25, 25);
+    steps.forget();
+    let (keys, steps) = layers::typed(&windows, 0);
+    steps.forget();
+    Reached { beneath, above, keys }
 }
 
 /// A list of 30 rows with room for 3: the offset at its end, the number of rows that show, and the offset with the first row in view.
@@ -57,7 +61,8 @@ pub fn scroll() -> Scrolled
     ensures { result ≡ specs.scrolled }
 {
     let state = list::key(list::new(30, 3), ScrollKey::End);
-    let rows = list::visible_rows(state);
+    let (rows, steps) = list::visible_rows(state);
+    steps.forget();
     let back = list::focus_into_view(state, 0);
     Scrolled { end: state.offset, rows: rows.len(), back: back.offset }
 }
@@ -118,12 +123,16 @@ pub struct Spelled {
 pub fn spell() -> Spelled
     ensures { result ≡ specs.spelled }
 {
-    let units = text::encode(&[65, 0x10000]);
+    let (units, steps) = text::encode(&[65, 0x10000]);
+    steps.forget();
     // Each of the three letters is 1 wide.
-    let Some(ends) = text::Ends::of(&[65, 66, 67], &[1, 2, 3]) else {
+    let (measured, steps) = text::Ends::of(&[65, 66, 67], &[1, 2, 3]);
+    steps.forget();
+    let Some(ends) = measured else {
         return Spelled { units: 0, high: 0, low: 0, kept: 0, last: 0, truncated: false };
     };
-    let fitted = text::fit(&[65, 66, 67], &ends, 2, 1);
+    let (fitted, steps) = text::fit(&[65, 66, 67], &ends, 2, 1);
+    steps.forget();
     Spelled {
         units: units.len(),
         high: units[1],
@@ -174,6 +183,11 @@ pub fn picture() -> Pictured
         return nothing;
     };
     let mut table = Table::new();
-    let file = one.bmp();
-    Pictured { difference: one.compare(&other), colours: one.colours(&mut table), file: file.len() }
+    let (file, steps) = one.bmp();
+    steps.forget();
+    let (difference, steps) = one.compare(&other);
+    steps.forget();
+    let (colours, steps) = one.colours(&mut table);
+    steps.forget();
+    Pictured { difference, colours, file: file.len() }
 }

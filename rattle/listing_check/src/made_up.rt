@@ -3,6 +3,7 @@
 
 use listing::{Buffer, Kernel, Thread};
 use scan::Listing;
+use steps::Steps;
 
 #[derive(Clone, Copy)]
 pub struct Disk;
@@ -21,10 +22,11 @@ impl Kernel<Folder> for Disk {
     ghost Ends = { λ _ _. ⊤ };
     ghost left = { λ _ folder. folder.left };
     ghost most = { 2 };
+    ghost opening = { λ _ _. 0 };
 
     #[total]
-    fn create(&self, path: &[u16], _thread: &mut Thread) -> Option<Folder> {
-        if path.is_empty() { None } else { Some(Folder { left: 2 }) }
+    fn create(&self, path: &[u16], _thread: &mut Thread) -> (Option<Folder>, Steps) {
+        (if path.is_empty() { None } else { Some(Folder { left: 2 }) }, Steps::none())
     }
 
     #[total]
@@ -57,5 +59,7 @@ pub fn listed(path: &[u16]) -> Listing
     total_if { ⊤ }
     panics_only_if { ⊥ }
 {
-    listing::list(&Disk, path)
+    let (listing, steps) = listing::list(&Disk, path);
+    steps.forget();
+    listing
 }

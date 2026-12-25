@@ -3,8 +3,8 @@
 [[bug]]
 name = "answers_swapped"
 meaning = "the folders of one half get what the other half holds"
-old = "first.append(&mut second);\n    first"
-new = "second.append(&mut first);\n    second"
+old = "first.append(&mut second);"
+new = "second.append(&mut first);\n    let mut first = second;"
 
 [[bug]]
 name = "one_half_twice"
@@ -51,14 +51,14 @@ new = "while folders.len() + 1 < most {"
 [[bug]]
 name = "unread_not_counted"
 meaning = "a folder that can't be read is not told"
-old = "        return unreadable + 1;"
-new = "        return unreadable;"
+old = "return (unreadable + 1, Steps::none());"
+new = "return (unreadable, Steps::none());"
 
 [[bug]]
 name = "full_tree_not_counted"
 meaning = "a folder that doesn't fit in the tree is not told"
-old = "None => unreadable + 1,"
-new = "None => unreadable,"
+old = "None => (unreadable + 1, steps),"
+new = "None => (unreadable, steps),"
 
 [[bug]]
 name = "half_a_listing_added"
@@ -93,14 +93,14 @@ new = "Kind::Link => now.folders = now.folders.saturating_add(1),"
 [[bug]]
 name = "counted_again"
 meaning = "each round counts all rounds before it again"
-old = "progress = count(&tree, old, progress);"
-new = "progress = count(&tree, 0, progress);"
+old = "count(&tree, old, progress)"
+new = "count(&tree, 0, progress)"
 
 [[bug]]
 name = "told_too_late"
 meaning = "the window shows the numbers of the round before"
-old = "progress = count(&tree, old, progress);\n        from.tell(&tree, progress);"
-new = "from.tell(&tree, progress);\n        progress = count(&tree, old, progress);"
+old = "progress = found;\n        steps.add(walked);\n        steps.add(added);\n        steps.add(counted);\n        from.tell(&tree, progress);"
+new = "from.tell(&tree, progress);\n        progress = found;\n        steps.add(walked);\n        steps.add(added);\n        steps.add(counted);"
 
 [[bug]]
 name = "bytes_not_heard"
@@ -129,5 +129,17 @@ new = "Kind::File => now.files = now.files.wrapping_add(1),"
 [[bug]]
 name = "single_folder_forgotten"
 meaning = "a round with one folder gets no answer"
-old = "return read_some(from, tree, folders);"
-new = "return if folders.len() == 1 { Vec::new() } else { read_some(from, tree, folders) };"
+old = "let (listings, asked, walked) = read_some(from, tree, folders);"
+new = "let (listings, asked, walked) = if folders.len() == 1 { (Vec::new(), Steps::none(), Steps::none()) } else { read_some(from, tree, folders) };"
+
+[[bug]]
+name = "listed_twice"
+meaning = "the answers are right, but the disk is asked twice for each folder"
+old = "let (listing, once) = from.list(&room[start..]);"
+new = "let (_, twice) = from.list(&room[start..]);\n                asked.add(twice);\n                let (listing, once) = from.list(&room[start..]);"
+
+[[bug]]
+name = "path_built_twice"
+meaning = "the answers are right, but each path is walked twice"
+old = "let (found, walked) = tree.path_into(folder, &mut room);"
+new = "let (_, again) = tree.path_into(folder, &mut room);\n        steps.add(again);\n        let (found, walked) = tree.path_into(folder, &mut room);"

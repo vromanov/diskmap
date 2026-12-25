@@ -77,14 +77,14 @@ entry_name buffer at = drop (at + 34) (take (at + 34 + name_units buffer at) buf
 abbrev pub size_at : List ℕ → ℕ → ℕ
 size_at buffer at = size_high_at buffer at * 4294967296 + size_low_at buffer at
 
--- One entry is valid only when its header, name and next offset are inside the buffer.
+-- One entry is valid only when its header, name and next offset are inside the buffer, and the next one begins behind the name.
 abbrev pub ValidEntry : List ℕ → ℕ → Type 0
 ValidEntry buffer at =
   at + 34 ≤ length buffer
   × next_bytes buffer at % 2 ≡ 0
   × name_bytes_at buffer at % 2 ≡ 0
   × name_units buffer at < 65536
-  × (next_bytes buffer at ≡ 0 ⊎ ((at < next_at buffer at) × (next_at buffer at < length buffer)))
+  × (next_bytes buffer at ≡ 0 ⊎ ((at + 34 + name_units buffer at ≤ next_at buffer at) × (next_at buffer at < length buffer)))
   × at + 34 + name_units buffer at ≤ length buffer
 
 -- The next offset in a list, or `at` when the list is empty.

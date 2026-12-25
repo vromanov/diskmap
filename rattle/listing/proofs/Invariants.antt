@@ -1,14 +1,17 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.steps.contracts use Steps-read-Hidden
 from Rattle.listing.crate.given use kernel-has_zero-given, list-calls-bound-given, list-given
-from Rattle.listing.specs use Calls, is_first
+from Rattle.listing.specs use Calls, buffer_steps, is_first
 from native.List use get_elem?
 from std.Logic use ◌≢◌
 from std.Option use some
 from RattleGenerated.Prelude use false, ◌≡◌, ◌≤◌, ◌<◌, List, ℕ
+from Prim.Native.Nat use ◌+◌, ◌*◌
+from native.List use length
 
-abbrev pub list {𝓁} : (generics : _) → list-given {𝓁, _} generics
+abbrev pub list {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → list-given {𝓁, _} generics
 list generics = record {
   calls = λ now.
     (opened : _) × generics.K-Kernel.Created now.kernel.now now.path.now opened
@@ -16,15 +19,19 @@ list generics = record {
       × now.first ≡ is_first buffers × now.listing.is_read ≡ false
       × (((folder : _) → generics.K-Kernel.Created now.kernel.now now.path.now folder
             → generics.K-Kernel.Ends now.kernel.now folder × (generics.K-Kernel.left now.kernel.now folder ≤ generics.K-Kernel.most))
-          → generics.K-Kernel.Ends now.kernel.now now.folder × (generics.K-Kernel.left now.kernel.now now.folder ≤ generics.K-Kernel.most));
+          → generics.K-Kernel.Ends now.kernel.now now.folder × (generics.K-Kernel.left now.kernel.now now.folder ≤ generics.K-Kernel.most))
+      × (generics.K-Kernel.Ends now.kernel.now opened
+          → generics.K-Kernel.Ends now.kernel.now now.folder
+            × (now.steps + generics.K-Kernel.left now.kernel.now now.folder * buffer_steps
+              ≤ generics.K-Kernel.opening now.kernel.now now.path.now + generics.K-Kernel.left now.kernel.now opened * buffer_steps));
   calls-measure = λ now. generics.K-Kernel.left now.kernel now.folder;
 }
 
 -- No unit before this one is a zero.
 abbrev pub kernel-has_zero {𝓁} : kernel-has_zero-given {𝓁, _}
 kernel-has_zero = record {
-  loop-at = λ now. (j : ℕ) → j < now.at → get_elem? now.path.now j ≢ some 0;
+  loop-at = λ now. ((j : ℕ) → j < now.at → get_elem? now.path.now j ≢ some 0) × (now.steps ≡ now.at) × (now.at ≤ length now.path.now);
 }
 
-abbrev pub list-calls-bound {𝓁} : (generics : _) → list-calls-bound-given {𝓁} generics
+abbrev pub list-calls-bound {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → list-calls-bound-given {𝓁} generics
 list-calls-bound generics = generics.K-Kernel.most

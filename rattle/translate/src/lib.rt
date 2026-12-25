@@ -5,6 +5,7 @@
 
 use disk::{Entry, Kind};
 use scan::Listing;
+use steps::Steps;
 
 const DIRECTORY: u32 = 0x10;
 const REPARSE_POINT: u32 = 0x400;
@@ -14,17 +15,19 @@ const DOT: u16 = 46;
 const LIMIT: usize = 4294967295;
 
 /// The units before the first zero, or all if there is none.
-/// Steps: one for each unit.
 /// Memory: none.
-fn before_zero(name: &[u16]) -> usize
-    ensures { (result ≤ length name.now) × specs.EndsAt name.now result × result ≡ specs.before_zero name.now }
+fn before_zero(name: &[u16]) -> (usize, Steps)
+    ensures { (result.0 ≤ length name.now) × specs.EndsAt name.now result.0 × result.0 ≡ specs.before_zero name.now }
+    ensures fast { result.1 ≡ result.0 }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     let mut length = 0;
+    let mut steps = Steps::none();
     while length < name.len() && name[length] != 0 {
+        steps.one();
         length += 1;
     }
-    length
+    (length, steps)
 }
 
 /// A folder that is a link is not followed, or a scan could go in circles.
@@ -56,25 +59,25 @@ pub fn is_dark(status: u32, light: u32) -> bool
 
 /// Adds what Windows found to a listing. `name` ends at its first zero. The entries `.` and `..`, which every folder has, are left out.
 /// `false` if the listing has no room for the name, and then nothing changes.
-/// Steps: one for each unit of the name.
-/// Memory: an entry and its name.
-pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_low: u32, name: &[u16]) -> bool
+/// Memory: an entry and its name. The name is copied by a call of `std`, which counts as no step.
+pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_low: u32, name: &[u16]) -> (bool, Steps)
     requires { length name.now < 65536 }
     ensures added {
-        result ≡ true → (count : ℕ) × (count ≤ length name.now) × specs.EndsAt name.now count
+        result.0 ≡ true → (count : ℕ) × (count ≤ length name.now) × specs.EndsAt name.now count
         × specs.Adds attributes (size_high * 4294967296 + size_low) (specs.take count name.now) listing.old listing.new
     }
-    ensures refused { result ≡ false → listing.new ≡ listing.old }
+    ensures refused { result.0 ≡ false → listing.new ≡ listing.old }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
-    ensures room { specs.Room listing.old (specs.before_zero name.now) → result ≡ true }
+    ensures room { specs.Room listing.old (specs.before_zero name.now) → result.0 ≡ true }
+    ensures fast { result.1 ≡ specs.before_zero name.now }
     spec { λ run. limited_to (λ _ _ _ _ _ _. any_effects) this-clauses run }
 {
-    let count = before_zero(name);
+    let (count, steps) = before_zero(name);
     if count == 1 && name[0] == DOT || count == 2 && name[0] == DOT && name[1] == DOT {
-        return true;
+        return (true, steps);
     }
     if count > LIMIT || listing.names.len() > LIMIT - count {
-        return false;
+        return (false, steps);
     }
     let kind = kind_of(attributes);
     let size = match kind {
@@ -84,7 +87,7 @@ pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_lo
     };
     listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });
     listing.names.extend_from_slice(&name[..count]);
-    true
+    (true, steps)
 }
 
 /// Reads two low-first units as one 32-bit word. The caller proves that both units are in the buffer.
@@ -98,7 +101,7 @@ fn word(buffer: &[u16], at: usize) -> u32
     buffer[at] as u32 + buffer[at + 1] as u32 * 65536
 }
 
-/// Whether one `FILE_FULL_DIR_INFO` entry and its next offset are inside `buffer`.
+/// Whether one `FILE_FULL_DIR_INFO` entry is inside `buffer`, and the next one, if there is one, begins behind its name.
 /// Steps: constant.
 /// Memory: none.
 fn valid_entry(buffer: &[u16], at: usize) -> bool
@@ -114,27 +117,27 @@ fn valid_entry(buffer: &[u16], at: usize) -> bool
     if next_bytes % 2 != 0 || name_bytes % 2 != 0 {
         return false;
     }
-    let next = at + (next_bytes / 2) as usize;
-    if next_bytes != 0 && (next <= at || next >= buffer.len()) {
-        return false;
-    }
     let name_start = at + 34;
     let name_length = (name_bytes / 2) as usize;
     if name_length >= 65536 || name_length > buffer.len() - name_start {
+        return false;
+    }
+    let next = at + (next_bytes / 2) as usize;
+    if next_bytes != 0 && (next < name_start + name_length || next >= buffer.len()) {
         return false;
     }
     true
 }
 
 /// Adds the entry at `at`, using the promise of `add_found` for one name.
-/// Steps: one for each unit of the name.
 /// Memory: an entry and its name.
-fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> bool
+fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> (bool, Steps)
     requires { specs.ValidEntry buffer.now at }
-    ensures added { result ≡ true → specs.AddsAt buffer.now at listing.old listing.new }
-    ensures refused { result ≡ false → listing.new ≡ listing.old }
+    ensures added { result.0 ≡ true → specs.AddsAt buffer.now at listing.old listing.new }
+    ensures refused { result.0 ≡ false → listing.new ≡ listing.old }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
-    ensures room { specs.Room listing.old (specs.name_units buffer.now at) → result ≡ true }
+    ensures room { specs.Room listing.old (specs.name_units buffer.now at) → result.0 ≡ true }
+    ensures fast { result.1 ≤ specs.name_units buffer.now at }
     spec { λ run. limited_to (λ _ _ _ _. any_effects) this-clauses run }
 {
     let next_bytes = word(buffer, at);
@@ -149,36 +152,42 @@ fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> bool
 }
 
 /// Adds every entry of one buffer's chain. A malformed chain or a full listing gives `false`.
-/// Steps: one for each entry and unit of its name.
+/// The entries of a chain don't overlap, so all of them together take less than the buffer is long: 33 units of each header
+/// are counted as no step, and one as the step of its entry.
 /// Memory: entries and names.
-pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> bool
-    ensures added { result ≡ true → specs.AddsChain buffer.now listing.old listing.new }
+pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> (bool, Steps)
+    ensures added { result.0 ≡ true → specs.AddsChain buffer.now listing.old listing.new }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
     ensures chain {
-        result ≡ true → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.now done at
+        result.0 ≡ true → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.now done at
     }
-    ensures complete { specs.RoomChain buffer.now listing.old → result ≡ true }
+    ensures complete { specs.RoomChain buffer.now listing.old → result.0 ≡ true }
+    ensures fast { result.1 ≤ length buffer.now - 33 }
     spec { λ run. limited_to (λ _ _ _. any_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     if !valid_entry(buffer, 0) {
-        return false;
+        return (false, steps);
     }
     let mut at = 0;
     while at < buffer.len() {
-        if !add_buffer_entry(listing, buffer, at) {
-            return false;
+        steps.one();
+        let (added, named) = add_buffer_entry(listing, buffer, at);
+        steps.add(named);
+        if !added {
+            return (false, steps);
         }
         let next_bytes = word(buffer, at);
         if next_bytes == 0 {
-            return true;
+            return (true, steps);
         }
         let next = at + (next_bytes / 2) as usize;
         if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {
-            return false;
+            return (false, steps);
         }
         at = next;
     }
-    false
+    (false, steps)
 }
 
 /// `Some(false)` is the end, `Some(true)` an empty folder on the first call, and `None` a read error.

@@ -1,5 +1,5 @@
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.disk.specs use counted, Fits, FolderAt, Grown, NoFolder, path
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.specs use counted, depth, Fits, FolderAt, Grown, NoFolder, path
 from Rattle.disk.types use Entry, Kind, Node, Tree
 from Rattle.scan.types use Listing, Progress
 from RattleGenerated.Prelude use ⊤
@@ -51,6 +51,14 @@ as_file node = counted node.kind
 abbrev pub as_bytes : Node → ℕ
 as_bytes node = node.size
 
+-- Steps to list these folders: one for each, and those of its path.
+abbrev pub ReadCost : List Node → List ℕ → ℕ
+ReadCost nodes folders = total (λ folder. depth nodes folder + 2) folders
+
+-- Steps to add these listings: one for each, and two for each entry.
+abbrev pub AddCost : List Listing → ℕ
+AddCost listings = total (λ listing. 2 * length listing.entries + 1) listings
+
 abbrev pub nothing : Progress
 nothing = record { files = 0; folders = 0; bytes = 0; }
 
@@ -88,3 +96,11 @@ mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from :
     × Taken new.nodes old.next folders (length new.nodes)
     × Answered new.nodes new.names folders listings
     × Added folders listings old.nodes old.names 0 new.nodes new.names unreadable
+
+  -- The same folders and listings, and the steps that the work on them took.
+  abbrev pub Walked : Tree → Tree → (unreadable steps : ℕ) → Type 0
+  Walked old new unreadable steps = (folders : List ℕ) × (listings : List Listing)
+    × Taken new.nodes old.next folders (length new.nodes)
+    × Answered new.nodes new.names folders listings
+    × Added folders listings old.nodes old.names 0 new.nodes new.names unreadable
+    × (steps + old.next ≤ 2 * length new.nodes + 4 * length folders + ReadCost new.nodes folders + AddCost listings + 2)

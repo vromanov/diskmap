@@ -4,6 +4,7 @@
 
 use disk::{Entry, Kind, Tree};
 use scan::{scan, Folders, Listing, Progress, Scan};
+use steps::Steps;
 
 /// The disk. Only the size of the file `a` changes from run to run.
 #[derive(Clone, Copy)]
@@ -14,9 +15,10 @@ pub struct MadeUp {
 impl Folders for MadeUp {
     ghost lists = { λ disk path listing. listing ≡ specs.answer disk.file_size path };
 
-    /// Steps: constant.
     /// Memory: that of the listing.
-    fn list(&self, path: &[u16]) -> Listing {
+    fn list(&self, path: &[u16]) -> (Listing, Steps) {
+        let mut once = Steps::none();
+        once.one();
         let mut entries = Vec::new();
         let mut names = Vec::new();
         if path.len() == 1 && path[0] == 82 {
@@ -24,14 +26,14 @@ impl Folders for MadeUp {
             entries.push(Entry { name_at: 1, name_length: 1, kind: Kind::File, size: self.file_size });
             names.push(100);
             names.push(97);
-            return Listing { is_read: true, entries, names };
+            return (Listing { is_read: true, entries, names }, once);
         }
         if path.len() == 3 && path[0] == 82 && path[1] == 92 && path[2] == 100 {
             entries.push(Entry { name_at: 0, name_length: 1, kind: Kind::File, size: 2 });
             names.push(98);
-            return Listing { is_read: true, entries, names };
+            return (Listing { is_read: true, entries, names }, once);
         }
-        Listing { is_read: false, entries, names }
+        (Listing { is_read: false, entries, names }, once)
     }
 
     /// Steps: none. There is no window to tell.
@@ -68,7 +70,9 @@ pub fn read_disk(file_size: u64) -> Read
     let Some(tree) = Tree::new(&root) else {
         return Read { tree: Tree::new(&[]).unwrap(), report: Report { bytes: 0, files: 0, nodes: 0, unreadable: 0 } };
     };
-    let Scan { mut tree, unreadable } = scan(&MadeUp { file_size }, tree, 8, 3);
+    let (Scan { mut tree, unreadable }, asked, walked) = scan(&MadeUp { file_size }, tree, 8, 3);
+    asked.forget();
+    walked.forget();
     tree.roll_up().forget();
     let top = tree.node(0);
     let report = Report { bytes: top.size, files: top.files, nodes: tree.len(), unreadable };
