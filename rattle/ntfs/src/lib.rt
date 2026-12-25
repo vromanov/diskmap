@@ -10,6 +10,7 @@ use steps::Steps;
 
 ghost { from native.List use get_elem? as item_at, length, set, take, drop, get_or };
 ghost { from std.List use List };
+ghost { from Prim.Native.Nat use min };
 ghost { from std.Option use none, some };
 ghost { from Rattle.disk.types use Tree as DiskTree, Node as DiskNode, Entry as DiskEntry, Kind as DiskKind };
 ghost { from Rattle.disk.specs use Families, Named, ParentsFirst, ChildrenInside };
@@ -1032,7 +1033,7 @@ fn add_up(start: &mut Vec<u32>) -> Steps
         (i : ℕ) → 2 ≤ i → i < length start.old
             → get_or start.new i 0 ≡ min 4294967295 (get_or start.new (i - 1) 0 + get_or start.old i 0)
     }
-    ensures fast { result ≤ length start.old }
+    ensures fast { result ≡ length start.old - 2 }
 {
     let mut steps = Steps::none();
     let mut i = 2;
@@ -1089,7 +1090,7 @@ fn children_table(parts: &[Part], count: usize) -> (Option<(Vec<u32>, Vec<(u16, 
             × ((p : ℕ) (one : types.Part) → item_at parts.now p ≡ some one → length one.links ≤ 4294967295)
     }
     ensures value { specs.tabled parts.now count result.0 }
-    ensures fast { result.1 ≤ count + 2 + 2 * (length parts.now + specs.links_of parts.now) }
+    ensures fast { result.1 ≤ count + 2 * (length parts.now + specs.links_of parts.now) }
 {
     let mut steps = Steps::none();
     let mut start = vec![0u32; count + 2];
@@ -1213,6 +1214,8 @@ fn take_names(
 
 /// Builds a disk tree from flat thread parts and the volume arrays.
 /// A folder occurs once, so a circle in a damaged table ends.
+/// Steps: three for each part, two for each link, four for each usable name, one for each record and one for
+/// each folder that is read. The bound is reached where each usable name is a folder of its own.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
 pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &[u16]) -> (Option<Tree>, Steps)
     ensures built {
@@ -1221,7 +1224,11 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
             ≡ specs.shown_lines (specs.listing parts.now sizes.now kinds.now root_name.now)
     }
     ensures refused { result.0 ≡ none → specs.Listable parts.now sizes.now kinds.now root_name.now → ⊥ }
-    ensures fast { result.1 ≤ 3 * length parts.now + 3 * specs.links_of parts.now + 2 * length sizes.now + 3 }
+    ensures fast {
+        result.1 ≤ 3 * length parts.now + 2 * specs.links_of parts.now
+            + 4 * specs.used_by (length sizes.now) parts.now + length sizes.now
+            + min (length sizes.now) (specs.used_by (length sizes.now) parts.now + 2) + 1
+    }
 {
     let mut steps = Steps::none();
     let (valid, more) = validate_parts(parts);
@@ -1245,7 +1252,7 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
         steps.one();
         remaining -= 1;
         let (next, more) = tree.take_folder();
-        more.forget();
+        steps.add(more);
         let folder = match next {
             Some(folder) => folder,
             None => break,
@@ -1277,14 +1284,14 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
             continue;
         }
         let (added, more) = tree.add_children(folder, &entries, &names);
-        more.forget();
+        steps.add(more);
         match added {
             Some(_) => owners.extend_from_slice(&entry_owners),
             None => return (None, steps),
         }
     }
     let (left, more) = tree.take_folder();
-    more.forget();
+    steps.add(more);
     if left.is_some() {
         return (None, steps);
     }

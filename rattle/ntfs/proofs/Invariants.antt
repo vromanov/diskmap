@@ -175,7 +175,7 @@ children_table = record {
     × (now.total ≡ min 18446744073709551615 (used_by now.args.count done))
     × (now.steps ≤ length done + links_of done);
   loop-place_part = λ now. (now.place_part ≤ length now.args.parts.now)
-    × (now.steps ≤ length now.args.parts.now + links_of now.args.parts.now + (now.args.count + 2) + now.place_part
+    × (now.steps ≤ length now.args.parts.now + links_of now.args.parts.now + now.args.count + now.place_part
         + links_of (take now.place_part now.args.parts.now))
     × (used_by now.args.count now.args.parts.now ≤ 4294967295)
     × (length now.start ≡ now.args.count + 2) × (length now.kids ≡ used_by now.args.count now.args.parts.now)
@@ -191,7 +191,7 @@ children_table = record {
 
 abbrev pub tree_from_parts {𝓁} : tree_from_parts-given {𝓁, _}
 tree_from_parts = record {
-  loop-remaining = λ now. (lines : List Line)
+  loop-remaining = λ now. (lines : List Line) × (examined : ℕ)
     × (walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.count 0 [ root_line now.args.root_name.now ]
           (only_root now.count)
         ≡ walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.remaining now.tree.next lines now.seen)
@@ -206,11 +206,14 @@ tree_from_parts = record {
     × (now.tree.next ≤ length lines)
     × (pending (drop now.tree.next lines) + unseen now.seen ≤ now.remaining)
     × (now.remaining ≤ now.count)
-    × (now.steps + load now.args.parts.now now.count (drop now.tree.next lines)
+    × (now.steps + 2 ≤ length now.args.parts.now
+            + (now.count + 2 * (length now.args.parts.now + links_of now.args.parts.now))
+            + (now.count - now.remaining) + examined + now.tree.next + 2 * length lines)
+    × (examined + load now.args.parts.now now.count (drop now.tree.next lines)
           + weight now.args.parts.now now.count 0 now.seen
-        ≤ length now.args.parts.now + (now.count + 2)
-            + 2 * (length now.args.parts.now + links_of now.args.parts.now)
-            + before now.count now.args.parts.now now.count + (now.count - now.remaining));
+        ≤ before now.count now.args.parts.now now.count)
+    × (length lines ≤ 1 + examined)
+    × (now.count - now.remaining + pending (drop now.tree.next lines) ≤ length lines);
   loop-remaining-measure = λ now. now.remaining;
 }
 

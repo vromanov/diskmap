@@ -1,5 +1,6 @@
 -- The names of a folder as the tree takes them.
-from Prim.Native.Nat use ℕ, zero, suc, bit_and, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌
+from native.Nat use le-min
+from Prim.Native.Nat use ℕ, zero, suc, bit_and, min, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.types use Entry, Node, Kind, File, Folder, Link as Shortcut
 from Rattle.disk.specs use counted, all_placed, placed, name_in, FolderAt, NoFolder, Grown, alone
@@ -1229,11 +1230,66 @@ start_work parts count name big =
   let (flags_left, names_left) = start_counts parts count big in
   (omega (flags_left), omega (names_left))
 
--- What the steps of the walk can reach.
-pub in_budget : (steps more work len count links names left : ℕ)
-  → steps + work ≤ len + (count + 2) + 2 * (len + links) + names + (count - left)
-  → more ≤ work → names ≤ links → steps + 1 + more ≤ 3 * len + 3 * links + 2 * count + 3
-in_budget steps more work len count links names left spent small few = omega (spent, small, few)
+-- What the steps of the walk can reach. `done` counts the folders that were asked for.
+pub in_budget : (total parts links count used done examined : ℕ)
+  → total ≤ parts + (count + 2 * (parts + links)) + done + 4 * examined + 1
+  → done ≤ count → done ≤ used + 2 → examined ≤ used
+  → total ≤ 3 * parts + 2 * links + 4 * used + count + min count (used + 2) + 1
+in_budget total parts links count used done examined spent most few seen =
+  let fits : done ≤ min count (used + 2) = le-min most few in
+  omega (spent, fits, seen)
+
+pub pending_le : (lines : List Line) → pending lines ≤ length lines
+unfolding pending
+pending_le [] = grind
+pending_le (line ∷ rest) = grind (pending_le rest)
+
+one_short : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
+  → length (one_name part link sizes kinds seen).0 ≤ 1
+unfolding one_name
+one_short part link sizes kinds seen =
+  let f = get_or kinds link.rec 0 in
+  let item = shown_item part link sizes f in
+  let after = cond (a_folder f) (set seen link.rec true) seen in
+  elim (tested (leb (length kinds) link.rec || leb (length sizes) link.rec || leb (length seen) link.rec)
+      (eqb (bit_and f 1) 0) (a_folder f && get_or seen link.rec false)
+      (ltb (length part.names) link.at || ltb (length part.names - link.at) link.len)
+      (no_item seen) (one_item item after)) [
+    | inl nothing_of ↦ subst (λ x. length x.0 ≤ 1) (sym nothing_of) (grind)
+    | inr passed ↦ subst (λ x. length x.0 ≤ 1) (sym passed.2) (grind)
+  ]
+
+hit_short : (hit : Option (Part × Link)) (sizes kinds : List ℕ) (seen : List Bool)
+  → length (on_hit sizes kinds seen hit).0 ≤ 1
+hit_short none sizes kinds seen = grind
+hit_short (some found) sizes kinds seen = one_short found.0 found.1 sizes kinds seen
+
+-- A place in the table gives at most one name.
+taken_short : (parts : List Part) (sizes kinds : List ℕ) (seen : List Bool) (spot : Spot)
+  → length (taken parts sizes kinds seen spot).0 ≤ 1
+unfolding taken
+taken_short parts sizes kinds seen spot = hit_short (resolved parts spot) sizes kinds seen
+
+pub collected_short : (parts : List Part) (sizes kinds : List ℕ) (seen : List Bool) (spots : List Spot)
+  → length (collected parts sizes kinds seen spots).0 ≤ length spots
+collected_short parts sizes kinds seen [] = grind
+collected_short parts sizes kinds seen (spot ∷ rest) =
+  let one = taken parts sizes kinds seen spot in
+  let more = collected parts sizes kinds one.1 rest in
+  omega (length-append one.0 more.0, taken_short parts sizes kinds seen spot,
+    collected_short parts sizes kinds one.1 rest)
+
+-- One more folder was asked for, and what its listing adds keeps room for the folders that wait.
+pub asked_after : (lines : List Line) (folder : ℕ) (items : List Item) (asked : ℕ) → folder < length lines
+  → asked + pending (drop (folder + 1) lines) ≤ length lines
+  → asked + pending (drop (folder + 1) (lines ++ under folder items)) ≤ length (lines ++ under folder items)
+asked_after lines folder items asked inside earlier =
+  let added = under folder items in
+  let split : pending (drop (folder + 1) (lines ++ added))
+      ≡ pending (drop (folder + 1) lines) + pending added =
+    ap pending (drop_more lines added (folder + 1) (omega (inside)))
+      ∙ pending_more (drop (folder + 1) lines) added in
+  omega (earlier, split, pending_le added, length-append lines added)
 
 -- A folder got its children.
 pub grown_view : (names longer_names : List ℕ) (nodes longer : List Node) (lines : List Line)
