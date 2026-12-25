@@ -9,14 +9,16 @@ use listing::kernel::Windows;
 
 /// Whether the folder that `letter` picks gives this answer.
 fn answers(letter: u16, is_read: bool, entries: usize) -> bool {
-    let listing = listing::list(&Windows, &[letter]);
+    let (listing, steps) = listing::list(&Windows, &[letter]);
+    steps.forget();
     listing.is_read == is_read && listing.entries.len() == entries
 }
 
 /// The number of the first answer that is wrong, or zero.
 fn first_wrong() -> u8 {
     let long = [108u16; 1000];
-    let through_long = listing::list(&Windows, &long);
+    let (through_long, long_steps) = listing::list(&Windows, &long);
+    long_steps.forget();
     if !answers(102, true, 2) {
         1
     } else if !answers(101, true, 0) {

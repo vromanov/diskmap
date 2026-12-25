@@ -49,9 +49,10 @@ impl Folders for Reader {
     /// Windows promises nothing, so any answer has to be good enough for the scan.
     ghost lists = { λ _ _ _. ⊤ };
 
-    /// A call is one step for the scan.
+    /// A call is one step for the scan. The steps of the listing itself are the disk's work, and are dropped.
     fn list(&self, path: &[u16]) -> (Listing, Steps) {
-        let listing = listing::list(&Windows, path);
+        let (listing, walked) = listing::list(&Windows, path);
+        walked.forget();
         if listing.is_read {
             let mut progress = self.shared.progress.lock().unwrap();
             let (now, heard_steps) = heard(*progress, &listing);

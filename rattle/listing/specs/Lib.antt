@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.scan.types use Listing
 from std.Bool use Bool, false, true
@@ -62,3 +62,7 @@ Asked path handle = (name : List ℕ) × Named path name × Opened name handle
 -- Why a path gives no folder: a zero inside, too long, or Windows gave no handle.
 abbrev pub Refusal : List ℕ → Type 0
 Refusal path = ((at : ℕ) × get_elem? path at ≡ some 0) ⊎ (32768 ≤ length path) ⊎ Asked path invalid
+
+-- The most steps that one call for a buffer takes: one, and those of `add_listing` for 8192 units.
+abbrev pub buffer_steps : ℕ
+buffer_steps = 8192 * 8192 + 1

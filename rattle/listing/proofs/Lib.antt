@@ -3,15 +3,16 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_same
-from Prim.Native.Nat use ℕ, ◌<◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use refl, inl, inr, List, [], ◌∷◌, ◌≡◌
 from std.Path use ap, subst, sym, ◌∙◌
 from std.List use ◌++◌
 from std.Option use some
 from native.List use get_elem?, length, set, take
 from Rattle.listing.specs use Named, Opened
+from Rattle.steps.contracts use Steps-read-Hidden
 from Rattle.listing.crate.needs use kernel-has_zero-returns-clause-none-goal, list-calls-preserved-goal,
-    list-create-folder-allowed-goal, list-information-answer-allowed-goal, list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-add_listing-allowed-goal,
+    list-create-opened-allowed-goal, list-information-answer-allowed-goal, list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-added-allowed-goal,
     kernel-open_short-create_short-requires-clause-ends-goal, kernel-open_short-returns-clause-given-goal, kernel-open_short-returns-clause-refused-goal, kernel-open_long-create_long-requires-clause-ends-goal, kernel-open_long-returns-clause-given-goal, kernel-open_long-returns-clause-refused-goal
 
 pub ruleset default_tactic = (auto)
@@ -94,40 +95,48 @@ kernel-open_long-returns-clause-refused known found =
   , subst (λ handle. Opened name handle) (known.opened.ensures.refused found) known.create_long.ensures.asked )
 
 -- The call that gave this buffer joins the calls, and its chain is in the listing.
-pub list-calls-preserved {𝓁} : list-calls-preserved-goal {𝓁}
+pub list-calls-preserved {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-calls-preserved-goal {𝓁}
 list-calls-preserved generics known =
-  let (opened, created, buffers, run, _, unmarked, ends) = known.calls.invariant in
+  let (opened, created, buffers, run, _, unmarked, ends, spent) = known.calls.invariant in
   ( opened
   , created
   , known.borrow-information-2.new.units ∷ buffers
   , ( known.calls.folder, known.information-answer.result, known.calls.listing, run, known.if-answer-eq0.is
-    , known.information-answer.ensures.gave, known.add_listing.ensures.added known.if-not-add_listing.is )
+    , known.information-answer.ensures.gave, known.add_listing-added.ensures.added known.if-not-added.is )
   , refl
-  , known.add_listing.ensures.same ∙ unmarked
+  , known.add_listing-added.ensures.same ∙ unmarked
   , λ every.
       let (before, within) = ends every in
       let (less, still) = known.information-answer.ensures.nearer before known.if-answer-eq0.is in
-      ( still, omega ) )
+      ( still, omega )
+  , λ ending.
+      let (before, paid) = spent ending in
+      let (less, still) = known.information-answer.ensures.nearer before known.if-answer-eq0.is in
+      let units = known.borrow-information-2.new.units in
+      let full : length units ≡ 8192 = known.ranges-returned-buffer.buffer-units-length in
+      let square : length units * length units ≡ 8192 * 8192 = ap (λ count. count * count) full in
+      ( still
+      , omega (paid, less, square, known.add_listing-added.ensures.fast, known.one.ensures.value, known.add.ensures.value) ) )
 
 -- `list` panics only where a method of the kernel does.
 
-pub list-create-folder-allowed {𝓁} : list-create-folder-allowed-goal {𝓁}
-list-create-folder-allowed generics known allows = inl (known.this-call, _, _, _, allows)
+pub list-create-opened-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-create-opened-allowed-goal {𝓁}
+list-create-opened-allowed generics known allows = inl (known.this-call, _, _, _, allows)
 
-pub list-information-answer-allowed {𝓁} : list-information-answer-allowed-goal {𝓁}
+pub list-information-answer-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-information-answer-allowed-goal {𝓁}
 list-information-answer-allowed generics known allows = inr (inl (known.this-call, _, _, _, _, allows))
 
-pub list-last_error-error-allowed {𝓁} : list-last_error-error-allowed-goal {𝓁}
+pub list-last_error-error-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-last_error-error-allowed-goal {𝓁}
 list-last_error-error-allowed generics known allows = inr (inr (inl (known.this-call, _, _, _, allows)))
 
-pub list-close-allowed {𝓁} : list-close-allowed-goal {𝓁}
+pub list-close-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-close-allowed-goal {𝓁}
 list-close-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
 
-pub list-close-then-not-add_listing-allowed {𝓁} : list-close-then-not-add_listing-allowed-goal {𝓁}
-list-close-then-not-add_listing-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
+pub list-close-then-not-added-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-close-then-not-added-allowed-goal {𝓁}
+list-close-then-not-added-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
 
 -- A unit that is found stands before the end, which the loop has passed.
 pub kernel-has_zero-returns-clause-none {𝓁} : kernel-has_zero-returns-clause-none-goal {𝓁}
 kernel-has_zero-returns-clause-none known _ at found =
   let inside : at < length known.args.path.now = at_bound known.args.path.now at found in
-  known.loop-at.invariant at (grind (inside, known.len.ensures.value, known.loop-at-test.is)) found
+  known.loop-at.invariant.0 at (grind (inside, known.len.ensures.value, known.loop-at-test.is)) found

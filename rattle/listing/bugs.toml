@@ -4,9 +4,9 @@
 [[bug]]
 name = "forgets_close_on_error"
 meaning = "a buffer is refused and the folder stays open"
-old = """if !add_listing(&mut listing, &buffer.units) {
+old = """if !added {
             kernel.close(folder, &mut thread);"""
-new = """if !add_listing(&mut listing, &buffer.units) {"""
+new = """if !added {"""
 
 [[bug]]
 name = "twice_the_bytes"
@@ -26,7 +26,9 @@ new = "folder.handle.value, 15, buffer"
 name = "error_of_another_call"
 meaning = "GetLastError is asked after another call"
 old = "let error = kernel.last_error(&folder, &thread);"
-new = """match kernel.create(path, &mut thread) {
+new = """let (again, walked) = kernel.create(path, &mut thread);
+            steps.add(walked);
+            match again {
                 Some(other) => kernel.close(other, &mut thread),
                 None => {}
             }
@@ -41,25 +43,25 @@ new = "if listing_error(error, first).is_some() || error != 0 {"
 [[bug]]
 name = "part_as_whole"
 meaning = "after a refused buffer the entries so far count as the folder"
-old = """if !add_listing(&mut listing, &buffer.units) {
+old = """if !added {
             kernel.close(folder, &mut thread);
-            return unread();"""
-new = """if !add_listing(&mut listing, &buffer.units) {
+            return (unread(), steps);"""
+new = """if !added {
             kernel.close(folder, &mut thread);
             listing.is_read = true;
-            return listing;"""
+            return (listing, steps);"""
 
 [[bug]]
 name = "skips_first_buffer"
 meaning = "the first entries of each folder are missing"
-old = "first = false;\n        if !add_listing"
-new = "let skip = first;\n        first = false;\n        if !skip && !add_listing"
+old = "first = false;\n        let (added, walked) = add_listing(&mut listing, &buffer.units);"
+new = "let skip = first;\n        first = false;\n        let (added, walked) = if skip { (true, Steps::none()) } else { add_listing(&mut listing, &buffer.units) };"
 
 [[bug]]
 name = "always_first"
 meaning = "a missing file after some entries counts as an empty folder"
-old = "first = false;\n        if !add_listing"
-new = "if !add_listing"
+old = "first = false;\n        let (added, walked)"
+new = "let (added, walked)"
 
 [[bug]]
 name = "lazy_unread"
@@ -130,7 +132,7 @@ new = "let Handle { value: _ } = handle;"
 name = "zero_inside_unseen"
 meaning = "a path with a zero inside opens another folder"
 file = "src/kernel.rt"
-old = "        if path[at] == 0 {\n            return true;\n        }\n"
+old = "        if path[at] == 0 {\n            return (true, steps);\n        }\n"
 new = ""
 
 [[bug]]
@@ -140,3 +142,10 @@ file = "src/kernel.rt"
 old = "        let answer = GetFileInformationByHandleEx("
 new = """        GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);
         let answer = GetFileInformationByHandleEx("""
+
+[[bug]]
+name = "path_checked_twice"
+meaning = "the folder is opened as before, but the path is read twice"
+file = "src/kernel.rt"
+old = "let (zero, steps) = has_zero(path);"
+new = "let (_, again) = has_zero(path);\n        let (zero, mut steps) = has_zero(path);\n        steps.add(again);"

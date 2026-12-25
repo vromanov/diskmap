@@ -3,6 +3,7 @@
 //! None of the calls writes to the disk.
 
 use crate::{Buffer, Kernel, Thread};
+use steps::Steps;
 
 /// Room for a path of up to 511 units and its zero.
 #[repr(C)]
@@ -121,18 +122,21 @@ fn open_long(path: &[u16], thread: &mut Thread) -> Option<Search>
 }
 
 /// A path with a zero inside would name another folder.
-fn has_zero(path: &[u16]) -> bool
-    ensures found { result ≡ true → (at : ℕ) × get_elem? path.now at ≡ Some 0 }
-    ensures none { result ≡ false → (at : ℕ) → get_elem? path.now at ≢ Some 0 }
+fn has_zero(path: &[u16]) -> (bool, Steps)
+    ensures found { result.0 ≡ true → (at : ℕ) × get_elem? path.now at ≡ Some 0 }
+    ensures none { result.0 ≡ false → (at : ℕ) → get_elem? path.now at ≢ Some 0 }
+    ensures fast { result.1 ≤ length path.now }
 {
     let mut at = 0;
+    let mut steps = Steps::none();
     while at < path.len() {
+        steps.one();
         if path[at] == 0 {
-            return true;
+            return (true, steps);
         }
         at += 1;
     }
-    false
+    (false, steps)
 }
 
 impl Kernel<Search> for Windows {
@@ -149,10 +153,12 @@ impl Kernel<Search> for Windows {
     ghost Ends = { λ _ _. ⊥ };
     ghost left = { λ _ _. 0 };
     ghost most = { 0 };
+    ghost opening = { λ _ path. length path };
 
     /// A path with a zero inside would open another folder, so it is refused, as one that Windows finds too long.
-    fn create(&self, path: &[u16], thread: &mut Thread) -> Option<Search> {
-        if has_zero(path) {
+    fn create(&self, path: &[u16], thread: &mut Thread) -> (Option<Search>, Steps) {
+        let (zero, steps) = has_zero(path);
+        let folder = if zero {
             None
         } else if path.len() < 512 {
             open_short(path, thread)
@@ -160,7 +166,8 @@ impl Kernel<Search> for Windows {
             open_long(path, thread)
         } else {
             None
-        }
+        };
+        (folder, steps)
     }
 
     fn information(&self, folder: &mut Search, buffer: &mut Buffer, thread: &mut Thread) -> u32 {

@@ -11,6 +11,7 @@ use disk::Kind;
 use listing::kernel::{Search, Windows};
 use listing::{Buffer, Kernel, Thread};
 use scan::Listing;
+use steps::Steps;
 use std::cell::Cell;
 use windows::Library;
 
@@ -102,13 +103,14 @@ impl Kernel<Search> for Checking {
     ghost Ends = { λ _ _. ⊥ };
     ghost left = { λ _ _. 0 };
     ghost most = { 0 };
+    ghost opening = { λ _ path. length path };
 
-    fn create(&self, path: &[u16], thread: &mut Thread) -> Option<Search> {
-        let folder = Windows.create(path, thread);
+    fn create(&self, path: &[u16], thread: &mut Thread) -> (Option<Search>, Steps) {
+        let (folder, steps) = Windows.create(path, thread);
         if folder.is_some() {
             self.created.set(self.created.get() + 1);
         }
-        folder
+        (folder, steps)
     }
 
     fn information(&self, folder: &mut Search, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
@@ -160,7 +162,8 @@ fn walk(checking: &Checking, root: &str) -> (u64, u64) {
     let (mut read, mut unread) = (0, 0);
     let mut waiting = vec![whole(root)];
     while let Some(path) = waiting.pop() {
-        let listing: Listing = listing::list(checking, &path);
+        let (listing, steps): (Listing, Steps) = listing::list(checking, &path);
+        steps.forget();
         if !listing.is_read {
             unread += 1;
             continue;
@@ -217,7 +220,8 @@ fn main() {
     ];
     for (name, path, is_read) in cases {
         let units = whole(path);
-        let listing = listing::list(&checking, &units);
+        let (listing, steps) = listing::list(&checking, &units);
+        steps.forget();
         let state = if listing.is_read == is_read { "as expected" } else { "UNEXPECTED" };
         println!("{state}: {name}, {} units of path: read {}, {} entries", units.len(), listing.is_read, listing.entries.len());
     }

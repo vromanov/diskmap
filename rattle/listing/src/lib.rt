@@ -4,6 +4,7 @@
 //! that keeps the trait's promises: Windows in `kernel`, or a made-up one in a test.
 
 use scan::Listing;
+use steps::Steps;
 use translate::{add_listing, listing_error};
 
 pub mod kernel;
@@ -46,11 +47,14 @@ pub trait Kernel<H> {
     ghost left: { Self → H → ℕ };
     /// A number that no folder with an end starts above. Windows' documents name none, so Windows claims no end.
     ghost most: { ℕ };
+    /// The steps that `create` takes for a path, at most.
+    ghost opening: { Self → List ℕ → ℕ };
 
-    /// Opens a folder for listing. Steps: its own.
-    fn create(&self, path: &[u16], thread: &mut Thread) -> Option<H>
-        ensures opened { (folder : _) → result ≡ Some folder → Created self.now path.now folder }
-        ensures refused { result ≡ None → Refused self.now path.now };
+    /// Opens a folder for listing.
+    fn create(&self, path: &[u16], thread: &mut Thread) -> (Option<H>, Steps)
+        ensures opened { (folder : _) → result.0 ≡ Some folder → Created self.now path.now folder }
+        ensures refused { result.0 ≡ None → Refused self.now path.now }
+        ensures fast { result.1 ≤ opening self.now path.now };
 
     /// Fills the buffer with the next entries. Zero: the call failed. Steps: its own.
     fn information(&self, folder: &mut H, buffer: &mut Buffer, thread: &mut Thread) -> u32
@@ -79,20 +83,26 @@ fn unread() -> Listing
     Listing { is_read: false, entries: Vec::new(), names: Vec::new() }
 }
 
-/// All that a folder holds, or an unread listing.
-/// Steps: one call for each buffer of the folder, and `add_listing` for it. It ends if the folder has an end.
+/// All that a folder holds, or an unread listing. A folder with an end takes what `create` takes, and for each of its buffers and
+/// for the last call one step and those of `add_listing`. A call of Windows counts as no step.
 /// Memory: the listing. The buffer is on the stack.
-pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> Listing
+pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
     ensures read {
-        result.is_read ≡ true → (opened : _) × K-Kernel.Created kernel.now path.now opened
+        result.0.is_read ≡ true → (opened : _) × K-Kernel.Created kernel.now path.now opened
             × specs.Whole (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened
-                (record { is_read = false; entries = result.entries; names = result.names })
+                (record { is_read = false; entries = result.0.entries; names = result.0.names })
     }
     ensures unread {
-        result.is_read ≡ false → (result.entries ≡ []) × (result.names ≡ [])
+        result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ [])
             × (K-Kernel.Refused kernel.now path.now
                 ⊎ (opened : _) × K-Kernel.Created kernel.now path.now opened
                     × specs.Unreadable (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened)
+    }
+    ensures fast {
+        (result.1 ≤ K-Kernel.opening kernel.now path.now)
+            ⊎ ((opened : _) × K-Kernel.Created kernel.now path.now opened
+                × (K-Kernel.Ends kernel.now opened
+                    → result.1 ≤ K-Kernel.opening kernel.now path.now + (K-Kernel.left kernel.now opened + 1) * specs.buffer_steps))
     }
     total_if {
         ((folder : _) → K-Kernel.Created kernel.now path.now folder
@@ -110,11 +120,13 @@ pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> Listing
     }
 {
     let mut thread = Thread { failed: 0 };
-    let Some(mut folder) = kernel.create(path, &mut thread) else { return unread() };
+    let (opened, mut steps) = kernel.create(path, &mut thread);
+    let Some(mut folder) = opened else { return (unread(), steps) };
     let mut buffer = Buffer { align: [], units: [0; 8192] };
     let mut listing = unread();
     let mut first = true;
     'calls: loop {
+        steps.one();
         buffer.units.fill(0);
         let answer = kernel.information(&mut folder, &mut buffer, &mut thread);
         if answer == 0 {
@@ -122,14 +134,16 @@ pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> Listing
             kernel.close(folder, &mut thread);
             if listing_error(error, first).is_some() {
                 listing.is_read = true;
-                return listing;
+                return (listing, steps);
             }
-            return unread();
+            return (unread(), steps);
         }
         first = false;
-        if !add_listing(&mut listing, &buffer.units) {
+        let (added, walked) = add_listing(&mut listing, &buffer.units);
+        steps.add(walked);
+        if !added {
             kernel.close(folder, &mut thread);
-            return unread();
+            return (unread(), steps);
         }
     }
 }
