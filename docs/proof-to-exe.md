@@ -83,3 +83,10 @@ Never "the exe is proved".
 - A temporary layout probe passed `check build`. Its MIR made both targets, and all 64 triples of sizes from 0 to 3 gave equal output.
 - A deliberate wrong `bool` identity was refused by `check build`. No `bug.mir` appeared.
 - The disk map was not tried. Its Windows-only calls still need a separate experiment.
+
+## Repeat on 2026-12-25
+
+- The official verdict wrote 9,539,478 bytes of MIR for `rattle/search`.
+- The port compiled Windows and Linux programs from that file.
+- On input `5 1 3 5`, both programs printed `2 looks at 3 items` and `5 is at index 2`.
+- The usual Bazel build printed the same two lines.
