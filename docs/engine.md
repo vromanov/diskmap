@@ -38,7 +38,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Long lists | scrolling clamps the position, also after the list gets shorter | proved for `max_offset`, `scroll_to` and `shorten` in `rattle/list` |
 | Long lists | visible rows are limited by the window | proved for `visible_rows` in `rattle/list` |
 | Long lists | wheel, keys, the bar and focus keep the position valid and show the focused row | proved for `wheel`, `key`, `bar` and `focus_into_view` in `rattle/list` |
-| Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer` |
+| Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/map` |
+| A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/map` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
@@ -76,7 +77,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | App events | a click over `n` elements and a key, Backspace, Tab or Enter over `n` windows | measured with `rattle/extremes`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | none of them has a loop, and no promise says it |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
-| Frame | it handles only elements that changed, and with no change it does nothing | event area proved in `rattle/map`; a 1,000-element frame measured at 5.6 ms; fixed-size frame is open |
+| Frame | it handles only elements that changed, and with no change it does nothing | event area and fixed frame buffers proved in `rattle/map`; a 1,000-element frame measured at 5.6 ms |
 
 ## Memory
 

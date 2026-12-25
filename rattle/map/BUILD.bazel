@@ -4,6 +4,7 @@ rattle_library(
     name = "map",
     visibility = ["//visibility:public"],
     deps = [
+        "//crates/buffer",
         "//crates/disk",
         "//crates/layout",
         "//crates/words",

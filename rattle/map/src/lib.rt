@@ -3,10 +3,12 @@
 
 //! The disk map as pure functions: where each folder and file stands in the window, what each event does, and what is drawn.
 
+use buffer::FrameList;
 use disk::{Child, Kind, Shares, Tree};
 use layout::Rect;
 
 ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.buffer.specs use frame_items };
 ghost { from Rattle.layout.types use Rect as MapRect };
 ghost { from Rattle.words.specs use AddsNumber, AddsSize };
 
@@ -273,27 +275,38 @@ const LONGEST_PATH: usize = 32768;
 /// A frame. The caller keeps it for the next one, so that takes no new memory once the lists are long enough.
 #[derive(Drop)]
 pub struct Picture {
-    pub commands: Vec<Command>,
+    pub commands: FrameList<Command>,
     /// The units of all texts, one behind the other.
-    pub texts: Vec<u16>,
+    pub texts: FrameList<u16>,
     /// Room for one path, which is written from its end.
     path: Vec<u16>,
-    ghost sound: { specs.AllSound (length texts) commands },
+    ghost sound: { specs.AllSound (length (frame_items texts)) (frame_items commands) },
     ghost path_room: { length path ≡ 32768 },
 }
 
 impl Picture {
     /// Memory: 64 KB for a path.
-    pub fn new() -> Picture
-        ensures { (result.commands ≡ []) × (result.texts ≡ []) }
+    pub fn new(command_capacity: usize, text_capacity: usize) -> Picture
+        ensures {
+            (result.commands.items ≡ []) × (result.texts.items ≡ [])
+            × (result.commands.capacity ≡ command_capacity) × (result.texts.capacity ≡ text_capacity)
+        }
     {
-        Picture { commands: Vec::new(), texts: Vec::new(), path: vec![0u16; LONGEST_PATH] }
+        Picture {
+            commands: FrameList::new(Command::Fill { area: Rect { x: 0, y: 0, width: 0, height: 0 }, colour: 0 }, command_capacity),
+            texts: FrameList::new(0, text_capacity),
+            path: vec![0u16; LONGEST_PATH],
+        }
     }
 
     /// Steps: constant.
     /// Memory: none. The room of the lists stays.
     fn clear(&mut self)
-        ensures { (self.new.commands ≡ []) × (self.new.texts ≡ []) }
+        ensures { (self.new.commands.items ≡ []) × (self.new.texts.items ≡ []) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
         self.commands.clear();
         self.texts.clear();
@@ -302,7 +315,12 @@ impl Picture {
     /// Steps: constant.
     /// Memory: room for one more command.
     fn fill(&mut self, area: Rect, colour: u32)
-        ensures { (self.new.commands ≡ self.old.commands ++ [ specs.filled area colour ]) × (self.new.texts ≡ self.old.texts) }
+        requires room { length self.old.commands.items < self.old.commands.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items ++ [ specs.filled area colour ]) × (self.new.texts.items ≡ self.old.texts.items) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         self.commands.push(Command::Fill { area, colour });
     }
@@ -311,11 +329,16 @@ impl Picture {
     /// Steps: constant.
     /// Memory: room for one more command.
     fn write(&mut self, area: Rect, style: Style, from: usize)
-        requires { from ≤ length self.old.texts }
+        requires room { length self.old.commands.items < self.old.commands.capacity }
+        requires { from ≤ length self.old.texts.items }
         ensures {
-            (self.new.commands ≡ self.old.commands ++ [ specs.written area style from (length self.old.texts) ])
-            × (self.new.texts ≡ self.old.texts)
+            (self.new.commands.items ≡ self.old.commands.items ++ [ specs.written area style from (length self.old.texts.items) ])
+            × (self.new.texts.items ≡ self.old.texts.items)
         }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
     {
         let to = self.texts.len();
         self.commands.push(Command::Write { area, style, from, to });
@@ -325,7 +348,13 @@ impl Picture {
     /// Steps: one for each byte.
     /// Memory: a unit for each byte.
     fn say(&mut self, words: &[u8])
-        ensures { (self.new.commands ≡ self.old.commands) × (self.new.texts ≡ self.old.texts ++ words.now) }
+        requires room { length self.old.texts.items + length words.now ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ words.now) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length words.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         words::push_ascii(&mut self.texts, words);
     }
@@ -334,7 +363,13 @@ impl Picture {
     /// Steps: one for each digit.
     /// Memory: a unit for each digit.
     fn say_number(&mut self, number: u64)
-        ensures { (self.new.commands ≡ self.old.commands) × AddsNumber number self.old.texts self.new.texts }
+        requires room { length self.old.texts.items + 20 ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × AddsNumber number self.old.texts.items self.new.texts.items }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 20 }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         words::push_number(&mut self.texts, number);
     }
@@ -343,7 +378,13 @@ impl Picture {
     /// Steps: those of `words::push_size`.
     /// Memory: that of `words::push_size`.
     fn say_size(&mut self, bytes: u64)
-        ensures { (self.new.commands ≡ self.old.commands) × AddsSize bytes self.old.texts self.new.texts }
+        requires room { length self.old.texts.items + 26 ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × AddsSize bytes self.old.texts.items self.new.texts.items }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 26 }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         words::push_size(&mut self.texts, bytes);
     }
@@ -352,7 +393,13 @@ impl Picture {
     /// Steps: one for each unit.
     /// Memory: that of the name.
     fn say_name(&mut self, name: &[u16])
-        ensures { (self.new.commands ≡ self.old.commands) × (self.new.texts ≡ self.old.texts ++ name.now) }
+        requires room { length self.old.texts.items + length name.now ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ name.now) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length name.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         self.texts.extend_from_slice(name);
     }
@@ -363,10 +410,16 @@ impl Picture {
     /// Memory: that of the path.
     fn say_path(&mut self, tree: &Tree, node: u32)
         requires { node < length tree.now.nodes }
+        requires room { length self.old.texts.items + length (specs.path_text tree.now.nodes tree.now.names node) ≤ self.old.texts.capacity }
         ensures {
-            (self.new.commands ≡ self.old.commands)
-            × (self.new.texts ≡ self.old.texts ++ specs.path_text tree.now.nodes tree.now.names node)
+            (self.new.commands.items ≡ self.old.commands.items)
+            × (self.new.texts.items ≡ self.old.texts.items ++ specs.path_text tree.now.nodes tree.now.names node)
         }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length (specs.path_text tree.now.nodes tree.now.names node) }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         match tree.path_into(node, &mut self.path) {
             Some(start) => {
@@ -383,8 +436,14 @@ impl Picture {
 /// Memory: room for two more commands.
 fn fill_tile(tile: Tile, hovered: bool, out: &mut Picture)
     requires { specs.InWindow tile.area }
-    ensures commands { out.new.commands ≡ out.old.commands ++ specs.tile_fills hovered tile }
-    ensures texts { out.new.texts ≡ out.old.texts }
+    requires room { length out.old.commands.items + 2 ≤ out.old.commands.capacity }
+    ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.tile_fills hovered tile }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 2 }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     let area = tile.area;
     if area.width == 0 || area.height == 0 {
@@ -401,8 +460,14 @@ fn fill_tile(tile: Tile, hovered: bool, out: &mut Picture)
 /// Memory: that of the caption.
 fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture)
     requires { specs.IsKnown tree.now.nodes tile }
-    ensures commands { out.new.commands ≡ out.old.commands }
-    ensures texts { specs.Captioned tree.now.nodes tree.now.names wide tile.items tile.node out.old.texts out.new.texts }
+    requires room { length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile ≤ out.old.texts.capacity }
+    ensures commands { out.new.commands.items ≡ out.old.commands.items }
+    ensures texts { specs.Captioned tree.now.nodes tree.now.names wide tile.items tile.node out.old.texts.items out.new.texts.items }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
     let Some(node) = tile.node else {
         out.say(b"+");
@@ -423,7 +488,15 @@ fn draw_tile(tree: &Tree, tile: Tile, hovered: bool, label: u32, out: &mut Pictu
     requires label { (4 ≤ label) × (label < 2 ^ 16) }
     requires room { specs.InWindow tile.area }
     requires known { specs.IsKnown tree.now.nodes tile }
+    requires commands { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
+    requires texts { length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile ≤ out.old.texts.capacity }
     ensures { specs.DrawsTile tree.now.nodes tree.now.names label hovered tile out.old out.new }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 }
+    ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
 {
     fill_tile(tile, hovered, out);
     let area = tile.area;
@@ -582,10 +655,16 @@ impl Map {
     /// Steps: those of the texts.
     /// Memory: that of the texts.
     fn say_total(&self, out: &mut Picture)
-        ensures commands { out.new.commands ≡ out.old.commands }
+        requires room { length out.old.texts.items + specs.total_units ≤ out.old.texts.capacity }
+        ensures commands { out.new.commands.items ≡ out.old.commands.items }
         ensures texts {
-            specs.TotalText (item_at self.now.tree.nodes self.now.folder) out.old.texts out.new.texts
+            specs.TotalText (item_at self.now.tree.nodes self.now.folder) out.old.texts.items out.new.texts.items
         }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.total_units }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let whole = self.tree.node(self.folder);
         out.say_size(whole.size);
@@ -598,8 +677,14 @@ impl Map {
     /// Steps: those of the texts.
     /// Memory: that of the texts.
     fn say_hint(&self, out: &mut Picture)
-        ensures commands { out.new.commands ≡ out.old.commands }
-        ensures texts { specs.HintText self.now self.now.hovered out.old.texts out.new.texts }
+        requires room { length out.old.texts.items + specs.hint_units self.now ≤ out.old.texts.capacity }
+        ensures commands { out.new.commands.items ≡ out.old.commands.items }
+        ensures texts { specs.HintText self.now self.now.hovered out.old.texts.items out.new.texts.items }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.hint_units self.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let Some(i) = self.hovered else {
             out.say(b"Left click opens a folder, right click goes back");
@@ -629,7 +714,15 @@ impl Map {
     /// Steps: those of the texts.
     /// Memory: room for three more commands and for the texts.
     fn draw_header(&self, out: &mut Picture)
+        requires commands { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + specs.header_units self.now ≤ out.old.texts.capacity }
         ensures { specs.DrawsHeader self.now out.old out.new }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 }
+        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.header_units self.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let margin = scaled(10, self.dpi);
         let line = scaled(HEADER, self.dpi) / 2;
@@ -653,8 +746,16 @@ impl Map {
     /// Steps: those of `draw_tile` for each tile, and of the header.
     /// Memory: none, once the lists of the picture are long enough.
     pub fn draw(&self, out: &mut Picture)
+        requires commands { length out.old.commands.items + 3 * length self.now.tiles + 4 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + specs.draw_units self.now ≤ out.old.texts.capacity }
         ensures drawn { specs.Draws self.now out.new }
-        ensures inside { specs.AllWithin self.now.width self.now.height out.new.commands }
+        ensures inside { specs.AllWithin self.now.width self.now.height out.new.commands.items }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 * length self.now.tiles + 4 }
+        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.draw_units self.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         out.clear();
         out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND);
@@ -683,8 +784,16 @@ fn is_at(hovered: Option<usize>, i: usize) -> bool
 /// Steps: those of the texts.
 /// Memory: none, once the lists of the picture are long enough.
 pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u64, out: &mut Picture)
-    ensures commands { out.new.commands ≡ specs.reading_commands width height (length out.new.texts) }
-    ensures texts { specs.ReadingText files folders bytes out.new.texts }
+    requires commands { length out.old.commands.items + 2 ≤ out.old.commands.capacity }
+    requires texts { length out.old.texts.items + specs.reading_units ≤ out.old.texts.capacity }
+    ensures commands { out.new.commands.items ≡ specs.reading_commands width height (length out.new.texts.items) }
+    ensures texts { specs.ReadingText files folders bytes out.new.texts.items }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 2 }
+    ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.reading_units }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };

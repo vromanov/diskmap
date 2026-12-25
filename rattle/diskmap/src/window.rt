@@ -3,6 +3,7 @@
 #![dialect(Rust)]
 
 use crate::reader::{Shared, long_path, read_all};
+use disk::Tree;
 use layout::Rect;
 use lent::{Files, Font, Screen};
 use map::{Command, Map, Picture, draw_reading};
@@ -15,6 +16,18 @@ const WM_TIMER: u32 = 0x0113;
 
 /// How often the window shows how much was read, in milliseconds.
 const TOLD_EACH: u32 = 100;
+
+/// The frame buffers hold a whole tree, and the old frame as well as the new one.
+fn frame_capacity(tree: &Tree) -> (usize, usize) {
+    let mut names = 0;
+    let mut i = 0;
+    while i < tree.len() {
+        names += tree.node(i as u32).name_length as usize;
+        i += 1;
+    }
+    let nodes = tree.len();
+    (2 * (6 * nodes + 4), 2 * (names + 128 * nodes + 4 * 65536 + 4096))
+}
 
 fn corners(area: Rect) -> [u32; 4] {
     [area.x, area.y, area.x + area.width, area.y + area.height]
@@ -31,13 +44,15 @@ fn paint(screen: &Screen, shared: &Shared, map: Option<&Map>, picture: &mut Pict
     }
     let paint = screen.begin();
     let canvas = screen.canvas(&paint, width, height, large);
-    for &command in &picture.commands {
+    let commands = picture.commands.as_slice();
+    let texts = picture.texts.as_slice();
+    for &command in commands {
         match command {
             Command::Fill { area, colour } => screen.fill(&canvas, &corners(area), colour),
             Command::Write { area, style, from, to } => {
                 let look = look_of(style);
                 let font = if look.is_large { large } else { small };
-                screen.write(&canvas, &corners(area), &picture.texts[from..to], font, look.colour, look.place);
+                screen.write(&canvas, &corners(area), &texts[from..to], font, look.colour, look.place);
             }
         }
     }
@@ -61,7 +76,7 @@ pub fn show(folder: &str, cuts: u32) {
     let large = screen.font(15 * screen.dpi / 96);
     let small = screen.font(12 * screen.dpi / 96);
     screen.start_timer(TOLD_EACH);
-    let mut picture = Picture::new();
+    let mut picture = Picture::new(4, 512);
     let mut map: Option<Map> = None;
     while screen.wait() {
         while let Some(event) = screen.event() {
@@ -77,7 +92,9 @@ pub fn show(folder: &str, cuts: u32) {
                 if let Some(scan) = shared.take() {
                     screen.stop_timer();
                     let (width, height) = screen.size();
+                    let (command_capacity, text_capacity) = frame_capacity(&scan.tree);
                     map = Some(Map::new(scan.tree, scan.unreadable, width, height, screen.dpi));
+                    picture = Picture::new(command_capacity, text_capacity);
                 }
                 screen.repaint();
             }

@@ -16,6 +16,10 @@ from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
+-- The logical contents and capacities of a frame.
+abbrev pub PictureView : Type 0
+PictureView = Picture
+
 -- One part of a colour, between that of the background and its own.
 abbrev pub part : (own back percent : ℕ) → ℕ
 part own back percent = (own * percent + back * (100 - percent)) / 100
@@ -258,14 +262,27 @@ Captioned nodes names false items (some node) old new = new ≡ old ++ name node
 Captioned nodes names true items (some node) old new =
   AddsSize (size_in (get_elem? nodes node)) ((old ++ name nodes names node) ++ [ 32, 32, 32 ]) new
 
+-- The most text units that a caption can add. The number needs at most 20 units, and a size at most 26.
+abbrev pub caption_units_node : List Node → List ℕ → Option ℕ → ℕ
+caption_units_node nodes names none = 21
+caption_units_node nodes names (some node) = length (name nodes names node) + 29
+
+abbrev pub caption_units : List Node → List ℕ → Tile → ℕ
+caption_units nodes names tile = caption_units_node nodes names tile.node
+
+-- The most text units that all tile captions can add.
+abbrev pub tiles_units : List Node → List ℕ → List Tile → ℕ
+tiles_units nodes names [] = 0
+tiles_units nodes names (tile ∷ tiles) = caption_units nodes names tile + tiles_units nodes names tiles
+
 -- All that is drawn for a tile.
-abbrev pub DrawsTile : List Node → (names : List ℕ) → (label : ℕ) → (hovered : Bool) → Tile → Picture → Picture → Type 0
+abbrev pub DrawsTile : List Node → (names : List ℕ) → (label : ℕ) → (hovered : Bool) → Tile → PictureView → PictureView → Type 0
 DrawsTile nodes names label hovered tile old new =
-  (new.commands ≡ (old.commands ++ tile_fills hovered tile) ++ cond (has_caption label tile.area)
-    [ written (caption_area label tile.area) Caption (length old.texts) (length new.texts) ] [])
-  × (has_caption label tile.area ≡ false → new.texts ≡ old.texts)
+  (new.commands.items ≡ (old.commands.items ++ tile_fills hovered tile) ++ cond (has_caption label tile.area)
+    [ written (caption_area label tile.area) Caption (length old.texts.items) (length new.texts.items) ] [])
+  × (has_caption label tile.area ≡ false → new.texts.items ≡ old.texts.items)
   × (has_caption label tile.area ≡ true
-     → Captioned nodes names (ltb (label * 7) tile.area.width) tile.items tile.node old.texts new.texts)
+     → Captioned nodes names (ltb (label * 7) tile.area.width) tile.items tile.node old.texts.items new.texts.items)
 
 -- A text that is written is a part of the texts, of which there are `count` units.
 abbrev pub Sound : ℕ → Command → Type 0
@@ -348,6 +365,35 @@ HintText map none old new = (map.unreadable ≡ 0 → new ≡ old ++ click_hint)
 HintText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
   × TileText map.tree.nodes map.tree.names tile tile.node old new
 
+-- The most text units that the size and the file count can add.
+abbrev pub total_units : ℕ
+total_units = 26 + length in_word + 20 + length files_word
+
+-- The most text units that the hint under the header can add.
+abbrev pub hint_units_node : Map → Tile → Option ℕ → ℕ
+hint_units_node map tile none = 20 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside)
+hint_units_node map tile (some node) = 26 + 3 + length (path_text map.tree.nodes map.tree.names node)
+
+abbrev pub hint_units_tile : Map → Option Tile → ℕ
+hint_units_tile map none = 0
+hint_units_tile map (some tile) = hint_units_node map tile tile.node
+
+abbrev pub hint_units_hovered : Map → Option ℕ → ℕ
+hint_units_hovered map none =
+  length click_hint + cond (ltb 0 map.unreadable) (length full_stop + 20 + length unread_word) 0
+hint_units_hovered map (some i) = hint_units_tile map (get_elem? map.tiles i)
+
+abbrev pub hint_units : Map → ℕ
+hint_units map = hint_units_hovered map map.hovered
+
+-- The most text units that the whole header can add.
+abbrev pub header_units : Map → ℕ
+header_units map = length (path_text map.tree.nodes map.tree.names map.folder) + total_units + hint_units map
+
+-- The most text units that all tiles and the header can add.
+abbrev pub draw_units : Map → ℕ
+draw_units map = tiles_units map.tree.nodes map.tree.names map.tiles + header_units map
+
 abbrev pub has_header : (width height dpi : ℕ) → Bool
 has_header width height dpi = ltb (scaled 10 dpi * 2) width && leb (scaled 52 dpi) height
 
@@ -362,37 +408,37 @@ path_line width dpi = record {
 }
 
 -- The path of the folder at the left, its size at the right, and the hint below. In a small window there is none of them.
-abbrev pub DrawsHeader : Map → Picture → Picture → Type 0
+abbrev pub DrawsHeader : Map → PictureView → PictureView → Type 0
 DrawsHeader map old new = (has_header map.width map.height map.dpi ≡ false → new ≡ old)
   × (has_header map.width map.height map.dpi ≡ true → (first second : List ℕ)
-     × (first ≡ old.texts ++ path_text map.tree.nodes map.tree.names map.folder)
+     × (first ≡ old.texts.items ++ path_text map.tree.nodes map.tree.names map.folder)
      × TotalText (get_elem? map.tree.nodes map.folder) first second
-     × HintText map map.hovered second new.texts
-     × (new.commands ≡ ((old.commands
-          ++ [ written (path_line map.width map.dpi) Title (length old.texts) (length first) ])
+     × HintText map map.hovered second new.texts.items
+     × (new.commands.items ≡ ((old.commands.items
+          ++ [ written (path_line map.width map.dpi) Title (length old.texts.items) (length first) ])
           ++ [ written (header_line 0 map.width map.dpi) TitleRight (length first) (length second) ])
-          ++ [ written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts) ]))
+          ++ [ written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts.items) ]))
 
 abbrev pub is_at : Option ℕ → ℕ → Bool
 is_at none i = false
 is_at (some k) i = eqb k i
 
 -- The tiles are drawn one after the other, and the first of them has number `i`.
-abbrev pub DrawsTiles : List Node → (names : List ℕ) → (label : ℕ) → (hovered : Option ℕ) → (i : ℕ) → List Tile → Picture → Picture → Type 0
+abbrev pub DrawsTiles : List Node → (names : List ℕ) → (label : ℕ) → (hovered : Option ℕ) → (i : ℕ) → List Tile → PictureView → PictureView → Type 0
 DrawsTiles nodes names label hovered i [] old new = new ≡ old
-DrawsTiles nodes names label hovered i (tile ∷ tiles) old new = (next : Picture)
+DrawsTiles nodes names label hovered i (tile ∷ tiles) old new = (next : PictureView)
   × DrawsTile nodes names label (is_at hovered i) tile old next × DrawsTiles nodes names label hovered (i + 1) tiles next new
 
 abbrev pub whole : (width height : ℕ) → Rect
 whole width height = record { x = 0; y = 0; width = width; height = height; }
 
 -- Nothing but the background.
-abbrev pub Blank : (width height : ℕ) → Picture → Type 0
-Blank width height picture = (picture.commands ≡ [ filled (whole width height) 0x1e1a18 ]) × (picture.texts ≡ [])
+abbrev pub Blank : (width height : ℕ) → PictureView → Type 0
+Blank width height picture = (picture.commands.items ≡ [ filled (whole width height) 0x1e1a18 ]) × (picture.texts.items ≡ [])
 
 -- The whole window: the background, each tile once and in order, and the header.
-abbrev pub Draws : Map → Picture → Type 0
-Draws map new = (blank tiled : Picture) × Blank map.width map.height blank
+abbrev pub Draws : Map → PictureView → Type 0
+Draws map new = (blank tiled : PictureView) × Blank map.width map.height blank
   × DrawsTiles map.tree.nodes map.tree.names (scaled 20 map.dpi) map.hovered 0 map.tiles blank tiled
   × DrawsHeader map tiled new
 
@@ -415,3 +461,7 @@ reading_commands width height count = filled (whole width height) 0x1e1a18 ∷ [
 abbrev pub ReadingText : (files folders bytes : ℕ) → List ℕ → Type 0
 ReadingText files folders bytes text = (one two : List ℕ) × AddsNumber files reading_word one
   × AddsNumber folders (one ++ files_in) two × AddsSize bytes (two ++ folders_word) text
+
+-- The most text units that the reading line can add.
+abbrev pub reading_units : ℕ
+reading_units = length reading_word + 20 + length files_in + 20 + length folders_word + 26

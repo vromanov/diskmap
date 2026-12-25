@@ -7,6 +7,7 @@
 mod probe;
 
 use app::{App, Event as AppEvent};
+use buffer::FrameList;
 use disk::{Entry, Kind, Tree};
 use field::Field;
 use flow::{Direction as FlowDirection, Node as FlowNode, Placement as FlowPlacement};
@@ -89,6 +90,18 @@ fn disk(shape: &str, n: usize) -> Tree {
         tree.add_children(0, &entries, &vec![97; n]).unwrap();
     }
     tree
+}
+
+/// The frame buffers hold a whole tree, and the old frame as well as the new one.
+fn frame_capacity(tree: &Tree) -> (usize, usize) {
+    let mut names = 0;
+    let mut i = 0;
+    while i < tree.len() {
+        names += tree.node(i as u32).name_length as usize;
+        i += 1;
+    }
+    let nodes = tree.len();
+    (2 * (6 * nodes + 4), 2 * (names + 128 * nodes + 4 * 65536 + 4096))
 }
 
 /// An app with one window and `n` elements over the same point.
@@ -326,9 +339,10 @@ fn main() -> u8 {
             // The window is so large that each file has a tile, and most have a caption.
             let mut tree = disk(shape, n);
             tree.roll_up();
+            let (command_capacity, text_capacity) = frame_capacity(&tree);
             let mut width = 60000;
             let mut map = Map::new(tree, 1, width, 60000, 96);
-            let mut picture = map::Picture::new();
+            let mut picture = map::Picture::new(command_capacity, text_capacity);
             // The caller keeps the lists of a frame, so they are there before the measurement.
             map.draw(&mut picture);
             match what {
@@ -366,7 +380,7 @@ fn main() -> u8 {
         }
         "push_ascii" => {
             let text = vec![97u8; n];
-            let mut out = Vec::new();
+            let mut out = FrameList::new(0u16, n);
             words::push_ascii(&mut out, &text);
             probe::measure(1, || {
                 out.clear();

@@ -1,10 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
 from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-draw-given, impl-Map-tile_at-given
-from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, scaled, sizes_from, tiles_from, under_header
-from Rattle.map.types use Picture, Tile
+from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, scaled, sizes_from, tiles_from, under_header, PictureView,
+  header_units, tiles_units, draw_units
+from Rattle.map.types use Tile
 from native.List use get_elem?, length
 from std.List use ◌++◌
 from std.Option use some
@@ -45,11 +46,20 @@ impl-Map-tile_at = record {
 -- Whatever picture the tiles that are left lead to, all tiles lead to it from the blank one.
 abbrev pub impl-Map-draw {𝓁} : impl-Map-draw-given {𝓁, _}
 impl-Map-draw = record {
-  loop-tile = λ now. ((blank : Picture) × Blank now.self.now.width now.self.now.height blank
-    × ((end : Picture) → DrawsTiles now.self.now.tree.nodes now.self.now.tree.names (scaled 20 now.self.now.dpi) now.self.now.hovered
+  loop-tile = λ now. ((blank : PictureView) × Blank now.self.now.width now.self.now.height blank
+    × ((end : PictureView) → DrawsTiles now.self.now.tree.nodes now.self.now.tree.names (scaled 20 now.self.now.dpi) now.self.now.hovered
         now.i now.tile-iterator now.out.old end
       → DrawsTiles now.self.now.tree.nodes now.self.now.tree.names (scaled 20 now.self.now.dpi) now.self.now.hovered
         0 now.self.now.tiles blank end))
     × AllTilesIn now.self.now.tree.nodes (under_header now.self.now.width now.self.now.height now.self.now.dpi) now.tile-iterator
-    × (now.i + length now.tile-iterator ≡ length now.self.now.tiles);
+    × (now.i + length now.tile-iterator ≡ length now.self.now.tiles)
+    × (length now.out.old.commands.items + 3 * length now.tile-iterator + 3 ≤ now.out.old.commands.capacity)
+    × (length now.out.old.texts.items + tiles_units now.self.now.tree.nodes now.self.now.tree.names now.tile-iterator
+        + header_units now.self.now ≤ now.out.old.texts.capacity)
+    × (now.out.old.commands.capacity ≡ now.args.out.old.commands.capacity)
+    × (now.out.old.texts.capacity ≡ now.args.out.old.texts.capacity)
+    × (length now.out.old.commands.items + 3 * length now.tile-iterator + 3
+        ≤ length now.args.out.old.commands.items + 3 * length now.self.now.tiles + 4)
+    × (length now.out.old.texts.items + tiles_units now.self.now.tree.nodes now.self.now.tree.names now.tile-iterator
+        + header_units now.self.now ≤ length now.args.out.old.texts.items + draw_units now.self.now);
 }

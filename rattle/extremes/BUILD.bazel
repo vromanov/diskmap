@@ -7,6 +7,7 @@ rattle_binary(
     whole_program = True,
     deps = [
         "//crates/app",
+        "//crates/buffer",
         "//crates/disk",
         "//crates/field",
         "//crates/flow",

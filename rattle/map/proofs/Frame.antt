@@ -4,8 +4,8 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.disk.types use Node
 from Rattle.layout.types use Rect
 from Rattle.map.specs use AllTilesIn, AllWithin, Blank, Draws, DrawsHeader, DrawsTile, DrawsTiles, Inside, Within, caption_area, filled,
-  has_caption, has_header, header_line, inner, is_at, path_line, scaled, tile_fills, under_header, whole, written
-from Rattle.map.types use Caption, Command, Hint, Map, Picture, Tile, Title, TitleRight
+  has_caption, has_header, header_line, inner, is_at, path_line, scaled, tile_fills, under_header, whole, written, PictureView
+from Rattle.map.types use Caption, Command, Hint, Map, Tile, Title, TitleRight
 from native.Bool use leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.List use get_elem?, length
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -58,22 +58,22 @@ fills_fit w h dpi hovered tile inside =
         ( omega (right, (ltb-eq-true_iff 2 tile.area.width).0 wide)
         , omega (bottom, (ltb-eq-true_iff 2 tile.area.height).0 tall)))
 
-tile_within : (nodes : List Node) (names : List ℕ) (w h dpi : ℕ) (hovered : Bool) (tile : Tile) (old new : Picture)
+tile_within : (nodes : List Node) (names : List ℕ) (w h dpi : ℕ) (hovered : Bool) (tile : Tile) (old new : PictureView)
   → Inside (under_header w h dpi) tile.area → DrawsTile nodes names (scaled 20 dpi) hovered tile old new
-  → AllWithin w h old.commands → AllWithin w h new.commands
+  → AllWithin w h old.commands.items → AllWithin w h new.commands.items
 tile_within nodes names w h dpi hovered tile old new inside (is_new, _, _) before =
   let label = scaled 20 dpi in
-  let caption = [ written (caption_area label tile.area) Caption (length old.texts) (length new.texts) ] in
+  let caption = [ written (caption_area label tile.area) Caption (length old.texts.items) (length new.texts.items) ] in
   subst (AllWithin w h) (sym is_new)
-    (both w h (old.commands ++ tile_fills hovered tile) (cond (has_caption label tile.area) caption [])
-      (both w h old.commands (tile_fills hovered tile) before (fills_fit w h dpi hovered tile inside))
+    (both w h (old.commands.items ++ tile_fills hovered tile) (cond (has_caption label tile.area) caption [])
+      (both w h old.commands.items (tile_fills hovered tile) before (fills_fit w h dpi hovered tile inside))
       (if_so w h (has_caption label tile.area) caption λ has_room.
         let (is_wide, is_tall) = both_yes (ltb (label * 2) tile.area.width) (leb label tile.area.height) has_room in
         let wide : label * 2 < tile.area.width = (ltb-eq-true_iff (label * 2) tile.area.width).0 is_wide in
         let tall : label ≤ tile.area.height = (leb-eq-true_iff label tile.area.height).0 is_tall in
         let some_label : 20 ≤ label = omega in
         let (right, bottom) = tile_fits w h dpi tile.area inside (omega (tall, some_label)) in
-        just w h (written (caption_area label tile.area) Caption (length old.texts) (length new.texts))
+        just w h (written (caption_area label tile.area) Caption (length old.texts.items) (length new.texts.items))
           (omega (right, wide, some_label), omega (bottom, tall))))
 
 pub first_in : (nodes : List Node) (area : Rect) (tile : Tile) (tiles : List Tile) → AllTilesIn nodes area (tile ∷ tiles)
@@ -84,40 +84,40 @@ first_in nodes area tile tiles all =
       all 0 one (sym (ap (get_elem? [ tile ]) first) ∙ at_i))
   , (λ i one at_i. all (suc i) one at_i))
 
-tiles_within : (nodes : List Node) (names : List ℕ) (w h dpi : ℕ) (hovered : Option ℕ) (i : ℕ) (tiles : List Tile) (old new : Picture)
+tiles_within : (nodes : List Node) (names : List ℕ) (w h dpi : ℕ) (hovered : Option ℕ) (i : ℕ) (tiles : List Tile) (old new : PictureView)
   → AllTilesIn nodes (under_header w h dpi) tiles → DrawsTiles nodes names (scaled 20 dpi) hovered i tiles old new
-  → AllWithin w h old.commands → AllWithin w h new.commands
+  → AllWithin w h old.commands.items → AllWithin w h new.commands.items
 tiles_within nodes names w h dpi hovered i [] old new _ is_new before =
-  subst (AllWithin w h) (sym (ap (λ picture. picture.commands) is_new)) before
+  subst (AllWithin w h) (sym (ap (λ picture. picture.commands.items) is_new)) before
 tiles_within nodes names w h dpi hovered i (tile ∷ tiles) old new all (next, one, others) before =
   let (_, rest) = first_in nodes (under_header w h dpi) tile tiles all in
   tiles_within nodes names w h dpi hovered (i + 1) tiles next new rest others
     (tile_within nodes names w h dpi (is_at hovered i) tile old next (all 0 tile refl).1 one before)
 
-header_within : (map : Map) (old new : Picture) → DrawsHeader map old new → AllWithin map.width map.height old.commands
-  → AllWithin map.width map.height new.commands
+header_within : (map : Map) (old new : PictureView) → DrawsHeader map old new → AllWithin map.width map.height old.commands.items
+  → AllWithin map.width map.height new.commands.items
 header_within map old new (no_header, some_header) before =
   by_header (has_header map.width map.height map.dpi) refl
   where
-    by_header : (yes : Bool) → has_header map.width map.height map.dpi ≡ yes → AllWithin map.width map.height new.commands
-    by_header false is_no = subst (AllWithin map.width map.height) (sym (ap (λ picture. picture.commands) (no_header is_no))) before
+    by_header : (yes : Bool) → has_header map.width map.height map.dpi ≡ yes → AllWithin map.width map.height new.commands.items
+    by_header false is_no = subst (AllWithin map.width map.height) (sym (ap (λ picture. picture.commands.items) (no_header is_no))) before
     by_header true is_yes =
       let (first, second, _, _, _, is_new) = some_header is_yes in
       let (is_wide, is_tall) = both_yes (ltb (scaled 10 map.dpi * 2) map.width) (leb (scaled 52 map.dpi) map.height) is_yes in
       let wide : scaled 10 map.dpi * 2 < map.width = (ltb-eq-true_iff (scaled 10 map.dpi * 2) map.width).0 is_wide in
       let tall : scaled 52 map.dpi ≤ map.height = (leb-eq-true_iff (scaled 52 map.dpi) map.height).0 is_tall in
-      let one = written (path_line map.width map.dpi) Title (length old.texts) (length first) in
+      let one = written (path_line map.width map.dpi) Title (length old.texts.items) (length first) in
       let two = written (header_line 0 map.width map.dpi) TitleRight (length first) (length second) in
-      let three = written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts) in
+      let three = written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts.items) in
       let add = both map.width map.height in
       let only = just map.width map.height in
       subst (AllWithin map.width map.height) (sym is_new)
-        (add ((old.commands ++ [ one ]) ++ [ two ]) [ three ]
-          (add (old.commands ++ [ one ]) [ two ] (add old.commands [ one ] before (only one (omega wide, omega tall))) (only two (omega wide, omega tall)))
+        (add ((old.commands.items ++ [ one ]) ++ [ two ]) [ three ]
+          (add (old.commands.items ++ [ one ]) [ two ] (add old.commands.items [ one ] before (only one (omega wide, omega tall))) (only two (omega wide, omega tall)))
           (only three (omega wide, omega tall)))
 
-pub within : (map : Map) (new : Picture) → AllTilesIn map.tree.nodes (under_header map.width map.height map.dpi) map.tiles → Draws map new
-  → AllWithin map.width map.height new.commands
+pub within : (map : Map) (new : PictureView) → AllTilesIn map.tree.nodes (under_header map.width map.height map.dpi) map.tiles → Draws map new
+  → AllWithin map.width map.height new.commands.items
 within map new all (blank, tiled, (is_blank, _), tiles, header) =
   header_within map tiled new header
     (tiles_within map.tree.nodes map.tree.names map.width map.height map.dpi map.hovered 0 map.tiles blank tiled all tiles
