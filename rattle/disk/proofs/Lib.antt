@@ -56,7 +56,7 @@ impl-Tree-roll_up-loop-i-preserved known =
   let i = known.i.result in
   let p = known.parent.result in
   let node = known.element-value.value in
-  let (_, few, rolled, same_names, same_next) = known.loop-i.invariant in
+  let (_, few, rolled, same_names, same_next, counted) = known.loop-i.invariant in
   let above = known.element-value-2.value in
   let added : Node = record {
     size = known.saturating_add.result;
@@ -81,6 +81,7 @@ impl-Tree-roll_up-loop-i-preserved known =
         (refl, refl, refl, refl, refl, refl) (omega known.saturating_add.ensures.value) (omega known.saturating_add-2.ensures.value))
   , same_names
   , same_next
+  , omega (known.one.ensures.value, counted, known.i.is, known.loop-i-test.is)
   )
 
 -- The nodes keep their places, so the tree stays a tree.
@@ -117,6 +118,7 @@ are_named-loop-entry-preserved known =
   ( (λ others. known.loop-entry.invariant.0 (subst (EntriesNamed count) (sym is_next)
       (growing.named_both count entry rest known.if-name_at-count.is others)))
   , (λ all. growing.named_tail count entry rest (subst (EntriesNamed count) is_next (known.loop-entry.invariant.1 all)))
+  , omega (known.one.ensures.value, known.loop-entry.invariant.2, ap length is_next)
   )
 
 pub impl-Tree-add_children-overflow_add-base {𝓁} : impl-Tree-add_children-overflow_add-base-goal {𝓁}
@@ -144,6 +146,7 @@ impl-Tree-add_children-loop-entry-preserved known =
   ( ap (λ list. list ++ all_placed folder base rest) pushed ∙ append_assoc nodes [ placed folder base entry ] (all_placed folder base rest)
       ∙ ap (λ list. nodes ++ all_placed folder base list) (sym is_next) ∙ known.loop-entry.invariant.0
   , growing.named_tail count entry rest (subst (EntriesNamed count) is_next known.loop-entry.invariant.1)
+  , omega (known.one.ensures.value, known.loop-entry.invariant.2, ap length is_next)
   )
 
 -- The tree stays a tree when a folder gets its children.
@@ -159,7 +162,7 @@ impl-Tree-add_children-invariant_of-self known =
     files = node.files;
     parent = node.parent;
     first_child = known.len-first.result;
-    children = known.len-2.result;
+    children = known.len-3.result;
     name_at = node.name_at;
     name_length = node.name_length;
     kind = node.kind;
@@ -179,10 +182,10 @@ impl-Tree-add_children-invariant_of-self known =
     grind (default_tactic, known.extend_from_slice.ensures.value) in
   let childless : node.children ≡ 0 = known.if-children-ne0.is in
   let is_first : known.len-first.result ≡ length old = known.len-first.ensures.value in
-  let is_children : known.len-2.result ≡ length entries = known.len-2.ensures.value in
+  let is_children : known.len-3.result ≡ length entries = known.len-3.ensures.value in
   let is_base : base ≡ length known.args.self.old.names = known.len-base.ensures.value in
-  let entries_named = subst (λ n. EntriesNamed n entries) known.len-else-counted-ne0.ensures.value
-    (known.are_named.ensures.yes known.if-not-are_named.is) in
+  let entries_named = subst (λ n. EntriesNamed n entries) known.len-2.ensures.value
+    (known.are_named-named.ensures.yes known.if-not-named.is) in
   let was = known.ranges.self-invariant in
   let count = length known.args.names.now in
   let long : length known.borrow-extend_from_slice.new ≡ base + count =
@@ -220,7 +223,7 @@ impl-Tree-add_children-returns-clause-added known first is_some =
     files = node.files;
     parent = node.parent;
     first_child = known.len-first.result;
-    children = known.len-2.result;
+    children = known.len-3.result;
     name_at = node.name_at;
     name_length = node.name_length;
     kind = node.kind;
@@ -240,10 +243,10 @@ impl-Tree-add_children-returns-clause-added known first is_some =
     grind (default_tactic, known.extend_from_slice.ensures.value) in
   let childless : node.children ≡ 0 = known.if-children-ne0.is in
   let is_first : known.len-first.result ≡ length old = known.len-first.ensures.value in
-  let is_children : known.len-2.result ≡ length entries = known.len-2.ensures.value in
+  let is_children : known.len-3.result ≡ length entries = known.len-3.ensures.value in
   let is_base : base ≡ length known.args.self.old.names = known.len-base.ensures.value in
-  let entries_named = subst (λ n. EntriesNamed n entries) known.len-else-counted-ne0.ensures.value
-    (known.are_named.ensures.yes known.if-not-are_named.is) in
+  let entries_named = subst (λ n. EntriesNamed n entries) known.len-2.ensures.value
+    (known.are_named-named.ensures.yes known.if-not-named.is) in
   let was = known.ranges.self-invariant in
   ( grind (default_tactic, is_some, is_first)
   , ( omega (known.if-len-first.is, known.len.ensures.value, is_first, was.few.0)
@@ -266,6 +269,7 @@ impl-Tree-path_into-up-init known =
   , omega is_end
   , refl
   , sym (append-nil whole) ∙ ap (λ tail. whole ++ tail) (sym (paths.no_items (drop known.len-end.result out) nothing))
+  , omega known.none-steps.ensures.value
   )
 
 pub impl-Tree-path_into-returns-then-at-eq0-clause-written {𝓁} : impl-Tree-path_into-returns-then-at-eq0-clause-written-goal {𝓁}
@@ -339,6 +343,7 @@ impl-Tree-path_into-up-preserved known =
       ∙ ap (λ back. path nodes names node.parent ++ back)
           (append_assoc (separator (name nodes names node.parent)) (name nodes names i) tail
             ∙ ap (λ back. separator (name nodes names node.parent) ++ back) (sym is_written) ∙ sym is_tail)
+  , omega (known.one.ensures.value, known.up.invariant.4, paths.depth_step nodes first i node late at_i)
   )
 
 pub impl-Tree-largest-loop-node-preserved {𝓁} : impl-Tree-largest-loop-node-preserved-goal {𝓁}
@@ -348,7 +353,7 @@ impl-Tree-largest-loop-node-preserved known =
   let rest = known.borrow-next.new in
   let at = known.loop-node.at in
   let now = known.if-size-least in
-  let (found, sum, room, small, fewer, counted) = known.loop-node.invariant in
+  let (found, sum, room, small, fewer, counted, stepped) = known.loop-node.invariant in
   let is_next : known.loop-node.node-iterator ≡ (node ∷ rest) = grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
   let is_at : known.at.result ≡ at + 1 = known.at.is in
   ( elim now.branch [
@@ -384,6 +389,7 @@ impl-Tree-largest-loop-node-preserved known =
       | inr way ↦
         omega (way.others-is, way.others.is, counted, ap (small_count least) is_next, largest.counted_one least node rest way.if-size-least.is)
     ]
+  , omega (known.one.ensures.value, stepped, ap length is_next)
   )
 
 pub impl-Tree-largest-returns-clause-all {𝓁} : impl-Tree-largest-returns-clause-all-goal {𝓁}

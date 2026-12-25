@@ -17,7 +17,7 @@ pub fn show(folder: &str, cuts: u32) {
     let theirs = shared.clone();
     std::thread::spawn(move || {
         let mut scan = read_all(files, &theirs, &root, cuts);
-        scan.tree.roll_up();
+        scan.tree.roll_up().forget();
         theirs.finish(scan);
     });
     let mut is_done = false;

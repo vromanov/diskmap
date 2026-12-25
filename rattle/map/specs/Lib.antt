@@ -1,7 +1,8 @@
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.disk.specs use Descending, IsChild, counted, large_of, name, others_of, path, rest_of
+pub from Rattle.disk.specs use depth
+from Rattle.disk.specs use Descending, IsChild, children_of, counted, large_of, name, others_of, path, rest_of
 from Rattle.disk.types use Child, Node
-from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
+from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
 from Rattle.draw.specs use filled, written
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
@@ -608,3 +609,121 @@ TooLarge state = TooLargeStage state.stage
     TooLargeStage : program-Stage → Type 0
     TooLargeStage (program-Stage.Waiting files folders bytes) = ⊥
     TooLargeStage (program-Stage.Shown map) = (2 ^ 64 ≤ 3 * length map.tiles + 4) ⊎ (2 ^ 64 ≤ draw_units map)
+
+-- ---- Steps
+
+-- Filling a place with what a folder of `children` nodes holds: a round for each node to sort them out, one for each large one
+-- to take its size, those of the layout of the sizes, and one for each tile.
+abbrev pub filling : ℕ → ℕ
+filling children = 4 * children + cutting children
+
+abbrev pub fill_steps : List Node → ℕ → ℕ
+fill_steps nodes folder = filling (children_of nodes folder)
+
+abbrev pub opening_steps : List Node → Option Place → ℕ
+opening_steps nodes none = 0
+opening_steps nodes (some place) = fill_steps nodes place.folder
+
+abbrev pub tile_steps : List Node → (label : ℕ) → Option Tile → ℕ → ℕ
+tile_steps nodes label none i = 0
+tile_steps nodes label (some tile) i = opening_steps nodes (opened nodes label tile i)
+
+-- Looking at the first `n` tiles: a round for each, and filling the folder of each that is opened.
+abbrev pub looking : List Node → (label : ℕ) → List Tile → ℕ → ℕ
+looking nodes label tiles zero = 0
+looking nodes label tiles (suc i) = looking nodes label tiles i + 1 + tile_steps nodes label (get_elem? tiles i) i
+
+-- The folder that is shown, two rounds for the levels below it, and then the tiles.
+abbrev pub arranging : List Node → (folder label : ℕ) → List Tile → ℕ
+arranging nodes folder label tiles = 2 + fill_steps nodes folder + looking nodes label tiles (length tiles)
+
+abbrev pub arranging_of : Map → ℕ
+arranging_of map = arranging map.tree.nodes map.folder (scaled 20 map.dpi) map.tiles
+
+abbrev pub same_view : Map → Map → Bool
+same_view old new = eqb new.folder old.folder && eqb new.width old.width && eqb new.height old.height && eqb new.dpi old.dpi
+
+-- The tiles are made anew only for another folder or another window.
+abbrev pub rearranged : Map → Map → ℕ
+rearranged old new = cond (same_view old new) 0 (arranging_of new)
+
+-- A path takes a round for the node and each folder above it, and one for each unit that is said.
+abbrev pub path_steps : List Node → (names : List ℕ) → ℕ → ℕ
+path_steps nodes names node = depth nodes node + 1 + length (path_text nodes names node)
+
+-- A name, three spaces and a size. Or a plus and a number of at most 10 digits.
+abbrev pub caption_steps_node : List Node → List ℕ → Option ℕ → ℕ
+caption_steps_node nodes names none = 21
+caption_steps_node nodes names (some node) = length (name nodes names node) + 26
+
+abbrev pub caption_steps : List Node → List ℕ → Tile → ℕ
+caption_steps nodes names tile = caption_steps_node nodes names tile.node
+
+-- A round for each tile and its caption.
+abbrev pub drawing : List Node → List ℕ → List Tile → ℕ
+drawing nodes names [] = 0
+drawing nodes names (tile ∷ tiles) = 1 + caption_steps nodes names tile + drawing nodes names tiles
+
+abbrev pub total_steps : ℕ
+total_steps = 23 + length in_word + 20 + length files_word
+
+abbrev pub hint_steps_node : Map → Tile → Option ℕ → ℕ
+hint_steps_node map tile none = 20 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside
+hint_steps_node map tile (some node) = 26 + path_steps map.tree.nodes map.tree.names node
+
+abbrev pub hint_steps_tile : Map → Option Tile → ℕ
+hint_steps_tile map none = 0
+hint_steps_tile map (some tile) = hint_steps_node map tile tile.node
+
+abbrev pub hint_steps_hovered : Map → Option ℕ → ℕ
+hint_steps_hovered map none =
+  length click_hint + cond (ltb 0 map.unreadable) (length full_stop + 40 + length unread_word) 0
+hint_steps_hovered map (some i) = hint_steps_tile map (get_elem? map.tiles i)
+
+abbrev pub hint_steps : Map → ℕ
+hint_steps map = hint_steps_hovered map map.hovered
+
+abbrev pub header_steps : Map → ℕ
+header_steps map = path_steps map.tree.nodes map.tree.names map.folder + total_steps + hint_steps map
+
+abbrev pub draw_steps : Map → ℕ
+draw_steps map = drawing map.tree.nodes map.tree.names map.tiles + header_steps map
+
+-- The folders that are walked up to measure the path under the mouse.
+abbrev pub walk_node : Map → Tile → Option ℕ → ℕ
+walk_node map tile none = depth map.tree.nodes tile.inside + 1
+walk_node map tile (some node) = depth map.tree.nodes node + 1
+
+abbrev pub walk_tile : Map → Option Tile → ℕ
+walk_tile map none = 0
+walk_tile map (some tile) = walk_node map tile tile.node
+
+abbrev pub hint_walk_hovered : Map → Option ℕ → ℕ
+hint_walk_hovered map none = 0
+hint_walk_hovered map (some i) = walk_tile map (get_elem? map.tiles i)
+
+abbrev pub hint_walk : Map → ℕ
+hint_walk map = hint_walk_hovered map map.hovered
+
+-- The path of the shown folder, the one under the mouse, and a round for each tile.
+abbrev pub room_steps : Map → ℕ
+room_steps map = length map.tiles + (depth map.tree.nodes map.folder + 1) + hint_walk map
+
+-- While the disk is read: two numbers of at most 20 digits, a size, and the words.
+abbrev pub reading_steps : ℕ
+reading_steps = length reading_word + 40 + length files_in + 40 + length folders_word + 23
+
+-- What an input costs. Before the tree is there, only its coming costs anything. After that each event looks at the tiles at
+-- most once, and makes them anew only for another folder or window.
+abbrev pub browsing : program-Stage → program-Stage → ℕ
+browsing (program-Stage.Waiting _ _ _) (program-Stage.Shown map) = arranging_of map
+browsing (program-Stage.Shown old) (program-Stage.Shown new) = length old.tiles + rearranged old new
+browsing _ _ = 0
+
+abbrev pub stage_room : program-Stage → ℕ
+stage_room (program-Stage.Waiting _ _ _) = 0
+stage_room (program-Stage.Shown map) = room_steps map
+
+abbrev pub stage_view : program-Stage → ℕ
+stage_view (program-Stage.Waiting _ _ _) = reading_steps
+stage_view (program-Stage.Shown map) = draw_steps map

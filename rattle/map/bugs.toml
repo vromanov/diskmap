@@ -123,8 +123,8 @@ new = "let above = 0;"
 [[bug]]
 name = "always_redraws"
 meaning = "each move of the mouse draws the window again"
-old = "if under == self.hovered {\n                    return None;"
-new = "if under == self.hovered {\n                    return self.changed_area();"
+old = "if under == self.hovered {\n                    return (None, steps);"
+new = "if under == self.hovered {\n                    return (self.changed_area(), steps);"
 
 [[bug]]
 name = "scale_ignored"
@@ -135,8 +135,8 @@ new = " {"
 [[bug]]
 name = "old_tiles_shown"
 meaning = "another folder is opened, and the tiles are those of the one before"
-old = "        arrange(&self.tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut self.tiles);\n"
-new = ""
+old = "        let steps = arrange(&self.tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut self.tiles);\n"
+new = "        let steps = Steps::none();\n"
 
 [[bug]]
 name = "hover_stays"
@@ -153,8 +153,8 @@ new = "            i -= 1;\n            let area = self.tiles[self.tiles.len() -
 [[bug]]
 name = "click_does_nothing"
 meaning = "a click never opens anything"
-old = "let Some(i) = self.tile_at(x, y) else { return None };"
-new = "let Some(i) = self.tile_at(-1, y) else { return None };"
+old = "let (under, mut steps) = self.tile_at(x, y);"
+new = "let (under, mut steps) = self.tile_at(-1, y);"
 
 [[bug]]
 name = "no_edge"
@@ -177,8 +177,8 @@ new = "Style::Caption, 0);"
 [[bug]]
 name = "wrong_mark_for_small_items"
 meaning = "the count of the small items has a minus"
-old = 'out.say(b"+");'
-new = 'out.say(b"-");'
+old = 'out.say(b"+")'
+new = 'out.say(b"-")'
 
 [[bug]]
 name = "path_with_mark"
@@ -207,8 +207,8 @@ new = "if i > 0 { draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out
 [[bug]]
 name = "header_twice"
 meaning = "the header is also drawn under the tiles"
-old = "let label = scaled(LABEL, self.dpi);\n        let mut i = 0;"
-new = "let label = scaled(LABEL, self.dpi);\n        self.draw_header(out);\n        let mut i = 0;"
+old = "let label = scaled(LABEL, self.dpi);\n        let mut steps = Steps::none();"
+new = "let label = scaled(LABEL, self.dpi);\n        self.draw_header(out).forget();\n        let mut steps = Steps::none();"
 
 [[bug]]
 name = "all_hovered"
@@ -219,8 +219,8 @@ new = "Some(k) => k <= i,"
 [[bug]]
 name = "one_unreadable_hidden"
 meaning = "a single folder that could not be read is not told"
-old = "if self.unreadable > 0 {\n                out.say("
-new = "if self.unreadable > 1 {\n                out.say("
+old = "if self.unreadable > 0 {\n                let stop"
+new = "if self.unreadable > 1 {\n                let stop"
 
 [[bug]]
 name = "hint_of_the_shown_folder"
@@ -231,8 +231,8 @@ new = "say_path(out, &self.tree, self.folder);"
 [[bug]]
 name = "folders_are_files"
 meaning = "while the disk is read, the number of files stands for that of the folders"
-old = "out.say_number(folders);"
-new = "out.say_number(files);"
+old = "out.say_number(folders)"
+new = "out.say_number(files)"
 
 [[bug]]
 name = "total_of_the_whole_disk"
@@ -245,8 +245,8 @@ new = "let whole = self.tree.node(0);"
 [[bug]]
 name = "keyboard_no_redraw"
 meaning = "a move of the focus is not drawn"
-old = "        self.hovered = Some(next);\n        self.changed_area()"
-new = "        self.hovered = Some(next);\n        None"
+old = "        self.hovered = Some(next);\n        (self.changed_area(), Steps::none())"
+new = "        self.hovered = Some(next);\n        (None, Steps::none())"
 
 [[bug]]
 name = "keyboard_never_moves"
@@ -269,8 +269,8 @@ new = "Some(i) => if i == 0 { 0 } else { i - 1 },"
 [[bug]]
 name = "select_does_nothing"
 meaning = "Enter opens nothing"
-old = "                self.show(folder, self.width, self.height, self.dpi);\n                return self.changed_area();"
-new = "                return None;"
+old = "                let steps = self.show(folder, self.width, self.height, self.dpi);\n                return (self.changed_area(), steps);"
+new = "                return (None, Steps::none());"
 
 [[bug]]
 name = "room_for_no_text"
@@ -281,13 +281,13 @@ new = "out.hold(commands, 0);"
 [[bug]]
 name = "room_refused"
 meaning = "a lazy answer: no list is long enough"
-old = "let Some(tiles) = self.tiles.len().checked_mul(3) else { return false };"
-new = "return false;\n        let Some(tiles) = self.tiles.len().checked_mul(3) else { return false };"
+old = "let Some(tiles) = self.tiles.len().checked_mul(3) else { return (false, Steps::none()) };"
+new = "return (false, Steps::none());\n        let Some(tiles) = self.tiles.len().checked_mul(3) else { return (false, Steps::none()) };"
 
 [[bug]]
 name = "captions_uncounted"
 meaning = "the room of the captions is forgotten"
-old = "            units = units.checked_add(caption)?;\n"
+old = "            units = more;\n"
 new = ""
 
 [[bug]]
@@ -316,22 +316,22 @@ new = "if false {"
 name = "moved_not_animated"
 meaning = "a move to a tile is not animated"
 file = "src/program.rt"
-old = "Some(_) => self.changed(is_move && marked),"
-new = "Some(_) => self.changed(false),"
+old = "Some(_) => (self.changed(is_move && marked), steps),"
+new = "Some(_) => (self.changed(false), steps),"
 
 [[bug]]
 name = "move_off_animated"
 meaning = "a move off all tiles is animated"
 file = "src/program.rt"
-old = "Some(_) => self.changed(is_move && marked),"
-new = "Some(_) => self.changed(is_move),"
+old = "Some(_) => (self.changed(is_move && marked), steps),"
+new = "Some(_) => (self.changed(is_move), steps),"
 
 [[bug]]
 name = "click_not_drawn"
 meaning = "a change is not drawn"
 file = "src/program.rt"
-old = "Some(_) => self.changed(is_move && marked),"
-new = "Some(_) => nothing(),"
+old = "Some(_) => (self.changed(is_move && marked), steps),"
+new = "Some(_) => (nothing(), steps),"
 
 [[bug]]
 name = "tab_goes_back"
@@ -359,7 +359,7 @@ name = "click_ignored"
 meaning = "a lazy program does nothing with a click"
 file = "src/program.rt"
 old = "Input::Pressed { x, y } => self.point(Event::Pressed { x, y }, false),"
-new = "Input::Pressed { .. } => nothing(),"
+new = "Input::Pressed { .. } => (nothing(), Steps::none()),"
 
 [[bug]]
 name = "same_news_drawn"
@@ -372,8 +372,8 @@ new = "if false {"
 name = "news_ignored"
 meaning = "a lazy program hears nothing"
 file = "src/program.rt"
-old = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return nothing() };\n"
-new = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return nothing() };\n        if true {\n            return nothing();\n        }\n"
+old = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return (nothing(), Steps::none()) };\n"
+new = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return (nothing(), Steps::none()) };\n        if true {\n            return (nothing(), Steps::none());\n        }\n"
 
 [[bug]]
 name = "late_room_for_reading"
@@ -394,44 +394,67 @@ name = "update_lazy"
 meaning = "a lazy program says for each input that nothing changed"
 file = "src/program.rt"
 old = "        match input {\n            Input::Sized"
-new = "        if true {\n            return nothing();\n        }\n        match input {\n            Input::Sized"
+new = "        if true {\n            return (nothing(), Steps::none());\n        }\n        match input {\n            Input::Sized"
 
 [[bug]]
 name = "make_room_lazy"
 meaning = "a lazy answer: no picture can hold the map"
 file = "src/program.rt"
 old = "Stage::Shown(map) => map.make_room(out),"
-new = "Stage::Shown(_) => false,"
+new = "Stage::Shown(_) => (false, Steps::none()),"
 
 [[bug]]
 name = "extra_empty_tile"
 meaning = "a map without any tile gets one with no pixels, and nothing that a folder holds"
-old = """
-        level += 1;
-    }
-}
-"""
-new = """
-        level += 1;
-    }
-    if tiles.len() == 0 {
-        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };
-        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0 });
-    }
-}
-"""
+old = "        level += 1;\n    }\n    steps\n}\n"
+new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };\n        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0 });\n    }\n    steps\n}\n"
 
 [[bug]]
 name = "move_changes_the_dpi"
 meaning = "a move of the mouse sets the scale back"
-old = """
-                self.hovered = under;
-                self.changed_area()
-"""
-new = """
-                self.hovered = under;
-                if self.dpi == 96 {
-                    self.dpi = 0;
-                }
-                self.changed_area()
-"""
+old = "                self.hovered = under;\n                (self.changed_area(), steps)\n"
+new = "                self.hovered = under;\n                if self.dpi == 96 {\n                    self.dpi = 0;\n                }\n                (self.changed_area(), steps)\n"
+
+[[bug]]
+name = "folder_sorted_twice"
+meaning = "the right tiles, but the largest of a folder are looked for twice"
+old = "    let (shares, sorted) = tree.largest(place.folder, least);\n    steps.add(sorted);\n"
+new = "    let (shares, sorted) = tree.largest(place.folder, least);\n    steps.add(sorted);\n    let (_, again) = tree.largest(place.folder, least);\n    steps.add(again);\n"
+
+[[bug]]
+name = "folder_laid_twice"
+meaning = "the right tiles, but each folder is laid out twice"
+old = "    let (cuts, laid) = layout::tile(&sizes, width, height);\n    steps.add(laid);\n"
+new = "    let (cuts, laid) = layout::tile(&sizes, width, height);\n    steps.add(laid);\n    let (_, again) = layout::tile(&sizes, width, height);\n    steps.add(again);\n"
+
+[[bug]]
+name = "point_looked_up_twice"
+meaning = "the right tile under the mouse, but all tiles are looked at twice"
+old = "                let (under, steps) = self.tile_at(x, y);\n"
+new = "                let (_, first) = self.tile_at(x, y);\n                let (under, mut steps) = self.tile_at(x, y);\n                steps.add(first);\n"
+
+[[bug]]
+name = "path_walked_twice"
+meaning = "the right path, but the folders above are walked twice"
+old = "    let (found, mut steps) = tree.path_into(node, &mut out.room);\n"
+new = "    let (_, first) = tree.path_into(node, &mut out.room);\n    let (found, mut steps) = tree.path_into(node, &mut out.room);\n    steps.add(first);\n"
+
+[[bug]]
+name = "hint_measured_twice"
+meaning = "the right room, but the hint is measured twice"
+old = "        let (hint, walked) = self.hint_room(room);\n        steps.add(walked);\n"
+new = "        let (hint, walked) = self.hint_room(room);\n        steps.add(walked);\n        let (_, again) = self.hint_room(room);\n        steps.add(again);\n"
+
+[[bug]]
+name = "event_handled_twice"
+meaning = "the right map, but each event of the mouse is handled twice"
+file = "src/program.rt"
+old = "        let (area, steps) = map.update(event);\n"
+new = "        let (_, first) = map.update(event);\n        let (area, mut steps) = map.update(event);\n        steps.add(first);\n"
+
+[[bug]]
+name = "view_drawn_twice"
+meaning = "the right picture, but it is drawn twice"
+file = "src/program.rt"
+old = "            Stage::Shown(map) => map.draw(out),\n"
+new = "            Stage::Shown(map) => {\n                let first = map.draw(out);\n                let mut steps = map.draw(out);\n                steps.add(first);\n                steps\n            }\n"

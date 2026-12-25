@@ -9,6 +9,7 @@ rattle_library(
         "//crates/draw",
         "//crates/engine",
         "//crates/layout",
+        "//crates/steps",
         "//crates/words",
         "@rattle//library/std",
     ],

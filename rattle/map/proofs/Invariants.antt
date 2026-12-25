@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Rattle.map.specs use drawing, fill_steps, looking, room_steps
 from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-draw-given, impl-Map-tile_at-given
 from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, scaled, sizes_from, tiles_from, under_header, PictureView,
   header_units, tiles_units, draw_units
@@ -15,10 +16,12 @@ from std.Path use ◌≡◌
 -- The sizes so far and those of the children that are left are all. The tiles so far and those for the cuts that are left are all.
 abbrev pub fill {𝓁} : fill-given {𝓁, _}
 fill = record {
-  loop-child = λ now. now.sizes ++ sizes_from now.child-iterator now.shares.rest ≡ sizes_from now.shares.large now.shares.rest;
+  loop-child = λ now. (now.sizes ++ sizes_from now.child-iterator now.shares.rest ≡ sizes_from now.shares.large now.shares.rest)
+    × (now.taken + length now.child-iterator ≡ length now.shares.large) × (length now.sizes ≡ now.taken);
   loop-cut = λ now. (now.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others now.i now.cut-iterator
     ≡ now.args.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others 0 now.cuts)
-    × AllInside now.width now.height now.cut-iterator × (now.i + length now.cut-iterator ≡ length now.cuts);
+    × AllInside now.width now.height now.cut-iterator × (now.i + length now.cut-iterator ≡ length now.cuts)
+    × (now.written ≡ now.i);
 }
 
 -- The tiles before `i` have been looked at. Those from `i` to `end` are the level above, and the new ones stand behind them.
@@ -27,12 +30,14 @@ arrange = record {
   loop-level = λ now. (now.i ≤ length now.tiles.old) × (1 ≤ now.level) × (now.level ≤ 3)
     × Standing now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
     × Full now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
-    × Levels now.i (length now.tiles.old) now.level now.tiles.old;
+    × Levels now.i (length now.tiles.old) now.level now.tiles.old
+    × (now.steps + 1 ≤ now.level + fill_steps now.tree.now.nodes now.folder + looking now.tree.now.nodes now.label now.tiles.old now.i);
   loop-level-measure = λ now. 3 - now.level;
   loop-i = λ now. (now.i ≤ now.end) × (now.end ≤ length now.tiles.old)
     × Standing now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
     × Full now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
-    × Levels now.i now.end now.level now.tiles.old;
+    × Levels now.i now.end now.level now.tiles.old
+    × (now.steps ≤ now.level + fill_steps now.tree.now.nodes now.folder + looking now.tree.now.nodes now.label now.tiles.old now.i);
   loop-i-measure = λ now. now.end - now.i;
 }
 
@@ -40,7 +45,8 @@ arrange = record {
 abbrev pub impl-Map-tile_at {𝓁} : impl-Map-tile_at-given {𝓁, _}
 impl-Map-tile_at = record {
   loop-i = λ now. (now.i ≤ length now.self.now.tiles)
-    × ((k : ℕ) (tile : Tile) → now.i ≤ k → get_elem? now.self.now.tiles k ≡ some tile → Covers tile now.x now.y → ⊥);
+    × ((k : ℕ) (tile : Tile) → now.i ≤ k → get_elem? now.self.now.tiles k ≡ some tile → Covers tile now.x now.y → ⊥)
+    × (now.steps + now.i ≡ length now.self.now.tiles);
   loop-i-measure = λ now. now.i;
 }
 
@@ -62,12 +68,15 @@ impl-Map-draw = record {
     × (length now.out.old.commands.items + 3 * length now.tile-iterator + 3
         ≤ length now.args.out.old.commands.items + 3 * length now.self.now.tiles + 4)
     × (length now.out.old.texts.items + tiles_units now.self.now.tree.nodes now.self.now.tree.names now.tile-iterator
-        + header_units now.self.now ≤ length now.args.out.old.texts.items + draw_units now.self.now);
+        + header_units now.self.now ≤ length now.args.out.old.texts.items + draw_units now.self.now)
+    × (now.steps + drawing now.self.now.tree.nodes now.self.now.tree.names now.tile-iterator
+        ≤ drawing now.self.now.tree.nodes now.self.now.tree.names now.self.now.tiles);
 }
 
 -- The units so far and those of the tiles that are left are all.
 abbrev pub impl-Map-text_room {𝓁} : impl-Map-text_room-given {𝓁, _}
 impl-Map-text_room = record {
   loop-tile = λ now. (now.units + tiles_units now.self.now.tree.nodes now.self.now.tree.names now.tile-iterator ≡ draw_units now.self.now)
-    × AllTilesIn now.self.now.tree.nodes (under_header now.self.now.width now.self.now.height now.self.now.dpi) now.tile-iterator;
+    × AllTilesIn now.self.now.tree.nodes (under_header now.self.now.width now.self.now.height now.self.now.dpi) now.tile-iterator
+    × (now.steps + length now.tile-iterator ≤ room_steps now.self.now);
 }

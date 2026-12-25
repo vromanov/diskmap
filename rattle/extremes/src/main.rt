@@ -98,11 +98,15 @@ fn disk(shape: &str, n: usize) -> Tree {
     let size = |i: usize| if shape == "small" { 1 } else { 1000 + i as u64 % 7 };
     if shape == "deep" {
         for i in 0..n {
-            tree.add_children(i as u32, &[Entry { name_at: 0, name_length: 1, kind, size: 0 }], &[97]).unwrap();
+            let (first, steps) = tree.add_children(i as u32, &[Entry { name_at: 0, name_length: 1, kind, size: 0 }], &[97]);
+            steps.forget();
+            first.unwrap();
         }
     } else {
         let entries: Vec<Entry> = (0..n).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: size(i) }).collect();
-        tree.add_children(0, &entries, &vec![97; n]).unwrap();
+        let (first, steps) = tree.add_children(0, &entries, &vec![97; n]);
+        steps.forget();
+        first.unwrap();
     }
     tree
 }
@@ -270,13 +274,19 @@ fn main() -> u8 {
             let sizes: Vec<u64> = (0..n).map(|i| size(shape, i, n)).collect();
             let mut sums = vec![0u128; n + 1];
             let mut out = vec![Rect { x: 0, y: 0, width: 0, height: 0 }; n];
-            layout::tile_with_sums(&sizes, 1920, 1080, &mut sums, &mut out);
+            layout::tile_with_sums(&sizes, 1920, 1080, &mut sums, &mut out).forget();
             match what {
-                "tile" => probe::measure(1, || layout::tile_into(black_box(&sizes), 1920, 1080, &mut sums, &mut out)),
-                "tile_new" => probe::measure(1, || { black_box(layout::tile(black_box(&sizes), 1920, 1080)); }),
+                "tile" => probe::measure(1, || layout::tile_into(black_box(&sizes), 1920, 1080, &mut sums, &mut out).forget()),
+                "tile_new" => probe::measure(1, || {
+                    let (rects, steps) = layout::tile(black_box(&sizes), 1920, 1080);
+                    steps.forget();
+                    black_box(rects);
+                }),
                 _ => probe::measure(1000, || {
                     for x in 0..1000u32 {
-                        black_box(layout::find_down(black_box(&sums), n, 1920, 1080, x * 19 / 10, x * 7 % 1080));
+                        let (found, steps) = layout::find_down(black_box(&sums), n, 1920, 1080, x * 19 / 10, x * 7 % 1080);
+                        steps.forget();
+                        black_box(found);
                     }
                 }),
             }
@@ -359,14 +369,17 @@ fn main() -> u8 {
         }
         "roll_up" => {
             let mut tree = disk(shape, n);
-            probe::measure(1, || black_box(&mut tree).roll_up());
+            probe::measure(1, || black_box(&mut tree).roll_up().forget());
         }
         "take_folder" => {
             // Each round needs a new tree, because the mark only moves on. Making it takes longer than what is measured.
             let mut trees: Vec<Tree> = (0..probe::ROUNDS).map(|_| disk(shape, n)).collect();
             probe::measure(1, || {
                 let mut tree = trees.pop().unwrap();
-                while let Some(folder) = tree.take_folder() {
+                loop {
+                    let (found, steps) = tree.take_folder();
+                    steps.forget();
+                    let Some(folder) = found else { break };
                     black_box(folder);
                 }
             });
@@ -375,34 +388,55 @@ fn main() -> u8 {
             let tree = disk(shape, n);
             let mut out = vec![0u16; 2 * n + 1];
             // The pages of the buffer are the caller's, so they are there before the measurement.
-            tree.path_into(n as u32, &mut out);
-            probe::measure(1, || { black_box(black_box(&tree).path_into(n as u32, &mut out)); });
+            tree.path_into(n as u32, &mut out).1.forget();
+            probe::measure(1, || {
+                let (start, steps) = black_box(&tree).path_into(n as u32, &mut out);
+                steps.forget();
+                black_box(start);
+            });
         }
         "largest" => {
             let mut tree = disk(shape, n);
-            tree.roll_up();
-            probe::measure(1, || { black_box(black_box(&tree).largest(0, 2)); });
+            tree.roll_up().forget();
+            probe::measure(1, || {
+                let (shares, steps) = black_box(&tree).largest(0, 2);
+                steps.forget();
+                black_box(shares);
+            });
         }
         "add_children" => probe::measure(1, || { black_box(disk(shape, n)); }),
         "map_arrange" | "map_draw" | "map_moved" | "map_room" => {
             // The window is so large that each file has a tile, and most have a caption.
             let mut tree = disk(shape, n);
-            tree.roll_up();
+            tree.roll_up().forget();
             let mut width = 60000;
-            let mut map = Map::new(tree, 1, width, 60000, 96);
+            let (mut map, steps) = Map::new(tree, 1, width, 60000, 96);
+            steps.forget();
             let mut picture = draw::Picture::new(0, 0);
             // The caller keeps the lists of a frame, so they are there before the measurement.
-            assert!(map.make_room(&mut picture));
-            map.draw(&mut picture);
+            let (made, steps) = map.make_room(&mut picture);
+            steps.forget();
+            assert!(made);
+            map.draw(&mut picture).forget();
             match what {
                 "map_arrange" => probe::measure(1, || {
                     width -= 1;
-                    black_box(map.update(Event::Sized { width, height: 60000, dpi: 96 }));
+                    let (area, steps) = map.update(Event::Sized { width, height: 60000, dpi: 96 });
+                    steps.forget();
+                    black_box(area);
                 }),
-                "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture))),
-                "map_room" => probe::measure(1, || { black_box(black_box(&map).make_room(black_box(&mut picture))); }),
+                "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture)).forget()),
+                "map_room" => probe::measure(1, || {
+                    let (made, steps) = black_box(&map).make_room(black_box(&mut picture));
+                    steps.forget();
+                    black_box(made);
+                }),
                 // This point is in the header, so no tile is there and all are looked at.
-                _ => probe::measure(1, || { black_box(map.update(Event::Moved { x: black_box(5), y: black_box(5) })); }),
+                _ => probe::measure(1, || {
+                    let (area, steps) = map.update(Event::Moved { x: black_box(5), y: black_box(5) });
+                    steps.forget();
+                    black_box(area);
+                }),
             }
         }
         "scan" => {
@@ -431,16 +465,17 @@ fn main() -> u8 {
         "push_ascii" => {
             let text = vec![97u8; n];
             let mut out = FrameList::new(0u16, n);
-            words::push_ascii(&mut out, &text);
+            words::push_ascii(&mut out, &text).forget();
             probe::measure(1, || {
                 out.clear();
-                words::push_ascii(black_box(&mut out), black_box(&text));
+                words::push_ascii(black_box(&mut out), black_box(&text)).forget();
             });
         }
         "keyboard" => {
             let mut tree = disk(shape, n);
-            tree.roll_up();
-            let mut map = Map::new(tree, 0, 60000, 60000, 96);
+            tree.roll_up().forget();
+            let (mut map, steps) = Map::new(tree, 0, 60000, 60000, 96);
+            steps.forget();
             probe::measure(1, || {
                 for i in 0..n {
                     let event = if shape == "previous" && i % 2 == 0 {
@@ -450,7 +485,9 @@ fn main() -> u8 {
                     } else {
                         KeyboardEvent::Next
                     };
-                    black_box(map.keyboard(event));
+                    let (area, steps) = map.keyboard(event);
+                    steps.forget();
+                    black_box(area);
                 }
             });
         }
@@ -484,19 +521,27 @@ fn main() -> u8 {
         }
         "browser_moved" => {
             let mut tree = disk(shape, n);
-            tree.roll_up();
+            tree.roll_up().forget();
             let mut browser = Browser::new();
-            let _ = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
-            let _ = browser.update(Input::News(News::Done { tree, unreadable: 0 }));
+            let (_, steps) = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
+            steps.forget();
+            let (_, steps) = browser.update(Input::News(News::Done { tree, unreadable: 0 }));
+            steps.forget();
             // This point is in the header, so no tile is there and all are looked at.
-            probe::measure(1, || { black_box(browser.update(Input::Moved { x: black_box(5), y: black_box(5) })); });
+            probe::measure(1, || {
+                let (answer, steps) = browser.update(Input::Moved { x: black_box(5), y: black_box(5) });
+                steps.forget();
+                black_box(answer);
+            });
         }
         "engine_feed" => {
             let mut browser = Browser::new();
             let mut driver = Driver::new(false, palette(Theme::Dark, 0));
             probe::measure(1, || {
                 let inputs: Vec<Input<News>> = (0..n).map(|i| Input::Moved { x: i as i32, y: 0 }).collect();
-                black_box(driver.feed(&mut browser, inputs));
+                let (orders, steps) = driver.feed(&mut browser, inputs);
+                steps.forget();
+                black_box(orders);
             });
         }
         "draw_colour" => probe::measure(1, || {

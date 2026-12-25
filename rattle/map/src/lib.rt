@@ -6,6 +6,7 @@
 use disk::{Child, Kind, Shares, Tree};
 use draw::{Picture, Style, BACKGROUND, MARKED};
 use layout::Rect;
+use steps::Steps;
 
 pub mod program;
 
@@ -121,34 +122,44 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, place: Place, i: usize, c
 }
 
 /// Adds the tiles for what a folder holds, cut out of its place by size. A place under 4 pixels wide or high gets none.
-/// Steps: those of `Tree::largest` and `layout::tile`, and one for each tile.
 /// Memory: lists with one item for each new tile, of which there are at most 1 for each 12 pixels and one more.
-fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>)
+fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     requires known { place.folder < length tree.now.nodes }
     requires room { specs.InWindow place.area }
     requires shallow { place.depth < 3 }
     ensures filled { specs.Filled tree.now.nodes place tiles.old tiles.new }
     ensures group { specs.Group tree.now.nodes place tiles.old tiles.new }
+    ensures fast { result ≤ specs.fill_steps tree.now.nodes place.folder }
 {
+    let mut steps = Steps::none();
     let (width, height) = (place.area.width, place.area.height);
     if width < 4 || height < 4 {
-        return;
+        return steps;
     }
     let least = least_size(tree.node(place.folder).size, width, height);
-    let shares = tree.largest(place.folder, least);
+    let (shares, sorted) = tree.largest(place.folder, least);
+    steps.add(sorted);
     let mut sizes = Vec::new();
+    let mut taken = Steps::none();
     for &child in &shares.large {
+        taken.one();
         sizes.push(child.size);
     }
+    steps.add(taken);
     if shares.rest > 0 {
         sizes.push(shares.rest);
     }
-    let cuts = layout::tile(&sizes, width, height);
+    let (cuts, laid) = layout::tile(&sizes, width, height);
+    steps.add(laid);
     let mut i = 0;
+    let mut written = Steps::none();
     for &cut in &cuts {
+        written.one();
         tiles.push(tile_for(tree, &shares.large, shares.others, place, i, cut));
         i += 1;
     }
+    steps.add(written);
+    steps
 }
 
 /// Where the content of a tile's folder goes: beneath its label, with 3 pixels free on the other sides. `None` for a file, for a
@@ -182,29 +193,34 @@ fn opened(tree: &Tree, label: u32, tile: Tile, i: usize) -> Option<Place>
 
 /// The tiles of a whole window: what `folder` holds, then what each of its large folders holds, and so on down to `DEEPEST`.
 /// A tile stands behind the one it lies on. So the list is its own queue, and nothing is recursive.
-/// Steps: those of `fill` for each folder that is opened.
+/// Each folder that is opened costs all its nodes, also those that are too small to be shown.
 /// Memory: the tiles, and the lists of `fill`.
-fn arrange(tree: &Tree, folder: u32, area: Rect, label: u32, tiles: &mut Vec<Tile>)
+fn arrange(tree: &Tree, folder: u32, area: Rect, label: u32, tiles: &mut Vec<Tile>) -> Steps
     requires known { folder < length tree.now.nodes }
     requires label { (3 ≤ label) × (label < 2 ^ 16) }
     requires room { specs.InWindow area }
     ensures standing { specs.Standing tree.now.nodes folder area label (length tiles.new) tiles.new }
     ensures full { specs.Full tree.now.nodes folder area label (length tiles.new) tiles.new }
+    ensures fast { result ≤ specs.arranging tree.now.nodes folder label tiles.new }
 {
     tiles.clear();
-    fill(tree, Place { folder, area, depth: 0, holder: 0, base: 0 }, tiles);
+    let mut steps = fill(tree, Place { folder, area, depth: 0, holder: 0, base: 0 }, tiles);
     let mut i = 0;
     let mut level = 1;
     while level < DEEPEST {
+        steps.one();
         let end = tiles.len();
         while i < end {
+            steps.one();
             if let Some(place) = opened(tree, label, tiles[i], i) {
-                fill(tree, place, tiles);
+                let filled = fill(tree, place, tiles);
+                steps.add(filled);
             }
             i += 1;
         }
         level += 1;
     }
+    steps
 }
 
 /// `pixels` of a screen with 96 dots per inch, on one with `dpi`. A number under 96 counts as 96, and one over 960 as 960.
@@ -260,9 +276,8 @@ const LONGEST_PATH: usize = 32768;
 
 /// Adds the path of a node as people write it: without the mark `\\?\` that Windows wants before a long one. A path that is
 /// longer than Windows can have is given by its last name.
-/// Steps: those of `Tree::path_into`, and one for each unit of the path.
 /// Memory: that of the path.
-fn say_path(out: &mut Picture, tree: &Tree, node: u32)
+fn say_path(out: &mut Picture, tree: &Tree, node: u32) -> Steps
     requires { node < length tree.now.nodes }
     requires room { length out.old.texts.items + length (specs.path_text tree.now.nodes tree.now.names node) ≤ out.old.texts.capacity }
     ensures {
@@ -273,34 +288,43 @@ fn say_path(out: &mut Picture, tree: &Tree, node: u32)
         (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
     }
     ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length (specs.path_text tree.now.nodes tree.now.names node) }
+    ensures fast { result ≤ specs.path_steps tree.now.nodes tree.now.names node }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
-    match tree.path_into(node, &mut out.room) {
+    let (found, mut steps) = tree.path_into(node, &mut out.room);
+    match found {
         Some(start) => {
             let shown = if LONGEST_PATH - start > 4 { start + 4 } else { start };
-            out.say_room(shown);
+            let said = out.say_room(shown);
+            steps.add(said);
         }
-        None => out.say_units(tree.name(node)),
+        None => {
+            let said = out.say_units(tree.name(node));
+            steps.add(said);
+        }
     }
+    steps
 }
 
 /// The units that `say_path` adds. The path is written into the room, which is the only thing that changes.
-/// Steps: those of `Tree::path_into`.
 /// Memory: none.
-fn path_units(tree: &Tree, node: u32, room: &mut [u16]) -> usize
+fn path_units(tree: &Tree, node: u32, room: &mut [u16]) -> (usize, Steps)
     requires { node < length tree.now.nodes }
     requires { length room.old ≡ 32768 }
-    ensures units { result ≡ length (specs.path_text tree.now.nodes tree.now.names node) }
+    ensures units { result.0 ≡ length (specs.path_text tree.now.nodes tree.now.names node) }
     ensures same_room { length room.new ≡ 32768 }
+    ensures fast { result.1 ≤ specs.depth tree.now.nodes node + 1 }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
-    match tree.path_into(node, room) {
+    let (found, steps) = tree.path_into(node, room);
+    let units = match found {
         Some(start) => {
             let length = LONGEST_PATH - start;
             if length > 4 { length - 4 } else { length }
         }
         None => tree.name(node).len(),
-    }
+    };
+    (units, steps)
 }
 
 /// Fills the edge of a tile, which is white if the mouse is on it, and its inside. A tile without any pixel gets neither.
@@ -328,9 +352,8 @@ fn fill_tile(tile: Tile, hovered: bool, out: &mut Picture)
 }
 
 /// Adds the caption of a tile to the texts: the name, and the size if the tile is wide. The small items get their count.
-/// Steps: those of the texts.
 /// Memory: that of the caption.
-fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture)
+fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture) -> Steps
     requires { specs.IsKnown tree.now.nodes tile }
     requires room { length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile ≤ out.old.texts.capacity }
     ensures commands { out.new.commands.items ≡ out.old.commands.items }
@@ -339,24 +362,28 @@ fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture)
         (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
     }
     ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile }
+    ensures fast { result ≤ specs.caption_steps tree.now.nodes tree.now.names tile }
     spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
     let Some(node) = tile.node else {
-        out.say(b"+");
-        out.say_number(tile.items as u64);
-        return;
+        let mut steps = out.say(b"+");
+        let number = out.say_number(tile.items as u64);
+        steps.add(number);
+        return steps;
     };
-    out.say_units(tree.name(node));
+    let mut steps = out.say_units(tree.name(node));
     if wide {
-        out.say(b"   ");
-        out.say_size(tree.node(node).size);
+        let gap = out.say(b"   ");
+        steps.add(gap);
+        let size = out.say_size(tree.node(node).size);
+        steps.add(size);
     }
+    steps
 }
 
 /// Draws a tile, with a caption if there is room for one.
-/// Steps: those of the caption.
 /// Memory: room for three more commands and for the caption.
-fn draw_tile(tree: &Tree, tile: Tile, hovered: bool, label: u32, out: &mut Picture)
+fn draw_tile(tree: &Tree, tile: Tile, hovered: bool, label: u32, out: &mut Picture) -> Steps
     requires label { (4 ≤ label) × (label < 2 ^ 16) }
     requires room { specs.InWindow tile.area }
     requires known { specs.IsKnown tree.now.nodes tile }
@@ -368,16 +395,18 @@ fn draw_tile(tree: &Tree, tile: Tile, hovered: bool, label: u32, out: &mut Pictu
     }
     ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 }
     ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile }
+    ensures fast { result ≤ specs.caption_steps tree.now.nodes tree.now.names tile }
     spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
 {
     fill_tile(tile, hovered, out);
     let area = tile.area;
     if area.width <= label * 2 || area.height < label {
-        return;
+        return Steps::none();
     }
     let start = out.texts.len();
-    say_caption(tree, tile, area.width > label * 7, out);
+    let steps = say_caption(tree, tile, area.width > label * 7, out);
     out.write(Rect { x: area.x + 5, y: area.y, width: area.width - 8, height: label }, Style::Caption, start);
+    steps
 }
 
 /// All that the window shows. The tiles are always those of its folder and its size.
@@ -404,57 +433,61 @@ pub struct Map {
 
 impl Map {
     /// Shows the folder that was scanned.
-    /// Steps: those of `arrange`.
     /// Memory: that of `arrange`.
-    pub fn new(tree: Tree, unreadable: u64, width: u32, height: u32, dpi: u32) -> Map
+    pub fn new(tree: Tree, unreadable: u64, width: u32, height: u32, dpi: u32) -> (Map, Steps)
         ensures {
-            (result.tree ≡ tree) × (result.unreadable ≡ unreadable) × (result.folder ≡ 0) × (result.width ≡ width) × (result.height ≡ height) × (result.dpi ≡ dpi)
-            × (result.hovered ≡ None)
+            (result.0.tree ≡ tree) × (result.0.unreadable ≡ unreadable) × (result.0.folder ≡ 0) × (result.0.width ≡ width) × (result.0.height ≡ height)
+            × (result.0.dpi ≡ dpi) × (result.0.hovered ≡ None)
         }
         ensures tiles {
-            specs.Full result.tree.nodes 0 (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.tiles) result.tiles
+            specs.Full result.0.tree.nodes 0 (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles) result.0.tiles
         }
+        ensures fast { result.1 ≤ specs.arranging_of result.0 }
     {
         let mut tiles = Vec::new();
-        arrange(&tree, 0, under_header(width, height, dpi), scaled(LABEL, dpi), &mut tiles);
-        Map { tree, unreadable, folder: 0, width, height, dpi, tiles, hovered: None }
+        let steps = arrange(&tree, 0, under_header(width, height, dpi), scaled(LABEL, dpi), &mut tiles);
+        (Map { tree, unreadable, folder: 0, width, height, dpi, tiles, hovered: None }, steps)
     }
 
     /// The innermost tile at a point.
-    /// Steps: one for each tile.
-    fn tile_at(&self, x: i32, y: i32) -> Option<usize>
-        ensures { specs.Under self.now.tiles x y result }
+    fn tile_at(&self, x: i32, y: i32) -> (Option<usize>, Steps)
+        ensures { specs.Under self.now.tiles x y result.0 }
+        ensures fast { result.1 ≤ length self.now.tiles }
+        ensures stops { (k : ℕ) → result.0 ≡ Some k → result.1 + k ≡ length self.now.tiles }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
+        let mut steps = Steps::none();
         let mut i = self.tiles.len();
         while i > 0 {
+            steps.one();
             i -= 1;
             let area = self.tiles[i].area;
             let (left, top) = (area.x as i64, area.y as i64);
             let (right, bottom) = (left + area.width as i64, top + area.height as i64);
             if left <= x as i64 && (x as i64) < right && top <= y as i64 && (y as i64) < bottom {
-                return Some(i);
+                return (Some(i), steps);
             }
         }
-        None
+        (None, steps)
     }
 
     /// Shows a folder in a window of this size.
-    /// Steps: those of `arrange`.
     /// Memory: that of `arrange`.
-    fn show(&mut self, folder: u32, width: u32, height: u32, dpi: u32)
+    fn show(&mut self, folder: u32, width: u32, height: u32, dpi: u32) -> Steps
         requires { folder < length self.old.tree.nodes }
         ensures {
             (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) × (self.new.folder ≡ folder) × (self.new.width ≡ width) × (self.new.height ≡ height)
             × (self.new.dpi ≡ dpi) × (self.new.hovered ≡ None)
         }
+        ensures fast { result ≤ specs.arranging_of self.new }
     {
-        arrange(&self.tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut self.tiles);
+        let steps = arrange(&self.tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut self.tiles);
         self.folder = folder;
         self.width = width;
         self.height = height;
         self.dpi = dpi;
         self.hovered = None;
+        steps
     }
 
     /// The whole window is invalidated after a change.
@@ -466,47 +499,49 @@ impl Map {
     }
 
     /// Does what the event asks for, and gives the area that has to be drawn again.
-    /// Steps: one for each tile, and those of `arrange` if another folder or another size is shown.
     /// Memory: that of `arrange`, if another folder or another size is shown.
-    pub fn update(&mut self, event: Event) -> Option<Rect>
+    pub fn update(&mut self, event: Event) -> (Option<Rect>, Steps)
         ensures does { specs.Does event self.old self.new }
-        ensures no_redraw { result ≡ None → self.new ≡ self.old }
-        ensures redraw_needed { (area : MapRect) → result ≡ Some area → self.new ≡ self.old → ⊥ }
-        ensures area { (area : MapRect) → result ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
+        ensures no_redraw { result.0 ≡ None → self.new ≡ self.old }
+        ensures redraw_needed { (area : MapRect) → result.0 ≡ Some area → self.new ≡ self.old → ⊥ }
+        ensures area { (area : MapRect) → result.0 ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
         ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) }
+        ensures fast { result.1 ≤ length self.old.tiles + specs.rearranged self.old self.new }
     {
         match event {
             Event::Sized { width, height, dpi } => {
                 if width == self.width && height == self.height && dpi == self.dpi {
-                    return None;
+                    return (None, Steps::none());
                 }
-                self.show(self.folder, width, height, dpi);
-                self.changed_area()
+                let steps = self.show(self.folder, width, height, dpi);
+                (self.changed_area(), steps)
             }
             Event::Moved { x, y } => {
-                let under = self.tile_at(x, y);
+                let (under, steps) = self.tile_at(x, y);
                 if under == self.hovered {
-                    return None;
+                    return (None, steps);
                 }
                 self.hovered = under;
-                self.changed_area()
+                (self.changed_area(), steps)
             }
             Event::Pressed { x, y } => {
-                let Some(i) = self.tile_at(x, y) else { return None };
+                let (under, mut steps) = self.tile_at(x, y);
+                let Some(i) = under else { return (None, steps) };
                 let folder = self.folder_of(self.tiles[i]);
                 if folder == self.folder {
-                    return None;
+                    return (None, steps);
                 }
-                self.show(folder, self.width, self.height, self.dpi);
-                self.changed_area()
+                let shown = self.show(folder, self.width, self.height, self.dpi);
+                steps.add(shown);
+                (self.changed_area(), steps)
             }
             Event::Back => {
                 if self.folder == 0 {
-                    return None;
+                    return (None, Steps::none());
                 }
                 let above = self.tree.node(self.folder).parent;
-                self.show(above, self.width, self.height, self.dpi);
-                self.changed_area()
+                let steps = self.show(above, self.width, self.height, self.dpi);
+                (self.changed_area(), steps)
             }
         }
     }
@@ -527,79 +562,95 @@ impl Map {
     }
 
     /// The units that `say_hint` adds. `None` if they are more than any list holds.
-    /// Steps: those of `path_units`.
     /// Memory: none.
-    fn hint_room(&self, room: &mut [u16]) -> Option<usize>
+    fn hint_room(&self, room: &mut [u16]) -> (Option<usize>, Steps)
         requires { length room.old ≡ 32768 }
-        ensures fits { (units : ℕ) → result ≡ Some units → units ≡ specs.hint_units self.now }
-        ensures too_many { result ≡ None → 2 ^ 64 ≤ specs.hint_units self.now }
+        ensures fits { (units : ℕ) → result.0 ≡ Some units → units ≡ specs.hint_units self.now }
+        ensures too_many { result.0 ≡ None → 2 ^ 64 ≤ specs.hint_units self.now }
         ensures same_room { length room.new ≡ 32768 }
+        ensures fast { result.1 ≤ specs.hint_walk self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let Some(i) = self.hovered else {
             let click = b"Left click opens a folder, right click goes back".len();
-            return Some(if self.unreadable > 0 {
+            let units = if self.unreadable > 0 {
                 click + b".   ".len() + 20 + b" folders could not be read".len()
             } else {
                 click
-            });
+            };
+            return (Some(units), Steps::none());
         };
         let tile = self.tiles[i];
         match tile.node {
-            Some(node) => path_units(&self.tree, node, room).checked_add(29),
-            None => path_units(&self.tree, tile.inside, room).checked_add(20 + b" small items in ".len()),
+            Some(node) => {
+                let (units, steps) = path_units(&self.tree, node, room);
+                (units.checked_add(29), steps)
+            }
+            None => {
+                let (units, steps) = path_units(&self.tree, tile.inside, room);
+                (units.checked_add(20 + b" small items in ".len()), steps)
+            }
         }
     }
 
     /// The units of all texts of a frame. `None` if they are more than any list holds.
-    /// Steps: one for each tile, and those of two paths.
     /// Memory: none.
-    fn text_room(&self, room: &mut [u16]) -> Option<usize>
+    fn text_room(&self, room: &mut [u16]) -> (Option<usize>, Steps)
         requires { length room.old ≡ 32768 }
-        ensures fits { (units : ℕ) → result ≡ Some units → units ≡ specs.draw_units self.now }
-        ensures too_many { result ≡ None → 2 ^ 64 ≤ specs.draw_units self.now }
+        ensures fits { (units : ℕ) → result.0 ≡ Some units → units ≡ specs.draw_units self.now }
+        ensures too_many { result.0 ≡ None → 2 ^ 64 ≤ specs.draw_units self.now }
         ensures same_room { length room.new ≡ 32768 }
+        ensures fast { result.1 ≤ specs.room_steps self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let total = 26 + b" in ".len() + 20 + b" files".len();
-        let folder = path_units(&self.tree, self.folder, room);
-        let hint = self.hint_room(room)?;
-        let mut units = folder.checked_add(total)?.checked_add(hint)?;
+        let (folder, mut steps) = path_units(&self.tree, self.folder, room);
+        let (hint, walked) = self.hint_room(room);
+        steps.add(walked);
+        let Some(hint) = hint else { return (None, steps) };
+        let Some(shown) = folder.checked_add(total) else { return (None, steps) };
+        let Some(mut units) = shown.checked_add(hint) else { return (None, steps) };
         for &tile in &self.tiles {
+            steps.one();
             let caption = match tile.node {
                 None => 21,
-                Some(node) => self.tree.name(node).len().checked_add(29)?,
+                Some(node) => {
+                    let Some(caption) = self.tree.name(node).len().checked_add(29) else { return (None, steps) };
+                    caption
+                }
             };
-            units = units.checked_add(caption)?;
+            let Some(more) = units.checked_add(caption) else { return (None, steps) };
+            units = more;
         }
-        Some(units)
+        (Some(units), steps)
     }
 
     /// Makes the picture large enough for `draw`. `false` if no list is that long, and then the picture keeps its size.
-    /// Steps: those of `text_room`.
     /// Memory: the lists of the picture, if they are too small.
-    pub fn make_room(&self, out: &mut Picture) -> bool
+    pub fn make_room(&self, out: &mut Picture) -> (bool, Steps)
         ensures there {
-            result ≡ true → (3 * length self.now.tiles + 4 ≤ out.new.commands.capacity) × (specs.draw_units self.now ≤ out.new.texts.capacity)
+            result.0 ≡ true → (3 * length self.now.tiles + 4 ≤ out.new.commands.capacity) × (specs.draw_units self.now ≤ out.new.texts.capacity)
         }
-        ensures refused { result ≡ false → (2 ^ 64 ≤ 3 * length self.now.tiles + 4) ⊎ (2 ^ 64 ≤ specs.draw_units self.now) }
+        ensures refused { result.0 ≡ false → (2 ^ 64 ≤ 3 * length self.now.tiles + 4) ⊎ (2 ^ 64 ≤ specs.draw_units self.now) }
+        ensures fast { result.1 ≤ specs.room_steps self.now }
     {
-        let Some(tiles) = self.tiles.len().checked_mul(3) else { return false };
-        let Some(commands) = tiles.checked_add(4) else { return false };
-        let Some(texts) = self.text_room(&mut out.room) else { return false };
+        let Some(tiles) = self.tiles.len().checked_mul(3) else { return (false, Steps::none()) };
+        let Some(commands) = tiles.checked_add(4) else { return (false, Steps::none()) };
+        let (texts, steps) = self.text_room(&mut out.room);
+        let Some(texts) = texts else { return (false, steps) };
         out.hold(commands, texts);
-        true
+        (true, steps)
     }
 
     /// Moves the keyboard focus through the tiles, or opens the folder of the focused one.
-    /// Steps: constant, and those of `arrange` if another folder is shown.
     /// Memory: that of `arrange`, if another folder is shown.
-    pub fn keyboard(&mut self, event: KeyboardEvent) -> Option<Rect>
+    pub fn keyboard(&mut self, event: KeyboardEvent) -> (Option<Rect>, Steps)
         ensures does { specs.KeyDoes event self.old self.new }
-        ensures no_redraw { result ≡ None → self.new ≡ self.old }
-        ensures redraw_needed { (area : MapRect) → result ≡ Some area → self.new ≡ self.old → ⊥ }
-        ensures area { (area : MapRect) → result ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
+        ensures no_redraw { result.0 ≡ None → self.new ≡ self.old }
+        ensures redraw_needed { (area : MapRect) → result.0 ≡ Some area → self.new ≡ self.old → ⊥ }
+        ensures area { (area : MapRect) → result.0 ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
         ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) }
+        ensures fast { result.1 ≤ specs.rearranged self.old self.new }
     {
         let count = self.tiles.len();
         let next = match event {
@@ -612,20 +663,20 @@ impl Map {
                 Some(i) => if i == 0 { count - 1 } else { i - 1 },
             },
             KeyboardEvent::Select => {
-                let Some(i) = self.hovered else { return None };
+                let Some(i) = self.hovered else { return (None, Steps::none()) };
                 let folder = self.folder_of(self.tiles[i]);
                 if folder == self.folder {
-                    return None;
+                    return (None, Steps::none());
                 }
-                self.show(folder, self.width, self.height, self.dpi);
-                return self.changed_area();
+                let steps = self.show(folder, self.width, self.height, self.dpi);
+                return (self.changed_area(), steps);
             }
         };
         if count == 0 || is_at(self.hovered, next) {
-            return None;
+            return (None, Steps::none());
         }
         self.hovered = Some(next);
-        self.changed_area()
+        (self.changed_area(), Steps::none())
     }
 
     /// Whether a tile is under the mouse, or has the focus of the keyboard.
@@ -641,9 +692,8 @@ impl Map {
     }
 
     /// Adds the size of the shown folder and the number of its files to the texts.
-    /// Steps: those of the texts.
     /// Memory: that of the texts.
-    fn say_total(&self, out: &mut Picture)
+    fn say_total(&self, out: &mut Picture) -> Steps
         requires room { length out.old.texts.items + specs.total_units ≤ out.old.texts.capacity }
         ensures commands { out.new.commands.items ≡ out.old.commands.items }
         ensures texts {
@@ -653,19 +703,23 @@ impl Map {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
         ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.total_units }
+        ensures fast { result ≤ specs.total_steps }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let whole = self.tree.node(self.folder);
-        out.say_size(whole.size);
-        out.say(b" in ");
-        out.say_number(whole.files as u64);
-        out.say(b" files");
+        let mut steps = out.say_size(whole.size);
+        let word = out.say(b" in ");
+        steps.add(word);
+        let number = out.say_number(whole.files as u64);
+        steps.add(number);
+        let files = out.say(b" files");
+        steps.add(files);
+        steps
     }
 
     /// Adds what is known of the tile under the mouse to the texts, or else what the mouse can do here.
-    /// Steps: those of the texts.
     /// Memory: that of the texts.
-    fn say_hint(&self, out: &mut Picture)
+    fn say_hint(&self, out: &mut Picture) -> Steps
         requires room { length out.old.texts.items + specs.hint_units self.now ≤ out.old.texts.capacity }
         ensures commands { out.new.commands.items ≡ out.old.commands.items }
         ensures texts { specs.HintText self.now self.now.hovered out.old.texts.items out.new.texts.items }
@@ -673,36 +727,45 @@ impl Map {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
         ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.hint_units self.now }
+        ensures fast { result ≤ specs.hint_steps self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let Some(i) = self.hovered else {
-            out.say(b"Left click opens a folder, right click goes back");
+            let mut steps = out.say(b"Left click opens a folder, right click goes back");
             if self.unreadable > 0 {
-                out.say(b".   ");
-                out.say_number(self.unreadable);
-                out.say(b" folders could not be read");
+                let stop = out.say(b".   ");
+                steps.add(stop);
+                let number = out.say_number(self.unreadable);
+                steps.add(number);
+                let word = out.say(b" folders could not be read");
+                steps.add(word);
             }
-            return;
+            return steps;
         };
         let tile = self.tiles[i];
         match tile.node {
             Some(node) => {
-                out.say_size(self.tree.node(node).size);
-                out.say(b"   ");
-                say_path(out, &self.tree, node);
+                let mut steps = out.say_size(self.tree.node(node).size);
+                let gap = out.say(b"   ");
+                steps.add(gap);
+                let path = say_path(out, &self.tree, node);
+                steps.add(path);
+                steps
             }
             None => {
-                out.say_number(tile.items as u64);
-                out.say(b" small items in ");
-                say_path(out, &self.tree, tile.inside);
+                let mut steps = out.say_number(tile.items as u64);
+                let word = out.say(b" small items in ");
+                steps.add(word);
+                let path = say_path(out, &self.tree, tile.inside);
+                steps.add(path);
+                steps
             }
         }
     }
 
     /// Draws the two lines above the map, if the window is large enough for them.
-    /// Steps: those of the texts.
     /// Memory: room for three more commands and for the texts.
-    fn draw_header(&self, out: &mut Picture)
+    fn draw_header(&self, out: &mut Picture) -> Steps
         requires commands { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
         requires texts { length out.old.texts.items + specs.header_units self.now ≤ out.old.texts.capacity }
         ensures { specs.DrawsHeader self.now out.old out.new }
@@ -711,30 +774,33 @@ impl Map {
         }
         ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 }
         ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.header_units self.now }
+        ensures fast { result ≤ specs.header_steps self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let margin = scaled(10, self.dpi);
         let line = scaled(HEADER, self.dpi) / 2;
         if self.width <= margin * 2 || self.height < scaled(HEADER, self.dpi) {
-            return;
+            return Steps::none();
         }
         let width = self.width - margin * 2;
         let part = (self.width as u64 * 7 / 10) as u32;
         let start = out.texts.len();
-        say_path(out, &self.tree, self.folder);
+        let mut steps = say_path(out, &self.tree, self.folder);
         out.write(Rect { x: margin, y: 0, width: if part < width { part } else { width }, height: line }, Style::Title, start);
         let start = out.texts.len();
-        self.say_total(out);
+        let total = self.say_total(out);
+        steps.add(total);
         out.write(Rect { x: margin, y: 0, width, height: line }, Style::TitleRight, start);
         let start = out.texts.len();
-        self.say_hint(out);
+        let hint = self.say_hint(out);
+        steps.add(hint);
         out.write(Rect { x: margin, y: line - scaled(3, self.dpi), width, height: line }, Style::Hint, start);
+        steps
     }
 
     /// Draws the whole window anew: the background, the tiles from the outermost to the innermost, and the header.
-    /// Steps: those of `draw_tile` for each tile, and of the header.
     /// Memory: none, once the lists of the picture are long enough.
-    pub fn draw(&self, out: &mut Picture)
+    pub fn draw(&self, out: &mut Picture) -> Steps
         requires commands { 3 * length self.now.tiles + 4 ≤ out.old.commands.capacity }
         requires texts { specs.draw_units self.now ≤ out.old.texts.capacity }
         ensures drawn { specs.Draws self.now out.new }
@@ -744,17 +810,23 @@ impl Map {
         }
         ensures commands_bounded { length out.new.commands.items ≤ length out.old.commands.items + 3 * length self.now.tiles + 4 }
         ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.draw_units self.now }
+        ensures fast { result ≤ specs.draw_steps self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         out.clear();
         out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND, false);
         let label = scaled(LABEL, self.dpi);
+        let mut steps = Steps::none();
         let mut i = 0;
         for &tile in &self.tiles {
-            draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);
+            steps.one();
+            let drawn = draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);
+            steps.add(drawn);
             i += 1;
         }
-        self.draw_header(out);
+        let header = self.draw_header(out);
+        steps.add(header);
+        steps
     }
 }
 
@@ -770,9 +842,8 @@ fn is_at(hovered: Option<usize>, i: usize) -> bool
 }
 
 /// Draws the window while the disk is read: how much was found so far.
-/// Steps: those of the texts.
 /// Memory: none, once the lists of the picture are long enough.
-pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u64, out: &mut Picture)
+pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u64, out: &mut Picture) -> Steps
     requires commands { 2 ≤ out.old.commands.capacity }
     requires texts { specs.reading_units ≤ out.old.texts.capacity }
     ensures commands { out.new.commands.items ≡ specs.reading_commands width height (length out.new.texts.items) }
@@ -782,16 +853,23 @@ pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u6
     }
     ensures commands_bounded { length out.new.commands.items ≤ 2 }
     ensures texts_bounded { length out.new.texts.items ≤ specs.reading_units }
+    ensures fast { result ≤ specs.reading_steps }
     spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
     out.fill(whole, BACKGROUND, false);
-    out.say(b"Reading: ");
-    out.say_number(files);
-    out.say(b" files in ");
-    out.say_number(folders);
-    out.say(b" folders, ");
-    out.say_size(bytes);
+    let mut steps = out.say(b"Reading: ");
+    let counted = out.say_number(files);
+    steps.add(counted);
+    let word = out.say(b" files in ");
+    steps.add(word);
+    let listed = out.say_number(folders);
+    steps.add(listed);
+    let folder_word = out.say(b" folders, ");
+    steps.add(folder_word);
+    let size = out.say_size(bytes);
+    steps.add(size);
     out.write(whole, Style::Centre, 0);
+    steps
 }

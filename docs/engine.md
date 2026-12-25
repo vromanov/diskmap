@@ -142,7 +142,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Part | Bound on the steps | State |
 |---|---|---|
 | Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items | proved in `rattle/search` |
-| Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout has one cut fewer than the items | proved in `rattle/layout` |
+| Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout takes at most `n + (n - 1) * (2 + log2 (2 * n))` steps: a sum for each item, then for each cut its round, its looks and one item. The item under the mouse takes at most `min(n - 1, log2 (depth bound))` cuts of `1 + log2 (2 * n)` steps. A search of the rectangles stops at the hit | proved in `rattle/layout`. Counted: 100,000 equal sizes take 440,556 steps of 1,999,981 |
 | Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
 | General layout | fixed passes over `n` nodes, with no recursion | proved loops in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
 | Text | one pass over `n` scalars, with copies of the result | measured with `rattle/extremes`: at a million letters, about 1 to 3 ms for encoding, 1 ms for the letter ends, 0.3 ms for fitting or for a click, 5 to 6 ms for wrapping and 1.5 ms for IME insertion, on a loaded machine |
@@ -152,6 +152,15 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
 | App events | a click over `n` elements and a key, Backspace, Tab or Enter over `n` windows | measured with `rattle/extremes`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | no loops, and `check promises rattle/tree` reports `once` for each operation |
+| Tree of folders | adding a listing takes two steps for each entry. All calls of `take_folder` together take one for each node. `roll_up` takes one for each node but the first, a path one for the node and one for each folder above, and the large children one for each child | proved in `rattle/disk`. The sort of the large children is a call of `std`, which no bound counts |
+| Frame lists | adding a slice takes one step for each item | proved in `rattle/buffer` |
+| Words and numbers | a text takes one step for each byte, a number two for each of its digits, and a size at most 23 | proved in `rattle/words`. A size has at most 13 units, as `16777215.9 TB` |
+| Text of a frame | `say` and `say_units` take one step for each byte or unit, `say_room` one for each unit from its mark, `say_number` two for each digit, `say_size` at most 23 | proved in `rattle/draw` |
+| Tiles of a folder | a folder of `c` entries takes at most `4 * c + (c - 1) * (2 + log2 (2 * c))` steps: all entries to sort out the large ones, then the layout and a tile for each size. A window takes 2 steps, one for each tile, and that bound for the shown folder and for each folder that is opened. The entries that are too small for a tile still count | proved in `rattle/map` for `fill` and `arrange` |
+| Item under the mouse on the map | at most one step for each tile, and the number is exact: the steps and the place of the found tile add up to the number of tiles | proved in `rattle/map` for `tile_at` |
+| Input of the disk map | once the tree is there, an input looks at the tiles at most once. Only another folder or window makes them anew, at the cost above | proved in `rattle/map` for `Browser`, against the ghost bounds of the trait `Program` |
+| Frame of the disk map | `make_room` takes one step for each tile, and one for each folder on the two paths of the header. `draw` takes one for each tile and those of its caption, then those of the header | proved in `rattle/map` |
+| Driver | a list of inputs takes one step for each, and those of the program's `update`. A frame takes those of `make_room` and `view` | proved in `rattle/engine`, for any program |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
 | Frame | it handles only elements that changed, and with no change it does nothing | event area and fixed frame buffers proved in `rattle/map`; a 1,000-element frame measured at 5.6 ms |
 

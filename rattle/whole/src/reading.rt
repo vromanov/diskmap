@@ -69,7 +69,7 @@ pub fn read_disk(file_size: u64) -> Read
         return Read { tree: Tree::new(&[]).unwrap(), report: Report { bytes: 0, files: 0, nodes: 0, unreadable: 0 } };
     };
     let Scan { mut tree, unreadable } = scan(&MadeUp { file_size }, tree, 8, 3);
-    tree.roll_up();
+    tree.roll_up().forget();
     let top = tree.node(0);
     let report = Report { bytes: top.size, files: top.files, nodes: tree.len(), unreadable };
     Read { tree, report }

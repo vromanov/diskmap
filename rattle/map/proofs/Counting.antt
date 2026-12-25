@@ -1,0 +1,114 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Counting ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, log2, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use log2_self-le, lt-log2_self
+from native.Nat use mul-le-mul, pow-le-pow_right
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+from native.Bool use leb
+from native.List use get_elem?, length
+from Rattle.disk.specs use children_in, children_of, large_from, large_of, rest_of, small_count, small_sum
+from Rattle.disk.types use Child, Node
+from Rattle.layout.specs use cutting, tiling
+from Rattle.map.specs use filling, looking, tile_steps
+from Rattle.map.types use Tile
+
+-- What is appended leaves the items before it where they are.
+pub front : (list more : List Tile) (i : ℕ) → i < length list → get_elem? (list ++ more) i ≡ get_elem? list i
+front [] more i small = absurd (omega only small)
+front (x ∷ rest) more zero _ = refl
+front (x ∷ rest) more (suc i) small = front rest more i (omega small)
+
+-- So looking at the first tiles costs the same after more of them were made.
+pub looking_front : (nodes : List Node) (label : ℕ) (tiles more : List Tile) (n : ℕ) → n ≤ length tiles
+  → looking nodes label (tiles ++ more) n ≡ looking nodes label tiles n
+looking_front nodes label tiles more zero _ = refl
+looking_front nodes label tiles more (suc i) within =
+  ap (λ total. total + 1 + tile_steps nodes label (get_elem? (tiles ++ more) i) i)
+    (looking_front nodes label tiles more i (omega within))
+  ∙ ap (λ tile. looking nodes label tiles i + 1 + tile_steps nodes label tile i) (front tiles more i (omega within))
+
+pub looking_next : (nodes : List Node) (label : ℕ) (tiles : List Tile) (i : ℕ)
+  → looking nodes label tiles (i + 1) ≡ looking nodes label tiles i + 1 + tile_steps nodes label (get_elem? tiles i) i
+looking_next nodes label tiles i =
+  let after : i + 1 ≡ suc i = omega in
+  ap (looking nodes label tiles) after
+
+pub looking_grows : (nodes : List Node) (label : ℕ) (tiles : List Tile) (i n : ℕ) → i ≤ n
+  → looking nodes label tiles i ≤ looking nodes label tiles n
+looking_grows nodes label tiles i zero within =
+  let same : i ≡ 0 = omega within in
+  subst (λ k. looking nodes label tiles k ≤ looking nodes label tiles 0) (sym same) (omega)
+looking_grows nodes label tiles i (suc n) within =
+  let cases : (i ≤ n) ⊎ (i ≡ suc n) = omega in elim cases [
+    | inl before ↦ omega (looking_grows nodes label tiles i n before)
+    | inr last ↦ subst (λ k. looking nodes label tiles k ≤ looking nodes label tiles (suc n)) (sym last) (omega)
+  ]
+
+one_either : (yes : Bool) (child : Child) (more : List Child) (small : ℕ)
+  → length (cond yes [ child ] [] ++ more) + (cond yes 0 1 + small) ≡ 1 + (length more + small)
+one_either true child more small = omega
+one_either false child more small = omega
+
+pub large_and_small : (least at : ℕ) (list : List Node)
+  → length (large_from least at list) + small_count least list ≡ length list
+large_and_small least at [] = refl
+large_and_small least at (node ∷ rest) =
+  omega (one_either (leb least node.size) record { size = node.size; node = at; } (large_from least (at + 1) rest)
+    (small_count least rest), large_and_small least (at + 1) rest)
+
+none_either : (yes : Bool) (size count total : ℕ) → (count ≡ 0 → total ≡ 0)
+  → cond yes 0 1 + count ≡ 0 → cond yes 0 size + total ≡ 0
+none_either true size count total rest none = omega (rest (omega none))
+none_either false size count total rest none = absurd (omega only none)
+
+pub small_none : (least : ℕ) (list : List Node) → small_count least list ≡ 0 → small_sum least list ≡ 0
+small_none least [] _ = refl
+small_none least (node ∷ rest) none =
+  none_either (leb least node.size) node.size (small_count least rest) (small_sum least rest) (small_none least rest) none
+
+-- The large ones are some of the children, and if the rest has bytes then they aren't all.
+pub large_fit : (nodes : List Node) (folder least : ℕ)
+  → (length (large_of nodes folder least) ≤ children_of nodes folder)
+    × (0 < rest_of nodes folder least → length (large_of nodes folder least) < children_of nodes folder)
+large_fit nodes folder least =
+  let sum : length (large_of nodes folder least) + small_count least (children_in nodes (get_elem? nodes folder))
+      ≡ children_of nodes folder = large_and_small least _ _ in
+  ( omega sum
+  , (λ some_left.
+      let small : small_count least (children_in nodes (get_elem? nodes folder)) ≡ 0 → rest_of nodes folder least ≡ 0 =
+        small_none least _ in
+      let cases : (small_count least (children_in nodes (get_elem? nodes folder)) ≡ 0)
+          ⊎ (0 < small_count least (children_in nodes (get_elem? nodes folder))) = omega in elim cases [
+        | inl none ↦ absurd (omega (small none, some_left))
+        | inr some ↦ omega (some, sum)
+      ])
+  )
+
+-- A logarithm of a number that isn't larger isn't larger either.
+log_grows : (m n : ℕ) → 0 < m → m ≤ n → log2 m ≤ log2 n
+log_grows m n positive within =
+  let below : 2 ^ log2 m ≤ n = omega (log2_self-le m positive, within) in
+  let cases : (log2 m ≤ log2 n) ⊎ (suc (log2 n) ≤ log2 m) = omega in elim cases [
+    | inl fine ↦ fine
+    | inr too_many ↦
+      let grows : 2 ^ suc (log2 n) ≤ 2 ^ log2 m = pow-le-pow_right (let two : 0 < 2 = omega in two) too_many in
+      absurd (omega (grows, below, lt-log2_self n))
+  ]
+
+pub cutting_grows : (m n : ℕ) → m ≤ n → cutting m ≤ cutting n
+cutting_grows zero n _ = omega
+cutting_grows (suc m) n within =
+  let logs : log2 (2 * suc m) ≤ log2 (2 * n) = log_grows (2 * suc m) (2 * n) (omega) (omega within) in
+  let fewer : suc m - 1 ≤ n - 1 = omega within in
+  let shorter : 2 + log2 (2 * suc m) ≤ 2 + log2 (2 * n) = omega logs in
+  mul-le-mul fewer shorter
+
+-- A round for each child to sort, one for each large one, those of the layout of at most as many sizes, and one for each tile.
+pub within_filling : (children large sizes laid : ℕ) → large ≤ children → sizes ≤ children → laid ≤ tiling sizes
+  → children + large + laid + sizes ≤ filling children
+within_filling children large sizes laid few fewer within =
+  omega (few, fewer, within, cutting_grows sizes children fewer)
