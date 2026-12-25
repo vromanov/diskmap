@@ -1,5 +1,6 @@
 //! Calls each use of a library once and compares what it gives.
 
+use super::elements;
 use super::small;
 
 /// 0 if every library answered as its contracts say, else the status of the first that did not.
@@ -39,6 +40,29 @@ pub fn libraries() -> u8
     let pictured = small::picture();
     if pictured.colours != 2 || pictured.file != 62 {
         return 227;
+    }
+    let stored = elements::store(5);
+    if stored.found != Some(5) || stored.removed != Some(5) || stored.after != None {
+        return 228;
+    }
+    let used = elements::use_window();
+    if used.tabbed != Some(1) || used.entered != Some(1) || used.clicked != Some(1) || used.drawn != 2 {
+        return 229;
+    }
+    let typed = elements::type_password(65);
+    if typed.length != 1 || typed.drawn != field::DOT || typed.first != 65 {
+        return 230;
+    }
+    let joined = elements::join();
+    if joined.redraw || joined.elsewhere || joined.left != 0 {
+        return 231;
+    }
+    let laid = elements::arrange();
+    if laid.first_x != 0 || laid.first_width != 5 || laid.second_x != 5 || laid.second_width != 5 {
+        return 232;
+    }
+    if elements::new_dpi() != 144 {
+        return 233;
     }
     0
 }

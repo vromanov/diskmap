@@ -84,13 +84,22 @@ A library that builds can still have a false contract, so only the verdict of a 
 | `rattle/text` | `encode` and `fit` | in the program's verdict, without wrapping, selection and IME |
 | `rattle/layout` | `tile` of one item, and `find` | in the program's verdict. `tile` says nothing of whether two items stand side by side or on top of each other |
 | `rattle/pictures` | `new`, `compare`, `colours`, `bmp` | in the program's verdict |
+| `rattle/tree` | `new`, `grow`, `add`, `get`, `remove` | in the program's verdict, after `add`, `grow` and `remove` got stronger contracts |
+| `rattle/scene`, `rattle/window` | `add` of a panel and a button, Tab, Enter, a click, `draw` | in the program's verdict, after `add` and `draw` got stronger contracts |
+| `rattle/field` | `new`, `insert`, `erase`, `draw` of a password, `take_text` | in the program's verdict |
+| `rattle/app` | `new`, `add_window`, `add_field`, Enter, a click, `close_top` | in the program's verdict. It can't say that a click reaches anything |
+| `rattle/flow` | `arrange_into` of a row of two | in the program's verdict |
+| `rattle/translate` | `dpi_of` | in the program's verdict, without events, themes and entries |
 
 `map` is weaker for a caller than it reads:
 
 - No proved program can call `Map::draw`. It asks for room for `3 * length self.tiles + 4` commands, and no proved function says how many tiles there are. The invariants don't bound it either: `Standing` and `Full` allow any number of extra empty tiles, since two empty rectangles count as apart. The disk map takes the number from `frame_capacity`, in the unproved `edge`.
 - `Does (Moved x y)` says nothing of the width, the height and the DPI. A body that changes them on a move of the mouse meets it.
 
-The program covers only the contracts that it needs, on the one disk that it makes up. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
+- `App::update` accepts a body that does nothing for a click, a character and Backspace: `Clicked`, `Keyed` and `Erased` speak only of an answer that names a target. A copy of `app` with such bodies was proved (2026-12-25).
+- `tile` of `layout` says nothing of whether two items stand side by side or on top of each other.
+
+`rattle/lent` and the programs that call Windows have no part in the verdict. The program covers only the contracts that it needs, on the one disk that it makes up. A contract can't say that `main` calls a library: the verdict says that each use in the crate meets its contract. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
 
 ## Speed
 

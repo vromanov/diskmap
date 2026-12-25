@@ -1,0 +1,167 @@
+//! One use of the store of elements, the window, the text field, the joined app, the general layout, and of what Windows says.
+
+use app::{App, Event as AppEvent};
+use field::Field;
+use flow::{Direction, Node as Flowed, Placement};
+use layers::Layer;
+use layout::Rect;
+use scene::{Area, Command, Node, Scene};
+use tree::{Element, Elements};
+use window::{Event, Window};
+
+/// An element that was stored and removed: what was found under its handle, what was removed, and what was found then.
+#[derive(Clone, Copy)]
+pub struct Stored {
+    pub found: Option<u32>,
+    pub removed: Option<u32>,
+    pub after: Option<u32>,
+}
+
+fn kind_of(element: Option<Element>) -> Option<u32>
+    ensures { result ≡ specs.kind_of element }
+{
+    match element {
+        Some(e) => Some(e.kind),
+        None => None,
+    }
+}
+
+pub fn store(kind: u32) -> Stored
+    ensures { result ≡ specs.stored kind }
+{
+    let nothing = Stored { found: None, removed: None, after: None };
+    let mut elements = Elements::new();
+    if !elements.grow() {
+        return nothing;
+    }
+    let element = Element { kind, visible: true, enabled: true };
+    let Some(handle) = elements.add(element) else {
+        return nothing;
+    };
+    let found = kind_of(elements.get(handle));
+    let removed = kind_of(elements.remove(handle));
+    let after = kind_of(elements.get(handle));
+    Stored { found, removed, after }
+}
+
+/// A panel with a button on it, whose text is that of field 0. Only the button can be pressed.
+pub fn panel() -> Scene
+    ensures { result.nodes ≡ specs.panel }
+{
+    let mut scene = Scene::new();
+    let back = Node { depth: 0, id: 1, area: Area { left: 0, top: 0, right: 20, bottom: 10 }, visible: true, enabled: false };
+    let button = Node { depth: 1, id: 0, area: Area { left: 2, top: 2, right: 8, bottom: 6 }, visible: true, enabled: true };
+    if !scene.add(back) {
+        return scene;
+    }
+    if !scene.add(button) {
+        return scene;
+    }
+    scene
+}
+
+/// What Tab, Enter and a click on the button press, and how many elements are drawn.
+#[derive(Clone, Copy)]
+pub struct Used {
+    pub tabbed: Option<usize>,
+    pub entered: Option<usize>,
+    pub clicked: Option<usize>,
+    pub drawn: usize,
+}
+
+pub fn use_window() -> Used
+    ensures { result ≡ specs.used }
+{
+    let mut window = Window::new(panel());
+    let _ = window.update(Event::Tab);
+    let tabbed = window.focus();
+    let entered = window.update(Event::Press).pressed;
+    let clicked = window.update(Event::Click { x: 3, y: 3 }).pressed;
+    let empty = Command {
+        index: 0,
+        node: Node { depth: 0, id: 0, area: Area { left: 0, top: 0, right: 0, bottom: 0 }, visible: false, enabled: false },
+        has_focus: false,
+    };
+    let mut commands = [empty; 2];
+    let drawn = window.draw(&mut commands);
+    Used { tabbed, entered, clicked, drawn }
+}
+
+/// A password of two letters, one of which is erased: what is drawn, and the text.
+#[derive(Clone, Copy)]
+pub struct Typed {
+    pub length: usize,
+    pub drawn: u32,
+    pub first: u32,
+}
+
+pub fn type_password(letter: u32) -> Typed
+    ensures { result ≡ specs.typed letter }
+{
+    let mut field = Field::new(true, 8);
+    let _ = field.insert(letter);
+    let _ = field.insert(66);
+    let _ = field.erase();
+    let length = field.len();
+    let mut picture = [0; 1];
+    field.draw(&mut picture);
+    let text = field.take_text();
+    Typed { length, drawn: picture[0], first: text[0] }
+}
+
+/// The app with one window and one field: what Enter presses before anything has the focus, whether a click named a target that
+/// is not the button, and how many windows are left after the top one is closed.
+#[derive(Clone, Copy)]
+pub struct Joined {
+    pub entered: Option<(usize, usize)>,
+    pub redraw: bool,
+    pub elsewhere: bool,
+    pub left: usize,
+}
+
+/// `update` of `app` does not promise that a click on an element names it, so only a wrong name can be refused.
+pub fn join() -> Joined
+    ensures { result ≡ specs.joined }
+{
+    let mut app = App::new();
+    app.add_window(Layer { left: 0, top: 0, right: 20, bottom: 10, modal: false }, Window::new(panel()));
+    app.add_field(Field::new(false, 8));
+    let press = app.update(AppEvent::Press, 1);
+    let click = app.update(AppEvent::Click { x: 3, y: 3 }, 1);
+    let elsewhere = match click.target {
+        Some((w, i)) => w != 0 || i != 1,
+        None => false,
+    };
+    let _ = app.close_top();
+    Joined { entered: press.target, redraw: press.redraw, elsewhere, left: app.len() }
+}
+
+/// Two children side by side in a window 10 wide: where each starts, and how wide it is.
+#[derive(Clone, Copy)]
+pub struct Laid {
+    pub first_x: u32,
+    pub first_width: u32,
+    pub second_x: u32,
+    pub second_width: u32,
+}
+
+pub fn arrange() -> Laid
+    ensures { result ≡ specs.laid }
+{
+    let root =
+        Flowed { direction: Direction::Row, gap: 0, margin: 0, min_width: 0, min_height: 0, weight: 1, first_child: 1, child_count: 2 };
+    let leaf =
+        Flowed { direction: Direction::Row, gap: 0, margin: 0, min_width: 0, min_height: 0, weight: 1, first_child: 0, child_count: 0 };
+    let nodes = [root, leaf, leaf];
+    let empty = Placement { rect: Rect { x: 0, y: 0, width: 0, height: 0 }, overflow: None };
+    let mut out = [empty; 3];
+    flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out);
+    Laid { first_x: out[1].rect.x, first_width: out[1].rect.width, second_x: out[2].rect.x, second_width: out[2].rect.width }
+}
+
+/// The DPI that a message about a new screen gives, from its two halves.
+pub fn new_dpi() -> u32
+    ensures { result ≡ 144 }
+{
+    translate::dpi_of(144 * 65536 + 144)
+}

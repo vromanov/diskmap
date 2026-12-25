@@ -1,13 +1,16 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.disk.types use Entry, File, Folder
 from Rattle.scan.types use Listing
-from Rattle.whole.types use reading-Report, small-Cut, small-Measured, small-Moved, small-Pictured, small-Reached, small-Scrolled, small-Spelled, small-Written, view-Shown
+from Rattle.whole.types use elements-Joined, elements-Laid, elements-Stored, elements-Typed, elements-Used, reading-Report, small-Cut, small-Measured, small-Moved, small-Pictured, small-Reached, small-Scrolled, small-Spelled, small-Written, view-Shown
 from native.Bool use eqb
 from std.Bool use cond, false, true
 from std.List use List, [], ◌∷◌
 from Rattle.pictures.types use Inside
+from Rattle.scene.types use Node
+from Rattle.tree.types use Element
+from RattleIntegers.Integer use pos
 from std.Option use none, some
-from RattleGenerated.Prelude use None, Some
+from RattleGenerated.Prelude use None, Option, Some
 
 -- The entry of a folder or a file, whose name is the unit `at` of the names.
 abbrev pub entry_folder : ℕ → Entry
@@ -71,3 +74,38 @@ abbrev pub pictured : small-Pictured
 pictured = record {
   difference = Inside (record { left = 1; top = 0; right = 2; bottom = 1; }); colours = 2; file = 62;
 }
+
+abbrev pub kind_of : Option Element → Option ℕ
+kind_of None = None
+kind_of (Some element) = Some element.kind
+
+abbrev pub stored : ℕ → elements-Stored
+stored kind = record { found = Some kind; removed = Some kind; after = None; }
+
+-- A panel that can't be pressed, and on it a button that can.
+abbrev pub back : Node
+back = record {
+  depth = 0; id = 1; area = record { left = pos 0; top = pos 0; right = pos 20; bottom = pos 10; }; visible = true; enabled = false;
+}
+
+abbrev pub button : Node
+button = record {
+  depth = 1; id = 0; area = record { left = pos 2; top = pos 2; right = pos 8; bottom = pos 6; }; visible = true; enabled = true;
+}
+
+abbrev pub panel : List Node
+panel = back ∷ button ∷ []
+
+abbrev pub used : elements-Used
+used = record { tabbed = Some 1; entered = Some 1; clicked = Some 1; drawn = 2; }
+
+-- One letter is left, and a password is drawn as a dot.
+abbrev pub typed : ℕ → elements-Typed
+typed letter = record { length = 1; drawn = 0x2022; first = letter; }
+
+-- Nothing is pressed before the focus is anywhere, no click names another element, and the only window can be closed.
+abbrev pub joined : elements-Joined
+joined = record { entered = None; redraw = false; elsewhere = false; left = 0; }
+
+abbrev pub laid : elements-Laid
+laid = record { first_x = 0; first_width = 5; second_x = 5; second_width = 5; }

@@ -6,6 +6,7 @@
 //! check failed, and the verdict proves that none does.
 
 mod checks;
+mod elements;
 mod reading;
 mod small;
 mod view;

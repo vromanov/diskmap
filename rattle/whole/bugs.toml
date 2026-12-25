@@ -90,3 +90,31 @@ name = "lazy_wrong_status"
 meaning = "a check reports a failure that did not happen"
 old = "    0\n}"
 new = "    1\n}"
+
+[[bug]]
+file = "src/elements.rt"
+name = "button_disabled"
+meaning = "the button of the panel can't be pressed"
+old = "bottom: 6 }, visible: true, enabled: true };"
+new = "bottom: 6 }, visible: true, enabled: false };"
+
+[[bug]]
+file = "src/elements.rt"
+name = "nothing_removed"
+meaning = "the stored element is not removed before the second look"
+old = "let removed = kind_of(elements.remove(handle));"
+new = "let removed = kind_of(elements.get(handle));"
+
+[[bug]]
+file = "src/elements.rt"
+name = "plain_password"
+meaning = "the field shows its letters"
+old = "Field::new(true, 8)"
+new = "Field::new(false, 8)"
+
+[[bug]]
+file = "src/elements.rt"
+name = "uneven_weights"
+meaning = "the root has no second child"
+old = "first_child: 1, child_count: 2"
+new = "first_child: 1, child_count: 1"
