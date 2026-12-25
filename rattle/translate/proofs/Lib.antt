@@ -1,13 +1,38 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Rattle.translate.crate.needs use before_zero-returns-goal
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.translate.crate.needs use before_zero-returns-goal, word-returns-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.translate.crate.needs use before_zero-returns-goal
-from std.Logic use inl, inr
-from std.Path use ◌≡◌
+from native.List use get_elem?, get_or, length, get_elem?-eq-get_or
+from Rattle.scan.types use Listing
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from Rattle.translate.crate.needs use
+    add_listing-returns-then-not-add_buffer_entry-clause-same-goal,
+    add_listing-returns-then-next_bytes-eq0-clause-added-goal,
+    add_listing-returns-then-next_bytes-eq0-clause-same-goal,
+    add_listing-returns-then-not-valid_entry-2-clause-same-goal,
+    add_listing-loop-at-preserved-goal
+from Rattle.translate.contracts use add_listing-ensures-same, add_listing-ensures-added
+from Rattle.translate.specs use Applied, Chain, ChainPrefix, AddsAt, AddsChain, ValidEntry, word, next_bytes, next_at, next_of
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub word-returns {𝓁} : word-returns-goal {𝓁}
+word-returns known =
+  let buffer = known.args.buffer.now in
+  let at = known.args.at in
+  let low = known.element-buffer.value in
+  let high = known.element-buffer-2.value in
+  let at_low : at < length buffer = omega known.requires in
+  let at_high : at + 1 < length buffer = known.requires in
+  let low_is : get_elem? buffer at ≡ some (get_or buffer at 0) = get_elem?-eq-get_or buffer 0 at_low in
+  let high_is : get_elem? buffer (at + 1) ≡ some (get_or buffer (at + 1) 0) = get_elem?-eq-get_or buffer 0 at_high in
+  grind only (known.element-buffer.is, known.element-buffer-2.is, low_is, high_is)
 
 pub before_zero-returns {𝓁} : before_zero-returns-goal {𝓁}
 before_zero-returns known =
@@ -20,3 +45,79 @@ before_zero-returns known =
         | inl way ↦ absurd (omega (at_bound name length at_end, way.if-length-len.is, known.len.ensures.value))
         | inr way ↦ let same : unit ≡ 0 = grind only (at_end, way.element-name.is, way.if-name-ne0.is) in same
       ])))
+
+pub applied_same : (buffer done : List ℕ) (old new : Listing) → Applied buffer done old new → new.is_read ≡ old.is_read
+applied_same buffer [] old new same = ap (λ listing. listing.is_read) same
+applied_same buffer (at ∷ rest) old new (middle, (_, _, _, same), later) =
+  grind only (same, applied_same buffer rest middle new later)
+
+pub next_of_append : (rest : List ℕ) (at next : ℕ) → next_of (rest ++ [ at ]) next ≡ next_of rest at
+next_of_append [] at next = refl
+next_of_append (first ∷ rest) at next = refl
+
+pub applied_snoc : (buffer done : List ℕ) (at : ℕ) (old middle new : Listing)
+  → Applied buffer done old middle → AddsAt buffer at middle new
+  → Applied buffer (done ++ [ at ]) old new
+applied_snoc buffer [] at old middle new same one =
+  (new, grind only (same, one), refl)
+applied_snoc buffer (next ∷ rest) at old middle new (middle1, one_next, later) one =
+  (middle1, one_next, applied_snoc buffer rest at middle1 middle new later one)
+
+pub chain_prefix_snoc : (buffer done : List ℕ) (at next : ℕ)
+  → ChainPrefix buffer done at → next_bytes buffer at ≢ 0 → next_at buffer at ≡ next → ValidEntry buffer next
+  → ChainPrefix buffer (done ++ [ at ]) next
+chain_prefix_snoc buffer [] at next valid nonzero link next_valid =
+  (valid, nonzero, link, next_valid)
+chain_prefix_snoc buffer (first ∷ rest) at next (valid, nonzero, link, later) nonzero_at link_at next_valid =
+  let later' = chain_prefix_snoc buffer rest at next later nonzero_at link_at next_valid in
+  let same_next : next_of (rest ++ [ at ]) next ≡ next_of rest at = next_of_append rest at next in
+  (valid, nonzero, grind only (same_next, link), later')
+
+pub add_listing-returns-then-not-add_buffer_entry-clause-same {𝓁} : add_listing-returns-then-not-add_buffer_entry-clause-same-goal {𝓁}
+add_listing-returns-then-not-add_buffer_entry-clause-same known =
+  let (_, _, done, applied, _) = known.loop-at.invariant in
+  let same = applied_same known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
+  grind only (same, known.add_buffer_entry.ensures.same, known.end-listing)
+
+pub add_listing-returns-then-next_bytes-eq0-clause-added {𝓁} : add_listing-returns-then-next_bytes-eq0-clause-added-goal {𝓁}
+add_listing-returns-then-next_bytes-eq0-clause-added known =
+  let (_, _, done, applied, chain) = known.loop-at.invariant in
+  let one = known.add_buffer_entry.ensures.added known.if-not-add_buffer_entry.is in
+  let ended : next_bytes known.args.buffer.now known.loop-at.at ≡ 0 =
+    grind only (known.word-next_bytes.ensures.value, known.if-next_bytes-eq0.is) in
+  let all = applied_snoc known.args.buffer.now done known.loop-at.at known.args.listing.old
+    known.loop-at.listing known.borrow-add_buffer_entry.new applied one in
+  let all_final : Applied known.args.buffer.now (done ++ [ known.loop-at.at ]) known.args.listing.old known.args.listing.new =
+    subst (λ listing. Applied known.args.buffer.now (done ++ [ known.loop-at.at ]) known.args.listing.old listing)
+      (sym known.end-listing) all in
+  let answer : AddsChain known.args.buffer.now known.args.listing.old known.args.listing.new =
+    (done, known.loop-at.at, (chain, ended), all_final) in
+  grind only (answer, known.end-listing)
+
+pub add_listing-returns-then-next_bytes-eq0-clause-same {𝓁} : add_listing-returns-then-next_bytes-eq0-clause-same-goal {𝓁}
+add_listing-returns-then-next_bytes-eq0-clause-same known =
+  let (_, _, done, applied, _) = known.loop-at.invariant in
+  let same = applied_same known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
+  grind only (same, known.add_buffer_entry.ensures.same, known.end-listing)
+
+pub add_listing-returns-then-not-valid_entry-2-clause-same {𝓁} : add_listing-returns-then-not-valid_entry-2-clause-same-goal {𝓁}
+add_listing-returns-then-not-valid_entry-2-clause-same known =
+  let (_, _, done, applied, _) = known.loop-at.invariant in
+  let same = applied_same known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
+  grind only (same, known.add_buffer_entry.ensures.same, known.end-listing)
+
+pub add_listing-loop-at-preserved {𝓁} : add_listing-loop-at-preserved-goal {𝓁}
+add_listing-loop-at-preserved known =
+  let (_, _, done, applied, chain) = known.loop-at.invariant in
+  let one = known.add_buffer_entry.ensures.added known.if-not-add_buffer_entry.is in
+  let all = applied_snoc known.args.buffer.now done known.loop-at.at known.args.listing.old
+    known.loop-at.listing known.borrow-add_buffer_entry.new applied one in
+  let valid_next = known.valid_entry-else-next-len.ensures.valid known.if-not-valid_entry-else-next-len.is in
+  let nonzero : next_bytes known.args.buffer.now known.loop-at.at ≢ 0 =
+    grind only (known.word-next_bytes.ensures.value, known.if-next_bytes-eq0.is) in
+  let link : next_at known.args.buffer.now known.loop-at.at ≡ known.next.result =
+    grind only (known.word-next_bytes.ensures.value, known.next.is) in
+  let links = chain_prefix_snoc known.args.buffer.now done known.loop-at.at known.next.result chain nonzero link valid_next in
+  let bound : known.next.result ≤ length known.args.buffer.now =
+    omega (known.len-else-next-at.ensures.value, known.if-next-len.is) in
+  (bound, valid_next, done ++ [ known.loop-at.at ], all, links)

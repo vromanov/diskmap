@@ -225,6 +225,7 @@ pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_lo
     }
     ensures refused { result ≡ false → listing.new ≡ listing.old }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. any_effects) this-clauses run }
 {
     let count = before_zero(name);
     if count == 1 && name[0] == DOT || count == 2 && name[0] == DOT && name[1] == DOT {
@@ -242,4 +243,109 @@ pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_lo
     listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });
     listing.names.extend_from_slice(&name[..count]);
     true
+}
+
+/// Reads two low-first units as one 32-bit word. The caller proves that both units are in the buffer.
+/// Steps: constant.
+/// Memory: none.
+fn word(buffer: &[u16], at: usize) -> u32
+    requires { at + 1 < length buffer.now }
+    ensures { result ≡ specs.word buffer.now at }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    buffer[at] as u32 + buffer[at + 1] as u32 * 65536
+}
+
+/// Whether one `FILE_FULL_DIR_INFO` entry and its next offset are inside `buffer`.
+/// Steps: constant.
+/// Memory: none.
+fn valid_entry(buffer: &[u16], at: usize) -> bool
+    ensures valid { result ≡ true → specs.ValidEntry buffer.now at }
+    ensures invalid { specs.ValidEntry buffer.now at → result ≡ true }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if at >= buffer.len() || buffer.len() - at < 34 {
+        return false;
+    }
+    let next_bytes = word(buffer, at);
+    let name_bytes = word(buffer, at + 30);
+    if next_bytes % 2 != 0 || name_bytes % 2 != 0 {
+        return false;
+    }
+    let next = at + (next_bytes / 2) as usize;
+    if next_bytes != 0 && (next <= at || next >= buffer.len()) {
+        return false;
+    }
+    let name_start = at + 34;
+    let name_length = (name_bytes / 2) as usize;
+    if name_length >= 65536 || name_length > buffer.len() - name_start {
+        return false;
+    }
+    true
+}
+
+/// Adds the entry at `at`, using the promise of `add_found` for one name.
+/// Steps: one for each unit of the name.
+/// Memory: an entry and its name.
+fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> bool
+    requires { specs.ValidEntry buffer.now at }
+    ensures added { result ≡ true → specs.AddsAt buffer.now at listing.old listing.new }
+    ensures refused { result ≡ false → listing.new ≡ listing.old }
+    ensures same { listing.new.is_read ≡ listing.old.is_read }
+    spec { λ run. limited_to (λ _ _ _ _. any_effects) this-clauses run }
+{
+    let next_bytes = word(buffer, at);
+    let size_low = word(buffer, at + 20);
+    let size_high = word(buffer, at + 22);
+    let attributes = word(buffer, at + 28);
+    let name_bytes = word(buffer, at + 30);
+    let name_start = at + 34;
+    let name_length = (name_bytes / 2) as usize;
+    let name_end = name_start + name_length;
+    add_found(listing, attributes, size_high, size_low, &buffer[name_start..name_end])
+}
+
+/// Adds every entry of one buffer's chain. A malformed chain or a full listing gives `false`.
+/// Steps: one for each entry and unit of its name.
+/// Memory: entries and names.
+pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> bool
+    ensures added { result ≡ true → specs.AddsChain buffer.now listing.old listing.new }
+    ensures same { listing.new.is_read ≡ listing.old.is_read }
+    spec { λ run. limited_to (λ _ _ _. any_effects) this-clauses run }
+{
+    if !valid_entry(buffer, 0) {
+        return false;
+    }
+    let mut at = 0;
+    while at < buffer.len() {
+        if !add_buffer_entry(listing, buffer, at) {
+            return false;
+        }
+        let next_bytes = word(buffer, at);
+        if next_bytes == 0 {
+            return true;
+        }
+        let next = at + (next_bytes / 2) as usize;
+        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {
+            return false;
+        }
+        at = next;
+    }
+    false
+}
+
+/// `Some(false)` is the end, `Some(true)` an empty folder on the first call, and `None` a read error.
+/// Steps: constant.
+/// Memory: none.
+pub fn listing_error(error: u32, first: bool) -> Option<bool>
+    ensures { result ≡ specs.listing_error error first }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if error == 18 {
+        Some(false)
+    } else if first && error == 2 {
+        Some(true)
+    } else {
+        None
+    }
 }

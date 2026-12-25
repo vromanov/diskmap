@@ -113,3 +113,69 @@ name = "dpi_uses_whole_wparam"
 meaning = "the high word of wparam changes the new DPI"
 old = "    (wparam % 65536) as u32"
 new = "    wparam as u32"
+
+[[bug]]
+name = "skipped_buffer_entry"
+meaning = "a buffer entry is left out of the listing"
+old = "if !add_buffer_entry(listing, buffer, at) {"
+new = "if false {"
+
+[[bug]]
+name = "entry_twice"
+meaning = "the first buffer entry is read again"
+old = "at = next;"
+new = "at = 0;"
+
+[[bug]]
+name = "size_halves_swapped"
+meaning = "the high and low halves of a file size are exchanged"
+old = "add_found(listing, attributes, size_high, size_low, &buffer[name_start..name_end])"
+new = "add_found(listing, attributes, size_low, size_high, &buffer[name_start..name_end])"
+
+[[bug]]
+name = "name_bytes_as_units"
+meaning = "the byte length of a name is used as a count of units"
+old = "let name_length = (name_bytes / 2) as usize;\n    let name_end = name_start + name_length;"
+new = "let name_length = name_bytes as usize;\n    let name_end = name_start + name_length;"
+
+[[bug]]
+name = "chain_never_moves"
+meaning = "a valid chain is refused because its next offset does not move"
+old = "let next = at + (next_bytes / 2) as usize;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
+new = "let next = at;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
+
+[[bug]]
+name = "name_past_buffer"
+meaning = "a name extends one unit past the buffer"
+old = "let name_end = name_start + name_length;"
+new = "let name_end = name_start + name_length + 1;"
+
+[[bug]]
+name = "malformed_chain_accepted"
+meaning = "a malformed next entry is accepted without validation"
+old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
+new = "if next <= at || next >= buffer.len() {"
+
+[[bug]]
+name = "odd_next_offset"
+meaning = "an odd byte offset is accepted as an entry boundary"
+old = "if next_bytes % 2 != 0 || name_bytes % 2 != 0 {"
+new = "if name_bytes % 2 != 0 {"
+
+[[bug]]
+name = "other_error_is_end"
+meaning = "error 2 is treated as the end instead of error 18"
+old = "if error == 18 {"
+new = "if error == 2 {"
+
+[[bug]]
+name = "first_error_not_empty"
+meaning = "error 2 is empty even after the first call"
+old = "else if first && error == 2 {"
+new = "else if error == 2 {"
+
+[[bug]]
+name = "missing_next_movement"
+meaning = "a chain can repeat an entry without moving on"
+old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
+new = "if next >= buffer.len() || !valid_entry(buffer, next) {"

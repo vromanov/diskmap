@@ -1,9 +1,11 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, ◌∷◌
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.translate.crate.given use before_zero-given
+from Rattle.translate.crate.given use before_zero-given, add_listing-given
+from Rattle.translate.specs use Applied, ChainPrefix, ValidEntry
 from native.List use get_elem?, length
+from std.List use List, [], ◌++◌
 from std.Logic use ◌≢◌
 from std.Option use some
 from std.Path use ◌≡◌
@@ -13,4 +15,15 @@ before_zero = record {
   loop-length = λ now. (now.length ≤ length now.name.now)
     × ((i unit : ℕ) → i < now.length → get_elem? now.name.now i ≡ some unit → unit ≢ 0);
   loop-length-measure = λ now. length now.name - now.length;
+}
+
+abbrev pub add_listing {𝓁} : add_listing-given {𝓁, _}
+add_listing = record {
+  loop-at = λ now.
+    (now.at ≤ length now.buffer.now)
+    × ValidEntry now.buffer.now now.at
+    × (done : List ℕ) ×
+      Applied now.buffer.now done now.args.listing.old now.listing.old
+      × ChainPrefix now.buffer.now done now.at;
+  loop-at-measure = λ now. length now.buffer - now.at;
 }

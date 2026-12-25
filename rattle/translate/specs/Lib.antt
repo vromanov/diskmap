@@ -1,14 +1,15 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use ⊤
 from Rattle.disk.types use Entry, File, Folder, Kind, Link
 from Rattle.map.types use Back, Caption, Centre, Event, Hint, Moved, Pressed, Sized, Style, Title, TitleRight
 from Rattle.scan.types use Listing
 from Rattle.translate.types use Look, Palette, Theme, Dark, Light
 from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
 from native.Bool use eqb, ltb
-from native.List use get_elem?, length
+from native.List use get_elem?, get_or, length, drop
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌
+from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -102,3 +103,83 @@ entry_of attributes size name names = record {
 abbrev pub Adds : (attributes size : ℕ) → (name : List ℕ) → Listing → Listing → Type 0
 Adds attributes size name old new = (is_dots name ≡ true → new ≡ old)
   × (is_dots name ≡ false → (new.entries ≡ old.entries ++ [ entry_of attributes size name old.names ]) × (new.names ≡ old.names ++ name))
+
+-- Two low-first units make one 32-bit word in a buffer.
+abbrev pub word : List ℕ → ℕ → ℕ
+word buffer at = get_or buffer at 0 + get_or buffer (at + 1) 0 * 65536
+
+abbrev pub next_bytes : List ℕ → ℕ → ℕ
+next_bytes buffer at = word buffer at
+
+abbrev pub size_low_at : List ℕ → ℕ → ℕ
+size_low_at buffer at = word buffer (at + 20)
+
+abbrev pub size_high_at : List ℕ → ℕ → ℕ
+size_high_at buffer at = word buffer (at + 22)
+
+abbrev pub attributes_at : List ℕ → ℕ → ℕ
+attributes_at buffer at = word buffer (at + 28)
+
+abbrev pub name_bytes_at : List ℕ → ℕ → ℕ
+name_bytes_at buffer at = word buffer (at + 30)
+
+abbrev pub next_at : List ℕ → ℕ → ℕ
+next_at buffer at = at + next_bytes buffer at / 2
+
+abbrev pub name_units : List ℕ → ℕ → ℕ
+name_units buffer at = name_bytes_at buffer at / 2
+
+abbrev pub entry_name : List ℕ → ℕ → List ℕ
+entry_name buffer at = drop (at + 34) (take (at + 34 + name_units buffer at) buffer)
+
+abbrev pub size_at : List ℕ → ℕ → ℕ
+size_at buffer at = size_high_at buffer at * 4294967296 + size_low_at buffer at
+
+-- One entry is valid only when its header, name and next offset are inside the buffer.
+abbrev pub ValidEntry : List ℕ → ℕ → Type 0
+ValidEntry buffer at =
+  at + 34 ≤ length buffer
+  × next_bytes buffer at % 2 ≡ 0
+  × name_bytes_at buffer at % 2 ≡ 0
+  × name_units buffer at < 65536
+  × (next_bytes buffer at ≡ 0 ⊎ ((at < next_at buffer at) × (next_at buffer at < length buffer)))
+  × at + 34 + name_units buffer at ≤ length buffer
+
+-- The next offset in a list, or `at` when the list is empty.
+abbrev pub next_of : List ℕ → ℕ → ℕ
+next_of [] at = at
+next_of (first ∷ _) at = first
+
+-- A prefix of a chain. `done` is already added, and `at` is the next entry.
+abbrev pub ChainPrefix : List ℕ → List ℕ → ℕ → Type 0
+ChainPrefix buffer [] at = ValidEntry buffer at
+ChainPrefix buffer (done ∷ rest) at =
+  ValidEntry buffer done × next_bytes buffer done ≢ 0 × next_at buffer done ≡ next_of rest at
+    × ChainPrefix buffer rest at
+
+-- A complete chain ends with a zero next offset.
+abbrev pub Chain : List ℕ → List ℕ → ℕ → Type 0
+Chain buffer done at = ChainPrefix buffer done at × next_bytes buffer at ≡ 0
+
+-- The one-entry promise of `add_found`, instantiated at one buffer offset.
+abbrev pub AddsAt : List ℕ → ℕ → Listing → Listing → Type 0
+AddsAt buffer at old new =
+  (count : ℕ) × EndsAt (entry_name buffer at) count
+    × Adds (attributes_at buffer at) (size_at buffer at) (take count (entry_name buffer at)) old new
+    × new.is_read ≡ old.is_read
+
+-- Offsets are added in their chain order, with intermediate listings.
+abbrev pub Applied : List ℕ → List ℕ → Listing → Listing → Type 0
+Applied buffer [] old new = (new ≡ old)
+Applied buffer (at ∷ rest) old new =
+  (middle : Listing) × AddsAt buffer at old middle × Applied buffer rest middle new
+
+-- A successful listing is exactly the entries of one complete chain, in order, each once.
+abbrev pub AddsChain : List ℕ → Listing → Listing → Type 0
+AddsChain buffer old new =
+  (done : List ℕ) × (at : ℕ) × Chain buffer done at × Applied buffer (done ++ [ at ]) old new
+
+-- `Some(false)` is the end, `Some(true)` an empty folder on the first call, and `None` a read error.
+abbrev pub listing_error : ℕ → Bool → Option Bool
+listing_error error first =
+  cond (eqb error 18) (some false) (cond (eqb error 2 && first) (some true) none)

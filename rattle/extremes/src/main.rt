@@ -23,6 +23,7 @@ use std::hint::black_box;
 use tree::{Element, Elements};
 use text::{encode, fit, ime_insert, wrap};
 use translate::edge::keyboard_of;
+use translate::add_listing;
 use window::Window;
 
 const SHAPES: [&str; 7] = ["equal", "zeros", "zeros-then-1", "1-then-zeros", "1-in-the-middle", "doubling", "largest"];
@@ -170,6 +171,21 @@ impl Folders for Disk {
     }
 }
 
+/// A valid chain with `n` visible entries and a terminal dot entry. Each entry is 35 units long.
+fn listing_chain(n: usize) -> Vec<u16> {
+    let count = n + 1;
+    let mut buffer = vec![0u16; count * 35];
+    for i in 0..count {
+        let at = i * 35;
+        if i + 1 < count {
+            buffer[at] = 70;
+        }
+        buffer[at + 30] = 2;
+        buffer[at + 34] = if i == n { 46 } else { 97 };
+    }
+    buffer
+}
+
 #[unconfined]
 #[partial]
 fn main() -> u8 {
@@ -224,6 +240,8 @@ fn main() -> u8 {
         println!("keyboard:previous n 0");
         println!("keyboard:select n n");
         println!("translate_keyboard:flat n 0");
+        println!("translate_listing:chain n n");
+        println!("translate_listing:malformed 0 0");
         println!("compare:same n 0");
         println!("compare:all-differ n 0");
         println!("colours:all-differ n 0");
@@ -420,6 +438,27 @@ fn main() -> u8 {
                 black_box(keyboard_of(message, key, i % 2 == 0));
             }
         }),
+        "translate_listing" => {
+            if shape == "chain" {
+                let buffer = listing_chain(n);
+                let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                assert!(add_listing(&mut listing, &buffer));
+                assert!(listing.entries.len() == n);
+                probe::measure(1, || {
+                    let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                    black_box(add_listing(black_box(&mut listing), black_box(&buffer)));
+                });
+            } else {
+                let mut buffer = vec![0u16; n + 34];
+                buffer[0] = 1;
+                let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                assert!(!add_listing(&mut listing, &buffer));
+                probe::measure(1, || {
+                    let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                    black_box(add_listing(black_box(&mut listing), black_box(&buffer)));
+                });
+            }
+        }
         "animation" => probe::measure(1, || {
             let mut state = animation::new(shape == "reduced");
             for i in 0..n {

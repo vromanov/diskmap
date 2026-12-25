@@ -3,13 +3,12 @@
 #![dialect(Rust)]
 
 use disk::Tree;
-use lent::{Files, Found};
+use lent::Files;
 use scan::{heard, Folders, Listing, Progress, Scan};
 use std::sync::{Arc, Mutex};
-use translate::add_found;
+use translate::{add_listing, listing_error};
 
 const BACKSLASH: u16 = 92;
-const STAR: u16 = 42;
 const QUESTION_MARK: u16 = 63;
 
 /// Folders that one round reads at most. At the end of a round the threads wait for the slowest one, so few and large rounds are the
@@ -52,25 +51,34 @@ impl Folders for Reader {
 
     fn list(&self, path: &[u16]) -> Listing {
         let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
-        let mut pattern = Vec::with_capacity(path.len() + 3);
-        pattern.extend_from_slice(path);
-        if path.last() != Some(&BACKSLASH) {
-            pattern.push(BACKSLASH);
-        }
-        pattern.push(STAR);
-        pattern.push(0);
-        let mut found = Found::new();
-        let Some(search) = self.files.first(&pattern, &mut found) else { return listing };
-        let mut has_room = true;
+        let Some(search) = self.files.folder(path) else { return listing };
+        // 2048 aligned 64-bit words are 16 KB, or 8192 units of `u16`.
+        let mut storage = [0u64; 2048];
+        let buffer = unsafe { std::slice::from_raw_parts_mut(storage.as_mut_ptr() as *mut u16, storage.len() * 4) };
+        let mut first = true;
+        let mut complete = false;
         loop {
-            has_room = has_room && add_found(&mut listing, found.attributes, found.size_high, found.size_low, &found.name);
-            if !self.files.next(&search, &mut found) {
+            buffer.fill(0);
+            let error = self.files.read(&search, &mut *buffer);
+            if error != 0 {
+                match listing_error(error, first) {
+                    Some(false) | Some(true) => {
+                        complete = true;
+                        break;
+                    }
+                    None => break,
+                }
+            }
+            first = false;
+            if !add_listing(&mut listing, &*buffer) {
                 break;
             }
         }
         self.files.close(search);
-        listing.is_read = has_room;
-        if has_room {
+        if !complete {
+            listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+        } else {
+            listing.is_read = true;
             let mut progress = self.shared.progress.lock().unwrap();
             *progress = heard(*progress, &listing);
         }
