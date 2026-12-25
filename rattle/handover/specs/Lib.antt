@@ -147,6 +147,54 @@ abbrev pub paid : Sender → List Node → ℕ → ℕ
 paid sender nodes written = 2 * written + 2 * sender.at + passed sender.stage + pending sender nodes
 
 ----------------------------------------------------------------------------------------------------------------------------------
+-- Which trees come out of the receiver as they are
+
+abbrev pub is_folder : Kind → Bool
+is_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Link ↦ false ]
+
+abbrev pub counted_of : Kind → ℕ
+counted_of kind = elim kind [ | File ↦ 1 | Folder ↦ 0 | Link ↦ 1 ]
+
+-- How many units the names of these nodes take.
+abbrev pub name_units : List Node → ℕ
+name_units [] = 0
+name_units (node ∷ rest) = node.name_length + name_units rest
+
+-- Each name stands right behind the one before, the first at `at`, and no node was summed up.
+abbrev pub tight : ℕ → List Node → Bool
+tight at [] = true
+tight at (node ∷ rest) =
+  eqb node.name_at at && eqb node.files (counted_of node.kind) && tight (at + node.name_length) rest
+
+abbrev pub all_under : ℕ → List Node → Bool
+all_under parent [] = true
+all_under parent (node ∷ rest) = eqb node.parent parent && all_under parent rest
+
+-- The listings came in the order of the folders: from node `i` on, the children of each folder with a listing are the next
+-- nodes, `end` being the first node that no folder before `i` has.
+abbrev pub family : List Node → ℕ → ℕ → List Node → Bool
+family all i end [] = eqb end (length all)
+family all i end (node ∷ rest) = ltb i end && cond (is_folder node.kind)
+  (cond (eqb node.first_child 0)
+    (eqb node.children 0 && family all (i + 1) end rest)
+    (eqb node.first_child end && leb (end + node.children) (length all)
+      && all_under i (take node.children (drop end all)) && family all (i + 1) (end + node.children) rest))
+  (eqb node.first_child 0 && eqb node.children 0 && family all (i + 1) end rest)
+
+-- What is checked from node `i` on.
+abbrev pub walked : List Node → List ℕ → ℕ → ℕ → ℕ → Bool
+walked nodes names i end at =
+  family nodes i end (drop i nodes) && tight at (drop i nodes) && eqb (at + name_units (drop i nodes)) (length names)
+
+abbrev pub root_ok : Option Node → Bool
+root_ok none = false
+root_ok (some root) = is_folder root.kind && eqb root.parent 0 && leb root.name_length 65535
+
+-- A tree that `take_folder` and `add_children` built in their order, with packed names, and that wasn't summed up.
+abbrev pub sendable : List Node → List ℕ → Bool
+sendable nodes names = root_ok (get_elem? nodes 0) && walked nodes names 0 1 0
+
+----------------------------------------------------------------------------------------------------------------------------------
 -- What the receiver reads
 
 -- What a tree is to the receiver.
@@ -207,9 +255,6 @@ abbrev pub with_listing : List Entry → List ℕ → State → State
 with_listing entries names s = record {
   phase = s.phase; held = s.held; shape = s.shape; entries = entries; names = names; progress = s.progress;
 }
-
-abbrev pub is_folder : Kind → Bool
-is_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Link ↦ false ]
 
 -- The first folder of these nodes, of which the first has the number `at`.
 abbrev pub first_folder : List Node → ℕ → Option ℕ

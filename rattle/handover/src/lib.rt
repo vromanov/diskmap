@@ -30,6 +30,7 @@ const ROOT: u8 = 6;
 // Numbers and names. All numbers are little-endian.
 
 /// Steps: constant.
+/// Memory: the two bytes in `out`.
 fn put16(out: &mut Vec<u8>, value: u16)
     ensures { out.new ≡ out.old ++ specs.le16 value }
 {
@@ -38,6 +39,7 @@ fn put16(out: &mut Vec<u8>, value: u16)
 }
 
 /// Steps: constant.
+/// Memory: the four bytes in `out`.
 fn put32(out: &mut Vec<u8>, value: u32)
     ensures { out.new ≡ out.old ++ specs.le32 value }
 {
@@ -46,6 +48,7 @@ fn put32(out: &mut Vec<u8>, value: u32)
 }
 
 /// Steps: constant.
+/// Memory: the eight bytes in `out`.
 fn put64(out: &mut Vec<u8>, value: u64)
     ensures { out.new ≡ out.old ++ specs.le64 value }
 {
@@ -54,6 +57,7 @@ fn put64(out: &mut Vec<u8>, value: u64)
 }
 
 /// The units of a name, two bytes each.
+/// Memory: the bytes in `out`.
 fn put_units(out: &mut Vec<u8>, name: &[u16]) -> Steps
     ensures written { out.new ≡ out.old ++ specs.units_bytes name.now }
     ensures fast { result ≡ length name.now }
@@ -67,6 +71,7 @@ fn put_units(out: &mut Vec<u8>, name: &[u16]) -> Steps
 }
 
 /// Steps: constant.
+/// Memory: none.
 fn u16_at(group: &[u8], at: usize) -> u16
     requires { at + 2 ≤ length group.now }
     ensures { result ≡ specs.u16_of group.now at }
@@ -75,6 +80,7 @@ fn u16_at(group: &[u8], at: usize) -> u16
 }
 
 /// Steps: constant.
+/// Memory: none.
 fn u32_at(group: &[u8], at: usize) -> u32
     requires { at + 4 ≤ length group.now }
     ensures { result ≡ specs.u32_of group.now at }
@@ -83,6 +89,7 @@ fn u32_at(group: &[u8], at: usize) -> u32
 }
 
 /// Steps: constant.
+/// Memory: none.
 fn u64_at(group: &[u8], at: usize) -> u64
     requires { at + 8 ≤ length group.now }
     ensures { result ≡ specs.u64_of group.now at }
@@ -91,6 +98,7 @@ fn u64_at(group: &[u8], at: usize) -> u64
 }
 
 /// The units that the bytes of a name stand for, at the end of `into`.
+/// Memory: the units in `into`.
 fn push_units(into: &mut Vec<u16>, group: &[u8]) -> Steps
     ensures read { into.new ≡ into.old ++ specs.units_of group.now }
     ensures fast { result ≤ length group.now }
@@ -109,6 +117,7 @@ fn push_units(into: &mut Vec<u16>, group: &[u8]) -> Steps
 // The sender.
 
 /// Writes the start of a stream: the mark and the version.
+/// Memory: the nine bytes in `out`.
 pub fn start(out: &mut Vec<u8>)
     ensures { out.new ≡ out.old ++ specs.head }
 {
@@ -124,6 +133,7 @@ pub fn start(out: &mut Vec<u8>)
 }
 
 /// Writes how far the reading is. It can stand wherever a message can.
+/// Memory: the bytes in `out`.
 pub fn progress(out: &mut Vec<u8>, done: u64, total: u64)
     ensures { out.new ≡ out.old ++ specs.progress_bytes done total }
 {
@@ -133,6 +143,7 @@ pub fn progress(out: &mut Vec<u8>, done: u64, total: u64)
 }
 
 /// Writes that there will be no tree, and why, as a number of the sender.
+/// Memory: the bytes in `out`.
 pub fn failure(out: &mut Vec<u8>, reason: u32)
     ensures { out.new ≡ out.old ++ specs.failure_bytes reason }
 {
@@ -162,6 +173,7 @@ pub struct Sender {
 }
 
 /// The units of the names of `count` nodes from `first` on, as far as a listing can claim them.
+/// Memory: none.
 fn claim_units(tree: &Tree, first: usize, count: usize) -> (u32, Steps)
     requires { first + count ≤ length tree.now.nodes }
     ensures value { result.0 ≡ specs.claimed tree.now.names (take count (drop first tree.now.nodes)) }
@@ -183,6 +195,7 @@ fn claim_units(tree: &Tree, first: usize, count: usize) -> (u32, Steps)
 }
 
 /// One entry of a listing: the kind, the size, the length of the name and its units.
+/// Memory: the entry in `out`.
 fn put_entry(out: &mut Vec<u8>, kind: Kind, size: u64, name: &[u16]) -> Steps
     requires { length name.now ≤ 65535 }
     ensures written { out.new ≡ out.old ++ specs.entry_bytes kind size name.now }
@@ -199,8 +212,93 @@ fn put_entry(out: &mut Vec<u8>, kind: Kind, size: u64, name: &[u16]) -> Steps
     put_units(out, name)
 }
 
+/// Whether each of the `count` nodes from `first` on has `parent` as its parent.
+/// Memory: none.
+fn all_under(tree: &Tree, first: usize, count: usize, parent: usize) -> (bool, Steps)
+    requires { (first + count ≤ length tree.now.nodes) × (length tree.now.nodes ≤ 4294967295) }
+    ensures value { result.0 ≡ specs.all_under parent (take count (drop first tree.now.nodes)) }
+    ensures fast { result.1 ≤ count }
+{
+    let mut steps = Steps::none();
+    let mut i = 0;
+    while i < count {
+        steps.one();
+        if tree.node((first + i) as u32).parent as usize != parent {
+            return (false, steps);
+        }
+        i += 1;
+    }
+    (true, steps)
+}
+
+/// Whether the receiver can build this very tree again: it was built by listings in the order of `take_folder`, its names
+/// are packed, and it wasn't summed up. `tree_from_parts` of `ntfs` builds such trees.
+/// Memory: none.
+pub fn sendable(tree: &Tree) -> (bool, Steps)
+    ensures value { result.0 ≡ specs.sendable tree.now.nodes tree.now.names }
+    ensures fast { result.1 ≤ 2 * length tree.now.nodes }
+{
+    let mut steps = Steps::none();
+    // `len` gives the proof that there is a root.
+    let _nodes = tree.len();
+    let (count, units) = tree.counts();
+    let count = count as usize;
+    let root = tree.node(0);
+    let folder = match root.kind {
+        Kind::Folder => true,
+        Kind::File | Kind::Link => false,
+    };
+    if !folder || root.parent != 0 {
+        return (false, steps);
+    }
+    let mut at: u64 = 0;
+    let mut end: usize = 1;
+    let mut i: usize = 0;
+    'nodes: while i < count {
+        steps.one();
+        let node = tree.node(i as u32);
+        let counted: u32 = match node.kind {
+            Kind::Folder => 0,
+            Kind::File | Kind::Link => 1,
+        };
+        if node.name_at as u64 != at || node.files != counted || i >= end {
+            return (false, steps);
+        }
+        let first = node.first_child as usize;
+        let children = node.children as usize;
+        match node.kind {
+            Kind::Folder => {
+                if first == 0 {
+                    if children != 0 {
+                        return (false, steps);
+                    }
+                } else {
+                    if first != end || children > count - end {
+                        return (false, steps);
+                    }
+                    let (under, more) = all_under(tree, end, children, i);
+                    steps.add(more);
+                    if !under {
+                        return (false, steps);
+                    }
+                    end += children;
+                }
+            }
+            Kind::File | Kind::Link => {
+                if first != 0 || children != 0 {
+                    return (false, steps);
+                }
+            }
+        }
+        at += node.name_length as u64;
+        i += 1;
+    }
+    (end == count && at == units as u64, steps)
+}
+
 impl Sender {
     /// A sender at the start of a tree, with the number of records that could not be read.
+    /// Memory: none.
     pub fn new(unreadable: u32) -> Sender
         ensures {
             (tree : DiskTree) → specs.rest result tree.nodes tree.names ≡ specs.tree_bytes tree.nodes tree.names unreadable
@@ -210,6 +308,7 @@ impl Sender {
     }
 
     /// The root message.
+    /// Memory: the message in `out`.
     fn put_root(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.Root }
         ensures same {
@@ -230,6 +329,7 @@ impl Sender {
     }
 
     /// The start of the listing of a folder that was read.
+    /// Memory: the message in `out`.
     fn put_listing(&mut self, tree: &Tree, node: Node, out: &mut Vec<u8>) -> Steps
         requires {
             (self.old.stage ≡ types.AtNode) × (item_at tree.now.nodes self.old.at ≡ Some node) × (specs.is_folder node.kind ≡ true)
@@ -259,6 +359,7 @@ impl Sender {
     }
 
     /// The message of the node `at`, or the end after the last one.
+    /// Memory: the message in `out`.
     fn put_folder(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.AtNode }
         ensures same {
@@ -294,6 +395,7 @@ impl Sender {
     }
 
     /// The next entry of a listing, or the way to the next node after the last one.
+    /// Memory: the entry in `out`.
     fn put_record(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.Records }
         ensures same {
@@ -423,6 +525,7 @@ pub enum Phase {
 
 /// How many bytes the group of a phase has.
 /// Steps: constant.
+/// Memory: none.
 fn need(phase: Phase) -> usize
     ensures { result ≡ specs.need phase }
 {
@@ -455,6 +558,7 @@ const MARK: [u8; 8] = [68, 77, 65, 80, 84, 82, 69, 69];
 
 impl Machine {
     /// The tree takes its next folder for a listing, if it has one.
+    /// Memory: none.
     fn next_folder(&mut self) -> (Option<u32>, Steps)
         ensures taken { specs.state self.new ≡ specs.after_take (specs.state self.old) }
         ensures folder { result.0 ≡ specs.takes (specs.state self.old) }
@@ -467,6 +571,7 @@ impl Machine {
     }
 
     /// One byte of the mark.
+    /// Memory: none.
     fn on_mark(&mut self, at: u8, byte: u8)
         ensures { specs.state self.new ≡ specs.on_mark (specs.state self.old) at byte }
         ensures kept { (self.new.entries ≡ self.old.entries) × (specs.next_of (specs.state self.new) ≡ specs.next_of (specs.state self.old)) }
@@ -479,6 +584,7 @@ impl Machine {
     }
 
     /// The tag of a message. A listing takes its folder from the tree here, so one without a folder is refused at once.
+    /// Memory: none.
     fn on_tag(&mut self, tag: u8) -> Steps
         ensures value { specs.state self.new ≡ specs.on_tag (specs.state self.old) tag }
         ensures kept { self.new.entries ≡ self.old.entries }
@@ -511,6 +617,7 @@ impl Machine {
     }
 
     /// Starts the tree with the root's name, which stands in `names`.
+    /// Memory: the tree's first node and the root's name.
     fn add_root(&mut self)
         ensures value { specs.state self.new ≡ specs.add_root (specs.state self.old) }
         ensures kept { self.new.entries ≡ self.old.entries }
@@ -534,6 +641,7 @@ impl Machine {
     }
 
     /// Adds the listing that is complete to its folder.
+    /// Memory: the tree's new nodes and names.
     fn close_listing(&mut self, folder: u32, units: u32) -> Steps
         ensures value { specs.state self.new ≡ specs.close_listing (specs.state self.old) folder units }
         ensures cleared { self.new.entries ≡ [] }
@@ -559,6 +667,7 @@ impl Machine {
     }
 
     /// An entry whose name stands in `names` from `at` on.
+    /// Memory: one entry of the listing.
     fn add_entry(&mut self, part: Open, head: Head, at: usize) -> Steps
         ensures value { specs.state self.new ≡ specs.add_entry (specs.state self.old) part head at }
         ensures fast { result + 2 * length self.new.entries ≤ 2 * length self.old.entries + 2 }
@@ -579,6 +688,7 @@ impl Machine {
     }
 
     /// The kind, the size and the length of the name of an entry.
+    /// Memory: one entry of the listing.
     fn on_entry(&mut self, part: Open, group: &[u8]) -> Steps
         requires { length group.now ≡ 11 }
         ensures value { specs.state self.new ≡ specs.on_entry (specs.state self.old) part group.now }
@@ -607,6 +717,7 @@ impl Machine {
     }
 
     /// The units of an entry's name.
+    /// Memory: the name and one entry of the listing.
     fn on_name(&mut self, part: Open, head: Head, group: &[u8]) -> Steps
         ensures value { specs.state self.new ≡ specs.on_name (specs.state self.old) part head group.now }
         ensures fast { result + 2 * length self.new.entries ≤ 2 * length self.old.entries + 2 + length group.now }
@@ -620,6 +731,7 @@ impl Machine {
     }
 
     /// The end, which is good only when each folder had its listing.
+    /// Memory: none.
     fn on_end(&mut self, unreadable: u32) -> Steps
         ensures value { specs.state self.new ≡ specs.on_end (specs.state self.old) unreadable }
         ensures kept { self.new.entries ≡ self.old.entries }
@@ -636,6 +748,7 @@ impl Machine {
 
     /// Takes a group that is complete.
     /// Steps: three for each byte of the group, at most, with what the tree counts.
+    /// Memory: what the tree and the listing take.
     fn act(&mut self, group: &[u8]) -> Steps
         requires { length group.now ≡ specs.need self.old.phase }
         ensures value { specs.state self.new ≡ specs.act (specs.state self.old) group.now }
@@ -711,6 +824,7 @@ pub struct Received {
 }
 
 impl Receiver {
+    /// Memory: none.
     pub fn new() -> Receiver
         ensures { specs.view result ≡ specs.start_state }
     {
@@ -753,6 +867,7 @@ impl Receiver {
     }
 
     /// The reason, as soon as there is one. The caller can stop reading then.
+    /// Memory: none.
     pub fn refusal(&self) -> Option<Refusal>
         ensures { result ≡ specs.refusal (specs.view self.now) }
     {
@@ -763,6 +878,7 @@ impl Receiver {
     }
 
     /// The latest progress that the sender said.
+    /// Memory: the bytes in `out`.
     pub fn progress(&self) -> Option<Progress>
         ensures { result ≡ (specs.view self.now).progress }
     {
@@ -770,6 +886,7 @@ impl Receiver {
     }
 
     /// The end of the stream: the tree, or why there is none.
+    /// Memory: none.
     pub fn finish(self) -> Result<Received, Refusal>
         ensures verdict { specs.told result ≡ specs.outcome (specs.view self) }
     {
