@@ -1,0 +1,131 @@
+#![targets("x86_64-linux")]
+
+//! Reads the made-up volumes of `standin.c` with `volume`. Its verdict is the one that prints what Windows is trusted to do.
+
+use volume::{file_system, open, Failure, VolumeHandle};
+
+/// Whether these are the bytes of the made-up volume from `offset` on.
+fn are_bytes(piece: &[u8], offset: u64) -> bool {
+    let mut rest = piece;
+    let mut at = offset;
+    while let Some((&first, tail)) = rest.split_first() {
+        if u64::from(first) != at % 251 {
+            return false;
+        }
+        at = at.wrapping_add(1);
+        rest = tail;
+    }
+    true
+}
+
+fn opened(what: u16, direct: bool) -> Option<VolumeHandle> {
+    let (handle, steps) = open(&[what], direct);
+    steps.forget();
+    handle
+}
+
+/// Whether this piece of the volume is read, all of it and the right bytes.
+fn reads(handle: &VolumeHandle, offset: u64, size: usize) -> bool {
+    let (piece, steps) = handle.read_at(offset, size);
+    steps.forget();
+    match piece {
+        Ok(piece) => piece.len() == size && are_bytes(&piece, offset),
+        Err(_) => false,
+    }
+}
+
+/// What a failed read says: 1 and above are errors of Windows, and 0 is a read that gave too little. `u32::MAX` is a piece that
+/// is out of range, and 4294967294 is no failure.
+fn fails(handle: &VolumeHandle, offset: u64, size: usize) -> u32 {
+    let (piece, steps) = handle.read_at(offset, size);
+    steps.forget();
+    match piece {
+        Ok(_) => 4294967294,
+        Err(Failure::Windows(error)) => error,
+        Err(Failure::Short) => 0,
+        Err(Failure::OutOfRange) => u32::MAX,
+    }
+}
+
+/// Two pieces through one reader, the longer one first.
+fn reads_twice(handle: &VolumeHandle) -> bool {
+    let Ok(mut reader) = handle.reader() else { return false };
+    let (piece, steps) = handle.read_into(&mut reader, 7, 20000);
+    steps.forget();
+    let first = match piece {
+        Ok(piece) => piece.len() == 20000 && are_bytes(piece, 7),
+        Err(_) => false,
+    };
+    let (piece, steps) = handle.read_into(&mut reader, 50001, 3);
+    steps.forget();
+    let second = match piece {
+        Ok(piece) => piece.len() == 3 && are_bytes(piece, 50001),
+        Err(_) => false,
+    };
+    first && second
+}
+
+/// Every second piece of `size` bytes around the pages of a volume that is read through `handle`.
+fn pieces(handle: &VolumeHandle) -> bool {
+    reads(handle, 0, 1) && reads(handle, 0, 4096) && reads(handle, 4095, 2) && reads(handle, 4096, 4097)
+        && reads(handle, 12345, 30000) && reads(handle, 99999, 1) && reads(handle, 96000, 4000) && reads(handle, 5, 0)
+        && reads_twice(handle)
+}
+
+fn named(root: &[u16]) -> usize {
+    let mut name = [0u16; 16];
+    let (length, steps) = file_system(root, &mut name);
+    steps.forget();
+    length
+}
+
+/// Whether a path opens a volume.
+fn opens(path: &[u16]) -> bool {
+    let (handle, steps) = open(path, false);
+    steps.forget();
+    handle.is_some()
+}
+
+/// The number of the first answer that is wrong, or zero.
+fn first_wrong() -> u8 {
+    let Some(cached) = opened(102, false) else { return 1 };
+    let Some(direct) = opened(102, true) else { return 2 };
+    let Some(pending) = opened(112, true) else { return 3 };
+    let Some(broken) = opened(101, false) else { return 4 };
+    let Some(late) = opened(119, false) else { return 5 };
+    let Some(empty) = opened(122, false) else { return 6 };
+    let long = [108u16; 1000];
+    if !pieces(&cached) {
+        7
+    } else if !pieces(&direct) {
+        8
+    } else if !pieces(&pending) {
+        9
+    } else if !reads(&direct, 96000, 4000) || !reads(&direct, 98000, 2000) {
+        18
+    } else if fails(&cached, 99999, 2) != 38 || fails(&direct, 99000, 2000) != 87 || fails(&cached, 100000, 1) != 38 {
+        10
+    } else if fails(&broken, 0, 1) != 1117 {
+        11
+    } else if fails(&late, 0, 1) != 38 {
+        12
+    } else if fails(&empty, 0, 1) != 0 {
+        13
+    } else if fails(&cached, 0, 1073741825) != u32::MAX || fails(&cached, 4611686018427387905, 1) != u32::MAX {
+        14
+    } else if fails(&cached, u64::MAX, usize::MAX) != u32::MAX {
+        15
+    } else if opens(&[110]) || opens(&[102, 0, 102]) || !opens(&[102, 0]) || !opens(&long) {
+        16
+    } else if named(&[102, 58, 92]) != 4 || named(&[120, 58, 92]) != 0 || named(&[102, 0, 92]) != 0 {
+        17
+    } else {
+        0
+    }
+}
+
+/// Prints what it found, since `check run` passes whatever a program returns.
+#[unconfined]
+fn main() {
+    println!("volume_check: first wrong answer {}, where 0 is none", first_wrong());
+}

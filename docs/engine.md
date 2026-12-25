@@ -106,6 +106,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Messages | a message of Windows is the right input | proved for `input_of` and `class_of` in `rattle/engine` |
 | Disk map's program | what each input changes, when a move is animated, what is drawn while the disk is read and after, and that the picture has room | proved in `rattle/map`, for `Browser` |
 | Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic | proved in `rattle/listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
+| Reading a volume | a piece of the asked length, which is the reader's block at the asked offset's place after reads that each started where the one before ended, or a reason: the error of a call that failed, a read that gave too little or too much, or a piece out of range. No read asks for more than the block has room for, and no handle or event stays open. No panic | proved in `rattle/volume`, if Windows keeps the contracts below. That a function ends isn't proved, as no contract says that a call of Windows returns |
 | Edge | `WM_DPICHANGED` gives the new DPI from the low word of `wparam` | proved for `dpi_of` in `rattle/engine` |
 | Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
@@ -194,6 +195,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Reading the disk | the calls of the disk are at most the folders of the tree, so each is listed once. The work of the scan itself is at most two steps for each node, four for each folder, the depth of each folder and two for each listed entry | proved in `rattle/scan`, and counted on all made-up disks of up to 6 nodes |
 | Listing a folder | `add_listing` takes one step for each entry and each unit of its name: for any buffer at least 33 less than its length, as a chain whose names overlap is refused | proved in `rattle/translate` |
 | Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most 8,160 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `rattle/listing` |
+| Reading a volume | at most one read for each byte from the piece's page to its end: at most the piece's length and 4,095 | proved in `rattle/volume`. A call of Windows counts as nothing |
 | Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most four for each byte, the reads at most one for each run and two for each record, the tree at most three for each part, two for each link, four for each usable name, one for each record and one for each folder that is read | proved in `rattle/ntfs` |
 | Tree through a pipe | the receiver takes at most 4 steps for each byte and one for each node. The sender's steps are paid by the bytes of its blocks and the nodes that it passes. `sendable` takes at most 2 for each node | proved in `rattle/handover`. Measured on Linux, both sides together: 1 million nodes (58 MB of stream) take 90 to 110 ms, 22 million (1.28 GB) take 2.7 s |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
@@ -275,6 +277,52 @@ What these promises don't cover:
 
 - `Opened`, `LastError` and `Closed` say that a call gave this, not that no other call was made beside it.
 - That the listing takes the only memory, and that the 16 KB buffer is on the stack, is read from the code.
+
+### Reading a volume
+
+`rattle/volume` declares seven functions of Windows in `src/kernel.rt`. An `ensures` of them only names what a call answered, with a relation
+of `specs/Sealed.antt` that is defined as true. `rattle/volume_check` is a program on a made-up Windows written in C, and its verdict prints
+the seven axioms. The verdict of a library alone isn't enough: `rattle/volume` passed with a `&mut Vec` in two of these calls, and the
+program's verdict refused both.
+
+| Function | A call has to have | From |
+|---|---|---|
+| `CreateFileW` | a zero in the name. Only reading, shared, an existing file or volume, overlapped, with or without `FILE_FLAG_NO_BUFFERING` | [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) |
+| `CreateEventW` | no name, reset by hand, not set | [CreateEventW](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw) |
+| `ReadFile` | an open handle, no count, and `bytes` inside the block from the index `at` on | [ReadFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile) |
+| `GetOverlappedResult` | an open handle, and it waits | [GetOverlappedResult](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresult) |
+| `GetLastError` | a call that failed directly before it | [GetLastError](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) |
+| `CloseHandle` | not `INVALID_HANDLE_VALUE` | [CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle) |
+| `GetVolumeInformationW` | a zero in the root, only the file system's name, room for at most 16 units | [GetVolumeInformationW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw) |
+
+Taken for granted with them, and not written as a clause: `ReadFile` writes at most `bytes` bytes from `place` on, nothing writes into the
+block once the wait has returned, and `GetVolumeInformationW` writes at most `size` units.
+
+`out/volume_probe.exe FOLDER` checks them on real Windows, with a file of 3 MB and 777 bytes in place of a volume. Build it with
+`rattle/build.sh volume_probe`. Measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, each line through the file cache and
+past it:
+
+| Checked | Kept in |
+|---|---|
+| A piece has the bytes that the standard library reads there | 120 of 120 pieces |
+| The same through one reader, again and again | 400 of 400 pieces |
+| The same with 16 threads through one handle | 16 of 16 threads |
+| `ReadFile` writes the file's bytes, and only where it is told. Past the cache each of these reads was pending | 15 of 15 reads |
+| Nothing changes in the buffer after the wait has returned, for 2 ms | 15 of 15 reads |
+| A piece at the end, over it or far past it gives a reason | 3 of 3 |
+| As many handles after 1,000 opens and reads as before | 87 and 87 |
+| `GetVolumeInformationW` writes no unit past the size | 5 of 5 sizes |
+
+What these promises don't cover:
+
+- That `place` is the block's start moved by `at`. It is two lines of `read_once`, read and not proved: the logic ties no address to a `Vec`.
+- That the memory is aligned to 4,096 bytes for a read past the cache, for the same reason. The stand-in fails such a read, and the probe
+  reads so.
+- Which bytes the volume holds, and that a later read leaves those of an earlier one where they are.
+- That a call of Windows returns, so no function with a call is proved to end.
+- That one handle serves several threads at once. The probe tries it.
+- Which error Windows gives. Past the file cache, a piece that runs over the end gives 87 (`ERROR_INVALID_PARAMETER`), not 38.
+- A real volume: the probe asks for no rights. Nor a disk with sectors of 4,096 bytes.
 
 ## What the proof says about the Windows program
 

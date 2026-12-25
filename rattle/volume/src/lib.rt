@@ -1,0 +1,324 @@
+#![targets("x86_64-linux")]
+
+//! Raw reads from a volume or an image, through Windows. One handle serves all threads: each has a `Reader` of its own.
+//! With `direct` the system file cache is left out, and then Windows takes only reads whose offset, length and memory are
+//! multiples of the sector. `read_into` asks for whole pages of 4096 bytes and gives the part that was asked for.
+//! A handle and an event are closed when their value is dropped, so each is closed once and never used after.
+//! No contract says that a call of Windows returns, so none says that a function with such a call ends. The reads for a
+//! piece are counted.
+
+use steps::Steps;
+
+mod kernel;
+
+use kernel::{CloseHandle, CreateEventW, CreateFileW, GetLastError, GetOverlappedResult, GetVolumeInformationW, ReadFile};
+
+ghost { from native.List use get_elem?, length };
+ghost { from std.List use List };
+
+/// Unbuffered reading takes only offsets, lengths and memory that are multiples of the sector, which is at most this.
+const ALIGN: usize = 4096;
+/// The longest piece that one read gives.
+const MOST: usize = 1 << 30;
+/// No volume is this long, so the sum of an offset up to here and a piece fits 64 bits.
+const FAR: u64 = 1 << 62;
+const INVALID: usize = 0xffff_ffff_ffff_ffff;
+const ERROR_IO_PENDING: u32 = 997;
+
+/// The calling thread, as far as `GetLastError` goes. Every function of Windows takes it, after its own arguments and
+/// without reading it, so that a proof forgets the mark after any call.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Thread {
+    /// 1 directly after a call that failed.
+    pub failed: u32,
+}
+
+/// `OVERLAPPED`: two words that Windows fills in, the place to read at, and the event that says that the read has ended.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Overlapped {
+    pub internal: u64,
+    pub high: u64,
+    pub offset: u64,
+    pub event: usize,
+}
+
+/// Why a piece was not read.
+#[derive(Clone, Copy, Drop)]
+pub enum Failure {
+    /// A call of Windows failed with this error.
+    Windows(u32),
+    /// A read gave no byte, or more than it was asked for.
+    Short,
+    /// The piece is longer than `MOST`, or it starts past `FAR`.
+    OutOfRange,
+}
+
+/// A volume or an image that is open for reading.
+pub struct VolumeHandle {
+    handle: usize,
+    direct: bool,
+    ghost open: { handle ≢ 18446744073709551615 },
+}
+
+impl Drop for VolumeHandle {
+    ghost dropped = { λ it. Lift {0, _} ((answer : ℕ) × specs.Closed it.handle answer) };
+
+    /// Memory: none.
+    fn drop(&mut self) {
+        let mut thread = Thread { failed: 0 };
+        CloseHandle(self.handle, &mut thread);
+    }
+}
+
+/// What one thread reads with: its memory, and the event that Windows sets when its read has ended. A thread reads with the
+/// same one again and again. Reads of several threads through one handle go on at once, as each has a place and an event.
+pub struct Reader {
+    block: Vec<u8>,
+    event: usize,
+    ghost made: { event ≢ 18446744073709551615 },
+    ghost set: { event ≢ 0 },
+}
+
+impl Drop for Reader {
+    ghost dropped = { λ it. Lift {0, _} ((answer : ℕ) × specs.Closed it.event answer) };
+
+    /// Memory: none.
+    fn drop(&mut self) {
+        let mut thread = Thread { failed: 0 };
+        CloseHandle(self.event, &mut thread);
+    }
+}
+
+/// Whether a zero stands before the last unit. Windows would end the path there and open something else.
+/// Memory: none.
+#[total]
+fn has_zero(path: &[u16]) -> (bool, Steps)
+    ensures found { result.0 ≡ true → (at : ℕ) × get_elem? path.now at ≡ Some 0 × at + 1 < length path.now }
+    ensures none { result.0 ≡ false → (at : ℕ) → at + 1 < length path.now → get_elem? path.now at ≢ Some 0 }
+    ensures fast { result.1 ≤ length path.now }
+{
+    let mut at = 0;
+    let mut steps = Steps::none();
+    let last = if path.len() > 0 { path.len() - 1 } else { 0 };
+    while at < last {
+        steps.one();
+        if path[at] == 0 {
+            return (true, steps);
+        }
+        at += 1;
+    }
+    (false, steps)
+}
+
+/// Opens a volume or an image for reading only, shared for reading, writing and deleting, for overlapped reads. The path
+/// may end with its zero. With `direct` its reads leave out the system file cache.
+/// Windows writes out what is pending for a volume when a handle first reads it raw, and holds back the writes of others.
+/// Memory: 64 KB of the stack for the name that Windows gets.
+pub fn open(path: &[u16], direct: bool) -> (Option<VolumeHandle>, Steps)
+    ensures given { (handle : _) → result.0 ≡ Some handle → specs.Asked path.now direct handle.handle }
+    ensures kept { (handle : _) → result.0 ≡ Some handle → handle.direct ≡ direct }
+    ensures whole { (handle : _) → result.0 ≡ Some handle → (at : ℕ) → at + 1 < length path.now → get_elem? path.now at ≢ Some 0 }
+    ensures refused { result.0 ≡ None → specs.Refusal path.now direct }
+    ensures fast { result.1 ≤ length path.now }
+{
+    let (zero, steps) = has_zero(path);
+    if zero || path.len() >= 32768 {
+        return (None, steps);
+    }
+    let length = if path.len() > 0 && path[path.len() - 1] == 0 { path.len() - 1 } else { path.len() };
+    let mut name = [0u16; 32768];
+    let (front, _) = name.split_at_mut(length);
+    let (text, _) = path.split_at(length);
+    front.copy_from_slice(text);
+    let flags = if direct { 0x6000_0000 } else { 0x4000_0000 };
+    let mut thread = Thread { failed: 0 };
+    let handle = CreateFileW(&name, 0x8000_0000, 7, 0, 3, flags, 0, &mut thread);
+    if handle == INVALID {
+        (None, steps)
+    } else {
+        (Some(VolumeHandle { handle, direct }), steps)
+    }
+}
+
+/// Starts one read into `block` from `at` on, waits for its end, and says how many bytes it read. The raw pointer is made
+/// here and only here: the block's start moved by `at`, with `at + bytes` inside the block. The call of Windows that waits
+/// is on each way on which a read has started, so that Windows doesn't write into the block after this function.
+/// Memory: none.
+fn read_once(handle: usize, event: usize, block: &mut Vec<u8>, at: usize, bytes: u32, offset: u64) -> Result<u32, u32>
+    requires open { handle ≢ 18446744073709551615 }
+    requires inside { at + bytes ≤ length block.old }
+    ensures same { length block.new ≡ length block.old }
+    ensures done { (count : _) → result ≡ Ok count → specs.Read handle offset at bytes count block.new }
+    ensures broke { (error : _) → result ≡ Err error → specs.Broke handle error }
+{
+    let mut thread = Thread { failed: 0 };
+    let mut pending = Overlapped { internal: 0, high: 0, offset, event };
+    let place = block.as_mut_ptr().wrapping_add(at);
+    if ReadFile(handle, place, bytes, 0, &mut pending, at, block.as_mut_slice(), &mut thread) == 0 {
+        thread.failed = 1;
+        let error = GetLastError(&thread);
+        // Any other error says that no read was started.
+        if error != ERROR_IO_PENDING {
+            return Err(error);
+        }
+    }
+    let mut count = 0;
+    if GetOverlappedResult(handle, &mut pending, &mut count, 1, block.as_mut_slice(), &mut thread) == 0 {
+        thread.failed = 1;
+        return Err(GetLastError(&thread));
+    }
+    Ok(count)
+}
+
+/// Reads from `from` on into the block from `skip` on until at least `needed` bytes are there, in as many reads as Windows
+/// takes. Each read asks for all that is left of `total`, the whole pages of an unbuffered read. No read starts once the
+/// needed bytes are there: at the end of a volume such a read would start in the middle of a page.
+/// At most one read for each needed byte.
+/// Memory: none.
+fn fill(handle: usize, event: usize, block: &mut Vec<u8>, skip: usize, from: u64, needed: usize, total: usize) -> (Result<(), Failure>, Steps)
+    requires open { handle ≢ 18446744073709551615 }
+    requires inside { skip + total ≤ length block.old }
+    requires small { total ≤ 1073750016 }
+    requires near { from ≤ specs.far }
+    requires part { needed ≤ total }
+    ensures same { length block.new ≡ length block.old }
+    ensures whole { result.0 ≡ Ok tt → (done : ℕ) × (counts : List ℕ) × specs.Filled handle skip from total counts done block.new × needed ≤ done }
+    ensures windows { (error : _) → result.0 ≡ Err (types.Windows error) → specs.Broke handle error }
+    ensures short { result.0 ≡ Err types.Short → specs.ShortRead handle }
+    ensures range { result.0 ≡ Err types.OutOfRange → ⊥ }
+    ensures fast { result.1 ≤ needed }
+{
+    let mut done = 0;
+    let mut steps = Steps::none();
+    while done < needed {
+        steps.one();
+        let bytes = (total - done) as u32;
+        match read_once(handle, event, block, skip + done, bytes, from + done as u64) {
+            Err(error) => return (Err(Failure::Windows(error)), steps),
+            Ok(count) => {
+                if count == 0 || count > bytes {
+                    return (Err(Failure::Short), steps);
+                }
+                done += count as usize;
+            }
+        }
+    }
+    (Ok(()), steps)
+}
+
+impl VolumeHandle {
+    /// A block that is empty until the first read, and an event of its own.
+    /// Memory: none until the first read.
+    pub fn reader(&self) -> Result<Reader, Failure>
+        ensures refused { (why : _) → result ≡ Err why → (error : ℕ) × why ≡ types.Windows error × specs.LastError error × ((specs.Made 0) ⊎ (specs.Made specs.invalid)) }
+    {
+        let mut thread = Thread { failed: 0 };
+        let event = CreateEventW(0, 1, 0, 0, &mut thread);
+        if event == 0 || event == INVALID {
+            thread.failed = 1;
+            return Err(Failure::Windows(GetLastError(&thread)));
+        }
+        Ok(Reader { block: Vec::new(), event })
+    }
+
+    /// Reads exactly `size` bytes at `offset` into the memory of `reader`, which grows if it is too small. An unbuffered
+    /// read takes whole pages, so the piece begins after the bytes in front of `offset`.
+    /// At most one read for each byte from the page's start to the piece's end.
+    /// Memory: the pages of the piece and one more, to align them.
+    pub fn read_into<'a>(&self, reader: &'a mut Reader, offset: u64, size: usize) -> (Result<&'a mut [u8], Failure>, Steps)
+        ensures piece { (piece : _) → result.0 ≡ Ok piece → length piece.old ≡ size }
+        ensures whole { (piece : _) → result.0 ≡ Ok piece → size ≢ 0 → specs.Whole self.now.handle self.now.direct offset size piece.old }
+        ensures windows { (error : _) → result.0 ≡ Err (types.Windows error) → specs.Broke self.now.handle error }
+        ensures short { result.0 ≡ Err types.Short → specs.ShortRead self.now.handle }
+        ensures range { result.0 ≡ Err types.OutOfRange → (specs.most < size) ⊎ (specs.far < offset) }
+        ensures fast { result.1 ≤ size + 4095 }
+    {
+        if size == 0 {
+            return (Ok(&mut []), Steps::none());
+        }
+        if size > MOST || offset > FAR {
+            return (Err(Failure::OutOfRange), Steps::none());
+        }
+        let prefix = if self.direct { (offset % 4096) as usize } else { 0 };
+        let from = offset - prefix as u64;
+        let end = prefix + size;
+        let total = if self.direct { (end + ALIGN - 1) / ALIGN * ALIGN } else { end };
+        if reader.block.len() < total + ALIGN {
+            reader.block = vec![0; total + ALIGN];
+        }
+        let skip = (ALIGN - reader.block.as_ptr() as usize % ALIGN) % ALIGN;
+        let (filled, steps) = fill(self.handle, reader.event, &mut reader.block, skip, from, end, total);
+        match filled {
+            Err(why) => (Err(why), steps),
+            Ok(()) => (Ok(&mut reader.block[skip + prefix..skip + end]), steps),
+        }
+    }
+
+    /// Reads exactly `size` bytes at `offset` into a list of its own, for the few small reads.
+    /// Memory: a reader's, and the list.
+    pub fn read_at(&self, offset: u64, size: usize) -> (Result<Vec<u8>, Failure>, Steps)
+        ensures piece { (piece : _) → result.0 ≡ Ok piece → length piece ≡ size }
+        ensures whole { (piece : _) → result.0 ≡ Ok piece → size ≢ 0 → specs.Whole self.now.handle self.now.direct offset size piece }
+        ensures range { result.0 ≡ Err types.OutOfRange → (specs.most < size) ⊎ (specs.far < offset) }
+        ensures short { result.0 ≡ Err types.Short → specs.ShortRead self.now.handle }
+        ensures fast { result.1 ≤ size + 4095 }
+    {
+        let mut reader = match self.reader() {
+            Ok(reader) => reader,
+            Err(why) => return (Err(why), Steps::none()),
+        };
+        let (piece, steps) = self.read_into(&mut reader, offset, size);
+        match piece {
+            Ok(piece) => (Ok(piece.to_vec()), steps),
+            Err(why) => (Err(why), steps),
+        }
+    }
+
+    /// Closes the handle now, not at the end of the block that holds it.
+    /// Memory: none.
+    pub fn close(self) {}
+}
+
+/// Writes what Windows calls the file system of the volume at `root`, such as `NTFS` for `C:\`, into `name`, and gives the
+/// number of its units. It needs no rights and opens nothing. 0 if Windows names none.
+/// Memory: 64 KB of the stack for the root that Windows gets.
+pub fn file_system(root: &[u16], name: &mut [u16; 16]) -> (usize, Steps)
+    ensures short { result.0 ≤ 16 }
+    ensures text { (at : ℕ) → at < result.0 → get_elem? name.new at ≢ Some 0 }
+    ensures ends { 0 < result.0 → result.0 < 16 → get_elem? name.new result.0 ≡ Some 0 }
+    ensures named { 0 < result.0 → (path : List ℕ) × (answer : ℕ) × specs.Named root.now path × specs.Told path answer name.new × answer ≢ 0 }
+    ensures none {
+        result.0 ≡ 0 → (get_elem? name.new 0 ≡ Some 0)
+            ⊎ ((at : ℕ) × get_elem? root.now at ≡ Some 0) ⊎ (32768 ≤ length root.now)
+            ⊎ ((path : List ℕ) × specs.Named root.now path × specs.Told path 0 name.new)
+    }
+    ensures fast { result.1 ≤ length root.now + 17 }
+{
+    let mut steps = Steps::none();
+    let mut at = 0;
+    while at < root.len() {
+        steps.one();
+        if root[at] == 0 {
+            return (0, steps);
+        }
+        at += 1;
+    }
+    if root.len() >= 32768 {
+        return (0, steps);
+    }
+    let mut path = [0u16; 32768];
+    let (front, _) = path.split_at_mut(root.len());
+    front.copy_from_slice(root);
+    let mut thread = Thread { failed: 0 };
+    if GetVolumeInformationW(&path, 0, 0, 0, 0, 0, name, 16, &mut thread) == 0 {
+        return (0, steps);
+    }
+    let mut count = 0;
+    while count < 16 && name[count] != 0 {
+        steps.one();
+        count += 1;
+    }
+    (count, steps)
+}

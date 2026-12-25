@@ -8,10 +8,10 @@ use crate::reader::long_path;
 use crate::runner::{Runner, Setup};
 use draw::Theme;
 use lent::Files;
-use lent::volume::Volume;
 use map::header::{is_same_note, trouble};
 use map::program::{Browser, News};
 use rights::{View, Way};
+use volume::file_system;
 use windows::wide;
 
 /// Whether both ways can read this place: the root of a volume with a file table. It needs no rights and opens nothing.
@@ -21,7 +21,8 @@ fn both_ways(root: &[u16]) -> bool {
     let (device, steps) = ntfs::volume_path(path);
     steps.forget();
     let mut name = [0u16; 16];
-    let length = Volume::open().file_system(path, &mut name);
+    let (length, steps) = file_system(path, &mut name);
+    steps.forget();
     rights::both_ways(device.is_some(), ntfs::named_ntfs(&name[..length]))
 }
 

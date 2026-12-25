@@ -1,0 +1,62 @@
+//! Windows' functions for reading a volume, with what Microsoft's documents promise of them. Nothing here can be proved:
+//! a verdict takes these contracts as axioms and prints them. `requires` only limits what this code may call. An `ensures`
+//! names what a call answered and claims nothing about it. None of the calls writes to the disk.
+//!
+//! Arguments after those of Windows are for the proof only, and Windows doesn't read them. A `block` that is passed as
+//! `&mut` makes a proof forget its bytes at that call, as Windows writes them while a read goes on. It is a slice, as a
+//! verdict takes no axiom with a `Vec`, which has an invariant of its own.
+
+use crate::{Overlapped, Thread};
+
+ghost { from native.List use get_elem?, length };
+
+unsafe extern "C" {
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+    // `GENERIC_READ`, shared for reading, writing and deleting, `OPEN_EXISTING`, `FILE_FLAG_OVERLAPPED`, with or without
+    // `FILE_FLAG_NO_BUFFERING`.
+    pub(crate) safe fn CreateFileW(name: &[u16; 32768], access: u32, share: u32, security: usize, disposition: u32, flags: u32, template: usize, thread: &mut Thread) -> usize
+        requires ends { (i : ℕ) × get_elem? name.now i ≡ Some 0 }
+        requires reads { (access ≡ 2147483648) × (share ≡ 7) × (security ≡ 0) × (disposition ≡ 3) × (template ≡ 0) }
+        requires overlapped { (flags ≡ 1073741824) ⊎ (flags ≡ 1610612736) }
+        ensures asked { specs.Opened name.now flags result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw
+    // Without a name, reset by hand, not set. NULL says that there is no event.
+    pub(crate) safe fn CreateEventW(security: usize, manual: u32, initial: u32, name: usize, thread: &mut Thread) -> usize
+        requires plain { (security ≡ 0) × (manual ≡ 1) × (initial ≡ 0) × (name ≡ 0) }
+        ensures asked { specs.Made result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile
+    // Windows writes at most `bytes` bytes from `place` on, maybe after this call has returned. `at` is the index of `place`
+    // in `block`. `count` is NULL, as the document advises for an overlapped read.
+    pub(crate) safe fn ReadFile(handle: usize, place: *mut u8, bytes: u32, count: usize, pending: &mut Overlapped, at: usize, block: &mut [u8], thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires inside { at + bytes ≤ length block.old }
+        requires overlapped { count ≡ 0 }
+        ensures asked { specs.Started handle pending.old.offset at bytes result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresult
+    // With `wait` it returns only when the read has ended.
+    pub(crate) safe fn GetOverlappedResult(handle: usize, pending: &mut Overlapped, count: &mut u32, wait: u32, block: &mut [u8], thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires waits { wait ≡ 1 }
+        ensures asked { specs.Finished handle count.new result block.new };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror
+    pub(crate) safe fn GetLastError(thread: &Thread) -> u32
+        requires after_failure { thread.now.failed ≡ 1 }
+        ensures asked { specs.LastError result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle
+    pub(crate) safe fn CloseHandle(handle: usize, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        ensures asked { specs.Closed handle result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationw
+    // Only the file system's name is asked for. Windows writes at most `size` units of it.
+    pub(crate) safe fn GetVolumeInformationW(root: &[u16; 32768], volume_name: usize, volume_size: u32, serial: usize, longest: usize, flags: usize, name: &mut [u16; 16], size: u32, thread: &mut Thread) -> u32
+        requires ends { (i : ℕ) × get_elem? root.now i ≡ Some 0 }
+        requires only_name { (volume_name ≡ 0) × (volume_size ≡ 0) × (serial ≡ 0) × (longest ≡ 0) × (flags ≡ 0) }
+        requires fits { size ≤ 16 }
+        ensures asked { specs.Told root.now result name.new };
+}

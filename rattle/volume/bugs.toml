@@ -1,0 +1,206 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+# Some are answers that are made up where Windows is to be asked.
+#
+# A handle that is closed twice or used after it is closed can't be written: only `Drop` closes, so no clause says it.
+# No clause says that a reader's block is used again, or that the memory given to Windows is aligned to 4096 bytes:
+# the address of a `Vec` is not tied to its bytes in the logic. `volume_probe` reads past the file cache on real Windows.
+
+[[bug]]
+name = "past_the_block"
+meaning = "Windows may write one byte past what was asked"
+file = "src/lib.rt"
+old = "ReadFile(handle, place, bytes, 0, "
+new = "ReadFile(handle, place, bytes + 1, 0, "
+
+[[bug]]
+name = "same_offset_again"
+meaning = "each read after the first starts where the first did"
+file = "src/lib.rt"
+old = "from + done as u64) {"
+new = "from) {"
+
+[[bug]]
+name = "same_place_again"
+meaning = "each read after the first writes over the first"
+file = "src/lib.rt"
+old = "block, skip + done, bytes, "
+new = "block, skip, bytes, "
+
+[[bug]]
+name = "piece_before_offset"
+meaning = "the piece starts at the page, not at the offset"
+file = "src/lib.rt"
+old = "reader.block[skip + prefix..skip + end]"
+new = "reader.block[skip..skip + size]"
+
+[[bug]]
+name = "no_byte_is_accepted"
+meaning = "a read that gives nothing goes on for ever"
+file = "src/lib.rt"
+old = "if count == 0 || count > bytes {"
+new = "if count > bytes {"
+
+[[bug]]
+name = "too_many_bytes_accepted"
+meaning = "a count larger than was asked moves the next read past the block"
+file = "src/lib.rt"
+old = "if count == 0 || count > bytes {"
+new = "if count == 0 {"
+
+[[bug]]
+name = "one_read_is_enough"
+meaning = "a part of the piece is taken for all of it"
+file = "src/lib.rt"
+old = "done += count as usize;"
+new = "done = total;"
+
+[[bug]]
+name = "reads_on_past_the_piece"
+meaning = "past the last needed byte a read starts in the middle of a page"
+file = "src/lib.rt"
+old = "while done < needed {"
+new = "while done < total {"
+
+[[bug]]
+name = "no_wait"
+meaning = "the answer is asked before the read has ended, and Windows writes on"
+file = "src/lib.rt"
+old = "&mut count, 1, block.as_mut_slice()"
+new = "&mut count, 0, block.as_mut_slice()"
+
+[[bug]]
+name = "pending_is_a_failure"
+meaning = "a read that goes on is reported as failed, while Windows still writes"
+file = "src/lib.rt"
+old = """        if error != ERROR_IO_PENDING {
+            return Err(error);
+        }"""
+new = "        return Err(error);"
+
+[[bug]]
+name = "whole_pages_forgotten"
+meaning = "past the file cache Windows takes only whole pages"
+file = "src/lib.rt"
+old = "let total = if self.direct { (end + ALIGN - 1) / ALIGN * ALIGN } else { end };"
+new = "let total = end;"
+
+[[bug]]
+name = "null_event"
+meaning = "no event is taken for one, and the wait ends early"
+file = "src/lib.rt"
+old = "if event == 0 || event == INVALID {"
+new = "if event == INVALID {"
+
+[[bug]]
+name = "no_handle_is_a_handle"
+meaning = "INVALID_HANDLE_VALUE is read from and closed"
+file = "src/lib.rt"
+old = "if handle == INVALID {"
+new = "if handle == 0 {"
+
+[[bug]]
+name = "cut_at_a_zero"
+meaning = "a path with a zero inside opens something else"
+file = "src/lib.rt"
+old = "if zero || path.len() >= 32768 {"
+new = "if path.len() >= 32768 {"
+
+[[bug]]
+name = "path_one_short"
+meaning = "the last unit of a path without its zero is lost"
+file = "src/lib.rt"
+old = "path.len() - 1 } else { path.len() };"
+new = "path.len() - 1 } else if path.len() > 0 { path.len() - 1 } else { 0 };"
+
+[[bug]]
+name = "cache_left_in"
+meaning = "a direct read goes through the file cache"
+file = "src/lib.rt"
+old = "let flags = if direct { 0x6000_0000 } else { 0x4000_0000 };"
+new = "let flags = 0x4000_0000;"
+
+[[bug]]
+name = "writing_allowed"
+meaning = "the volume is opened for writing"
+file = "src/lib.rt"
+old = "&name, 0x8000_0000, 7,"
+new = "&name, 0xC000_0000, 7,"
+
+[[bug]]
+name = "name_too_small"
+meaning = "Windows may write past the name of the file system"
+file = "src/lib.rt"
+old = "name, 16, &mut thread)"
+new = "name, 32, &mut thread)"
+
+[[bug]]
+name = "lazy_no_bytes"
+meaning = "nothing is read, and an empty piece is given"
+file = "src/lib.rt"
+old = "if size == 0 {"
+new = "if size <= MOST {"
+
+[[bug]]
+name = "lazy_short"
+meaning = "nothing is read, and the volume is blamed"
+file = "src/lib.rt"
+old = """        if size > MOST || offset > FAR {"""
+new = """        if size == 1 {
+            return (Err(Failure::Short), Steps::none());
+        }
+        if size > MOST || offset > FAR {"""
+
+[[bug]]
+name = "lazy_windows_error"
+meaning = "an error of Windows is made up"
+file = "src/lib.rt"
+old = """        if size > MOST || offset > FAR {"""
+new = """        if size == 1 {
+            return (Err(Failure::Windows(0)), Steps::none());
+        }
+        if size > MOST || offset > FAR {"""
+
+[[bug]]
+name = "lazy_no_reader"
+meaning = "no event is asked for"
+file = "src/lib.rt"
+old = """        let mut thread = Thread { failed: 0 };
+        let event = CreateEventW"""
+new = """        let mut thread = Thread { failed: 0 };
+        if self.direct {
+            return Err(Failure::Windows(0));
+        }
+        let event = CreateEventW"""
+
+[[bug]]
+name = "lazy_no_file_system"
+meaning = "Windows is not asked, and no file system is named"
+file = "src/lib.rt"
+old = """    let mut path = [0u16; 32768];"""
+new = """    if root.len() == 3 {
+        return (0, steps);
+    }
+    let mut path = [0u16; 32768];"""
+
+[[bug]]
+name = "copy_is_empty"
+meaning = "the list of its own is not the piece"
+file = "src/lib.rt"
+old = "Ok(piece) => (Ok(piece.to_vec()), steps),"
+new = "Ok(_) => (Ok(Vec::new()), steps),"
+
+[[bug]]
+name = "handle_left_open"
+meaning = "the handle of a volume is never closed"
+file = "src/lib.rt"
+old = """        let mut thread = Thread { failed: 0 };
+        CloseHandle(self.handle, &mut thread);"""
+new = ""
+
+[[bug]]
+name = "event_left_open"
+meaning = "the event of a reader is never closed"
+file = "src/lib.rt"
+old = """        let mut thread = Thread { failed: 0 };
+        CloseHandle(self.event, &mut thread);"""
+new = ""

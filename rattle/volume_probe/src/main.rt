@@ -1,0 +1,298 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! Checks on real Windows, without rights, what `volume` takes for granted about it. A file stands in for a volume.
+//! It writes that one file into the folder that it gets, reads it, and deletes it. It opens no volume.
+//!
+//!     volume_probe FOLDER
+
+use std::cell::Cell;
+use std::time::Duration;
+use volume::{file_system, open, Failure, VolumeHandle};
+use windows::{Function, Library};
+
+/// Longer than 3 MB and no multiple of a sector, so that its last page is only partly there.
+const LENGTH: usize = 3 * 1024 * 1024 + 777;
+/// The byte that stands where Windows must not write.
+const GUARD: u8 = 0xAA;
+
+struct Count {
+    kept: Cell<u64>,
+    broken: Cell<u64>,
+}
+
+impl Count {
+    fn new() -> Count {
+        Count { kept: Cell::new(0), broken: Cell::new(0) }
+    }
+
+    fn check(&self, is_kept: bool) {
+        let count = if is_kept { &self.kept } else { &self.broken };
+        count.set(count.get() + 1);
+    }
+
+    fn print(&self, what: &str) {
+        let checks = self.kept.get() + self.broken.get();
+        let state = if self.broken.get() == 0 && checks > 0 { "kept" } else { "BROKEN" };
+        println!("{state}: {what}: {} of {checks}", self.kept.get());
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+fn byte_at(at: usize) -> u8 {
+    (at * 31 + (at >> 9) + (at >> 17)) as u8
+}
+
+fn opened(path: &[u16], direct: bool) -> Option<VolumeHandle> {
+    let (handle, steps) = open(path, direct);
+    steps.forget();
+    handle
+}
+
+fn piece(handle: &VolumeHandle, offset: usize, size: usize) -> Result<Vec<u8>, Failure> {
+    let (piece, steps) = handle.read_at(offset as u64, size);
+    steps.forget();
+    piece
+}
+
+fn described(answer: &Result<Vec<u8>, Failure>) -> String {
+    match answer {
+        Ok(piece) => format!("{} bytes", piece.len()),
+        Err(Failure::Windows(error)) => format!("error {error} of Windows"),
+        Err(Failure::Short) => "a short read".into(),
+        Err(Failure::OutOfRange) => "out of range".into(),
+    }
+}
+
+/// Pieces at the edges of sectors and of pages, and up to the end of the file.
+fn pieces(handle: &VolumeHandle, whole: &[u8], count: &Count) {
+    let offsets = [0, 1, 511, 512, 4095, 4096, 4097, 8192, 1_000_000, LENGTH - 8192, LENGTH - 5000, LENGTH - 777, LENGTH - 1];
+    let sizes = [1, 2, 511, 512, 777, 4096, 4097, 5000, 65_536, 1_000_000, 2_500_000];
+    for offset in offsets {
+        for size in sizes {
+            if offset + size <= LENGTH {
+                count.check(piece(handle, offset, size).is_ok_and(|bytes| bytes == whole[offset..offset + size]));
+            }
+        }
+    }
+}
+
+/// Many reads through one reader, short after long and long after short.
+fn again(handle: &VolumeHandle, whole: &[u8], count: &Count) {
+    let Ok(mut reader) = handle.reader() else {
+        count.check(false);
+        return;
+    };
+    for round in 0..400usize {
+        let size = 1 + (round * 7919) % if round % 3 == 0 { 700_000 } else { 9000 };
+        let offset = (round * 104_729) % (LENGTH - size);
+        let (bytes, steps) = handle.read_into(&mut reader, offset as u64, size);
+        steps.forget();
+        count.check(bytes.is_ok_and(|bytes| *bytes == whole[offset..offset + size]));
+    }
+}
+
+/// 16 threads with a reader each, through one handle, as the disk map reads.
+fn together(handle: &VolumeHandle, whole: &[u8], count: &Count) {
+    let right: Vec<bool> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..16usize)
+            .map(|thread| {
+                scope.spawn(move || {
+                    let Ok(mut reader) = handle.reader() else { return false };
+                    (0..200usize).all(|round| {
+                        let size = 1 + (round * 4099 + thread * 977) % 200_000;
+                        let offset = (round * 65_537 + thread * 131_071) % (LENGTH - size);
+                        let (bytes, steps) = handle.read_into(&mut reader, offset as u64, size);
+                        steps.forget();
+                        bytes.is_ok_and(|bytes| *bytes == whole[offset..offset + size])
+                    })
+                })
+            })
+            .collect();
+        threads.into_iter().map(|thread| thread.join().unwrap_or(false)).collect()
+    });
+    for is_right in right {
+        count.check(is_right);
+    }
+}
+
+/// Windows' functions themselves, called as `volume::kernel` declares them.
+struct Raw {
+    create: Function,
+    read: Function,
+    wait: Function,
+    event: Function,
+    close: Function,
+    last_error: Function,
+    information: Function,
+    process: Function,
+    handle_count: Function,
+}
+
+impl Raw {
+    fn load() -> Raw {
+        let kernel = Library::load("kernel32.dll").unwrap();
+        Raw {
+            create: kernel.get("CreateFileW"),
+            read: kernel.get("ReadFile"),
+            wait: kernel.get("GetOverlappedResult"),
+            event: kernel.get("CreateEventW"),
+            close: kernel.get("CloseHandle"),
+            last_error: kernel.get("GetLastError"),
+            information: kernel.get("GetVolumeInformationW"),
+            process: kernel.get("GetCurrentProcess"),
+            handle_count: kernel.get("GetProcessHandleCount"),
+        }
+    }
+
+    fn handles(&self) -> u32 {
+        let mut count = 0u32;
+        unsafe {
+            let process = self.process.call(&[]);
+            self.handle_count.call(&[process, &mut count as *mut u32 as usize]);
+        }
+        count
+    }
+
+    /// `ReadFile` writes only from `place` on and at most as many bytes as it is asked for, and once `GetOverlappedResult`
+    /// with `wait` has returned, nothing changes any more.
+    fn stays_inside(&self, path: &[u16], whole: &[u8], direct: bool, outside: &Count, after: &Count, pending: &Cell<u64>) {
+        let mut name: Vec<u16> = path.to_vec();
+        name.push(0);
+        let flags = if direct { 0x6000_0000 } else { 0x4000_0000 };
+        let handle = unsafe { self.create.call(&[name.as_ptr() as usize, 0x8000_0000, 7, 0, 3, flags, 0]) };
+        let event = unsafe { self.event.call(&[0, 1, 0, 0]) };
+        if handle == usize::MAX || event == 0 {
+            outside.check(false);
+            return;
+        }
+        // The last offsets are the last page, which the file fills only partly, and the one before it.
+        let last_page = LENGTH / 4096 * 4096;
+        for offset in [0, 4096, 1_048_576, last_page - 4096, last_page] {
+            for bytes in [4096usize, 8192, 65_536] {
+                let mut buffer = vec![GUARD; bytes + 3 * 4096];
+                let start = 4096 + (4096 - buffer.as_ptr() as usize % 4096) % 4096;
+                let mut overlapped = [0u64, 0, offset as u64, event as u64];
+                let place = overlapped.as_mut_ptr() as usize;
+                let started = unsafe { self.read.call(&[handle, buffer.as_mut_ptr() as usize + start, bytes, 0, place]) as u32 };
+                if started == 0 {
+                    let error = unsafe { self.last_error.call(&[]) as u32 };
+                    if error != 997 {
+                        outside.check(false);
+                        continue;
+                    }
+                    pending.set(pending.get() + 1);
+                }
+                let mut count = 0u32;
+                let is_read = unsafe { self.wait.call(&[handle, place, &mut count as *mut u32 as usize, 1]) as u32 };
+                let count = count as usize;
+                let first: Vec<u8> = buffer.clone();
+                std::thread::sleep(Duration::from_millis(2));
+                after.check(buffer == first);
+                outside.check(
+                    is_read != 0
+                        && count <= bytes
+                        && buffer[..start].iter().all(|&byte| byte == GUARD)
+                        && buffer[start + bytes..].iter().all(|&byte| byte == GUARD)
+                        && count == bytes.min(LENGTH - offset)
+                        && buffer[start..start + count] == whole[offset..offset + count],
+                );
+            }
+        }
+        unsafe {
+            self.close.call(&[event]);
+            self.close.call(&[handle]);
+        }
+    }
+
+    /// `GetVolumeInformationW` writes at most as many units of the name as it is told.
+    fn names_inside(&self, root: &[u16], count: &Count) {
+        let mut name = root.to_vec();
+        name.push(0);
+        for size in [0usize, 1, 4, 5, 16] {
+            let mut units = [0x5a5au16; 16];
+            unsafe { self.information.call(&[name.as_ptr() as usize, 0, 0, 0, 0, 0, units.as_mut_ptr() as usize, size]) };
+            count.check(units[size..].iter().all(|&unit| unit == 0x5a5a));
+        }
+    }
+}
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let [folder] = words.as_slice() else {
+        println!("volume_probe FOLDER");
+        return;
+    };
+    let file = format!("{}\\volume_probe.bin", folder.replace('/', "\\"));
+    let whole: Vec<u8> = (0..LENGTH).map(byte_at).collect();
+    if let Err(error) = std::fs::write(&file, &whole) {
+        println!("BROKEN: can't write {file}: {error}");
+        return;
+    }
+    let path = wide(&file);
+    let raw = Raw::load();
+    let before = raw.handles();
+
+    for direct in [false, true] {
+        let way = if direct { "past the file cache" } else { "through the file cache" };
+        let Some(handle) = opened(&path, direct) else {
+            println!("BROKEN: no handle {way}");
+            continue;
+        };
+        let (one, repeated, threads) = (Count::new(), Count::new(), Count::new());
+        pieces(&handle, &whole, &one);
+        again(&handle, &whole, &repeated);
+        together(&handle, &whole, &threads);
+        one.print(&format!("{way}: a piece has the asked bytes"));
+        repeated.print(&format!("{way}: the same through one reader, again and again"));
+        threads.print(&format!("{way}: 16 threads through one handle"));
+        for (what, offset, size) in [("at the end", LENGTH, 1), ("over the end", LENGTH - 10, 20), ("far past the end", 1 << 40, 4096)] {
+            let answer = piece(&handle, offset, size);
+            let state = if matches!(answer, Err(Failure::Windows(_) | Failure::Short)) { "kept" } else { "BROKEN" };
+            println!("{state}: {way}: a piece {what} gives a reason: {}", described(&answer));
+        }
+        handle.close();
+
+        let (outside, after, pending) = (Count::new(), Count::new(), Cell::new(0));
+        raw.stays_inside(&path, &whole, direct, &outside, &after, &pending);
+        outside.print(&format!("{way}: ReadFile writes the file's bytes, and only where it is told ({} reads pending)", pending.get()));
+        after.print(&format!("{way}: nothing is written after the wait has returned"));
+    }
+
+    // A handle or an event that is not closed, or closed twice, changes the count.
+    for round in 0..1000 {
+        let Some(handle) = opened(&path, round % 2 == 0) else { continue };
+        let _ = piece(&handle, round, 100);
+    }
+    let after = raw.handles();
+    let state = if before == after { "kept" } else { "BROKEN" };
+    println!("{state}: every handle and event is closed: {before} handles before, {after} after 1000 opens and reads");
+
+    let names = Count::new();
+    let root = wide("C:\\");
+    raw.names_inside(&root, &names);
+    names.print("GetVolumeInformationW writes no unit past the size that it is told");
+    let mut name = [0u16; 16];
+    let (length, steps) = file_system(&root, &mut name);
+    steps.forget();
+    println!("file_system(C:\\): {}", String::from_utf16_lossy(&name[..length]));
+
+    let missing = wide(&format!("{file}.missing"));
+    let inner: Vec<u16> = path.iter().copied().chain([0, 120]).collect();
+    let ended: Vec<u16> = path.iter().copied().chain([0]).collect();
+    let state = if opened(&missing, false).is_none() && opened(&inner, false).is_none() && opened(&ended, false).is_some() {
+        "kept"
+    } else {
+        "BROKEN"
+    };
+    println!("{state}: no handle for a missing file or a path with a zero inside, one for a path that ends with its zero");
+
+    let unchanged = std::fs::read(&file).is_ok_and(|bytes| bytes == whole);
+    println!("{}: the file is as it was written", if unchanged { "kept" } else { "BROKEN" });
+    if let Err(error) = std::fs::remove_file(&file) {
+        println!("BROKEN: can't delete {file}: {error}");
+    }
+}

@@ -1,0 +1,80 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌%◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use ⊤
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+from native.List use get_elem?, length, take, drop
+
+pub mod Sealed
+
+pub from Rattle.volume.specs.Sealed use Closed, Finished, LastError, Made, Opened, Started, Told
+
+-- `INVALID_HANDLE_VALUE`.
+abbrev pub invalid : ℕ
+invalid = 18446744073709551615
+
+-- The longest piece that one read gives, and the last offset that it takes.
+abbrev pub most : ℕ
+most = 1073741824
+
+abbrev pub far : ℕ
+far = 4611686018427387904
+
+-- `GENERIC_READ` handles are opened overlapped, and past the file cache if asked.
+abbrev pub flags : Bool → ℕ
+flags true = 1610612736
+flags false = 1073741824
+
+-- The name that Windows gets starts with the path, and a zero follows.
+abbrev pub Named : (path name : List ℕ) → Type 0
+Named path name = (take (length path) name ≡ path) × (get_elem? name (length path) ≡ some 0)
+
+-- Windows was asked to open this path, which may end with its zero, and gave this handle.
+abbrev pub Asked : (path : List ℕ) → (direct : Bool) → (handle : ℕ) → Type 0
+Asked path direct handle =
+  (text : List ℕ) × ((path ≡ text) ⊎ (take (length text) path ≡ text × get_elem? path (length text) ≡ some 0 × length path ≡ length text + 1))
+    × (name : List ℕ) × Named text name × Opened name (flags direct) handle
+
+-- One read that said how much it read: it was started at `offset` for `bytes` bytes into the block from `at` on, and after
+-- the wait for it the block held `block`.
+abbrev pub Read : (handle offset at bytes count : ℕ) → List ℕ → Type 0
+Read handle offset at bytes count block =
+  (started : ℕ) × (result : ℕ) × Started handle offset at bytes started × Finished handle count result block × result ≢ 0
+
+-- The reads that filled the block from `skip` on with `done` of `total` bytes from `from` on. `counts` is what each said,
+-- newest first. Each starts where the one before it ended, and asks for all that is left.
+abbrev pub Filled : (handle skip from total : ℕ) → (counts : List ℕ) → (done : ℕ) → (block : List ℕ) → Type 0
+Filled _ _ _ _ [] done _ = done ≡ 0
+Filled handle skip from total (count ∷ earlier) done block =
+  (before : ℕ) × (old : List ℕ) × Filled handle skip from total earlier before old × done ≡ before + count × 1 ≤ count
+    × done ≤ total × Read handle (from + before) (skip + before) (total - before) count block
+
+-- A call of a read failed with `error`: the start, and then `ERROR_IO_PENDING` is no failure, or the wait.
+abbrev pub Broke : (handle error : ℕ) → Type 0
+Broke handle error =
+  LastError error
+    × (((offset : ℕ) × (at : ℕ) × (bytes : ℕ) × Started handle offset at bytes 0 × error ≢ 997)
+        ⊎ ((count : ℕ) × (block : List ℕ) × Finished handle count 0 block))
+
+-- A read said that it gave no byte, or more than it was asked.
+abbrev pub ShortRead : ℕ → Type 0
+ShortRead handle =
+  (offset : ℕ) × (at : ℕ) × (bytes : ℕ) × (count : ℕ) × (block : List ℕ) × Read handle offset at bytes count block
+    × ((count ≡ 0) ⊎ (bytes < count))
+
+-- The piece is the block's bytes at the asked offset's place: reads filled the block from `skip` on with `done` bytes from
+-- `from` on, the piece among them, and it starts `offset - from` bytes after that. Past the file cache, `from` and `total`,
+-- what the reads ask for, are whole pages.
+abbrev pub Whole : (handle : ℕ) → (direct : Bool) → (offset length : ℕ) → (piece : List ℕ) → Type 0
+Whole handle direct offset size piece =
+  (from : ℕ) × (prefix : ℕ) × (skip : ℕ) × (total : ℕ) × (done : ℕ) × (block : List ℕ) × (counts : List ℕ)
+    × from + prefix ≡ offset × prefix < 4096 × prefix + size ≤ done
+    × (direct ≡ true → (from % 4096 ≡ 0) × (total % 4096 ≡ 0))
+    × Filled handle skip from total counts done block × piece ≡ take size (drop (skip + prefix) block)
+
+-- Why a path gives no handle: a zero before its end, too long, or Windows gave none.
+abbrev pub Refusal : (path : List ℕ) → Bool → Type 0
+Refusal path direct =
+  ((at : ℕ) × get_elem? path at ≡ some 0 × at + 1 < length path) ⊎ (32768 ≤ length path) ⊎ Asked path direct invalid

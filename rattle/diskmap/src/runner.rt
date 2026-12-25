@@ -8,7 +8,6 @@ use crate::reader::{Pieces, Shared, read_all};
 use crate::table::read_table;
 use disk::Tree;
 use lent::Files;
-use lent::volume::Volume;
 use map::Unread;
 use rights::{Happened, Order, Orders, View, Way, Ways, Why};
 use scan::Progress;
@@ -72,13 +71,10 @@ fn has_rights(root: &[u16]) -> bool {
     let (device, steps) = ntfs::volume_path(&root[4..]);
     steps.forget();
     let Some(device) = device else { return false };
-    match Volume::open().open_path(&device, true) {
-        Some(handle) => {
-            handle.close();
-            true
-        }
-        None => false,
-    }
+    // Dropped, and so closed, at once.
+    let (handle, steps) = volume::open(&device, true);
+    steps.forget();
+    handle.is_some()
 }
 
 /// The ordinary scan. Where the table is no way of its own, this one still takes it if it can be read without asking.

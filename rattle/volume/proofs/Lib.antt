@@ -1,0 +1,275 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use refl, inl, inr, List, [], ◌∷◌, ◌≡◌, true
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use ◌++◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use some
+from native.List use get_elem?, length, take, drop, replicate, drop-replicate, drop-take, length-take_of_le, take-length
+from Rattle.volume.specs use Opened, Told, Read, Filled, Named, flags
+from Rattle.volume.crate.needs use open-CreateFileW-handle-requires-clause-ends-goal, open-returns-clause-given-goal,
+    open-returns-clause-refused-goal, fill-loop-done-init-goal, fill-loop-done-preserved-goal,
+    impl-VolumeHandle-read_into-returns-clause-whole-goal, file_system-GetVolumeInformationW-requires-clause-ends-goal,
+    file_system-returns-then-GetVolumeInformationW-eq0-clause-none-goal, file_system-returns-clause-named-goal
+
+pub ruleset default_tactic = (auto)
+
+kept : (path rest : List ℕ) → take (length path) (path ++ rest) ≡ path
+kept [] _ = refl
+kept (first ∷ path) rest = ap (λ tail. first ∷ tail) (kept path rest)
+
+joined : (path rest : List ℕ) → get_elem? (path ++ rest) (length path) ≡ get_elem? rest 0
+joined [] _ = refl
+joined (_ ∷ path) rest = joined path rest
+
+-- The array of zeros, from the index `n` on, starts with a zero.
+zero_at : (n : ℕ) → n < 32768 → get_elem? (drop n (replicate {A = ℕ} 32768 0)) 0 ≡ some 0
+zero_at n inside =
+  ap (λ units. get_elem? units 0) (drop-replicate {A = ℕ} n 32768 0) ∙ at_replicate {A = ℕ} (32768 - n) 0 0 (omega (inside))
+
+-- A text copied into the front of an array of zeros is a name: the text, and a zero.
+named : (path text name front-new rest rest-new : List ℕ) (n : ℕ)
+  → text ≡ take n path → n ≤ length path → n < 32768
+  → name ≡ front-new ++ rest-new → front-new ≡ text → rest-new ≡ rest → rest ≡ drop n (replicate {A = ℕ} 32768 0)
+  → (length text ≡ n) × (take (length text) name ≡ text) × (get_elem? name (length text) ≡ some 0)
+named path text name front-new rest rest-new n text-is within room split front-is rest-new-is rest-is =
+  let long : length text ≡ n = ap length text-is ∙ length-take_of_le n path within in
+  let whole : name ≡ text ++ drop n (replicate {A = ℕ} 32768 0) =
+    split ∙ ap (λ f. f ++ rest-new) front-is ∙ ap (λ r. text ++ r) (rest-new-is ∙ rest-is) in
+  ( long
+  , ap (λ units. take (length text) units) whole ∙ kept text (drop n (replicate {A = ℕ} 32768 0))
+  , ap (λ units. get_elem? units (length text)) whole ∙ joined text (drop n (replicate {A = ℕ} 32768 0))
+      ∙ zero_at n room )
+
+-- A path without its zero: the path is it, or it and a zero.
+cut : (path text : List ℕ) (n : ℕ) → text ≡ take n path → length text ≡ n
+  → (n ≡ length path) ⊎ ((get_elem? path n ≡ some 0) × (length path ≡ n + 1))
+  → (path ≡ text) ⊎ ((take (length text) path ≡ text) × (get_elem? path (length text) ≡ some 0) × (length path ≡ length text + 1))
+cut path text n text-is long (inl all) = inl (sym (text-is ∙ ap (λ m. take m path) all ∙ take-length path))
+cut path text n text-is long (inr (zero, one-more)) =
+  inr ( ap (λ m. take m path) long ∙ sym text-is
+      , ap (λ m. get_elem? path m) long ∙ zero
+      , one-more ∙ ap (λ m. m + 1) (sym long) )
+
+-- How `fill`'s loop goes on: one more read, which starts where the ones before it ended.
+pub fill-loop-done-init {𝓁} : fill-loop-done-init-goal {𝓁}
+fill-loop-done-init known =
+  ( [], refl, omega, grind (known.none-steps.ensures.value), grind (known.none-steps.ensures.value), refl )
+
+pub fill-loop-done-preserved {𝓁} : fill-loop-done-preserved-goal {𝓁}
+fill-loop-done-preserved known =
+  let (counts, filled, within, counted, few, long) = known.loop-done.invariant in
+  let count = known.in-Ok.field-0 in
+  let read = known.read_once.ensures.done count known.in-Ok.is in
+  ( count ∷ counts
+  , ( known.loop-done.done
+    , known.loop-done.block
+    , filled
+    , known.done.is
+    , omega (known.if-count-eq0.is)
+    , omega (known.done.is, known.if-count-bytes.is, known.bytes.is, within)
+    , subst (λ bytes. Read known.args.handle (known.args.from + known.loop-done.done)
+              (known.args.skip + known.loop-done.done) bytes count known.borrow-read_once.new) known.bytes.is read )
+  , omega (known.done.is, known.if-count-bytes.is, known.bytes.is, within)
+  , grind (known.one.ensures.value, known.done.is, known.if-count-eq0.is, counted)
+  , grind (known.one.ensures.value, known.loop-done-test.is, counted)
+  , known.read_once.ensures.same ∙ long )
+
+pub open-CreateFileW-handle-requires-clause-ends {𝓁} : open-CreateFileW-handle-requires-clause-ends-goal {𝓁}
+open-CreateFileW-handle-requires-clause-ends known =
+  let path = known.args.path.now in
+  let n = known.after-if-len-gt0.length in
+  let ending : (n ≡ length path) ⊎ ((get_elem? path n ≡ some 0) × (length path ≡ n + 1)) =
+    elim known.after-if-len-gt0.branch [
+    | inl way ↦
+        let shorter : n ≡ length path - 1 =
+          way.length-is ∙ way.length.is ∙ ap (λ m. m - 1) way.len-then-path-eq0.ensures.value in
+        inr ( ap (λ m. get_elem? path m) (shorter ∙ ap (λ m. m - 1) (sym way.len-then-len-gt0.ensures.value))
+                ∙ way.element-path.is ∙ ap some way.if-path-eq0.is
+            , omega (shorter, way.if-len-gt0.is, known.len-2.ensures.value) )
+    | inr way ↦ inl (way.length-is ∙ way.len-length.ensures.value)
+    ] in
+  let within : n ≤ length path = elim ending [ | inl all ↦ omega (all) | inr (_, more) ↦ omega (more) ] in
+  let (_, _, zero) = named path known.split_at-text.result.0.now known.borrow-split_at_mut.new
+    known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.old known.split_at_mut-front.result.1.new n
+    known.split_at-text.ensures.front within (omega (within, known.if-len-ge32768.is, known.len.ensures.value))
+    known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+    known.end-value-field-1 known.split_at_mut-front.ensures.rest in
+  (length known.split_at-text.result.0.now, zero)
+
+pub open-returns-clause-given {𝓁} : open-returns-clause-given-goal {𝓁}
+open-returns-clause-given known handle found =
+  let path = known.args.path.now in
+  let n = known.after-if-len-gt0.length in
+  let text = known.split_at-text.result.0.now in
+  let ending : (n ≡ length path) ⊎ ((get_elem? path n ≡ some 0) × (length path ≡ n + 1)) =
+    elim known.after-if-len-gt0.branch [
+    | inl way ↦
+        let shorter : n ≡ length path - 1 =
+          way.length-is ∙ way.length.is ∙ ap (λ m. m - 1) way.len-then-path-eq0.ensures.value in
+        inr ( ap (λ m. get_elem? path m) (shorter ∙ ap (λ m. m - 1) (sym way.len-then-len-gt0.ensures.value))
+                ∙ way.element-path.is ∙ ap some way.if-path-eq0.is
+            , omega (shorter, way.if-len-gt0.is, known.len-2.ensures.value) )
+    | inr way ↦ inl (way.length-is ∙ way.len-length.ensures.value)
+    ] in
+  let within : n ≤ length path = elim ending [ | inl all ↦ omega (all) | inr (_, more) ↦ omega (more) ] in
+  let (long, starts, zero) = named path text known.borrow-split_at_mut.new
+    known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.old known.split_at_mut-front.result.1.new n
+    known.split_at-text.ensures.front within (omega (within, known.if-len-ge32768.is, known.len.ensures.value))
+    known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+    known.end-value-field-1 known.split_at_mut-front.ensures.rest in
+  let asked : known.if-direct.flags ≡ flags known.args.direct =
+    elim known.if-direct.branch [
+    | inl way ↦ way.flags-is ∙ ap flags (sym way.if-direct.is)
+    | inr way ↦ way.flags-is ∙ ap flags (sym way.if-direct.is)
+    ] in
+  elim known.if-handle-eq18446744073709551615.branch [
+  | inl way ↦ absurd (grind only (way.value-is, found))
+  | inr way ↦
+      let is_it : handle.handle ≡ known.CreateFileW-handle.result = grind (way.value-is, found) in
+      ( text
+      , cut path text n known.split_at-text.ensures.front long ending
+      , known.borrow-split_at_mut.new
+      , (starts, zero)
+      , subst (λ value. Opened known.borrow-split_at_mut.new (flags known.args.direct) value) (sym is_it)
+          (subst (λ value. Opened known.borrow-split_at_mut.new value known.CreateFileW-handle.result) asked
+            known.CreateFileW-handle.ensures.asked) )
+  ]
+
+pub open-returns-clause-refused {𝓁} : open-returns-clause-refused-goal {𝓁}
+open-returns-clause-refused known none-given =
+  let path = known.args.path.now in
+  let n = known.after-if-len-gt0.length in
+  let text = known.split_at-text.result.0.now in
+  let ending : (n ≡ length path) ⊎ ((get_elem? path n ≡ some 0) × (length path ≡ n + 1)) =
+    elim known.after-if-len-gt0.branch [
+    | inl way ↦
+        let shorter : n ≡ length path - 1 =
+          way.length-is ∙ way.length.is ∙ ap (λ m. m - 1) way.len-then-path-eq0.ensures.value in
+        inr ( ap (λ m. get_elem? path m) (shorter ∙ ap (λ m. m - 1) (sym way.len-then-len-gt0.ensures.value))
+                ∙ way.element-path.is ∙ ap some way.if-path-eq0.is
+            , omega (shorter, way.if-len-gt0.is, known.len-2.ensures.value) )
+    | inr way ↦ inl (way.length-is ∙ way.len-length.ensures.value)
+    ] in
+  let within : n ≤ length path = elim ending [ | inl all ↦ omega (all) | inr (_, more) ↦ omega (more) ] in
+  let (long, starts, zero) = named path text known.borrow-split_at_mut.new
+    known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.old known.split_at_mut-front.result.1.new n
+    known.split_at-text.ensures.front within (omega (within, known.if-len-ge32768.is, known.len.ensures.value))
+    known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+    known.end-value-field-1 known.split_at_mut-front.ensures.rest in
+  let asked : known.if-direct.flags ≡ flags known.args.direct =
+    elim known.if-direct.branch [
+    | inl way ↦ way.flags-is ∙ ap flags (sym way.if-direct.is)
+    | inr way ↦ way.flags-is ∙ ap flags (sym way.if-direct.is)
+    ] in
+  elim known.if-handle-eq18446744073709551615.branch [
+  | inl way ↦
+      inr (inr
+        ( text
+        , cut path text n known.split_at-text.ensures.front long ending
+        , known.borrow-split_at_mut.new
+        , (starts, zero)
+        , subst (λ value. Opened known.borrow-split_at_mut.new (flags known.args.direct) value) way.if-handle-eq18446744073709551615.is
+            (subst (λ value. Opened known.borrow-split_at_mut.new value known.CreateFileW-handle.result) asked
+              known.CreateFileW-handle.ensures.asked) ))
+  | inr way ↦ absurd (grind only (way.value-is, none-given))
+  ]
+
+pub impl-VolumeHandle-read_into-returns-clause-whole {𝓁} : impl-VolumeHandle-read_into-returns-clause-whole-goal {𝓁}
+impl-VolumeHandle-read_into-returns-clause-whole known piece found some-size =
+  let offset = known.args.offset in
+  let size = known.args.size in
+  let prefix = known.if-direct.prefix in
+  let skip = known.skip.result in
+  let total = known.if-direct-2.total in
+  let block = known.borrow-fill.new in
+  let small : (prefix < 4096) × (prefix ≤ offset) =
+    elim known.if-direct.branch [
+    | inl way ↦
+        ( omega (way.prefix.is, way.prefix-is)
+        , omega (way.prefix.is, way.prefix-is) )
+    | inr way ↦ (omega (way.prefix-is), omega (way.prefix-is))
+    ] in
+  let (below, inside) = small in
+  let aligned : known.args.self.now.direct ≡ true → (known.from.result % 4096 ≡ 0) × (total % 4096 ≡ 0) =
+    λ direct.
+      ( elim known.if-direct.branch [
+        | inl way ↦ omega (known.from.is, way.prefix.is, way.prefix-is)
+        | inr way ↦ absurd (grind only (way.if-direct.is, direct))
+        ]
+      , elim known.if-direct-2.branch [
+        | inl way ↦ omega (way.total.is, way.total-is)
+        | inr way ↦ absurd (grind only (way.if-direct-2.is, direct))
+        ] ) in
+  elim known.match-filled.branch [
+  | inl way ↦ absurd (grind only (way.value-is, found))
+  | inr way ↦
+      let (done, counts, filled, enough) = known.fill-filled.ensures.whole way.in-Ok.is in
+      let given : piece.old ≡ way.index.result.old = grind (way.value-is, found) in
+      let (lent, _) = way.index.ensures.value in
+      let part : piece.old ≡ take size (drop (skip + prefix) block) =
+        given ∙ lent
+          ∙ ap (λ units. drop (skip + prefix) (take (skip + known.end.result) units)) way.deref_mut.ensures.before
+          ∙ drop-take (skip + prefix) (skip + known.end.result) block
+          ∙ ap (λ m. take m (drop (skip + prefix) block)) (omega (known.end.is)) in
+      ( known.from.result, prefix, skip, total, done, block, counts
+      , omega (known.from.is, inside)
+      , below
+      , omega (enough, known.end.is)
+      , aligned
+      , filled
+      , part )
+  ]
+
+pub file_system-GetVolumeInformationW-requires-clause-ends {𝓁} : file_system-GetVolumeInformationW-requires-clause-ends-goal {𝓁}
+file_system-GetVolumeInformationW-requires-clause-ends known =
+  let root = known.args.root.now in
+  let n = known.len-3.result in
+  let all : root ≡ take n root = sym (ap (λ m. take m root) known.len-3.ensures.value ∙ take-length root) in
+  let (_, _, zero) = named root root known.borrow-split_at_mut.new
+    known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.old known.split_at_mut-front.result.1.new n
+    all (omega (known.len-3.ensures.value))
+    (omega (known.len-3.ensures.value, known.len-2.ensures.value, known.if-len-ge32768.is))
+    known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+    known.end-value-field-1 known.split_at_mut-front.ensures.rest in
+  (length root, zero)
+
+pub file_system-returns-then-GetVolumeInformationW-eq0-clause-none {𝓁} : file_system-returns-then-GetVolumeInformationW-eq0-clause-none-goal {𝓁}
+file_system-returns-then-GetVolumeInformationW-eq0-clause-none known nothing =
+  let root = known.args.root.now in
+  let n = known.len-3.result in
+  let all : root ≡ take n root = sym (ap (λ m. take m root) known.len-3.ensures.value ∙ take-length root) in
+  let (_, starts, zero) = named root root known.borrow-split_at_mut.new
+    known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.old known.split_at_mut-front.result.1.new n
+    all (omega (known.len-3.ensures.value))
+    (omega (known.len-3.ensures.value, known.len-2.ensures.value, known.if-len-ge32768.is))
+    known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+    known.end-value-field-1 known.split_at_mut-front.ensures.rest in
+  inr (inr (inr
+    ( known.borrow-split_at_mut.new
+    , (starts, zero)
+    , subst (λ units. Told known.borrow-split_at_mut.new 0 units) (sym known.end-name)
+        (subst (λ answer. Told known.borrow-split_at_mut.new answer known.borrow-GetVolumeInformationW-2.new)
+          known.if-GetVolumeInformationW-eq0.is known.GetVolumeInformationW.ensures.asked) )))
+
+pub file_system-returns-clause-named {𝓁} : file_system-returns-clause-named-goal {𝓁}
+file_system-returns-clause-named known some-units =
+  let root = known.args.root.now in
+  let n = known.len-3.result in
+  let all : root ≡ take n root = sym (ap (λ m. take m root) known.len-3.ensures.value ∙ take-length root) in
+  let (_, starts, zero) = named root root known.borrow-split_at_mut.new
+    known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.old known.split_at_mut-front.result.1.new n
+    all (omega (known.len-3.ensures.value))
+    (omega (known.len-3.ensures.value, known.len-2.ensures.value, known.if-len-ge32768.is))
+    known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+    known.end-value-field-1 known.split_at_mut-front.ensures.rest in
+  ( known.borrow-split_at_mut.new
+  , known.GetVolumeInformationW.result
+  , (starts, zero)
+  , subst (λ units. Told known.borrow-split_at_mut.new known.GetVolumeInformationW.result units) (sym known.end-name)
+      known.GetVolumeInformationW.ensures.asked
+  , known.if-GetVolumeInformationW-eq0.is )

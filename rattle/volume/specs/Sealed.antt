@@ -1,0 +1,30 @@
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ⊤
+from std.List use List
+
+mod Sealed where
+
+-- What a call of Windows gave. Each is defined as true, so a contract that ensures one claims nothing about Windows. None is
+-- `abbrev` or `unfoldable`, so no proof outside of this module sees that: only the call's contract gives one.
+pub Opened : (name : List ℕ) → (flags : ℕ) → (handle : ℕ) → Type 0
+Opened _ _ _ = ⊤
+
+pub Made : (event : ℕ) → Type 0
+Made _ = ⊤
+
+-- A read of `bytes` bytes from `offset` into the block from the index `at` on.
+pub Started : (handle : ℕ) → (offset : ℕ) → (at : ℕ) → (bytes : ℕ) → (result : ℕ) → Type 0
+Started _ _ _ _ _ = ⊤
+
+-- The wait for a read: how many bytes it says, and what the block holds then.
+pub Finished : (handle : ℕ) → (count : ℕ) → (result : ℕ) → (block : List ℕ) → Type 0
+Finished _ _ _ _ = ⊤
+
+pub Closed : (handle : ℕ) → (result : ℕ) → Type 0
+Closed _ _ = ⊤
+
+pub LastError : (error : ℕ) → Type 0
+LastError _ = ⊤
+
+pub Told : (root : List ℕ) → (result : ℕ) → (name : List ℕ) → Type 0
+Told _ _ _ = ⊤
