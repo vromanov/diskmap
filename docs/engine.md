@@ -107,7 +107,7 @@ The engine gives a list of drawing commands, and a renderer draws it. So the pro
 | GDI | the processor | first: the disk map has it already, and pictures can be compared pixel by pixel |
 | Direct3D 11 | the graphics card | second: for animation, large windows and effects |
 
-Calls to a renderer are calls to foreign code. Their contracts are assumptions, and nothing proves the driver. The time of a frame decides whether the second one is needed, so it is measured on both.
+Calls to a renderer are calls to foreign code. Their contracts are assumptions, and nothing proves the driver. A fresh bench measured GDI at 5.5 ms against the 6.9 ms budget. Direct3D is not required yet. The two-renderer comparison has not been run.
 
 ## What the proof says about the Windows program
 
