@@ -220,9 +220,10 @@ struct Disk {
 
 impl Folders for Disk {
     ghost lists = { λ _ _ _. ⊤ };
+    ghost stops = { λ _. ⊥ };
 
     /// The root has the path `C`, and each step down adds two units. So the length of a path tells how deep it is.
-    fn list(&self, path: &[u16]) -> (Listing, Steps) {
+    fn list(&self, path: &[u16]) -> (Option<Listing>, Steps) {
         let mut once = Steps::none();
         once.one();
         let kind = if self.shape == "flat" { Kind::File } else { Kind::Folder };
@@ -240,7 +241,7 @@ impl Folders for Disk {
             entries: (0..count).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: 0 }).collect(),
             names: vec![97; count],
         };
-        (listing, once)
+        (Some(listing), once)
     }
 
     fn tell(&self, tree: &Tree, progress: Progress) {
@@ -660,6 +661,7 @@ fn main() -> u8 {
         }
         "heard" => {
             let (listing, once) = Disk { shape: String::from(shape), n }.list(&[67]);
+            let listing = listing.unwrap();
             once.forget();
             probe::measure(1, || {
                 let (progress, steps) = heard(Progress { files: 0, folders: 0, bytes: 0 }, black_box(&listing));

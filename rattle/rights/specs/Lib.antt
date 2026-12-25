@@ -5,7 +5,9 @@ from Rattle.handover.types use
     Unfinished, UnknownMessage
 from Rattle.rights.types use
     BadBytes, Connected, Declined, Ended, Event, Exited, Leave, Next, NotStarted, Ordinary, PipeEnded, Reason, Request, Show,
-    Silent, StartFailed, Stranger, Tick, Took, Wait, Watch, Why
+    Silent, StartFailed, Stranger, Tick, Took, Wait, Watch, Why,
+    Accepted, Arrived, Asking, Begin, ByFolders, ByTable, Failed, Finished, Happened, Keep, Lost, MapOf, NotWalking, Order, Orders,
+    Pause, Paused, ProgressOf, Reading, Resume, Stop, Table, Tabled, Turned, Unasked, View, Walk, Walked, Walking, Way, Ways
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
@@ -102,3 +104,218 @@ heard_after heard event now = elim event [
 
 abbrev pub heard : Watch → ℕ
 heard watch = watch.heard
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The two ways to read a volume
+
+abbrev pub remembered : ℕ → ℕ → Way
+remembered status value = cond (eqb status 0 && eqb value 1) ByFolders ByTable
+
+abbrev pub next_turn : ℕ → ℕ
+next_turn turn = cond (eqb turn 4294967295) 0 (turn + 1)
+
+pub record State : Type 0 where
+  pub both : Bool
+  pub chosen : Way
+  pub walk : Walk
+  pub table : Table
+  pub walk_turn : ℕ
+  pub table_turn : ℕ
+
+abbrev pub state : Ways → State
+state ways = record {
+  both = ways.both; chosen = ways.chosen; walk = ways.walk; table = ways.table;
+  walk_turn = ways.walk_turn; table_turn = ways.table_turn;
+}
+
+abbrev pub walk_of : Ways → Walk
+walk_of ways = ways.walk
+
+abbrev pub table_of : Ways → Table
+table_of ways = ways.table
+
+abbrev pub walk_turn_of : Ways → ℕ
+walk_turn_of ways = ways.walk_turn
+
+abbrev pub is_by_folders : Way → Bool
+is_by_folders way = elim way [ | ByTable ↦ false | ByFolders ↦ true ]
+
+abbrev pub at_work : Table → Bool
+at_work table = elim table [ | Unasked ↦ false | Asking ↦ true | Reading ↦ true | Tabled ↦ false | Lost why ↦ false ]
+
+abbrev pub is_asking : Table → Bool
+is_asking table = elim table [ | Unasked ↦ false | Asking ↦ true | Reading ↦ false | Tabled ↦ false | Lost why ↦ false ]
+
+abbrev pub is_off : Table → Bool
+is_off table = elim table [ | Unasked ↦ true | Asking ↦ false | Reading ↦ false | Tabled ↦ false | Lost why ↦ true ]
+
+abbrev pub walks_or_done : Walk → Bool
+walks_or_done walk = elim walk [ | NotWalking ↦ false | Walking ↦ true | Paused ↦ false | Walked ↦ true ]
+
+-- The ordinary scan runs or is waiting.
+abbrev pub under_way : Walk → Bool
+under_way walk = elim walk [ | NotWalking ↦ false | Walking ↦ true | Paused ↦ true | Walked ↦ false ]
+
+-- The states that there are. With the folders chosen they are walked or done. With the table chosen it is asked for while the
+-- folders go on, reads while they wait, or is there and they are dropped. Without both ways the table is never asked.
+abbrev pub consistent : Bool → Way → Walk → Table → Bool
+consistent both chosen walk table = elim chosen [
+  | ByFolders ↦ is_off table && walks_or_done walk
+  | ByTable ↦ both && elim table [
+      | Unasked ↦ false
+      | Asking ↦ walks_or_done walk
+      | Reading ↦ elim walk [ | NotWalking ↦ false | Walking ↦ false | Paused ↦ true | Walked ↦ true ]
+      | Tabled ↦ elim walk [ | NotWalking ↦ true | Walking ↦ false | Paused ↦ false | Walked ↦ false ]
+      | Lost why ↦ false
+    ]
+]
+
+abbrev pub fast_at_start : Bool → Way → Bool
+fast_at_start both way = elim way [ | ByTable ↦ both | ByFolders ↦ false ]
+
+abbrev pub started : Bool → Way → State
+started both way = record {
+  both = both; chosen = cond (fast_at_start both way) ByTable ByFolders; walk = Walking;
+  table = cond (fast_at_start both way) Asking Unasked; walk_turn = 0; table_turn = 0;
+}
+
+abbrev pub first_orders : Bool → Way → Orders
+first_orders both way = record { walk = Begin 0; table = cond (fast_at_start both way) (Begin 0) Keep; remember = none; }
+
+abbrev pub idle : Orders
+idle = record { walk = Keep; table = Keep; remember = none; }
+
+-- The ordinary scan when the folders are chosen again: it goes on if it waits, and starts only if there is none.
+abbrev pub gone_on : Walk → Walk
+gone_on walk = elim walk [ | NotWalking ↦ Walking | Walking ↦ Walking | Paused ↦ Walking | Walked ↦ Walked ]
+
+abbrev pub gone_on_turn : Walk → ℕ → ℕ
+gone_on_turn walk turn = elim walk [ | NotWalking ↦ next_turn turn | Walking ↦ turn | Paused ↦ turn | Walked ↦ turn ]
+
+abbrev pub paused : Walk → Walk
+paused walk = elim walk [ | NotWalking ↦ NotWalking | Walking ↦ Paused | Paused ↦ Paused | Walked ↦ Walked ]
+
+abbrev pub turned : State → State
+turned s = cond s.both
+  (elim s.chosen [
+    | ByFolders ↦ record {
+        both = s.both; chosen = ByTable; walk = s.walk; table = Asking;
+        walk_turn = s.walk_turn; table_turn = next_turn s.table_turn;
+      }
+    | ByTable ↦ record {
+        both = s.both; chosen = ByFolders; walk = gone_on s.walk; table = Unasked;
+        walk_turn = gone_on_turn s.walk s.walk_turn; table_turn = s.table_turn;
+      }
+  ])
+  s
+
+-- News of a run that isn't the latest one, or that was stopped.
+abbrev pub stale : State → Happened → Bool
+stale s event = elim event [
+  | Turned ↦ false
+  | Accepted turn ↦ cond (eqb turn s.table_turn && is_asking s.table) false true
+  | Arrived turn ↦ cond (eqb turn s.table_turn && at_work s.table) false true
+  | Failed turn why ↦ cond (eqb turn s.table_turn && at_work s.table) false true
+  | Finished turn ↦ cond (eqb turn s.walk_turn && under_way s.walk) false true
+]
+
+abbrev pub taken : State → Happened → State
+taken s event = elim event [
+  | Turned ↦ turned s
+  | Accepted turn ↦ record {
+      both = s.both; chosen = s.chosen; walk = paused s.walk; table = Reading; walk_turn = s.walk_turn; table_turn = s.table_turn;
+    }
+  | Arrived turn ↦ record {
+      both = s.both; chosen = s.chosen; walk = NotWalking; table = Tabled; walk_turn = s.walk_turn; table_turn = s.table_turn;
+    }
+  | Failed turn why ↦ record {
+      both = s.both; chosen = ByFolders; walk = gone_on s.walk; table = Lost why;
+      walk_turn = gone_on_turn s.walk s.walk_turn; table_turn = s.table_turn;
+    }
+  | Finished turn ↦ record {
+      both = s.both; chosen = s.chosen; walk = Walked; table = s.table; walk_turn = s.walk_turn; table_turn = s.table_turn;
+    }
+]
+
+abbrev pub after : State → Happened → State
+after s event = cond (stale s event) s (taken s event)
+
+-- What turns the old ordinary run into the new one.
+abbrev pub walk_order : State → State → Order
+walk_order old new = cond (eqb old.walk_turn new.walk_turn)
+  (elim old.walk [
+    | NotWalking ↦ Keep
+    | Walking ↦ elim new.walk [ | NotWalking ↦ Stop | Walking ↦ Keep | Paused ↦ Pause | Walked ↦ Keep ]
+    | Paused ↦ elim new.walk [ | NotWalking ↦ Stop | Walking ↦ Resume | Paused ↦ Keep | Walked ↦ Keep ]
+    | Walked ↦ Keep
+  ])
+  (Begin new.walk_turn)
+
+-- A new number starts a run. A run that is at work and is switched off is stopped. One that ended by itself needs no order.
+abbrev pub table_order : State → State → Order
+table_order old new = cond (eqb old.table_turn new.table_turn)
+  (elim new.table [
+    | Unasked ↦ cond (at_work old.table) Stop Keep
+    | Asking ↦ Keep | Reading ↦ Keep | Tabled ↦ Keep | Lost why ↦ Keep
+  ])
+  (Begin new.table_turn)
+
+abbrev pub is_declined : Why → Bool
+is_declined why = elim why [
+  | Declined ↦ true | NotStarted error ↦ false | Stranger ↦ false | Ended ↦ false | Reason reason ↦ false
+  | BadBytes refusal ↦ false | Silent ↦ false
+]
+
+-- The switch's new position is remembered, and a person's no.
+abbrev pub to_remember : State → Happened → State → Option Way
+to_remember old event new = elim event [
+  | Turned ↦ cond old.both (some new.chosen) none
+  | Accepted turn ↦ none
+  | Arrived turn ↦ none
+  | Failed turn why ↦ cond (stale old (Failed turn why)) none (cond (is_declined why) (some ByFolders) none)
+  | Finished turn ↦ none
+]
+
+abbrev pub orders : State → Happened → State → Orders
+orders old event new = record {
+  walk = walk_order old new; table = table_order old new; remember = to_remember old event new;
+}
+
+abbrev pub walk_view : Walk → View
+walk_view walk = elim walk [
+  | NotWalking ↦ ProgressOf ByFolders | Walking ↦ ProgressOf ByFolders | Paused ↦ ProgressOf ByFolders | Walked ↦ MapOf ByFolders
+]
+
+abbrev pub shown : State → View
+shown s = elim s.chosen [
+  | ByFolders ↦ walk_view s.walk
+  | ByTable ↦ elim s.table [
+      | Unasked ↦ walk_view s.walk
+      | Asking ↦ walk_view s.walk
+      | Reading ↦ ProgressOf ByTable
+      | Tabled ↦ MapOf ByTable
+      | Lost why ↦ walk_view s.walk
+    ]
+]
+
+-- Whether the run of this way reads the disk, or is being asked for while the folders are read.
+abbrev pub runs : State → Way → Bool
+runs s way = elim way [
+  | ByTable ↦ elim s.table [ | Unasked ↦ false | Asking ↦ false | Reading ↦ true | Tabled ↦ false | Lost why ↦ false ]
+  | ByFolders ↦ elim s.walk [ | NotWalking ↦ false | Walking ↦ true | Paused ↦ false | Walked ↦ false ]
+]
+
+-- A map is the chosen way's, or the folders' while the table has no answer yet.
+abbrev pub may_show : State → Way → Bool
+may_show s way = elim way [
+  | ByTable ↦ elim s.chosen [ | ByTable ↦ true | ByFolders ↦ false ]
+  | ByFolders ↦ elim s.chosen [ | ByTable ↦ is_asking s.table | ByFolders ↦ true ]
+]
+
+abbrev pub switch : State → Option Way
+switch s = cond s.both (some s.chosen) none
+
+abbrev pub lost : State → Option Why
+lost s = elim s.table [
+  | Unasked ↦ none | Asking ↦ none | Reading ↦ none | Tabled ↦ none | Lost why ↦ some why
+]

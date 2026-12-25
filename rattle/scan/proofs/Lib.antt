@@ -11,15 +11,17 @@ from Rattle.scan.crate.needs use add_all-loop-i-preserved-goal, scan-tell-requir
   scan-loop-folders-preserved-goal, scan-loop-folders-smaller-goal, scan-read-listings-requires-goal,
   scan-returns-then-is_empty-clause-read-goal, take_some-loop-folders-preserved-goal, take_some-returns-clause-taken-goal,
   read-join-first-requires-goal, read-returns-goal, read-returns-clause-fast-goal,
-  scan-returns-then-is_empty-clause-once-goal, scan-returns-then-is_empty-clause-fast-goal, read_some-list-listing-allowed-goal, read_some-loop-folder-preserved-goal, read_some-path_into-found-requires-goal, read_some-returns-goal
+  scan-returns-then-is_empty-clause-once-goal, scan-returns-then-is_empty-clause-fast-goal, read_some-list-answer-allowed-goal, read_some-loop-folder-preserved-goal, read_some-path_into-found-requires-goal, read_some-returns-clause-answered-goal, read_some-returns-clause-within-goal, read_some-returns-clause-short-goal,
+  read_some-returns-clause-asked-goal, read_some-returns-else-answer-clause-answered-goal,
+  read_some-returns-else-answer-clause-within-goal, read_some-returns-else-answer-clause-asked-goal, read-returns-then-len-lt2-goal
 use Rattle.scan.crate.proofs.Growing as growing
 use Rattle.scan.crate.proofs.Reading as reading
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.disk.types use Node, Tree
-from Rattle.scan.specs use AddCost, ReadCost, Added, AllKnown, Answer, Answered, Counts, Hears, Taken, nothing
+from Rattle.scan.specs use AddCost, ReadCost, Added, AllKnown, Answer, Answered, Counts, Got, Hears, Replies, Taken, nothing
 from Rattle.scan.types use Progress
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use drop, drop_of_length-le, get_elem?, length, length-append, length-drop, length-take, take, take-append-drop
+from native.List use drop, drop_of_length-le, get_elem?, length, length-append, length-drop, length-take, take, take-append-drop, take-length, take_left
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
@@ -46,46 +48,119 @@ read_some-loop-folder-preserved generics known =
   let whole = path nodes names folder in
   let is_next : known.loop-folder.folder-iterator ≡ (folder ∷ rest) =
     grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
-  let (room, all, leads, asked_was, walked_was) = known.loop-folder.invariant in
+  let (room, all, got, asked_was, walked_was) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
   let same_room : length known.deref_mut.result.old ≡ 32768 = omega (ap length known.deref_mut.ensures.before, room) in
   let room_now : length known.borrow-deref_mut.new ≡ 32768 =
     omega (ap length known.deref_mut.ensures.after, same_room, known.path_into-found.ensures.same_length) in
-  let answer : Answer lists from whole known.match-found.value × (known.match-found.asked ≤ known.loop-folder.asked + 1) =
+  let answer : Answer lists from whole known.match-found.listing × (known.match-found.asked ≤ known.loop-folder.asked + 1) =
     elim known.match-found.branch [
       | inl way ↦
         let start = way.in-Some-found.field-0 in
         let (inside, is_path) = known.path_into-found.ensures.written start way.in-Some-found.is in
         let is_text : way.index.result.now ≡ whole =
           way.index.ensures.value ∙ ap (drop start) (way.deref.ensures.value ∙ sym known.deref_mut.ensures.after) ∙ is_path in
-        ( ( (λ _. subst (lists from whole) (sym way.value-is) (subst (λ text. lists from text way.list-listing.result.0) is_text way.list-listing.ensures.value))
+        let replied : lists from way.index.result.now way.in-Some-answer.field-0 =
+          subst (Replies lists generics.F-Folders.stops from way.index.result.now) way.in-Some-answer.is way.list-answer.ensures.value in
+        ( ( (λ _. subst (lists from whole) (sym way.listing-is) (subst (λ text. lists from text way.in-Some-answer.field-0) is_text replied))
         , (λ long. absurd (omega (long, ap length is_path, length-drop start known.deref_mut.result.new, known.path_into-found.ensures.same_length, same_room)))
         )
-        , omega (way.add-in-Some.ensures.value, way.list-listing.ensures.fast, way.asked-is))
+        , omega (way.add-in-Some.ensures.value, way.list-answer.ensures.fast, way.asked-is))
       | inr way ↦
-        ( ( (λ short. absurd (omega (short, known.path_into-found.ensures.too_short way.in-None.is, same_room)))
-        , (λ _. ap (λ listing. listing.is_read) way.value-is))
+        ( ( (λ short. absurd (omega (short, known.path_into-found.ensures.too_short way.in-None-found.is, same_room)))
+        , (λ _. ap (λ listing. listing.is_read) way.listing-is))
         , omega (way.asked-is))
     ] in
+  let value = known.match-found.listing in
+  let done_now : known.args.folders.now ≡ (done ++ [ folder ]) ++ rest =
+    split ∙ ap (λ left. done ++ left) is_next ∙ sym (append_assoc done [ folder ] rest) in
+  let answered_now : Answered lists from nodes names (done ++ [ folder ]) known.borrow-push.new =
+    subst (Answered lists from nodes names (done ++ [ folder ])) (sym known.push.ensures.value)
+      (reading.joined lists from nodes names done [ folder ] known.loop-folder.listings [ value ] answered (answer.0, tt)) in
   ( room_now
   , (reading.first_known (length nodes) folder rest (subst (AllKnown (length nodes)) is_next all)).1
-  , (λ more others.
-      let value = known.match-found.value in
-      subst (Answered lists from nodes names known.args.folders.now)
-        (sym (ap (λ list. list ++ more) known.push.ensures.value ∙ append_assoc known.loop-folder.listings [ value ] more))
-        (leads (value ∷ more) (subst (λ list. Answered lists from nodes names list (value ∷ more)) (sym is_next) (answer.0, others))))
-  , omega (asked_was, answer.1, ap length is_next)
+  , (done ++ [ folder ], done_now, answered_now)
+  , omega (asked_was, answer.1, ap length known.push.ensures.value, length-append known.loop-folder.listings [ value ])
   , omega (walked_was, ap (ReadCost nodes) is_next, known.one.ensures.value, known.add.ensures.value, known.path_into-found.ensures.fast)
   )
 
-pub read_some-returns {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-goal {𝓁}
-read_some-returns generics known =
+pub read_some-returns-clause-answered {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-clause-answered-goal {𝓁}
+read_some-returns-clause-answered generics known =
   let lists = generics.F-Folders.lists in
   let from = known.args.from.now in
   let nodes = known.args.tree.now.nodes in
   let names = known.args.tree.now.names in
+  let (_, _, got, _, _) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
   let is_end : known.loop-folder.folder-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None-next.is) in
-  subst (Answered lists from nodes names known.args.folders.now) (append-nil known.loop-folder.listings)
-    (known.loop-folder.invariant.2 [] (subst (λ list. Answered lists from nodes names list []) (sym is_end) tt))
+  let all : known.args.folders.now ≡ done = split ∙ ap (λ left. done ++ left) is_end ∙ append-nil done in
+  let many = reading.counted lists from nodes names done known.loop-folder.listings answered in
+  subst (λ list. Answered lists from nodes names list known.loop-folder.listings)
+    (sym (ap (λ n. take n known.args.folders.now) (many ∙ sym (ap length all)) ∙ take-length known.args.folders.now ∙ all)) answered
+
+pub read_some-returns-clause-within {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-clause-within-goal {𝓁}
+read_some-returns-clause-within generics known =
+  let (_, _, got, _, _) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
+  let many = reading.counted generics.F-Folders.lists known.args.from.now known.args.tree.now.nodes known.args.tree.now.names done
+    known.loop-folder.listings answered in
+  omega (many, ap length split, length-append done known.loop-folder.folder-iterator)
+
+pub read_some-returns-clause-short {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-clause-short-goal {𝓁}
+read_some-returns-clause-short generics known =
+  λ short.
+  let (_, _, got, _, _) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
+  let is_end : known.loop-folder.folder-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None-next.is) in
+  let all : known.args.folders.now ≡ done = split ∙ ap (λ left. done ++ left) is_end ∙ append-nil done in
+  let many = reading.counted generics.F-Folders.lists known.args.from.now known.args.tree.now.nodes known.args.tree.now.names done
+    known.loop-folder.listings answered in
+  absurd (omega (short, many, ap length all))
+
+pub read_some-returns-clause-asked {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-clause-asked-goal {𝓁}
+read_some-returns-clause-asked generics known =
+  let (_, _, got, asked_was, _) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
+  let is_end : known.loop-folder.folder-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None-next.is) in
+  let all : known.args.folders.now ≡ done = split ∙ ap (λ left. done ++ left) is_end ∙ append-nil done in
+  let many = reading.counted generics.F-Folders.lists known.args.from.now known.args.tree.now.nodes known.args.tree.now.names done
+    known.loop-folder.listings answered in
+  (omega (asked_was, many, ap length all), omega asked_was)
+
+-- The disk said stop: what was listed before stays an answer for the first folders.
+pub read_some-returns-else-answer-clause-answered {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-else-answer-clause-answered-goal {𝓁}
+read_some-returns-else-answer-clause-answered generics known =
+  let lists = generics.F-Folders.lists in
+  let from = known.args.from.now in
+  let nodes = known.args.tree.now.nodes in
+  let names = known.args.tree.now.names in
+  let (_, _, got, _, _) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
+  let many = reading.counted lists from nodes names done known.loop-folder.listings answered in
+  subst (λ list. Answered lists from nodes names list known.loop-folder.listings)
+    (sym (ap (λ n. take n known.args.folders.now) many ∙ ap (take (length done)) split
+      ∙ take_left done known.loop-folder.folder-iterator)) answered
+
+pub read_some-returns-else-answer-clause-within {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-else-answer-clause-within-goal {𝓁}
+read_some-returns-else-answer-clause-within generics known =
+  let (_, _, got, _, _) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
+  let many = reading.counted generics.F-Folders.lists known.args.from.now known.args.tree.now.nodes known.args.tree.now.names done
+    known.loop-folder.listings answered in
+  omega (many, ap length split, length-append done known.loop-folder.folder-iterator)
+
+pub read_some-returns-else-answer-clause-asked {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-returns-else-answer-clause-asked-goal {𝓁}
+read_some-returns-else-answer-clause-asked generics known =
+  let folder = known.in-Some.field-0.now in
+  let is_next : known.loop-folder.folder-iterator ≡ (folder ∷ known.borrow-next.new) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let (_, _, got, asked_was, _) = known.loop-folder.invariant in
+  let (done, split, answered) = got in
+  let many = reading.counted generics.F-Folders.lists known.args.from.now known.args.tree.now.nodes known.args.tree.now.names done
+    known.loop-folder.listings answered in
+  ( omega (asked_was, many, ap length split, length-append done known.loop-folder.folder-iterator, ap length is_next,
+      known.add-in-Some.ensures.value, known.list-answer.ensures.fast)
+  , omega (asked_was, known.add-in-Some.ensures.value, known.list-answer.ensures.fast))
 
 pub read-join-first-requires {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read-join-first-requires-goal {𝓁}
 read-join-first-requires generics known =
@@ -95,9 +170,33 @@ read-join-first-requires generics known =
   ( record { lower = subst (AllKnown count) (sym parts.front) one; }
   , record { lower = subst (AllKnown count) (sym parts.rest) two; })
 
+pub read-returns-then-len-lt2 {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read-returns-then-len-lt2-goal {𝓁}
+read-returns-then-len-lt2 generics known =
+  let lists = generics.F-Folders.lists in
+  let from = known.args.from.now in
+  let nodes = known.args.tree.now.nodes in
+  let names = known.args.tree.now.names in
+  let folders = known.args.folders.now in
+  let got = Got lists generics.F-Folders.stops from nodes names folders in
+  let listings = known.read_some-listings.result.0 in
+  elim known.if-len-len.branch [
+    | inl way ↦
+      let same : length listings ≡ length folders =
+        omega (way.if-len-len.is, known.len-then-len-lt2.ensures.value, known.len-then-len-lt2-2.ensures.value) in
+      subst got (sym way.all-is)
+        (subst (λ list. Answered lists from nodes names list listings)
+          (ap (λ n. take n folders) same ∙ take-length folders) known.read_some-listings.ensures.answered)
+    | inr way ↦
+      subst got (sym way.all-is)
+        (known.read_some-listings.ensures.short
+          (omega (way.if-len-len.is, known.read_some-listings.ensures.within, known.len-then-len-lt2.ensures.value,
+            known.len-then-len-lt2-2.ensures.value)))
+  ]
+
 pub read-returns {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read-returns-goal {𝓁}
 read-returns generics known =
   let lists = generics.F-Folders.lists in
+  let stops = generics.F-Folders.stops in
   let from = known.args.from.now in
   let nodes = known.args.tree.now.nodes in
   let names = known.args.tree.now.names in
@@ -108,13 +207,32 @@ read-returns generics known =
   let whole : one.now ++ two.now ≡ folders =
     ap (λ list. list ++ two.now) parts.front ∙ ap (λ list. take middle folders ++ list) parts.rest ∙ take-append-drop middle folders in
   let (first, second) = known.join-first.result in
-  subst (Answered lists from nodes names folders) (sym known.append.ensures.elements)
-    (subst (λ list. Answered lists from nodes names list (first.0 ++ second.0)) whole
-      (reading.joined lists from nodes names one.now two.now first.0 second.0
-        (known.join-first.ensures.value.0).lower.value (known.join-first.ensures.value.1).lower.value))
+  let first_got : Got lists stops from nodes names one.now first.0 = (known.join-first.ensures.value.0).lower.value in
+  let second_got : Got lists stops from nodes names two.now second.0 = (known.join-first.ensures.value.1).lower.value in
+  let got = Got lists stops from nodes names folders in
+  elim known.match-first.branch [
+    | inl way ↦
+      let one_answered : Answered lists from nodes names one.now way.in-Some.field-0 =
+        subst (Got lists stops from nodes names one.now) way.in-Some.is first_got in
+      subst got (sym way.all-is)
+        (elim way.match-second.branch [
+          | inl both ↦
+            let two_answered : Answered lists from nodes names two.now both.in-Some-second.field-0 =
+              subst (Got lists stops from nodes names two.now) both.in-Some-second.is second_got in
+            subst got (sym both.all-is)
+              (subst (Answered lists from nodes names folders) (sym both.append.ensures.elements)
+                (subst (λ list. Answered lists from nodes names list (way.in-Some.field-0 ++ both.in-Some-second.field-0)) whole
+                  (reading.joined lists from nodes names one.now two.now way.in-Some.field-0 both.in-Some-second.field-0
+                    one_answered two_answered)))
+          | inr short ↦
+            subst got (sym short.all-is) (subst (Got lists stops from nodes names two.now) short.in-None.is second_got)
+        ])
+    | inr way ↦
+      subst got (sym way.all-is) (subst (Got lists stops from nodes names one.now) way.in-None-first.is first_got)
+  ]
 
-pub read_some-list-listing-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-list-listing-allowed-goal {𝓁}
-read_some-list-listing-allowed generics known allows = (known.this-call, known.args.from, known.index.result, allows)
+pub read_some-list-answer-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-list-answer-allowed-goal {𝓁}
+read_some-list-answer-allowed generics known allows = (known.this-call, known.args.from, known.index.result, allows)
 
 pub take_some-loop-folders-preserved {𝓁} : take_some-loop-folders-preserved-goal {𝓁}
 take_some-loop-folders-preserved known =
@@ -197,8 +315,9 @@ scan-add_all-bad-requires generics known =
   let tree = known.borrow-take_some.new in
   let folders = known.take_some-folders.result.0 in
   let (_, _, _, _, _, few, _, _, _) = known.loop-folders.invariant in
-  let many = growing.as_many generics.F-Folders.lists known.args.from.now tree.nodes tree.names known.deref.result.now known.read-listings.result.0
-    known.read-listings.ensures.value in
+  let many = growing.as_many generics.F-Folders.lists known.args.from.now tree.nodes tree.names known.deref.result.now known.in-Some.field-0
+    (subst (Got generics.F-Folders.lists generics.F-Folders.stops known.args.from.now tree.nodes tree.names known.deref.result.now)
+      known.in-Some.is known.read-listings.ensures.value) in
   let least = growing.taken_least tree.nodes known.loop-folders.tree.next folders tree.next known.take_some-folders.ensures.taken in
   let same = ap length known.deref-2.ensures.value in
   ( omega (many, same, ap length known.deref.ensures.value, ap length known.deref-3.ensures.value)
@@ -222,13 +341,14 @@ scan-returns-then-is_empty-clause-read generics known =
     growing.taken_then tree.nodes start.next folders old.next [] tree.next
       (subst (λ nodes. Taken nodes start.next folders old.next) (sym same_nodes) taken)
       (subst (λ list. Taken tree.nodes old.next list tree.next) nothing last.ensures.taken) in
-  ( folders, listings
+  ( ( folders, listings
   , subst (Taken tree.nodes start.next folders) is_end (subst (λ list. Taken tree.nodes start.next list tree.next) (append-nil folders) all)
   , subst (λ nodes. Answered lists from nodes tree.names folders listings) (sym same_nodes)
       (subst (λ names. Answered lists from old.nodes names folders listings) (sym same_names) answered)
   , subst (λ nodes. Added folders listings start.nodes start.names 0 nodes tree.names bad) (sym same_nodes)
       (subst (λ names. Added folders listings start.nodes start.names 0 old.nodes names bad) (sym same_names) added)
-  )
+    )
+  , is_end)
 
 pub scan-loop-folders-preserved {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → scan-loop-folders-preserved-goal {𝓁}
 scan-loop-folders-preserved generics known =
@@ -241,7 +361,7 @@ scan-loop-folders-preserved generics known =
   let bad = known.loop-folders.unreadable in
   let bad_now = known.add_all-bad.result.0 in
   let some_folders = known.take_some-folders.result.0 in
-  let some_listings = known.read-listings.result.0 in
+  let some_listings = known.in-Some.field-0 in
   let (folders, listings, taken, answered, added, few, counts, asked_was, walked_was) = known.loop-folders.invariant in
   let (same_nodes, same_names) = known.take_some-folders.ensures.same in
   let whole = known.ranges-returned-tree.tree-invariant in
@@ -257,7 +377,9 @@ scan-loop-folders-preserved generics known =
     subst (λ nodes. Answered lists from nodes tree.names folders listings) (sym same_nodes)
       (subst (λ names. Answered lists from old.nodes names folders listings) (sym same_names) answered) in
   let some_answered : Answered lists from tree.nodes tree.names some_folders some_listings =
-    subst (λ list. Answered lists from tree.nodes tree.names list some_listings) known.deref.ensures.value known.read-listings.ensures.value in
+    subst (λ list. Answered lists from tree.nodes tree.names list some_listings) known.deref.ensures.value
+      (subst (Got lists generics.F-Folders.stops from tree.nodes tree.names known.deref.result.now) known.in-Some.is
+        known.read-listings.ensures.value) in
   let least = growing.taken_least tree.nodes old.next some_folders tree.next some_taken in
   let known_then = growing.taken_known tree.nodes start.next folders old.next taken_then in
   let known_now = growing.taken_known tree.nodes old.next some_folders tree.next some_taken in

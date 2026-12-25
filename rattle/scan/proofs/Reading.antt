@@ -31,3 +31,12 @@ halves_known count middle folders all =
   ( (λ i one at_i. all i one (sym (ap (λ list. get_elem? list i) whole) ∙ at_front left right i (at_bound left i at_i) ∙ at_i))
   , (λ i one at_i. all (length left + i) one
       (sym (ap (λ list. get_elem? list (length left + i)) whole) ∙ at_back left right (length left + i) i (omega) ∙ at_i)))
+
+-- There are as many answers as folders.
+pub counted : {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from : Disk) (nodes : List Node) (names : List ℕ)
+  (folders : List ℕ) (listings : List Listing) → Answered lists from nodes names folders listings → length listings ≡ length folders
+counted lists from nodes names [] [] _ = refl
+counted lists from nodes names [] (_ ∷ _) wrong = absurd wrong
+counted lists from nodes names (_ ∷ _) [] wrong = absurd wrong
+counted lists from nodes names (_ ∷ folders) (_ ∷ listings) (_ , rest) =
+  ap suc (counted lists from nodes names folders listings rest)

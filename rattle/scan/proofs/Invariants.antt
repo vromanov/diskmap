@@ -17,9 +17,9 @@ from std.Path use ◌≡◌
 abbrev pub read_some {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (generics : _) → read_some-given {𝓁, _} generics
 read_some generics = record {
   loop-folder = λ now. (length now.room ≡ 32768) × AllKnown (length now.tree.now.nodes) now.folder-iterator
-    × ((more : List Listing) → Answered generics.F-Folders.lists now.from.now now.tree.now.nodes now.tree.now.names now.folder-iterator more
-      → Answered generics.F-Folders.lists now.from.now now.tree.now.nodes now.tree.now.names now.folders.now (now.listings ++ more))
-    × (now.asked + length now.folder-iterator ≤ length now.folders.now)
+    × ((done : List ℕ) × (now.folders.now ≡ done ++ now.folder-iterator)
+      × Answered generics.F-Folders.lists now.from.now now.tree.now.nodes now.tree.now.names done now.listings)
+    × (now.asked ≤ length now.listings)
     × (now.steps + ReadCost now.tree.now.nodes now.folder-iterator ≤ ReadCost now.tree.now.nodes now.folders.now);
 }
 

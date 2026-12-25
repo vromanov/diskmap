@@ -99,8 +99,8 @@ new = "count(&tree, 0, progress)"
 [[bug]]
 name = "told_too_late"
 meaning = "the window shows the numbers of the round before"
-old = "progress = found;\n        steps.add(walked);\n        steps.add(added);\n        steps.add(counted);\n        from.tell(&tree, progress);"
-new = "from.tell(&tree, progress);\n        progress = found;\n        steps.add(walked);\n        steps.add(added);\n        steps.add(counted);"
+old = "progress = found;\n        steps.add(added);\n        steps.add(counted);\n        from.tell(&tree, progress);"
+new = "from.tell(&tree, progress);\n        progress = found;\n        steps.add(added);\n        steps.add(counted);"
 
 [[bug]]
 name = "bytes_not_heard"
@@ -135,11 +135,64 @@ new = "let (listings, asked, walked) = if folders.len() == 1 { (Vec::new(), Step
 [[bug]]
 name = "listed_twice"
 meaning = "the answers are right, but the disk is asked twice for each folder"
-old = "let (listing, once) = from.list(&room[start..]);"
-new = "let (_, twice) = from.list(&room[start..]);\n                asked.add(twice);\n                let (listing, once) = from.list(&room[start..]);"
+old = "let (answer, once) = from.list(&room[start..]);"
+new = "let (_, twice) = from.list(&room[start..]);\n                asked.add(twice);\n                let (answer, once) = from.list(&room[start..]);"
 
 [[bug]]
 name = "path_built_twice"
 meaning = "the answers are right, but each path is walked twice"
 old = "let (found, walked) = tree.path_into(folder, &mut room);"
 new = "let (_, again) = tree.path_into(folder, &mut room);\n        steps.add(again);\n        let (found, walked) = tree.path_into(folder, &mut room);"
+
+[[bug]]
+name = "stop_not_heard"
+meaning = "after the disk said stop, the thread goes on to ask for the next folder"
+old = "let Some(listing) = answer else { return (listings, asked, steps) };"
+new = "let Some(listing) = answer else { continue };"
+
+[[bug]]
+name = "stop_asked_again"
+meaning = "after the disk said stop, the thread asks once more"
+old = "let Some(listing) = answer else { return (listings, asked, steps) };"
+new = """let listing = match answer {
+                    Some(listing) => listing,
+                    None => {
+                        let (again, more) = from.list(&room[start..]);
+                        asked.add(more);
+                        let Some(listing) = again else { return (listings, asked, steps) };
+                        listing
+                    }
+                };"""
+
+[[bug]]
+name = "stopped_folder_counted_unread"
+meaning = "a folder that was not listed because of the stop looks unreadable, and the scan goes on"
+old = "let Some(listing) = answer else { return (listings, asked, steps) };"
+new = """let Some(listing) = answer else {
+                    listings.push(Listing { is_read: false, entries: Vec::new(), names: Vec::new() });
+                    continue;
+                };"""
+
+[[bug]]
+name = "half_tree_given_as_whole"
+meaning = "a stopped scan gives its tree as if all were read"
+old = "let Some(listings) = listings else { return (None, asked, steps) };"
+new = "let Some(listings) = listings else { return (Some(Scan { tree, unreadable }), asked, steps) };"
+
+[[bug]]
+name = "stop_runs_to_the_end"
+meaning = "a stopped round is skipped, and the next one starts"
+old = "let Some(listings) = listings else { return (None, asked, steps) };"
+new = "let Some(listings) = listings else { continue };"
+
+[[bug]]
+name = "one_half_after_the_stop"
+meaning = "when one half was stopped, the other half stands for both"
+old = """            None => None,
+        },
+        None => None,
+    };"""
+new = """            None => Some(first),
+        },
+        None => None,
+    };"""

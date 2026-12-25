@@ -1,14 +1,14 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use counted, depth, Fits, FolderAt, Grown, NoFolder, path
 from Rattle.disk.types use Entry, Kind, Node, Tree
-from Rattle.scan.types use Listing, Progress
+from Rattle.scan.types use Listing, Progress, Scan
 from RattleGenerated.Prelude use ⊤
 pub from native.List use drop
 from native.List use get_elem?, length
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
-from std.Option use some
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- Each of these is the number of a node, of which there are `count`.
@@ -104,3 +104,29 @@ mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from :
     × Answered new.nodes new.names folders listings
     × Added folders listings old.nodes old.names 0 new.nodes new.names unreadable
     × (steps + old.next ≤ 2 * length new.nodes + 4 * length folders + ReadCost new.nodes folders + AddCost listings + 2)
+
+mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (stops : Disk → Type 0) (from : Disk) where
+  -- The disk gives a listing, or says to stop.
+  abbrev pub Replies : List ℕ → Option Listing → Type 0
+  Replies path (some listing) = lists from path listing
+  Replies path none = stops from
+
+  -- There is a listing for each folder, or the disk said to stop.
+  abbrev pub Got : List Node → (names : List ℕ) → List ℕ → Option (List Listing) → Type 0
+  Got nodes names folders (some listings) = Answered lists from nodes names folders listings
+  Got nodes names folders none = stops from
+
+  -- The whole tree was read, or the disk said to stop.
+  abbrev pub Finished : Tree → Option Scan → Type 0
+  Finished old (some scan) = Scanned lists from old scan.tree scan.unreadable × (scan.tree.next ≡ length scan.tree.nodes)
+  Finished old none = stops from
+
+mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from : Disk) where
+  abbrev pub Costs : Tree → Option Scan → (steps : ℕ) → Type 0
+  Costs old (some scan) steps = Walked lists from old scan.tree scan.unreadable steps
+  Costs old none steps = ⊤
+
+-- A tree that is given back was read with one call for each folder at most.
+abbrev pub Once : ℕ → Option Scan → (calls : ℕ) → Type 0
+Once next (some scan) calls = calls ≤ total as_folder (drop next scan.tree.nodes)
+Once next none calls = ⊤

@@ -1,52 +1,63 @@
 //! The start of the window: reads the folder in the background, and gives the engine the program of the disk map, `map`, with
-//! the thread's news. It reads the file table of an NTFS volume or image where it can, and lists the folders where it can't.
+//! what the reading says. `runner` reads it: at the root of an NTFS volume by the file table, for which it asks Windows for
+//! the rights, while the folders are already being listed. Elsewhere it takes the one way that there is.
 
 #![dialect(Rust)]
 
-use crate::reader::{Shared, long_path, read_all};
-use crate::table::read_table;
+use crate::reader::long_path;
+use crate::runner::{Runner, Setup};
 use lent::Files;
-use map::Unread;
+use lent::volume::Volume;
 use map::program::{Browser, News};
-use std::sync::Arc;
+use rights::{View, Way};
 use windows::wide;
 
-/// Opens the window, reads the folder in the background, and returns when the window is closed.
+/// Whether both ways can read this place: the root of a volume with a file table. It needs no rights and opens nothing.
+fn both_ways(root: &[u16]) -> bool {
+    // The path without `\\?\`.
+    let path = &root[4..];
+    let (device, steps) = ntfs::volume_path(path);
+    steps.forget();
+    let mut name = [0u16; 16];
+    let length = Volume::open().file_system(path, &mut name);
+    rights::both_ways(device.is_some(), ntfs::named_ntfs(&name[..length]))
+}
+
+/// The parameters of the process with the rights. `drive` is the volume's letter.
+fn parameters(number: &[u16], drive: &str) -> Vec<u16> {
+    rights::command_line(number, drive.encode_utf16().next().unwrap_or(0))
+}
+
+/// Opens the window, reads the folder in the background, and returns when the window is closed. A process with the rights
+/// that still reads then ends, as the end of this program closes its pipe.
 pub fn show(folder: &str, cuts: u32) {
     let files = Files::open();
-    let shared = Arc::new(Shared::new());
     let root = long_path(&files, &wide(folder));
-    let theirs = shared.clone();
-    std::thread::spawn(move || {
-        let (mut scan, unread) = match read_table(&root, &theirs) {
-            Ok(table) => {
-                let damaged = table.scan.unreadable;
-                (table.scan, Unread::Records(damaged))
-            }
-            // Why the table was refused doesn't matter to the window: `--table` says it.
-            Err(_) => {
-                theirs.table_given_up();
-                let listed = read_all(files, &theirs, &root, cuts);
-                let unread = listed.unreadable;
-                (listed, Unread::Folders(unread))
-            }
-        };
-        scan.tree.roll_up().forget();
-        theirs.finish(scan, unread);
+    let both = both_ways(&root);
+    // The letter of a volume's root, which follows `\\?\`.
+    let drive = if both { String::from_utf16_lossy(&root[4..5]).to_uppercase() } else { String::new() };
+    let mut runner = Runner::start(Setup {
+        root, both, cuts, verb: "runas", parameters, argument: drive, settings: lent::SETTINGS.to_string(),
     });
     let mut is_done = false;
     shell::run("Disk map", Browser::new(), move || {
+        let done = runner.poll();
+        // The window keeps its first map. A header that can change it comes with the switch.
         if is_done {
             return None;
         }
-        if let Some((scan, unreadable)) = shared.take() {
+        if let Some(done) = done {
             is_done = true;
-            return Some(News::Done { tree: scan.tree, unreadable });
+            return Some(News::Done { tree: done.tree, unreadable: done.unread });
         }
-        if let Some(pieces) = shared.table() {
-            return Some(News::Table { read: pieces.read, pieces: pieces.all });
+        let is_table = matches!(runner.view(), View::ProgressOf(Way::ByTable));
+        match runner.pieces() {
+            Some(pieces) => Some(News::Table { read: pieces.read, pieces: pieces.all }),
+            None if is_table => Some(News::Table { read: 0, pieces: 0 }),
+            None => {
+                let found = runner.found();
+                Some(News::Found { files: found.files, folders: found.folders, bytes: found.bytes })
+            }
         }
-        let found = shared.progress();
-        Some(News::Found { files: found.files, folders: found.folders, bytes: found.bytes })
     });
 }
