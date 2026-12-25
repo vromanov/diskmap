@@ -3,10 +3,11 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "map",
     visibility = ["//visibility:public"],
-    unproved = ["edge"],
     deps = [
         "//crates/buffer",
         "//crates/disk",
+        "//crates/draw",
+        "//crates/engine",
         "//crates/layout",
         "//crates/words",
         "@rattle//library/std",

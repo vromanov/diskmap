@@ -14,10 +14,12 @@ out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 | Part | Where | Proved |
 |---|---|---|
 | Reading the disk on 8 threads, and the tree of folders | `rattle/scan`, `rattle/disk` | yes |
-| Tiles, clicks and what is drawn | `rattle/map`, `rattle/layout`, `rattle/words` | yes |
-| What the numbers of Windows mean | `rattle/translate` | yes |
+| The disk map's program: tiles, clicks, keys and what is drawn | `rattle/map`, `rattle/layout`, `rattle/words` | yes |
+| The loop of every program: inputs, driver, drawing commands and themes | `rattle/engine`, `rattle/draw`, `rattle/animation` | yes |
+| What a folder's listing of Windows means | `rattle/translate` | yes |
+| The window of every program | `rattle/shell` | no. It decides nothing |
 | Every function of Windows that the program calls | `rattle/lent` | no. A handle, a font or a bitmap that is not given back doesn't compile |
-| The program, which only passes things on between these | `rattle/diskmap` | no |
+| The start of the program, and reading the disk | `rattle/diskmap` | no |
 | The older version in Rust, not updated any more | `src`, `layout`, `windows` | no |
 
 ## Build
@@ -46,7 +48,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 22 of 22 |
 | `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window | 40 of 40 |
 | `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 22 of 22 |
-| `rattle/translate` | what the numbers of Windows mean: which event a message is, and which entry a found file. Links are never followed | 13 of 13 |
+| `rattle/translate` | which entry a found file is. Links are never followed | 8 of 8 |
 | `rattle/words` | numbers and sizes as text. The digits read as the number, and a size is rounded down and has the right unit | 10 of 10 |
 | `rattle/measure` | the least, the middle and the largest of several measurements | 7 of 7 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |

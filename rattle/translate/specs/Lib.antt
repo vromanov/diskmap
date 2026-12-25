@@ -1,76 +1,15 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌/◌, ◌%◌, ◌<◌
 from Rattle.disk.types use Entry, File, Folder, Kind, Link
-from Rattle.map.types use Back, Caption, Centre, Event, Hint, Moved, Pressed, Sized, Style, Title, TitleRight
 from Rattle.scan.types use Listing
-from Rattle.translate.types use Look, Palette, Theme, Dark, Light
-from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
-from native.Bool use eqb, ltb
+from native.Bool use eqb
 from native.List use get_elem?, length
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ◌≡◌
 
 pub from native.List use take
-
--- 16 bits as a number that can be below 0.
-abbrev pub signed : ℕ → ℤ
-signed half = cond (ltb half 32768) (pos half) (pos half -ℤ pos 65536)
-
-abbrev pub sized : (width height dpi : ℕ) → Event
-sized width height dpi = Sized width height dpi
-
-abbrev pub moved : ℤ → ℤ → Event
-moved x y = Moved x y
-
-abbrev pub pressed : ℤ → ℤ → Event
-pressed x y = Pressed x y
-
--- The new DPI is the low word of `WM_DPICHANGED`'s `wparam`.
-abbrev pub dpi_of : ℕ → ℕ
-dpi_of wparam = wparam % 65536
-
--- WM_SIZE, WM_MOUSEMOVE, WM_LBUTTONDOWN, and then WM_RBUTTONDOWN, or WM_KEYDOWN with the key Back or Escape.
-abbrev pub event_of : (message wparam low high dpi : ℕ) → Option Event
-event_of message wparam low high dpi = cond (eqb message 0x0005) (some (sized low high dpi))
-  (cond (eqb message 0x0200) (some (moved (signed low) (signed high)))
-  (cond (eqb message 0x0201) (some (pressed (signed low) (signed high)))
-  (cond (eqb message 0x0204 || (eqb message 0x0100 && (eqb wparam 0x08 || eqb wparam 0x1b))) (some Back) none)))
-
-abbrev pub look_of : Style → Look
-look_of Title = record { is_large = true; colour = 0xf0f0f0; place = 0x8824; }
-look_of TitleRight = record { is_large = true; colour = 0xf0f0f0; place = 0x8826; }
-look_of Caption = record { is_large = false; colour = 0xf0f0f0; place = 0x8824; }
-look_of Hint = record { is_large = false; colour = 0xa8a29c; place = 0x8824; }
-look_of Centre = record { is_large = true; colour = 0xf0f0f0; place = 0x8825; }
-
-abbrev pub palette : Theme → ℕ → Palette
-palette theme accent = record { theme = theme; accent = accent; }
-
-abbrev pub is_dark : Theme → Bool
-is_dark Dark = true
-is_dark Light = false
-
-abbrev pub background : Palette → ℕ
-background palette = cond (is_dark palette.theme) 0x1e1a18 0xf0f0f0
-
-abbrev pub foreground : Palette → ℕ
-foreground palette = cond (is_dark palette.theme) 0xf0f0f0 0x202020
-
-abbrev pub hint : Palette → ℕ
-hint palette = cond (is_dark palette.theme) 0xa8a29c 0x606060
-
-abbrev pub invert : ℕ → ℕ
-invert colour = 255 - colour % 256 + (255 - colour / 256 % 256) * 256 + (255 - colour / 65536 % 256) * 65536
-  + colour / 16777216 * 16777216
-
-abbrev pub colour : Palette → ℕ → ℕ
-colour palette value = cond (eqb value 0x1e1a18) (background palette)
-  (cond (eqb value 0xffffff) (cond (is_dark palette.theme) value palette.accent)
-    (cond (eqb value 0xf0f0f0) (foreground palette)
-      (cond (eqb value 0xa8a29c) (hint palette)
-        (cond (is_dark palette.theme) value (invert value)))))
 
 -- There is no zero before `count`, and there is one at `count` unless the text ends there.
 abbrev pub EndsAt : List ℕ → ℕ → Type 0

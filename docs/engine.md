@@ -7,7 +7,12 @@ Windows events -> focus and clicks -> tree of elements -> layout -> list of draw
                   \_____________________ proved ______________________________________/   \_ measured _/
 ```
 
-The proved part is made of pure functions. `update(state, event)` gives the next state, and `view(state)` gives the drawing commands. They read no clock and no file, and change nothing that they weren't given. The state is passed on and not copied, so this costs no time and no memory. `rattle/patterns` has a small example.
+The proved part is made of pure functions. `update(state, input)` changes the state, and `view(state)` gives the drawing commands. They read no clock and no file, and change nothing that they weren't given. The state is passed on and not copied, so this costs no time and no memory. `rattle/patterns` has a small example.
+
+Every program runs in one loop. It gives the trait `Program` of `rattle/engine`: `update`, `make_room` and `view`. The pure `Driver` of the same
+library carries the animation and the theme. `rattle/shell` is the window: it turns messages into inputs, draws commands, and sets timers as the
+driver says. `rattle/draw` holds the commands. The disk map's program is `rattle/map`, and `rattle/diskmap` only starts it. The engine imports
+nothing of the disk map.
 
 | Step | Part | State |
 |---|---|---|
@@ -38,14 +43,14 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Long lists | scrolling clamps the position, also after the list gets shorter | proved for `max_offset`, `scroll_to` and `shorten` in `rattle/list` |
 | Long lists | visible rows are limited by the window | proved for `visible_rows` in `rattle/list` |
 | Long lists | wheel, keys, the bar and focus keep the position valid and show the focused row | proved for `wheel`, `key`, `bar` and `focus_into_view` in `rattle/list` |
-| Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/map` |
-| A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/map` |
+| Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/draw` |
+| A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/draw` and `rattle/map` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
 | Window | a click presses the active element on top at the point, Tab moves on, Enter presses what has the focus | proved in `rattle/window` |
 | Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
-| Animation | a user event finishes the current animation, and reduced motion finishes it at once | proved for `update` in `rattle/animation`, and measured for the Windows hover fade in `rattle/diskmap` |
+| Animation | a user event finishes the current animation, and reduced motion finishes it at once | proved for `update` in `rattle/animation`, and for every program in `rattle/engine` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
 | Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app` |
@@ -54,11 +59,11 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
-| Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | measured in the Windows edge, not proved |
+| Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | proved for `keyboard` in `rattle/map`. A theorem about a whole round of Tab is open |
 | Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names. Nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `rattle/map` |
 | Reading the disk | several threads give the tree that one thread would: each folder is listed once, in order and by its own path, and the scan ends. This holds for any answers that the disk gives | proved in `rattle/scan` |
-| Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/translate` |
-| Edge | a message of Windows is the right event, a found file the right entry, and a link is never followed | proved in `rattle/translate` |
+| Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/draw` |
+| Edge | a found file is the right entry, and a link is never followed | proved in `rattle/translate` |
 | Picture of commands | room grows and never shrinks, and a picture that is large enough stays as it is. A text of a command is a part of the texts | proved in `rattle/draw` |
 | Colours | a fill that fades comes out of the background with the animation, and all others keep the theme's colour | proved for `fill_colour` in `rattle/draw` |
 | Driver | each input reaches the program exactly once, and a list of inputs in its order | proved for `step` and `feed` in `rattle/engine`, for any program |
@@ -66,7 +71,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Driver | nothing is drawn again without a change, and the area that the program names is drawn again. If only the animation or the theme changed, the whole window is | proved in `rattle/engine` |
 | Driver | a user's input ends a running animation, and less motion ends it at once | proved in `rattle/engine` |
 | Messages | a message of Windows is the right input | proved for `input_of` and `class_of` in `rattle/engine` |
-| Edge | `WM_DPICHANGED` gives the new DPI from the low word of `wparam` | proved in `rattle/translate` |
+| Disk map's program | what each input changes, when a move is animated, what is drawn while the disk is read and after, and that the picture has room | proved in `rattle/map`, for `Browser` |
+| Edge | `WM_DPICHANGED` gives the new DPI from the low word of `wparam` | proved for `dpi_of` in `rattle/engine` |
 | Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
