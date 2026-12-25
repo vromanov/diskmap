@@ -25,7 +25,7 @@ new = "    43"
 file = "src/reading.rt"
 name = "no_sums"
 meaning = "the folders never get the sizes of what they hold"
-old = "    tree.roll_up();\n"
+old = "    tree.roll_up().forget();\n"
 new = ""
 
 [[bug]]

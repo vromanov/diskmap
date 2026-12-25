@@ -1,7 +1,7 @@
 -- Writing a path from its end to its start.
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, drop_at
-from Rattle.disk.specs use ParentsFirst, name, parent_in, path, path_within, separator
+from Rattle.disk.specs use ParentsFirst, depth, depth_within, name, parent_in, path, path_within, separator
 from Rattle.disk.types use Node
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.List use drop, drop-append_of_le, drop-set_of_lt, get_elem?, length, length-append, length-take, set, take
@@ -53,6 +53,44 @@ path_step nodes names first i node late at_i =
 
 pub at_root : (nodes : List Node) (names : List ℕ) (i : ℕ) → i ≡ 0 → path nodes names i ≡ name nodes names i
 at_root nodes names i is_root = ap (path nodes names) is_root ∙ sym (ap (name nodes names) is_root)
+
+-- Below the root, one folder more is above a node than above its parent.
+deeper : (nodes : List Node) (fuel i : ℕ) → 0 < i
+  → depth_within (suc fuel) nodes i ≡ depth_within fuel nodes (parent_in (get_elem? nodes i)) + 1
+deeper nodes fuel i late =
+  ap (λ yes. cond yes 0 (depth_within fuel nodes (parent_in (get_elem? nodes i)) + 1))
+    ((eqb-eq-false_iff i 0).1 (λ e. omega only (e, late)))
+
+same_depth : (nodes : List Node) → ParentsFirst nodes → (one other i : ℕ) → i < one → i < other
+  → depth_within one nodes i ≡ depth_within other nodes i
+same_depth _ _ zero _ _ below _ = absurd (omega only below)
+same_depth _ _ (suc _) zero _ _ below = absurd (omega only below)
+same_depth _ _ (suc _) (suc _) zero _ _ = refl
+same_depth nodes first (suc one) (suc other) (suc i) low high =
+  let p = parent_in (get_elem? nodes (suc i)) in
+  let before = parent_before nodes first (suc i) omega in
+  deeper nodes one (suc i) omega
+    ∙ ap (λ n. n + 1) (same_depth nodes first one other p (omega (before, low)) (omega (before, high)))
+    ∙ sym (deeper nodes other (suc i) omega)
+
+pub depth_step : (nodes : List Node) → ParentsFirst nodes → (i : ℕ) (node : Node) → 0 < i
+  → get_elem? nodes i ≡ some node → depth nodes i ≡ depth nodes node.parent + 1
+depth_step nodes first i node late at_i =
+  deeper nodes i i late
+    ∙ ap (λ p. depth_within i nodes p + 1) (ap parent_in at_i)
+    ∙ ap (λ n. n + 1) (same_depth nodes first i (suc node.parent) node.parent (first i node late at_i) omega)
+
+pub depth_root : (nodes : List Node) (i : ℕ) → i ≡ 0 → depth nodes i ≡ 0
+depth_root nodes i is_root = ap (depth nodes) is_root
+
+-- A parent stands before its node, so no more folders are above a node than its number.
+pub depth_le : (nodes : List Node) → ParentsFirst nodes → (fuel i : ℕ) → i < fuel → depth_within fuel nodes i ≤ i
+depth_le _ _ zero _ below = absurd (omega only below)
+depth_le _ _ (suc _) zero _ = omega
+depth_le nodes first (suc fuel) (suc i) below =
+  let p = parent_in (get_elem? nodes (suc i)) in
+  let before = parent_before nodes first (suc i) omega in
+  omega (deeper nodes fuel (suc i) omega, depth_le nodes first fuel p (omega (before, below)), before)
 
 -- What stands in front of the name is as long as what was cut off.
 pub written : (out text : List ℕ) (start end : ℕ) → start + length text ≡ end → end ≤ length out

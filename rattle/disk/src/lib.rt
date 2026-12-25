@@ -6,6 +6,8 @@
 ghost { from native.List use get_elem? as item_at };
 ghost { from std.List use Perm };
 
+use steps::Steps;
+
 #[derive(Clone, Copy)]
 pub enum Kind {
     File,
@@ -93,18 +95,20 @@ fn counted(kind: Kind) -> u32
 }
 
 /// Says whether each name is a part of the names, of which there are `count`.
-/// Steps: one for each entry.
-fn are_named(entries: &[Entry], count: usize) -> bool
-    ensures yes { result ≡ true → specs.EntriesNamed count entries.now }
-    ensures no { result ≡ false → specs.EntriesNamed count entries.now → ⊥ }
+fn are_named(entries: &[Entry], count: usize) -> (bool, Steps)
+    ensures yes { result.0 ≡ true → specs.EntriesNamed count entries.now }
+    ensures no { result.0 ≡ false → specs.EntriesNamed count entries.now → ⊥ }
+    ensures fast { result.1 ≤ length entries.now }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     for &entry in entries {
+        steps.one();
         if entry.name_at as u64 + entry.name_length as u64 > count as u64 {
-            return false;
+            return (false, steps);
         }
     }
-    true
+    (true, steps)
 }
 
 impl Tree {
@@ -138,33 +142,41 @@ impl Tree {
 
     /// Adds what a folder holds, and gives the number of the first of them. Nothing changes and the answer is `None` if there is no
     /// room, if a name is outside of `names`, or if `folder` is no folder or has children already.
-    /// Steps: two for each entry, and one for each unit of the names.
+    /// The names are copied by a call of `std`, which counts as no step.
     /// Memory: a node for each entry, and the names.
-    pub fn add_children(&mut self, folder: u32, entries: &[Entry], names: &[u16]) -> Option<u32>
+    pub fn add_children(&mut self, folder: u32, entries: &[Entry], names: &[u16]) -> (Option<u32>, Steps)
         ensures added {
-            (first : ℕ) → result ≡ Some first
+            (first : ℕ) → result.0 ≡ Some first
             → (first ≡ length self.old.nodes) × specs.Fits self.old.nodes self.old.names folder entries.now names.now
               × (self.new.names ≡ self.old.names ++ names.now)
               × specs.Grown folder entries.now (length self.old.names) self.old.nodes self.new.nodes
         }
         ensures refused {
-            result ≡ None → (self.new ≡ self.old) × (specs.Fits self.old.nodes self.old.names folder entries.now names.now → ⊥)
+            result.0 ≡ None → (self.new ≡ self.old) × (specs.Fits self.old.nodes self.old.names folder entries.now names.now → ⊥)
         }
         ensures same_next { self.new.next ≡ self.old.next }
+        ensures fast { result.1 ≤ 2 * length entries.now }
     {
+        let mut steps = Steps::none();
         let first = self.nodes.len();
         let base = self.names.len();
         let index = folder as usize;
         if index >= first || entries.len() > LIMIT - first || names.len() > LIMIT - base {
-            return None;
+            return (None, steps);
         }
         let above = self.nodes[index];
-        if above.children != 0 || counted(above.kind) != 0 || !are_named(entries, names.len()) {
-            return None;
+        if above.children != 0 || counted(above.kind) != 0 {
+            return (None, steps);
+        }
+        let (named, looked) = are_named(entries, names.len());
+        steps.add(looked);
+        if !named {
+            return (None, steps);
         }
         self.nodes[index] = Node { first_child: first as u32, children: entries.len() as u32, ..above };
         self.names.extend_from_slice(names);
         for &entry in entries {
+            steps.one();
             self.nodes.push(Node {
                 size: entry.size,
                 files: counted(entry.kind),
@@ -176,30 +188,33 @@ impl Tree {
                 kind: entry.kind,
             });
         }
-        Some(first as u32)
+        (Some(first as u32), steps)
     }
 
     /// The next folder to read, or `None` if each folder so far was given. No folder is given twice, because `next` only grows.
-    /// Steps: one for each node that was passed, so all calls together take one for each node.
-    pub fn take_folder(&mut self) -> Option<u32>
+    pub fn take_folder(&mut self) -> (Option<u32>, Steps)
         ensures found {
-            (i : ℕ) → result ≡ Some i
+            (i : ℕ) → result.0 ≡ Some i
             → (self.old.next ≤ i) × specs.FolderAt self.old.nodes i × specs.NoFolder self.old.next i self.old.nodes × (self.new.next ≡ i + 1)
         }
         ensures none {
-            result ≡ None → specs.NoFolder self.old.next (length self.old.nodes) self.old.nodes × (self.new.next ≡ length self.old.nodes)
+            result.0 ≡ None → specs.NoFolder self.old.next (length self.old.nodes) self.old.nodes × (self.new.next ≡ length self.old.nodes)
         }
         ensures same { (self.new.nodes ≡ self.old.nodes) × (self.new.names ≡ self.old.names) }
+        ensures fast { self.new.next ≡ self.old.next + result.1 }
+        ensures inside { self.new.next ≤ length self.old.nodes }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
+        let mut steps = Steps::none();
         while self.next < self.nodes.len() {
+            steps.one();
             let i = self.next;
             self.next += 1;
             if counted(self.nodes[i].kind) == 0 {
-                return Some(i as u32);
+                return (Some(i as u32), steps);
             }
         }
-        None
+        (None, steps)
     }
 
     /// Steps: constant.
@@ -220,14 +235,16 @@ impl Tree {
 
     /// Gives each folder the size and the number of files of all that it holds. Going backwards, a folder is complete before
     /// it is added to its parent. A sum that is too large for the number stays at the largest one, and nothing breaks.
-    /// Steps: one for each node.
-    pub fn roll_up(&mut self)
+    pub fn roll_up(&mut self) -> Steps
         ensures sizes { specs.RolledUp self.old.nodes self.new.nodes }
         ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures fast { result + 1 ≡ length self.old.nodes }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
+        let mut steps = Steps::none();
         let mut i = self.nodes.len();
         while i > 1 {
+            steps.one();
             i -= 1;
             let node = self.nodes[i];
             let parent = node.parent as usize;
@@ -238,6 +255,7 @@ impl Tree {
                 ..above
             };
         }
+        steps
     }
 
     /// The name alone, as the listing gave it.
@@ -254,35 +272,38 @@ impl Tree {
     }
 
     /// Writes the path of a node to the end of `out`, and says where it starts. `None` if `out` is too short.
-    /// Steps: one for each folder above, and one for each unit of the path.
+    /// The names are copied by calls of `std`, which count as no step.
     /// Memory: none.
-    pub fn path_into(&self, i: u32, out: &mut [u16]) -> Option<usize>
+    pub fn path_into(&self, i: u32, out: &mut [u16]) -> (Option<usize>, Steps)
         requires { i < length self.now.nodes }
         ensures written {
-            (start : ℕ) → result ≡ Some start
+            (start : ℕ) → result.0 ≡ Some start
             → (start ≤ length out.new) × (drop start out.new ≡ specs.path self.now.nodes self.now.names i)
         }
-        ensures too_short { result ≡ None → length out.old < length (specs.path self.now.nodes self.now.names i) }
+        ensures too_short { result.0 ≡ None → length out.old < length (specs.path self.now.nodes self.now.names i) }
         ensures same_length { length out.new ≡ length out.old }
+        ensures fast { result.1 ≤ specs.depth self.now.nodes i + 1 }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
+        let mut steps = Steps::none();
         let mut at = i;
         let mut end = out.len();
         'up: loop {
+            steps.one();
             let name = self.name(at);
             if name.len() > end {
-                return None;
+                return (None, steps);
             }
             end -= name.len();
             out[end..end + name.len()].copy_from_slice(name);
             if at == 0 {
-                return Some(end);
+                return (Some(end), steps);
             }
             at = self.nodes[at as usize].parent;
             let above = self.name(at);
             if above.len() == 0 || above[above.len() - 1] != BACKSLASH {
                 if end == 0 {
-                    return None;
+                    return (None, steps);
                 }
                 end -= 1;
                 out[end] = BACKSLASH;
@@ -292,16 +313,18 @@ impl Tree {
 
     /// The children of at least `least` bytes, from the largest to the smallest, and what the others have together.
     /// Equal ones keep the order of the listing, so the same tree always gives the same picture.
-    /// Steps: one for each child, and `n log n` for the `n` large ones.
+    /// The sort of the large ones is a call of `std`: it takes `n log n` for them, and no clause counts it.
     /// Memory: 16 bytes for each large child.
-    pub fn largest(&self, folder: u32, least: u64) -> Shares
+    pub fn largest(&self, folder: u32, least: u64) -> (Shares, Steps)
         requires { folder < length self.now.nodes }
-        ensures all { Perm (specs.large_of self.now.nodes folder least) result.large }
-        ensures real { (i : ℕ) (child : types.Child) → item_at result.large i ≡ Some child → specs.IsChild self.now.nodes folder child }
-        ensures descending { specs.Descending result.large }
-        ensures others { result.others ≡ specs.others_of self.now.nodes folder least }
-        ensures rest { result.rest ≡ min (2 ^ 64 - 1) (specs.rest_of self.now.nodes folder least) }
+        ensures all { Perm (specs.large_of self.now.nodes folder least) result.0.large }
+        ensures real { (i : ℕ) (child : types.Child) → item_at result.0.large i ≡ Some child → specs.IsChild self.now.nodes folder child }
+        ensures descending { specs.Descending result.0.large }
+        ensures others { result.0.others ≡ specs.others_of self.now.nodes folder least }
+        ensures rest { result.0.rest ≡ min (2 ^ 64 - 1) (specs.rest_of self.now.nodes folder least) }
+        ensures fast { result.1 ≡ specs.children_of self.now.nodes folder }
     {
+        let mut steps = Steps::none();
         let above = self.nodes[folder as usize];
         let first = above.first_child as usize;
         let mut large = Vec::new();
@@ -309,6 +332,7 @@ impl Tree {
         let mut rest: u64 = 0;
         let mut at = first;
         for &node in &self.nodes[first..first + above.children as usize] {
+            steps.one();
             if node.size >= least {
                 large.push(Child { size: node.size, node: at as u32 });
             } else {
@@ -318,6 +342,6 @@ impl Tree {
             at += 1;
         }
         large.sort_unstable_by_key(place_of);
-        Shares { large, others, rest }
+        (Shares { large, others, rest }, steps)
     }
 }

@@ -134,6 +134,15 @@ path_within (suc depth) nodes names i = cond (eqb i 0) (name nodes names 0)
 abbrev pub path : List Node → List ℕ → ℕ → List ℕ
 path nodes names i = path_within (suc i) nodes names i
 
+-- How many folders stand above a node that has fewer than `fuel` of them.
+abbrev pub depth_within : ℕ → List Node → ℕ → ℕ
+depth_within zero _ _ = 0
+depth_within (suc fuel) nodes i = cond (eqb i 0) 0 (depth_within fuel nodes (parent_in (get_elem? nodes i)) + 1)
+
+-- How many folders stand above a node. The folder that was scanned has none.
+abbrev pub depth : List Node → ℕ → ℕ
+depth nodes i = depth_within (suc i) nodes i
+
 abbrev pub children_in : List Node → Option Node → List Node
 children_in nodes none = []
 children_in nodes (some node) = between nodes node.first_child (node.first_child + node.children)
@@ -157,6 +166,10 @@ small_sum least (node ∷ rest) = cond (leb least node.size) 0 node.size + small
 abbrev pub small_count : ℕ → List Node → ℕ
 small_count least [] = 0
 small_count least (node ∷ rest) = cond (leb least node.size) 0 1 + small_count least rest
+
+-- How many nodes a folder holds itself.
+abbrev pub children_of : List Node → ℕ → ℕ
+children_of nodes folder = length (children_in nodes (get_elem? nodes folder))
 
 abbrev pub others_of : List Node → ℕ → ℕ → ℕ
 others_of nodes folder least = small_count least (children_in nodes (get_elem? nodes folder))
