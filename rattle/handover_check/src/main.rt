@@ -1,0 +1,399 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+//! Runs the real code of `handover`. A small stream is cut at each place into two pieces, each of its bytes is changed to each
+//! other value, and random bytes are fed. Then a tree of a million nodes is sent and received, and timed.
+//! It exits with the number of the first test that failed.
+
+use std::hint::black_box;
+use std::time::Instant;
+
+use disk::{Entry, Kind, Tree};
+use handover::{BLOCK, Receiver, Refusal, Sender, sendable};
+
+/// A small random number generator, so that each run makes the same inputs.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+/// A tree of at least `wanted` nodes, built as `tree_from_parts` builds one: the folders in the order of `take_folder`.
+/// One folder in eight stays unread, and one in eight is empty.
+fn tree(wanted: usize, seed: u64) -> Tree {
+    let mut random = Random(seed);
+    let root: [u16; 3] = [67, 58, 92];
+    let mut tree = Tree::new(&root).unwrap();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut names: Vec<u16> = Vec::new();
+    loop {
+        let (folder, steps) = tree.take_folder();
+        steps.forget();
+        let Some(folder) = folder else { break };
+        let way = random.below(8);
+        if folder != 0 && (tree.len() >= wanted || way == 0) {
+            continue;
+        }
+        entries.clear();
+        names.clear();
+        let count = if way == 1 && folder != 0 { 0 } else { 1 + random.below(15) };
+        for _ in 0..count {
+            let length = if random.below(20) == 0 { 0 } else { 1 + random.below(39) };
+            let name_at = names.len() as u32;
+            for _ in 0..length {
+                names.push(random.below(65536) as u16);
+            }
+            let kind = match random.below(10) {
+                0 | 1 => Kind::Folder,
+                2 => Kind::Link,
+                _ => Kind::File,
+            };
+            let size = random.below(u64::MAX);
+            entries.push(Entry { name_at, name_length: length as u16, kind, size });
+        }
+        let (added, steps) = tree.add_children(folder, &entries, &names);
+        steps.forget();
+        assert!(added.is_some());
+    }
+    tree
+}
+
+/// A tree of at least `wanted` nodes in the shape of a system volume: one entry in eight is a folder, a folder has 8 entries
+/// on average, and a name has 23 units on average.
+#[unconfined]
+#[partial]
+fn volume(wanted: usize) -> Tree {
+    let mut random = Random(1);
+    let root: [u16; 3] = [67, 58, 92];
+    let mut tree = Tree::new(&root).unwrap();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut names: Vec<u16> = Vec::new();
+    let mut made = 0usize;
+    loop {
+        let (folder, steps) = tree.take_folder();
+        steps.forget();
+        let Some(folder) = folder else { break };
+        if tree.len() >= wanted {
+            continue;
+        }
+        entries.clear();
+        names.clear();
+        // The wide root gives so many folders that the tree doesn't die out.
+        let count = if folder == 0 { 10000 } else { 1 + random.below(15) };
+        for _ in 0..count {
+            let length = 1 + random.below(45);
+            let name_at = names.len() as u32;
+            for _ in 0..length {
+                names.push(97 + random.below(26) as u16);
+            }
+            let kind = if made % 8 == 0 { Kind::Folder } else { Kind::File };
+            made += 1;
+            entries.push(Entry { name_at, name_length: length as u16, kind, size: random.below(1000000) });
+        }
+        let (added, steps) = tree.add_children(folder, &entries, &names);
+        steps.forget();
+        assert!(added.is_some());
+    }
+    tree
+}
+
+fn kind_code(kind: Kind) -> u8 {
+    match kind {
+        Kind::File => 0,
+        Kind::Folder => 1,
+        Kind::Link => 2,
+    }
+}
+
+/// Whether the two trees have the same nodes and the same names.
+fn same(one: &Tree, other: &Tree) -> bool {
+    if one.len() != other.len() || one.counts().1 != other.counts().1 {
+        return false;
+    }
+    (0..one.len() as u32).all(|i| {
+        let (a, b) = (one.node(i), other.node(i));
+        a.size == b.size
+            && a.files == b.files
+            && a.parent == b.parent
+            && a.first_child == b.first_child
+            && a.children == b.children
+            && a.name_at == b.name_at
+            && a.name_length == b.name_length
+            && kind_code(a.kind) == kind_code(b.kind)
+            && one.name(i) == other.name(i)
+    })
+}
+
+/// The whole stream of a tree: the head, two progress messages and all blocks.
+fn stream(tree: &Tree, unreadable: u32) -> Vec<u8> {
+    let mut all = Vec::new();
+    handover::start(&mut all);
+    handover::progress(&mut all, 7, 100);
+    handover::progress(&mut all, u64::MAX - 1, u64::MAX);
+    let mut sender = Sender::new(unreadable);
+    let mut block = Vec::new();
+    loop {
+        sender.next_block(tree, &mut block).forget();
+        if block.is_empty() {
+            break;
+        }
+        assert!(block.len() < BLOCK + 131081);
+        all.extend_from_slice(&block);
+    }
+    all
+}
+
+/// Feeds the pieces to a new receiver. The number of a reason says why there is no tree.
+fn receive(pieces: &[&[u8]]) -> Result<(Tree, u32), u8> {
+    let mut receiver = Receiver::new();
+    for piece in pieces {
+        receiver.take(piece).forget();
+    }
+    match receiver.finish() {
+        Ok(got) => Ok((got.tree, got.unreadable)),
+        Err(reason) => Err(match reason {
+            Refusal::NotOurs => 0,
+            Refusal::OtherVersion => 1,
+            Refusal::UnknownMessage => 2,
+            Refusal::MissingFolder => 3,
+            Refusal::SecondRoot => 4,
+            Refusal::BadKind => 5,
+            Refusal::NameOutside => 6,
+            Refusal::TooLarge => 7,
+            Refusal::Unfinished => 8,
+            Refusal::Trailing => 9,
+            Refusal::Truncated => 10,
+            Refusal::Reported(_) => 11,
+        }),
+    }
+}
+
+fn gives(pieces: &[&[u8]], tree: &Tree, unreadable: u32) -> bool {
+    match receive(pieces) {
+        Ok((got, count)) => count == unreadable && same(&got, tree),
+        Err(_) => false,
+    }
+}
+
+fn refused(bytes: &[u8]) -> Option<u8> {
+    receive(&[bytes]).err()
+}
+
+/// A line of /proc/self/status in KB.
+#[unconfined]
+#[partial]
+fn kilobytes(name: &str) -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    for line in status.lines() {
+        if line.starts_with(name) {
+            return line.split_whitespace().nth(1).unwrap().parse().unwrap();
+        }
+    }
+    0
+}
+
+#[unconfined]
+#[partial]
+fn forget_peak() {
+    std::fs::write("/proc/self/clear_refs", "5").unwrap();
+}
+
+/// Streams that must be refused, each for its own reason. The number of the first that isn't, or zero.
+fn wrong_reason() -> u8 {
+    let start = [68u8, 77, 65, 80, 84, 82, 69, 69, 1];
+    let root = [6u8, 1, 0, 67, 0];
+    let listing = |count: u32, units: u32| {
+        let mut bytes = vec![2u8];
+        bytes.extend_from_slice(&count.to_le_bytes());
+        bytes.extend_from_slice(&units.to_le_bytes());
+        bytes
+    };
+    let entry = |kind: u8, length: u16| {
+        let mut bytes = vec![kind];
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&length.to_le_bytes());
+        bytes
+    };
+    let join = |parts: &[&[u8]]| {
+        let mut all = start.to_vec();
+        for part in parts {
+            all.extend_from_slice(part);
+        }
+        all
+    };
+    let cases: [(Vec<u8>, u8); 16] = [
+        (b"PNG\r\n".to_vec(), 0),
+        (vec![68, 77, 65, 80, 84, 82, 69, 69, 2], 1),
+        (join(&[&[9]]), 2),
+        (join(&[&listing(0, 0)]), 3),
+        (join(&[&root, &[3], &[3]]), 3),
+        (join(&[&root, &root]), 4),
+        (join(&[&root, &listing(1, 0), &entry(3, 0)]), 5),
+        (join(&[&root, &listing(1, 1), &entry(0, 2)]), 6),
+        (join(&[&root, &listing(1, 5), &entry(0, 0)]), 6),
+        (join(&[&[4, 0, 0, 0, 0]]), 8),
+        (join(&[&root, &[4, 0, 0, 0, 0]]), 8),
+        (join(&[&root, &[3], &[4, 0, 0, 0, 0], &[0]]), 9),
+        (join(&[&root]), 10),
+        (join(&[&[5, 42, 0, 0, 0]]), 11),
+        (join(&[&root, &listing(u32::MAX, u32::MAX), &entry(0, 65535)]), 10),
+        (Vec::new(), 10),
+    ];
+    for (number, (bytes, reason)) in cases.iter().enumerate() {
+        if refused(bytes) != Some(*reason) {
+            return number as u8 + 1;
+        }
+    }
+    0
+}
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    // A small tree: every two pieces, every byte changed, every prefix.
+    let small = tree(12, 3);
+    let bytes = stream(&small, 5);
+    println!("small tree: {} nodes, {} bytes", small.len(), bytes.len());
+    if !can_send(&small) {
+        return 1;
+    }
+    if !(0..=bytes.len()).all(|at| gives(&[&bytes[..at], &bytes[at..]], &small, 5)) {
+        return 2;
+    }
+    let one_by_one: Vec<&[u8]> = bytes.chunks(1).collect();
+    if !gives(&one_by_one, &small, 5) {
+        return 3;
+    }
+    if !(0..bytes.len()).all(|at| refused(&bytes[..at]).is_some()) {
+        return 4;
+    }
+    let (mut trees, mut reasons) = (0u64, [0u64; 12]);
+    let mut changed = bytes.clone();
+    for at in 0..bytes.len() {
+        for other in 1..=255u8 {
+            changed[at] = bytes[at] ^ other;
+            match receive(&[&changed]) {
+                Ok((got, _)) => {
+                    black_box(got.len());
+                    trees += 1;
+                }
+                Err(reason) => reasons[reason as usize] += 1,
+            }
+        }
+        changed[at] = bytes[at];
+    }
+    println!("one byte changed: {trees} trees, refused by reason {reasons:?}");
+
+    // Random bytes: alone, and behind a real start of a stream, cut at random places.
+    let mut random = Random(77);
+    let (mut trees, mut tries) = (0u64, 0u64);
+    for round in 0..200000u64 {
+        let keep = if round % 2 == 0 { 0 } else { random.below(bytes.len() as u64) as usize };
+        let mut noise = bytes[..keep].to_vec();
+        for _ in 0..random.below(200) {
+            let small_one = random.below(2) == 0;
+            noise.push(random.below(if small_one { 8 } else { 256 }) as u8);
+        }
+        let cut = random.below(noise.len() as u64 + 1) as usize;
+        tries += 1;
+        if receive(&[&noise[..cut], &noise[cut..]]).is_ok() {
+            trees += 1;
+        }
+    }
+    println!("random bytes: {tries} streams, {trees} gave a tree");
+
+    // Each reason, and a claimed length that must not be allocated.
+    forget_peak();
+    let before = kilobytes("VmPeak:");
+    let wrong = wrong_reason();
+    if wrong != 0 {
+        println!("wrong reason in case {wrong}");
+        return 5;
+    }
+    println!("each reason: right. Address space grew by {} KB", kilobytes("VmPeak:") - before);
+
+    // A summed tree isn't sendable.
+    let mut summed = tree(1000, 9);
+    summed.roll_up().forget();
+    if can_send(&summed) {
+        return 6;
+    }
+
+    // 22,000,000 nodes, the size of a large volume, take 4.5 GB, and `check run` gives 3 GB: it swaps and the times mean
+    // nothing. Measure that size with the built program outside of the sandbox.
+    measure(1000000)
+}
+
+/// `sendable` without its steps, which exist only in the proof.
+#[unconfined]
+#[partial]
+fn can_send(tree: &Tree) -> bool {
+    let (fine, steps) = sendable(tree);
+    steps.forget();
+    fine
+}
+
+/// Sends a tree and receives it block by block, as over a pipe, and prints the time of each side and the memory.
+#[unconfined]
+#[partial]
+fn measure(nodes: usize) -> u8 {
+    let sent = volume(nodes);
+    let (count, units) = sent.counts();
+    println!("tree: {count} nodes, {units} units of names");
+    let start = Instant::now();
+    let fine = black_box(can_send(black_box(&sent)));
+    let checked = start.elapsed();
+    if !fine {
+        return 7;
+    }
+    let mut last = None;
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        drop(last.take());
+        forget_peak();
+        let base = kilobytes("VmRSS:");
+        let mut block = Vec::new();
+        handover::start(&mut block);
+        let mut receiver = Receiver::new();
+        receiver.take(&block).forget();
+        let mut sender = Sender::new(0);
+        let (mut sending, mut receiving, mut total) = (0u128, 0u128, 0u64);
+        loop {
+            let start = Instant::now();
+            sender.next_block(black_box(&sent), &mut block).forget();
+            sending += start.elapsed().as_micros();
+            if block.is_empty() {
+                break;
+            }
+            total += block.len() as u64;
+            let start = Instant::now();
+            receiver.take(black_box(&block)).forget();
+            receiving += start.elapsed().as_micros();
+        }
+        let start = Instant::now();
+        let Ok(got) = receiver.finish() else { return 8 };
+        receiving += start.elapsed().as_micros();
+        let peak = kilobytes("VmHWM:").saturating_sub(base);
+        times.push((sending + receiving, sending, receiving, total, peak));
+        last = Some(got.tree);
+    }
+    times.sort();
+    let (both, sending, receiving, total, peak) = times[2];
+    println!(
+        "send {} ms, receive {} ms, both {} ms, {total} bytes, peak {} MB, sendable {} ms",
+        sending / 1000,
+        receiving / 1000,
+        both / 1000,
+        peak / 1024,
+        checked.as_millis()
+    );
+    match last {
+        Some(got) if same(&sent, &got) => 0,
+        _ => 9,
+    }
+}

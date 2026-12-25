@@ -225,6 +225,16 @@ impl Tree {
         self.nodes.len()
     }
 
+    /// How many nodes and how many units of names the tree has.
+    /// Steps: constant.
+    pub fn counts(&self) -> (u32, u32)
+        ensures nodes { result.0 ≡ length self.now.nodes }
+        ensures names { result.1 ≡ length self.now.names }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        (self.nodes.len() as u32, self.names.len() as u32)
+    }
+
     pub fn node(&self, i: u32) -> Node
         requires { i < length self.now.nodes }
         ensures { item_at self.now.nodes i ≡ Some result }

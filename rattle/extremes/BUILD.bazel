@@ -14,6 +14,7 @@ rattle_binary(
         "//crates/engine",
         "//crates/field",
         "//crates/flow",
+        "//crates/handover",
         "//crates/layers",
         "//crates/layout",
         "//crates/list",

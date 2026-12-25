@@ -1,0 +1,376 @@
+-- The bytes that the sender writes for a tree lead the receiver back to that tree.
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use all_placed, alone, counted, name, name_in, placed
+from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
+from Rattle.handover.specs use
+    Shape, State, act, add_entry, add_root, after_take, all_named, all_under, body, claimed, close_listing, code_of, counted_of,
+    end_bytes, entry_at, entry_bytes, family, feed, first_folder, fits, folder_bytes, found_in, free, grown, head,
+    head_of, holding, is_folder, kind_of, kids_of, le16, le32, le64, listing_bytes, marked, moved_to, name_units, need,
+    one_less, opened, outcome, progress_bytes, records, reports_bytes, root_bytes, root_shape, sendable, sent,
+    start_state, step, taken_shape, tight, tree_bytes, u16_of, u32_of, u64_of, units_bytes, units_of, units_total,
+    walked, with_listing, with_progress, with_shape, unread_phase, listed_phase, end_phase
+from Rattle.handover.types use
+    AtEntry, AtListing, AtName, AtRootLength, AtRootName, AtTag, BadKind, Done, Head, NameOutside, Open, Progress, Refused,
+    TooLarge
+from Rattle.handover.crate.proofs.Lists use take-clipped, units-long
+from Rattle.handover.crate.proofs.Receiving use
+    and-true, bool-cases, chunk-acted, cut-both, feed-append
+from Rattle.handover.crate.proofs.Sending use folder-kind
+from RattleGenerated.Prelude use Bool, Ok, Result
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use drop, elements, get_elem?, length, lengths, set, take
+from std.Bool use cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Numbers and names come back
+
+pub u16-back : (value : ℕ) → value % 256 + value / 256 * 256 ≡ value
+u16-back value = omega
+
+pub u32-back : (value : ℕ) (rest : List ℕ) → u32_of (le32 value ++ rest) 0 ≡ value
+u32-back value rest = omega
+
+pub u32-second : (first second : ℕ) → u32_of (le32 first ++ le32 second) 4 ≡ second
+u32-second first second = omega
+
+pub u64-back : (value : ℕ) (rest : List ℕ) → u64_of (le64 value ++ rest) 0 ≡ value
+u64-back value rest = omega
+
+pub u64-second : (first second : ℕ) → u64_of (le64 first ++ le64 second) 8 ≡ second
+u64-second first second = omega
+
+pub units-back : (units : List ℕ) → units_of (units_bytes units) ≡ units
+units-back [] = refl
+units-back (unit ∷ rest) =
+  ap (λ low. low ∷ units_of (units_bytes rest)) (u16-back unit) ∙ ap (λ more. unit ∷ more) (units-back rest)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- One message after another
+
+abbrev pub tagged : Option Shape → Option Progress → State
+tagged shape progress =
+  record { phase = AtTag; held = []; shape = shape; entries = []; names = []; progress = progress; }
+
+pub feed-then : (s later : State) (first second : List ℕ) → feed s first ≡ later → feed s (first ++ second) ≡ feed later second
+feed-then s later first second done = feed-append s first second ∙ ap (λ state. feed state second) done
+
+-- A whole group, when nothing is held.
+pub grouped : (s : State) (bytes : List ℕ) → s.held ≡ [] → 0 < length bytes → length bytes ≡ need s.phase
+  → feed s bytes ≡ act s bytes
+grouped s bytes empty some-bytes whole =
+  chunk-acted s bytes some-bytes (ap (λ held. length (held ++ bytes)) empty ∙ whole)
+    ∙ ap (λ held. act (holding [] s) (held ++ bytes)) empty ∙ ap (λ held. act (holding held s) bytes) (sym empty)
+
+pub head-read : feed start_state head ≡ tagged none none
+head-read = refl
+
+abbrev pub reported : Option Progress → List (ℕ × ℕ) → Option Progress
+reported progress [] = progress
+reported progress (report ∷ rest) = reported (some (record { done = report.0; total = report.1; })) rest
+
+pub read-progress : (shape : Option Shape) (progress : Option Progress) (done total : ℕ)
+  → feed (tagged shape progress) (progress_bytes done total) ≡ tagged shape (some (record { done = done; total = total; }))
+read-progress shape progress done total =
+  let asked = step (tagged shape progress) 1 in
+  let bytes = le64 done ++ le64 total in
+  let taken : feed asked bytes ≡ act asked bytes = grouped asked bytes refl (omega) refl in
+  taken
+    ∙ ap (λ number. moved_to AtTag (with_progress number (u64_of bytes 8) asked)) (u64-back done (le64 total))
+    ∙ ap (λ number. moved_to AtTag (with_progress done number asked)) (u64-second done total)
+
+pub reports-read : (shape : Option Shape) (progress : Option Progress) (reports : List (ℕ × ℕ))
+  → feed (tagged shape progress) (reports_bytes reports) ≡ tagged shape (reported progress reports)
+reports-read shape progress [] = refl
+reports-read shape progress (report ∷ rest) =
+  feed-then (tagged shape progress) (tagged shape (some (record { done = report.0; total = report.1; })))
+      (progress_bytes report.0 report.1) (reports_bytes rest) (read-progress shape progress report.0 report.1)
+    ∙ reports-read shape (some (record { done = report.0; total = report.1; })) rest
+
+pub root-read : (progress : Option Progress) (root : List ℕ) → length root ≤ 65535
+  → feed (tagged none progress) (6 ∷ (le16 (length root) ++ units_bytes root)) ≡ tagged (some (root_shape root)) progress
+root-read progress [] short = refl
+root-read progress (unit ∷ rest) short =
+  let root = unit ∷ rest in
+  let count = suc (length rest) in
+  let asked = step (tagged none progress) 6 in
+  let number : u16_of (le16 count) 0 ≡ count = u16-back count in
+  let named = moved_to (AtRootName count) asked in
+  let first : feed asked (le16 count) ≡ named =
+    grouped asked (le16 count) refl (omega) refl
+      ∙ ap (λ n. cond (eqb n 0) (add_root asked) (moved_to (AtRootName n) asked)) number
+      ∙ ap (λ none-left. cond none-left (add_root asked) (moved_to (AtRootName count) asked))
+          ((eqb-eq-false_iff count 0).1 (omega)) in
+  let long : 0 < length (units_bytes root) = grind (units-long root, lengths) in
+  let whole : length (units_bytes root) ≡ need named.phase = grind (units-long root, lengths) in
+  let fits : ltb 65535 (length root) ≡ false = grind (short, lengths) in
+  let back : units_of (units_bytes root) ≡ root = units-back root in
+  let adding = λ (units : List ℕ). add_root (with_listing [] units named) in
+  let direct : act named (units_bytes root) ≡ adding (units_of (units_bytes root)) = refl in
+  let made : adding root ≡ tagged (some (root_shape root)) progress =
+    ap (λ over. cond over (moved_to (Refused TooLarge) (with_listing [] [] named))
+        (moved_to AtTag (with_shape (some (root_shape root)) (with_listing [] [] named)))) fits in
+  let last : feed named (units_bytes root) ≡ tagged (some (root_shape root)) progress =
+    grouped named (units_bytes root) refl long whole ∙ direct ∙ ap adding back ∙ made in
+  feed-then asked named (le16 count) (units_bytes root) first ∙ last
+
+pub unread-read : (shape : Shape) (progress : Option Progress) (at : ℕ) → found_in shape ≡ some at
+  → feed (tagged (some shape) progress) [ 3 ] ≡ tagged (some (taken_shape shape)) progress
+unread-read shape progress at found =
+  ap (λ folder. moved_to (unread_phase folder) (after_take (tagged (some shape) progress))) found
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- A listing
+
+abbrev pub entries_of : List ℕ → ℕ → List Node → List Entry
+entries_of names at [] = []
+entries_of names at (node ∷ rest) =
+  record { name_at = at; name_length = length (name_in names (some node)); kind = node.kind; size = node.size; }
+    ∷ entries_of names (at + length (name_in names (some node))) rest
+
+abbrev pub texts : List ℕ → List Node → List ℕ
+texts names [] = []
+texts names (node ∷ rest) = name_in names (some node) ++ texts names rest
+
+abbrev pub filled : Shape → Option Progress → List Entry → List ℕ → State
+filled shape progress entries names =
+  record { phase = AtTag; held = []; shape = some shape; entries = entries; names = names; progress = progress; }
+
+abbrev pub inside : Shape → Option Progress → Open → List Entry → List ℕ → State
+inside shape progress part entries names =
+  record { phase = AtEntry part; held = []; shape = some shape; entries = entries; names = names; progress = progress; }
+
+pub kind-back : (kind : Kind) → (kind_of (code_of kind) ≡ kind) × (ltb 2 (code_of kind) ≡ false)
+kind-back File = (refl, refl)
+kind-back Folder = (refl, refl)
+kind-back Link = (refl, refl)
+
+-- The first eleven bytes of an entry.
+abbrev pub front : Kind → ℕ → ℕ → List ℕ
+front kind size length = code_of kind ∷ (le64 size ++ le16 length)
+
+pub front-read : (kind : Kind) (size count : ℕ)
+  → head_of (front kind size count) ≡ record { kind = kind; size = size; length = count; }
+front-read kind size count =
+  let number : u64_of (front kind size count) 1 ≡ size = omega in
+  let length-back : u16_of (front kind size count) 9 ≡ count = u16-back count in
+  λ i. record { kind = (kind-back kind).0 i; size = number i; length = length-back i; }
+
+pub entry-front : (s : State) (part : Open) (kind : Kind) (size count : ℕ) → count ≤ part.units
+  → act (moved_to (AtEntry part) s) (front kind size count)
+    ≡ cond (eqb count 0)
+        (add_entry (moved_to (AtEntry part) s) part (record { kind = kind; size = size; length = count; }) (length s.names))
+        (moved_to (AtName part (record { kind = kind; size = size; length = count; })) s)
+entry-front s part kind size count room =
+  let bytes = front kind size count in
+  let known : ltb 2 (code_of kind) ≡ false = (kind-back kind).1 in
+  let number : u16_of bytes 9 ≡ count = u16-back count in
+  let inside-units : ltb part.units count ≡ false = grind (room) in
+  let header : head_of bytes ≡ record { kind = kind; size = size; length = count; } = front-read kind size count in
+  let at = moved_to (AtEntry part) s in
+  let after-length = λ (n : ℕ) (h : Head).
+    cond (ltb part.units n) (moved_to (Refused NameOutside) at)
+      (cond (eqb n 0) (add_entry at part h (length s.names)) (moved_to (AtName part h) at)) in
+  ap (λ bad. cond bad (moved_to (Refused BadKind) at) (after-length (u16_of bytes 9) (head_of bytes))) known
+    ∙ ap (λ n. after-length n (head_of bytes)) number
+    ∙ ap (λ h. after-length count h) header
+    ∙ ap (λ over. cond over (moved_to (Refused NameOutside) at)
+        (cond (eqb count 0) (add_entry at part (record { kind = kind; size = size; length = count; }) (length s.names))
+          (moved_to (AtName part (record { kind = kind; size = size; length = count; })) at))) inside-units
+
+-- One entry with its name, whatever its length.
+pub entry-read : (shape : Shape) (progress : Option Progress) (part : Open) (entries : List Entry) (names : List ℕ)
+  (kind : Kind) (size : ℕ) (text : List ℕ) → length text ≤ part.units
+  → feed (inside shape progress part entries names) (front kind size (length text) ++ units_bytes text)
+    ≡ add_entry (inside shape progress part entries (names ++ text)) part
+        (record { kind = kind; size = size; length = length text; }) (length names)
+entry-read shape progress part entries names kind size [] room =
+  let before = inside shape progress part entries names in
+  let taken : feed before (front kind size 0) ≡ act before (front kind size 0) =
+    grouped before (front kind size 0) refl (omega) refl in
+  taken ∙ entry-front before part kind size 0 room
+    ∙ ap (λ more. add_entry (inside shape progress part entries more) part
+        (record { kind = kind; size = size; length = 0; }) (length names)) (sym (append-nil names))
+entry-read shape progress part entries names kind size (unit ∷ rest) room =
+  let text = unit ∷ rest in
+  let count = suc (length rest) in
+  let header : Head = record { kind = kind; size = size; length = count; } in
+  let before = inside shape progress part entries names in
+  let waiting = moved_to (AtName part header) before in
+  let first : feed before (front kind size count) ≡ waiting =
+    grouped before (front kind size count) refl (omega) refl ∙ entry-front before part kind size count room
+      ∙ ap (λ none-left. cond none-left (add_entry (moved_to (AtEntry part) before) part header (length before.names)) waiting)
+          ((eqb-eq-false_iff count 0).1 (omega)) in
+  let long : 0 < length (units_bytes text) = grind (units-long text, lengths) in
+  let whole : length (units_bytes text) ≡ need waiting.phase = grind (units-long text, lengths) in
+  let second : feed waiting (units_bytes text)
+      ≡ add_entry (inside shape progress part entries (names ++ text)) part header (length names) =
+    grouped waiting (units_bytes text) refl long whole
+      ∙ ap (λ units. add_entry (with_listing entries (names ++ units) waiting) part header (length names)) (units-back text) in
+  feed-then before waiting (front kind size count) (units_bytes text) first ∙ second
+
+pub add-more : (s : State) (part : Open) (header : Head) (at : ℕ) → at + header.length ≤ 4294967295
+  → length s.entries < 4294967295 → 1 < part.left
+  → add_entry s part header at
+    ≡ moved_to (AtEntry (one_less part (part.units - header.length)))
+        (with_listing (s.entries ++ [ entry_at header at ]) s.names s)
+add-more s part header at place room more =
+  let over : (ltb 4294967295 (at + header.length) || leb 4294967295 (length s.entries)) ≡ false = grind (place, room) in
+  let next : ltb 1 part.left ≡ true = (ltb-eq-true_iff 1 part.left).1 more in
+  let waiting = moved_to (AtEntry (one_less part (part.units - header.length)))
+        (with_listing (s.entries ++ [ entry_at header at ]) s.names s) in
+  let done = close_listing (with_listing (s.entries ++ [ entry_at header at ]) s.names s) part.folder
+        (part.units - header.length) in
+  ap (λ bad. cond bad (moved_to (Refused TooLarge) s) (cond (ltb 1 part.left) waiting done)) over
+    ∙ ap (λ again. cond again waiting done) next
+
+pub add-last : (s : State) (part : Open) (header : Head) (at : ℕ) → at + header.length ≤ 4294967295
+  → length s.entries < 4294967295 → part.left ≡ 1
+  → add_entry s part header at
+    ≡ close_listing (with_listing (s.entries ++ [ entry_at header at ]) s.names s) part.folder (part.units - header.length)
+add-last s part header at place room last =
+  let over : (ltb 4294967295 (at + header.length) || leb 4294967295 (length s.entries)) ≡ false = grind (place, room) in
+  let next : ltb 1 part.left ≡ false = grind (last) in
+  let waiting = moved_to (AtEntry (one_less part (part.units - header.length)))
+        (with_listing (s.entries ++ [ entry_at header at ]) s.names s) in
+  let done = close_listing (with_listing (s.entries ++ [ entry_at header at ]) s.names s) part.folder
+        (part.units - header.length) in
+  ap (λ bad. cond bad (moved_to (Refused TooLarge) s) (cond (ltb 1 part.left) waiting done)) over
+    ∙ ap (λ again. cond again waiting done) next
+
+-- All entries of a listing, and then the folder gets them.
+pub records-read : (names : List ℕ) (shape : Shape) (progress : Option Progress) (folder : ℕ) (node : Node)
+  (nodes : List Node) (entries : List Entry) (before : List ℕ)
+  → length before + units_total names (node ∷ nodes) ≤ 4294967295 → length entries + length (node ∷ nodes) ≤ 4294967295
+  → feed (inside shape progress
+        (record { folder = folder; left = length (node ∷ nodes); units = units_total names (node ∷ nodes); }) entries before)
+      (records names (node ∷ nodes))
+    ≡ close_listing (filled shape progress (entries ++ entries_of names (length before) (node ∷ nodes))
+        (before ++ texts names (node ∷ nodes))) folder 0
+records-read names shape progress folder node [] entries before room few =
+  let text = name_in names (some node) in
+  let part : Open = record { folder = folder; left = 1; units = length text + 0; } in
+  let header : Head = record { kind = node.kind; size = node.size; length = length text; } in
+  let start = inside shape progress part entries before in
+  let bytes : records names [ node ] ≡ front node.kind node.size (length text) ++ units_bytes text =
+    append-nil (entry_bytes node.kind node.size text) in
+  let fits-units : length text ≤ part.units = omega in
+  let read = entry-read shape progress part entries before node.kind node.size text fits-units in
+  let place : length before + header.length ≤ 4294967295 = omega room in
+  let count : length entries < 4294967295 = grind (few, lengths) in
+  let closed = add-last (inside shape progress part entries (before ++ text)) part header (length before) place count refl in
+  let none-left : part.units - header.length ≡ 0 = omega in
+  let same : text ≡ texts names [ node ] = sym (append-nil text) in
+  ap (λ fed. feed start fed) bytes ∙ read ∙ closed
+    ∙ ap (λ units. close_listing
+        (filled shape progress (entries ++ [ entry_at header (length before) ]) (before ++ text)) folder units) none-left
+    ∙ ap (λ all. close_listing
+        (filled shape progress (entries ++ [ entry_at header (length before) ]) (before ++ all)) folder 0) same
+records-read names shape progress folder node (next ∷ rest) entries before room few =
+  let text = name_in names (some node) in
+  let more = units_total names (next ∷ rest) in
+  let part : Open = record { folder = folder; left = suc (length (next ∷ rest)); units = length text + more; } in
+  let header : Head = record { kind = node.kind; size = node.size; length = length text; } in
+  let start = inside shape progress part entries before in
+  let fits-units : length text ≤ part.units = omega in
+  let read = entry-read shape progress part entries before node.kind node.size text fits-units in
+  let place : length before + header.length ≤ 4294967295 = omega room in
+  let count : length entries < 4294967295 = grind (few, lengths) in
+  let many : 1 < part.left = grind (lengths) in
+  let added = add-more (inside shape progress part entries (before ++ text)) part header (length before) place count many in
+  let taken = entries ++ [ entry_at header (length before) ] in
+  let grown-names = before ++ text in
+  let after = inside shape progress (record { folder = folder; left = length (next ∷ rest); units = more; }) taken grown-names in
+  let kept : moved_to (AtEntry (one_less part (part.units - header.length)))
+        (with_listing taken grown-names (inside shape progress part entries grown-names)) ≡ after =
+    let units : part.units - header.length ≡ more = omega in
+    let left : part.left - 1 ≡ length (next ∷ rest) = grind (lengths) in
+    λ i. inside shape progress (record { folder = folder; left = left i; units = units i; }) taken grown-names in
+  let one : feed start (front node.kind node.size (length text) ++ units_bytes text) ≡ after = read ∙ added ∙ kept in
+  let split : records names (node ∷ (next ∷ rest))
+      ≡ (front node.kind node.size (length text) ++ units_bytes text) ++ records names (next ∷ rest) = refl in
+  let long : length grown-names + more ≤ 4294967295 = grind (lengths, room) in
+  let fewer : length taken + length (next ∷ rest) ≤ 4294967295 = grind (lengths, few) in
+  let others = records-read names shape progress folder next rest taken grown-names long fewer in
+  let entries-same : taken ++ entries_of names (length grown-names) (next ∷ rest)
+      ≡ entries ++ entries_of names (length before) (node ∷ (next ∷ rest)) =
+    let moved : length grown-names ≡ length before + length text = grind (lengths) in
+    ap (λ at. taken ++ entries_of names at (next ∷ rest)) moved ∙ grind (append_assoc) in
+  let names-same : grown-names ++ texts names (next ∷ rest) ≡ before ++ texts names (node ∷ (next ∷ rest)) =
+    grind (append_assoc) in
+  feed-then start after (front node.kind node.size (length text) ++ units_bytes text) (records names (next ∷ rest)) one
+    ∙ others
+    ∙ ap (λ all. close_listing (filled shape progress all (grown-names ++ texts names (next ∷ rest))) folder 0) entries-same
+    ∙ ap (λ all. close_listing
+        (filled shape progress (entries ++ entries_of names (length before) (node ∷ (next ∷ rest))) all) folder 0) names-same
+
+-- What is left of a listing after its header.
+pub listing-rest : (names : List ℕ) (shape : Shape) (progress : Option Progress) (folder : ℕ) (nodes : List Node)
+  → units_total names nodes ≤ 4294967295 → length nodes ≤ 4294967295
+  → feed (cond (eqb (length nodes) 0)
+        (close_listing (moved_to (AtListing folder) (filled (taken_shape shape) progress [] [])) folder (units_total names nodes))
+        (moved_to (AtEntry (record { folder = folder; left = length nodes; units = units_total names nodes; }))
+          (moved_to (AtListing folder) (filled (taken_shape shape) progress [] []))))
+      (records names nodes)
+    ≡ close_listing (filled (taken_shape shape) progress (entries_of names 0 nodes) (texts names nodes)) folder 0
+listing-rest names shape progress folder [] short few = refl
+listing-rest names shape progress folder (node ∷ nodes) short few =
+  let listed = moved_to (AtListing folder) (filled (taken_shape shape) progress [] []) in
+  let count = length (node ∷ nodes) in
+  let units = units_total names (node ∷ nodes) in
+  let entering = moved_to (AtEntry (record { folder = folder; left = count; units = units; })) listed in
+  let some-entry : eqb count 0 ≡ false = (eqb-eq-false_iff count 0).1 (grind (lengths)) in
+  ap (λ none-left. feed (cond none-left (close_listing listed folder units) entering) (records names (node ∷ nodes))) some-entry
+    ∙ records-read names (taken_shape shape) progress folder node nodes [] [] (omega short) (omega few)
+
+pub listing-read : (names : List ℕ) (shape : Shape) (progress : Option Progress) (folder : ℕ) (nodes : List Node)
+  → found_in shape ≡ some folder → units_total names nodes ≤ 4294967295 → length nodes ≤ 4294967295
+  → feed (tagged (some shape) progress) (listing_bytes names nodes)
+    ≡ close_listing (filled (taken_shape shape) progress (entries_of names 0 nodes) (texts names nodes)) folder 0
+listing-read names shape progress folder nodes found short few =
+  let asked = step (tagged (some shape) progress) 2 in
+  let listed = moved_to (AtListing folder) (filled (taken_shape shape) progress [] []) in
+  let first : asked ≡ listed =
+    ap (λ at. moved_to (listed_phase at) (after_take (tagged (some shape) progress))) found in
+  let units : claimed names nodes ≡ units_total names nodes = omega short in
+  let bytes = le32 (length nodes) ++ le32 (units_total names nodes) in
+  let count-back : u32_of bytes 0 ≡ length nodes = u32-back (length nodes) (le32 (units_total names nodes)) in
+  let units-back-again : u32_of bytes 4 ≡ units_total names nodes = u32-second (length nodes) (units_total names nodes) in
+  let header : feed listed bytes
+      ≡ cond (eqb (length nodes) 0) (close_listing listed folder (units_total names nodes))
+          (moved_to (AtEntry (record { folder = folder; left = length nodes; units = units_total names nodes; })) listed) =
+    grouped listed bytes refl (omega) refl
+      ∙ ap (λ count. cond (eqb count 0) (close_listing listed folder (u32_of bytes 4))
+          (moved_to (AtEntry (record { folder = folder; left = count; units = u32_of bytes 4; })) listed)) count-back
+      ∙ ap (λ total. cond (eqb (length nodes) 0) (close_listing listed folder total)
+          (moved_to (AtEntry (record { folder = folder; left = length nodes; units = total; })) listed)) units-back-again in
+  ap (λ total. feed asked (le32 (length nodes) ++ (le32 total ++ records names nodes))) units
+    ∙ ap (λ state. feed state (bytes ++ records names nodes)) first
+    ∙ feed-append listed bytes (records names nodes)
+    ∙ ap (λ state. feed state (records names nodes)) header
+    ∙ listing-rest names shape progress folder nodes short few
+
+pub close-read : (shape : Shape) (progress : Option Progress) (folder : ℕ) (entries : List Entry) (names : List ℕ)
+  → fits shape folder entries names ≡ true
+  → close_listing (filled shape progress entries names) folder 0
+    ≡ tagged (some (grown shape folder entries names)) progress
+close-read shape progress folder entries names taken =
+  let s = filled shape progress entries names in
+  ap (λ fit. with_listing [] [] (cond fit
+      (moved_to AtTag (with_shape (some (grown shape folder entries names)) s))
+      (moved_to (Refused TooLarge) s))) taken
+
+pub end-read : (shape : Shape) (progress : Option Progress) (unreadable : ℕ) → found_in shape ≡ none
+  → feed (tagged (some shape) progress) (end_bytes unreadable)
+    ≡ moved_to (Done unreadable) (tagged (some (taken_shape shape)) progress)
+end-read shape progress unreadable found =
+  let asked = step (tagged (some shape) progress) 4 in
+  let bytes = le32 unreadable in
+  let number : u32_of bytes 0 ≡ unreadable = omega in
+  let after = after_take asked in
+  grouped asked bytes refl (omega) refl
+    ∙ ap (λ count. moved_to (end_phase (found_in shape) count) after) number
+    ∙ ap (λ at. moved_to (end_phase at unreadable) after) found
