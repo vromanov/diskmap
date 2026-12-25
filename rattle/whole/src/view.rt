@@ -4,6 +4,7 @@
 use disk::Tree;
 use draw::{Command, Picture, Theme};
 use engine::{Driver, Input, Key, Redraw, frame};
+use map::Unread;
 use map::program::{Browser, News};
 use steps::Steps;
 
@@ -55,7 +56,7 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Sh
     };
     let digit = picture.texts.as_slice()[9];
     let (_, last) = driver.feed(&mut browser, vec![
-        Input::News(News::Done { tree, unreadable: 0 }),
+        Input::News(News::Done { tree, unreadable: Unread::Folders(0) }),
         Input::Key(Key::Escape),
         Input::Moved { x: -1, y: -1 },
         Input::Tick,

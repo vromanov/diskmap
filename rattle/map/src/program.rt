@@ -1,7 +1,7 @@
 //! The disk map as a program of the engine: what each input does, and what the window shows. First it shows how much was read,
 //! and then the map.
 
-use crate::{draw_building, draw_reading, draw_table, percent_read, Event, KeyboardEvent, Map};
+use crate::{draw_building, draw_reading, draw_table, percent_read, Event, KeyboardEvent, Map, Unread};
 use disk::Tree;
 use draw::Picture;
 use engine::{Answer, Input, Key, Program};
@@ -20,7 +20,7 @@ pub enum News {
     /// after this says that the table was given up, and that the folders are listed.
     Table { read: u32, pieces: u32 },
     /// All is read.
-    Done { tree: Tree, unreadable: u64 },
+    Done { tree: Tree, unreadable: Unread },
 }
 
 /// What the window shows.
