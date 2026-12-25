@@ -106,5 +106,6 @@ executable of the verdict. We built that compiler: `~/lab/port-main/kit/rattle`,
 
 - So one can say: "The functions of this program in the `.exe` have the machine code that was proved." The linker, the loading, the system layer and Windows stay without a proof.
 - An exit status of 0 is not enough. Compare also the list of the system layer with that of a good `.exe`.
+- Since the same day one compiler does both steps, the lab `~/lab/lab`. Its verdict of `rattle/whole` is byte for byte the executable of the official compiler.
 - The script needs `capstone`, `pefile` and `pyelftools`: `uv run --no-project --with capstone --with pefile --with pyelftools python -I same_code.py PROVED EXE`.
 - The disk map itself can't go this way: `compile` refuses a program that calls foreign code.

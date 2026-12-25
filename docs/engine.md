@@ -166,7 +166,7 @@ Calls to a renderer are calls to foreign code. Their contracts are assumptions, 
 
 ## What the proof says about the Windows program
 
-The official verdicts use `x86_64-linux`. The port can compile the same MIR for Windows. No theorem covers `diskmap-rattle.exe` or its runtime.
+One compiler proves and makes the exe, built here from the port's sources. Its verdicts are about `x86_64-linux`, and it can compile the same MIR for Windows. No theorem covers `diskmap-rattle.exe` or its runtime.
 
 For `rattle/whole`, the machine code of each function in the `.exe` is that of the proved Linux program: 714 of 714 functions, tried on 2026-12-25. 19 of them call the system
 layer, which is another on Windows and has no proof. [proof-to-exe.md](proof-to-exe.md) says how.
