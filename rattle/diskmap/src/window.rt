@@ -3,7 +3,6 @@
 #![dialect(Rust)]
 
 use crate::reader::{Shared, long_path, read_all};
-use disk::Tree;
 use layout::Rect;
 use lent::{Files, Font, Screen};
 use map::{Command, Event, Map, Picture, draw_reading};
@@ -21,26 +20,28 @@ const WM_TIMER: u32 = 0x0113;
 /// The timer also wakes the loop for messages that Windows sends without queuing them.
 const TOLD_EACH: u32 = 100;
 
-/// The frame buffers hold a whole tree, and the old frame as well as the new one.
-fn frame_capacity(tree: &Tree) -> (usize, usize) {
-    let mut names = 0;
-    let mut i = 0;
-    while i < tree.len() {
-        names += tree.node(i as u32).name_length as usize;
-        i += 1;
+/// Keeps enough room for the old frame and the next one. Smaller frames keep their allocation.
+fn ensure_picture(map: &Map, picture: &mut Picture) {
+    let (commands, texts) = map.frame_capacity(picture);
+    let old_commands = picture.commands.capacity();
+    let old_texts = picture.texts.capacity();
+    if commands > old_commands || texts > old_texts {
+        *picture = Picture::new(commands.max(old_commands), texts.max(old_texts));
     }
-    let nodes = tree.len();
-    (2 * (6 * nodes + 4), 2 * (names + 128 * nodes + 4 * 65536 + 4096))
 }
 
 fn corners(area: Rect) -> [u32; 4] {
     [area.x, area.y, area.x + area.width, area.y + area.height]
 }
 
-fn paint(screen: &Screen, shared: &Shared, map: Option<&Map>, picture: &mut Picture, palette: Palette, large: &Font, small: &Font) {
+fn paint(screen: &Screen, shared: &Shared, map: Option<&mut Map>, picture: &mut Picture, palette: Palette, large: &Font, small: &Font, dpi: u32) {
     let (width, height) = screen.size();
     match map {
-        Some(map) => map.draw(picture),
+        Some(map) => {
+            let _ = map.update(Event::Sized { width, height, dpi });
+            ensure_picture(map, picture);
+            map.draw(picture);
+        },
         None => {
             let progress = shared.progress();
             draw_reading(width, height, progress.files, progress.folders, progress.bytes, picture);
@@ -101,17 +102,11 @@ pub fn show(folder: &str, cuts: u32) {
                 small = screen.font(12 * dpi / 96);
                 screen.repaint();
             } else if event.message == WM_PAINT {
-                if let Some(map) = &mut map {
-                    let (width, height) = screen.size();
-                    let _ = map.update(Event::Sized { width, height, dpi });
-                }
-                paint(&screen, &shared, map.as_ref(), &mut picture, palette, &large, &small);
+                paint(&screen, &shared, map.as_mut(), &mut picture, palette, &large, &small, dpi);
             } else if event.message == WM_TIMER {
                 if let Some(scan) = shared.take() {
                     let (width, height) = screen.size();
-                    let (command_capacity, text_capacity) = frame_capacity(&scan.tree);
                     map = Some(Map::new(scan.tree, scan.unreadable, width, height, dpi));
-                    picture = Picture::new(command_capacity, text_capacity);
                     screen.repaint();
                 } else if let Some(map) = &mut map {
                     let (width, height) = screen.size();

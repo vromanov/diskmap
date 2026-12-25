@@ -7,6 +7,8 @@ use buffer::FrameList;
 use disk::{Child, Kind, Shares, Tree};
 use layout::Rect;
 
+pub mod edge;
+
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.buffer.specs use frame_items };
 ghost { from Rattle.layout.types use Rect as MapRect };
