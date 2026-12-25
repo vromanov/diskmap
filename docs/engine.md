@@ -59,6 +59,13 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Reading the disk | several threads give the tree that one thread would: each folder is listed once, in order and by its own path, and the scan ends. This holds for any answers that the disk gives | proved in `rattle/scan` |
 | Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/translate` |
 | Edge | a message of Windows is the right event, a found file the right entry, and a link is never followed | proved in `rattle/translate` |
+| Picture of commands | room grows and never shrinks, and a picture that is large enough stays as it is. A text of a command is a part of the texts | proved in `rattle/draw` |
+| Colours | a fill that fades comes out of the background with the animation, and all others keep the theme's colour | proved for `fill_colour` in `rattle/draw` |
+| Driver | each input reaches the program exactly once, and a list of inputs in its order | proved for `step` and `feed` in `rattle/engine`, for any program |
+| Driver | the timer of the animation runs exactly while an animation is active | proved in `rattle/engine` |
+| Driver | nothing is drawn again without a change, and the area that the program names is drawn again. If only the animation or the theme changed, the whole window is | proved in `rattle/engine` |
+| Driver | a user's input ends a running animation, and less motion ends it at once | proved in `rattle/engine` |
+| Messages | a message of Windows is the right input | proved for `input_of` and `class_of` in `rattle/engine` |
 | Edge | `WM_DPICHANGED` gives the new DPI from the low word of `wparam` | proved in `rattle/translate` |
 | Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
