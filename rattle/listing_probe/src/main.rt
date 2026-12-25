@@ -72,7 +72,8 @@ fn unit(buffer: &[u16], at: usize) -> usize {
     buffer[at] as usize + 65536 * buffer[at + 1] as usize
 }
 
-/// What `Chain` of `translate` says: entries from the start of the buffer, each inside of it, up to one with no next one.
+/// What `Chain` of `translate` says: entries from the start of the buffer, each inside of it and behind the name before it, up to
+/// one with no next one.
 fn is_chain(buffer: &[u16]) -> bool {
     let mut at = 0;
     loop {
@@ -87,7 +88,7 @@ fn is_chain(buffer: &[u16]) -> bool {
             return true;
         }
         let following = at + next / 2;
-        if following <= at || following >= buffer.len() {
+        if following < at + 34 + name_bytes / 2 || following >= buffer.len() {
             return false;
         }
         at = following;
@@ -204,8 +205,12 @@ fn main() {
     // The check of a chain has to refuse what is none.
     let mut broken = [0u16; 8192];
     broken[1] = 16;
-    println!("the check of a chain accepts a buffer of zeros: {}, and an entry that leaves the buffer: {}",
-             is_chain(&[0u16; 8192]), is_chain(&broken));
+    // Two units of name from unit 34 on, and the next entry at unit 35.
+    let mut overlapping = [0u16; 8192];
+    overlapping[0] = 70;
+    overlapping[30] = 4;
+    println!("the check of a chain accepts a buffer of zeros: {}, an entry that leaves the buffer: {}, and names that overlap: {}",
+             is_chain(&[0u16; 8192]), is_chain(&broken), is_chain(&overlapping));
 
     let before = handles();
     let checking = Checking::default();

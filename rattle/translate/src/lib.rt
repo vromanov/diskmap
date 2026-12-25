@@ -101,7 +101,7 @@ fn word(buffer: &[u16], at: usize) -> u32
     buffer[at] as u32 + buffer[at + 1] as u32 * 65536
 }
 
-/// Whether one `FILE_FULL_DIR_INFO` entry and its next offset are inside `buffer`.
+/// Whether one `FILE_FULL_DIR_INFO` entry is inside `buffer`, and the next one, if there is one, begins behind its name.
 /// Steps: constant.
 /// Memory: none.
 fn valid_entry(buffer: &[u16], at: usize) -> bool
@@ -117,13 +117,13 @@ fn valid_entry(buffer: &[u16], at: usize) -> bool
     if next_bytes % 2 != 0 || name_bytes % 2 != 0 {
         return false;
     }
-    let next = at + (next_bytes / 2) as usize;
-    if next_bytes != 0 && (next <= at || next >= buffer.len()) {
-        return false;
-    }
     let name_start = at + 34;
     let name_length = (name_bytes / 2) as usize;
     if name_length >= 65536 || name_length > buffer.len() - name_start {
+        return false;
+    }
+    let next = at + (next_bytes / 2) as usize;
+    if next_bytes != 0 && (next < name_start + name_length || next >= buffer.len()) {
         return false;
     }
     true
@@ -152,7 +152,8 @@ fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> (bool, 
 }
 
 /// Adds every entry of one buffer's chain. A malformed chain or a full listing gives `false`.
-/// For any buffer the steps are bounded by its length squared, as the names of a broken chain can overlap.
+/// The entries of a chain don't overlap, so all of them together take less than the buffer is long: 33 units of each header
+/// are counted as no step, and one as the step of its entry.
 /// Memory: entries and names.
 pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> (bool, Steps)
     ensures added { result.0 ≡ true → specs.AddsChain buffer.now listing.old listing.new }
@@ -161,11 +162,7 @@ pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> (bool, Steps)
         result.0 ≡ true → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.now done at
     }
     ensures complete { specs.RoomChain buffer.now listing.old → result.0 ≡ true }
-    ensures fast { result.1 ≤ length buffer.now * length buffer.now }
-    ensures entries {
-        result.0 ≡ true → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.now done at
-            × result.1 ≤ length (done ++ [ at ]) + specs.ChainUnits buffer.now (done ++ [ at ])
-    }
+    ensures fast { result.1 ≤ length buffer.now - 33 }
     spec { λ run. limited_to (λ _ _ _. any_effects) this-clauses run }
 {
     let mut steps = Steps::none();

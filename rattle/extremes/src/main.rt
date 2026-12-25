@@ -251,6 +251,7 @@ fn main() -> u8 {
         println!("keyboard:select n n");
         println!("translate_listing:chain n n");
         println!("translate_listing:malformed 0 0");
+        println!("translate_listing:overlapping 0 0");
         println!("input_of:flat n 0");
         println!("map_room:flat n 0");
         println!("browser_moved:flat n 0");
@@ -552,7 +553,15 @@ fn main() -> u8 {
                 });
             } else {
                 let mut buffer = vec![0u16; n + 34];
-                buffer[0] = 1;
+                if shape == "overlapping" {
+                    // The longest name that an entry can have, and a next entry one unit behind the header, so inside of the name.
+                    let name_bytes = 2 * n.min(65535);
+                    buffer[0] = 70;
+                    buffer[30] = (name_bytes % 65536) as u16;
+                    buffer[31] = (name_bytes / 65536) as u16;
+                } else {
+                    buffer[0] = 1;
+                }
                 let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
                 let (added, steps) = add_listing(&mut listing, &buffer);
                 steps.forget();

@@ -114,9 +114,8 @@ list-calls-preserved generics known =
       let (less, still) = known.information-answer.ensures.nearer before known.if-answer-eq0.is in
       let units = known.borrow-information-2.new.units in
       let full : length units ≡ 8192 = known.ranges-returned-buffer.buffer-units-length in
-      let square : length units * length units ≡ 8192 * 8192 = ap (λ count. count * count) full in
       ( still
-      , omega (paid, less, square, known.add_listing-added.ensures.fast, known.one.ensures.value, known.add.ensures.value) ) )
+      , omega (paid, less, full, known.add_listing-added.ensures.fast, known.one.ensures.value, known.add.ensures.value) ) )
 
 -- `list` panics only where a method of the kernel does.
 

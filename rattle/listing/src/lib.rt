@@ -83,8 +83,8 @@ fn unread() -> Listing
     Listing { is_read: false, entries: Vec::new(), names: Vec::new() }
 }
 
-/// All that a folder holds, or an unread listing. A folder with an end takes what `create` takes, and for each of its buffers and
-/// for the last call one step and those of `add_listing`. A call of Windows counts as no step.
+/// All that a folder holds, or an unread listing. A folder with an end takes what `create` takes, for each of its buffers one step
+/// and those of `add_listing`, and one step for the call that says the end. A call of Windows counts as no step.
 /// Memory: the listing. The buffer is on the stack.
 pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
     ensures read {
@@ -102,7 +102,7 @@ pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
         (result.1 ≤ K-Kernel.opening kernel.now path.now)
             ⊎ ((opened : _) × K-Kernel.Created kernel.now path.now opened
                 × (K-Kernel.Ends kernel.now opened
-                    → result.1 ≤ K-Kernel.opening kernel.now path.now + (K-Kernel.left kernel.now opened + 1) * specs.buffer_steps))
+                    → result.1 ≤ K-Kernel.opening kernel.now path.now + K-Kernel.left kernel.now opened * specs.buffer_steps + 1))
     }
     total_if {
         ((folder : _) → K-Kernel.Created kernel.now path.now folder

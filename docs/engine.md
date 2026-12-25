@@ -159,8 +159,8 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Tree | finding, adding and removing by handle take a fixed number of steps | no loops, and `check promises rattle/tree` reports `once` for each operation |
 | Tree of folders | adding a listing takes two steps for each entry. All calls of `take_folder` together take one for each node. `roll_up` takes one for each node but the first, a path one for the node and one for each folder above, and the large children one for each child | proved in `rattle/disk`. The sort of the large children is a call of `std`, which no bound counts |
 | Reading the disk | the calls of the disk are at most the folders of the tree, so each is listed once. The work of the scan itself is at most two steps for each node, four for each folder, the depth of each folder and two for each listed entry | proved in `rattle/scan`, and counted on all made-up disks of up to 6 nodes |
-| Listing a folder | `add_listing` takes one step for each entry and each unit of its name when the chain is valid. For any buffer, a broken one too, it takes at most its length squared, as nothing stops two names from overlapping | proved in `rattle/translate` |
-| Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most one step and those of `add_listing` on 8,192 units. A call of Windows counts as nothing | proved in `rattle/listing` |
+| Listing a folder | `add_listing` takes one step for each entry and each unit of its name: for any buffer at least 33 less than its length, as a chain whose names overlap is refused | proved in `rattle/translate` |
+| Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most 8,160 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `rattle/listing` |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
 | Frame | it handles only elements that changed, and with no change it does nothing | event area and fixed frame buffers proved in `rattle/map`; a 1,000-element frame measured at 5.6 ms |
 
@@ -198,7 +198,7 @@ about that program on Linux, and it says what has to hold on Windows. One false 
 | Function | A call has to have | Taken for granted afterwards | From |
 |---|---|---|---|
 | `CreateFileW` | a zero in the path. Only listing, shared, an existing folder, `FILE_FLAG_BACKUP_SEMANTICS` | only `Opened`: this name gave this handle | [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) |
-| `GetFileInformationByHandleEx` | a handle that isn't `INVALID_HANDLE_VALUE`, class 14, at most the 16,384 bytes of a buffer that is aligned to 8 | a result other than 0: the buffer starts with a chain of entries that stay inside of it. `Answered`: this call gave this answer | [the function](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_FULL_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info) |
+| `GetFileInformationByHandleEx` | a handle that isn't `INVALID_HANDLE_VALUE`, class 14, at most the 16,384 bytes of a buffer that is aligned to 8 | a result other than 0: the buffer starts with a chain of entries that stay inside of it, each name ending before the next entry. `Answered`: this call gave this answer | [the function](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_FULL_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info) |
 | `GetLastError` | a call that failed directly before it | only `LastError`: this is what it gave | [GetLastError](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) |
 | `CloseHandle` | a handle that isn't `INVALID_HANDLE_VALUE` | only `Closed`: this handle was given to it | [CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle) |
 
@@ -222,7 +222,7 @@ about that program on Linux, and it says what has to hold on Windows. One false 
 | Checked | Kept in |
 |---|---|
 | `CreateFileW` leaves the path as it was | 3,000 of 3,000 calls |
-| `GetFileInformationByHandleEx`, a result other than 0: the buffer starts with a chain | 195,207 of 195,207 calls |
+| `GetFileInformationByHandleEx`, a result other than 0: the buffer starts with a chain whose names don't overlap | 195,207 of 195,207 calls |
 | `GetFileInformationByHandleEx` writes nothing past the 16,384 bytes | 386,869 of 386,869 calls |
 | `CloseHandle` gives a result other than 0. Not part of the contract | 2,000 of 2,000 calls |
 | Each opened folder is closed, and the process has as many handles after as before | 191,662 of 191,662 folders, 71 handles |

@@ -143,3 +143,15 @@ name = "name_measured_twice"
 meaning = "the entry is right, but each name is walked twice to find its end"
 old = "let (count, steps) = before_zero(name);"
 new = "let (_, again) = before_zero(name);\n    let (count, mut steps) = before_zero(name);\n    steps.add(again);"
+
+[[bug]]
+name = "overlapping_names_accepted"
+meaning = "a chain whose names overlap is accepted, and its steps can grow with the square of the buffer"
+old = "next < name_start + name_length"
+new = "next <= at"
+
+[[bug]]
+name = "entry_read_twice"
+meaning = "the listing is right, but each entry of the buffer is read a second time"
+old = "        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
+new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
