@@ -66,7 +66,7 @@ fill-overflow_add-i known =
   let cut = known.in-Some-next.field-0.now in
   let is_next : known.loop-cut.cut-iterator ≡ (cut ∷ known.borrow-next-2.new) =
     grind (default_tactic, known.next-2.ensures.value, known.in-Some-next.is) in
-  omega (ap length is_next, known.loop-cut.invariant.2, known.tile-cuts.range-facts.0)
+  omega (ap length is_next, known.loop-cut.invariant.2, known.tile-cuts.range-field-0-facts.0)
 
 pub fill-loop-cut-preserved {𝓁} : fill-loop-cut-preserved-goal {𝓁}
 fill-loop-cut-preserved known =
@@ -127,18 +127,18 @@ fill-returns-clause-filled known =
       let same : known.node.result ≡ folder = grind only (known.node.ensures.value, at_folder) in
       ( known.least_size-least.result
       , shares.large
-      , known.tile-cuts.result
+      , known.tile-cuts.result.0
       , subst (λ total. IsLeast total (place.area.width * place.area.height) known.least_size-least.result) (ap (λ n. n.size) same)
           (known.least_size-least.ensures.shown, known.least_size-least.ensures.hidden)
       , known.largest-shares.ensures.all
       , known.largest-shares.ensures.descending
-      , subst (λ list. CutBySize place.area.width place.area.height list known.tile-cuts.result) is_all
+      , subst (λ list. CutBySize place.area.width place.area.height list known.tile-cuts.result.0) is_all
           ( known.tile-cuts.ensures.one_each, known.tile-cuts.ensures.inside, known.tile-cuts.ensures.apart
           , (λ some_size. (known.tile-cuts.ensures.no_gaps some_size, known.tile-cuts.ensures.by_weight some_size)))
       , known.end-tiles ∙ sym (append-nil known.loop-cut.tiles)
           ∙ ap (λ list. known.loop-cut.tiles ++ tiles_from nodes place shares.large shares.others known.loop-cut.i list) (sym is_end)
           ∙ known.loop-cut.invariant.0
-          ∙ ap (λ n. known.args.tiles.old ++ tiles_from nodes place shares.large n 0 known.tile-cuts.result) known.largest-shares.ensures.others
+          ∙ ap (λ n. known.args.tiles.old ++ tiles_from nodes place shares.large n 0 known.tile-cuts.result.0) known.largest-shares.ensures.others
       ))
   )
 
@@ -150,7 +150,7 @@ pub fill-returns-clause-group {𝓁} : fill-returns-clause-group-goal {𝓁}
 fill-returns-clause-group known =
   let shares = known.largest-shares.result.0 in
   let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
-  filling.group known.args.tree.now.nodes known.args.place shares.large shares.others known.tile-cuts.result known.args.tiles.old
+  filling.group known.args.tree.now.nodes known.args.place shares.large shares.others known.tile-cuts.result.0 known.args.tiles.old
     known.args.tiles.new known.largest-shares.ensures.real known.tile-cuts.ensures.inside known.tile-cuts.ensures.apart
     (known.end-tiles ∙ sym (append-nil known.loop-cut.tiles)
       ∙ ap (λ list. known.loop-cut.tiles

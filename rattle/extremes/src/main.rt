@@ -274,13 +274,19 @@ fn main() -> u8 {
             let sizes: Vec<u64> = (0..n).map(|i| size(shape, i, n)).collect();
             let mut sums = vec![0u128; n + 1];
             let mut out = vec![Rect { x: 0, y: 0, width: 0, height: 0 }; n];
-            layout::tile_with_sums(&sizes, 1920, 1080, &mut sums, &mut out);
+            layout::tile_with_sums(&sizes, 1920, 1080, &mut sums, &mut out).forget();
             match what {
-                "tile" => probe::measure(1, || layout::tile_into(black_box(&sizes), 1920, 1080, &mut sums, &mut out)),
-                "tile_new" => probe::measure(1, || { black_box(layout::tile(black_box(&sizes), 1920, 1080)); }),
+                "tile" => probe::measure(1, || layout::tile_into(black_box(&sizes), 1920, 1080, &mut sums, &mut out).forget()),
+                "tile_new" => probe::measure(1, || {
+                    let (rects, steps) = layout::tile(black_box(&sizes), 1920, 1080);
+                    steps.forget();
+                    black_box(rects);
+                }),
                 _ => probe::measure(1000, || {
                     for x in 0..1000u32 {
-                        black_box(layout::find_down(black_box(&sums), n, 1920, 1080, x * 19 / 10, x * 7 % 1080));
+                        let (found, steps) = layout::find_down(black_box(&sums), n, 1920, 1080, x * 19 / 10, x * 7 % 1080);
+                        steps.forget();
+                        black_box(found);
                     }
                 }),
             }

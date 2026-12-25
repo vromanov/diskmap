@@ -144,7 +144,8 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>)
     if shares.rest > 0 {
         sizes.push(shares.rest);
     }
-    let cuts = layout::tile(&sizes, width, height);
+    let (cuts, more) = layout::tile(&sizes, width, height);
+    more.forget();
     let mut i = 0;
     for &cut in &cuts {
         tiles.push(tile_for(tree, &shares.large, shares.others, place, i, cut));

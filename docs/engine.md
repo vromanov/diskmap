@@ -142,7 +142,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Part | Bound on the steps | State |
 |---|---|---|
 | Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items | proved in `rattle/search` |
-| Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout has one cut fewer than the items | proved in `rattle/layout` |
+| Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout takes at most `n + (n - 1) * (2 + log2 (2 * n))` steps: a sum for each item, then for each cut its round, its looks and one item. The item under the mouse takes at most `min(n - 1, log2 (depth bound))` cuts of `1 + log2 (2 * n)` steps. A search of the rectangles stops at the hit | proved in `rattle/layout`. Counted: 100,000 equal sizes take 440,556 steps of 1,999,981 |
 | Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
 | General layout | fixed passes over `n` nodes, with no recursion | proved loops in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
 | Text | one pass over `n` scalars, with copies of the result | measured with `rattle/extremes`: at a million letters, about 1 to 3 ms for encoding, 1 ms for the letter ends, 0.3 ms for fitting or for a click, 5 to 6 ms for wrapping and 1.5 ms for IME insertion, on a loaded machine |
