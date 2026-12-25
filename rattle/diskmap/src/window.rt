@@ -54,34 +54,38 @@ pub fn show(folder: &str, cuts: u32) {
 /// Opens the window over runs that have started, and returns when the window is closed.
 pub fn run(mut runner: Runner, theme: Option<Theme>) {
     let mut turns_seen = 0;
-    shell::run_as("Disk map", theme, Browser::new(), move |program: &Browser| {
-        // What the person did in the window comes first: the runs that it stops can't give a tree any more.
-        while turns_seen != program.turns() {
-            runner.turn();
-            turns_seen = if turns_seen == u32::MAX { 0 } else { turns_seen + 1 };
+    shell::run_as("Disk map", theme, Browser::new(), move |program: &Browser| news(&mut runner, &mut turns_seen, program));
+}
+
+/// What the window is told next: the runs obey what the person did in it, and then they say what they have.
+/// `turns_seen` counts the turns of the switch that the runs have obeyed.
+pub fn news(runner: &mut Runner, turns_seen: &mut u32, program: &Browser) -> Option<News> {
+    // What the person did in the window comes first: the runs that it stops can't give a tree any more.
+    while *turns_seen != program.turns() {
+        runner.turn();
+        *turns_seen = if *turns_seen == u32::MAX { 0 } else { *turns_seen + 1 };
+    }
+    if program.keeps_map() {
+        runner.opened();
+    }
+    if let Some(done) = runner.poll() {
+        return Some(News::Done { way: done.way, tree: done.tree, unreadable: done.unread });
+    }
+    let (chosen, lost) = (runner.switch(), runner.lost());
+    if !is_same_choice(chosen, program.chosen()) || !is_same_note(trouble(lost), program.lost()) {
+        return Some(News::Ways { chosen, lost });
+    }
+    let view = runner.view();
+    if let View::MapOf(way) = view {
+        // The scan that was asked for gives no new map: the answer was no, or the person turned back.
+        return if program.is_waiting() && is_same_choice(chosen, Some(way)) { Some(News::Kept) } else { None };
+    }
+    match runner.pieces() {
+        Some(pieces) => Some(News::Table { read: pieces.read, pieces: pieces.all }),
+        None if matches!(view, View::ProgressOf(Way::ByTable)) => Some(News::Table { read: 0, pieces: 0 }),
+        None => {
+            let found = runner.found();
+            Some(News::Found { files: found.files, folders: found.folders, bytes: found.bytes })
         }
-        if program.keeps_map() {
-            runner.opened();
-        }
-        if let Some(done) = runner.poll() {
-            return Some(News::Done { way: done.way, tree: done.tree, unreadable: done.unread });
-        }
-        let (chosen, lost) = (runner.switch(), runner.lost());
-        if !is_same_choice(chosen, program.chosen()) || !is_same_note(trouble(lost), program.lost()) {
-            return Some(News::Ways { chosen, lost });
-        }
-        let view = runner.view();
-        if let View::MapOf(way) = view {
-            // The scan that was asked for gives no new map: the answer was no, or the person turned back.
-            return if program.is_waiting() && is_same_choice(chosen, Some(way)) { Some(News::Kept) } else { None };
-        }
-        match runner.pieces() {
-            Some(pieces) => Some(News::Table { read: pieces.read, pieces: pieces.all }),
-            None if matches!(view, View::ProgressOf(Way::ByTable)) => Some(News::Table { read: 0, pieces: 0 }),
-            None => {
-                let found = runner.found();
-                Some(News::Found { files: found.files, folders: found.folders, bytes: found.bytes })
-            }
-        }
-    });
+    }
 }

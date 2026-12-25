@@ -19,7 +19,9 @@ use crate::helper::{Heard, Outcome, this_program};
 use crate::runner::{Done, Runner, Setup};
 use crate::reader::{Shared, long_path};
 use disk::{Entry, Kind, Tree};
-use draw::Theme;
+use draw::{Command, Picture, Theme};
+use engine::{Input, Program};
+use map::program::Browser;
 use handover::{Receiver, Sender};
 use lent::Files;
 use lent::pipe::{self, Client, Process, Read, Server};
@@ -491,6 +493,107 @@ fn stopped(runner: &mut Runner) -> (u32, u128) {
     (runner.walked().0 - before, took)
 }
 
+/// The program of the window with the runs under it, without a window. Each tick tells the program what the window would.
+struct Window {
+    runner: Runner,
+    browser: Browser,
+    turns_seen: u32,
+}
+
+impl Window {
+    fn open(runner: Runner) -> Window {
+        let mut window = Window { runner, browser: Browser::new(), turns_seen: 0 };
+        window.give(Input::Sized { width: 1264, height: 761, dpi: 96 });
+        window
+    }
+
+    fn give(&mut self, input: Input<map::program::News>) {
+        let (_, steps) = self.browser.update(input);
+        steps.forget();
+    }
+
+    fn tick(&mut self) {
+        if let Some(news) = window::news(&mut self.runner, &mut self.turns_seen, &self.browser) {
+            self.give(Input::News(news));
+        }
+        sleep(10);
+    }
+
+    fn run_for(&mut self, milliseconds: u64) {
+        let began = Instant::now();
+        while began.elapsed() < Duration::from_millis(milliseconds) {
+            self.tick();
+        }
+    }
+
+    /// A click, and what the next tick does with it.
+    fn click(&mut self, x: i32, y: i32) {
+        self.give(Input::Pressed { x, y });
+        self.tick();
+    }
+
+    /// All that the window shows with the mouse on one point of the map: each command's place, and each text.
+    fn shows(&mut self) -> (Vec<u32>, Vec<u16>) {
+        self.give(Input::Moved { x: 300, y: 400 });
+        let mut picture = Picture::new(0, 0);
+        let (made, steps) = self.browser.make_room(&mut picture);
+        steps.forget();
+        assert!(made);
+        self.browser.view(&mut picture).forget();
+        let mut places = Vec::new();
+        for command in picture.commands.as_slice() {
+            let (area, kind) = match command {
+                Command::Fill { area, colour, unmarked: _ } => (*area, *colour),
+                Command::Write { area, style: _, from, to: _ } => (*area, *from as u32),
+            };
+            places.extend_from_slice(&[area.x, area.y, area.width, area.height, kind]);
+        }
+        (places, picture.texts.as_slice().to_vec())
+    }
+}
+
+/// A turn of the switch and back: the map is there again with its open folder, nothing is read, and the ordinary scan
+/// waits and then goes on.
+fn turned_back(image: &str, folder: &str, tally: &mut Tally) {
+    forget_settings();
+    let mut window = Window::open(Runner::start(setup(folder, true, "open", format!("table {image}"))));
+    let began = Instant::now();
+    while !shows_map(&window.runner, Way::ByTable) && began.elapsed() < Duration::from_secs(120) {
+        window.tick();
+    }
+    window.run_for(200);
+    // The folder `deep` of the image, at the top of the map. Then the halves of the switch.
+    window.click(652, 62);
+    window.run_for(200);
+    let before = window.shows();
+    window.click(1204, 37);
+    window.run_for(300);
+    let other = window.shows();
+    let listed = window.runner.walked().0;
+    let back = Instant::now();
+    window.click(1104, 37);
+    let at_once = shows_map(&window.runner, Way::ByTable);
+    while window.shows() != before && back.elapsed() < Duration::from_secs(5) {
+        window.tick();
+    }
+    let took = back.elapsed().as_millis();
+    let same = window.shows() == before;
+    window.run_for(300);
+    let paused = window.runner.walked().0;
+    window.run_for(700);
+    let still = window.runner.walked().0;
+    let is_waiting = still == paused && !window.runner.walked().1;
+    window.click(1204, 37);
+    window.run_for(500);
+    let went_on = window.runner.walked().0;
+    let is_opened = String::from_utf16_lossy(&before.1).contains("\\deep");
+    let fine = is_opened && other != before && listed > 0 && at_once && same && is_waiting && went_on > still;
+    tally.check("back to the map", fine, format!(
+        "the open folder again after {took} ms, the ordinary scan waits at {still} folders and goes on to {went_on}"
+    ));
+    stopped(&mut window.runner);
+}
+
 /// The window with its switch, without rights: the fast way reads the image, and the ordinary one lists the folder.
 fn show(image: &str, folder: &str, theme: &str) -> u8 {
     forget_settings();
@@ -582,6 +685,8 @@ fn window(image: &str, folder: &str) -> u8 {
     let done = run_until(&mut runner, |runner| shows_map(runner, Way::ByTable));
     tally.check("a broken value", done.len() == 1, "the fast way, which is the default".to_string());
     stopped(&mut runner);
+
+    turned_back(image, folder, &mut tally);
 
     // Where the table is no way of its own, there is no switch and nothing is asked: an image is read, a folder listed.
     let mut runner = Runner::start(setup(image, false, "open", "never".to_string()));
