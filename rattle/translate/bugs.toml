@@ -107,3 +107,9 @@ name = "invert_loses_high_byte"
 meaning = "inversion changes the high byte of a colour"
 old = "    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216"
 new = "    low + middle * 256 + high * 65536"
+
+[[bug]]
+name = "dpi_uses_whole_wparam"
+meaning = "the high word of wparam changes the new DPI"
+old = "    (wparam % 65536) as u32"
+new = "    wparam as u32"

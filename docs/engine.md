@@ -57,6 +57,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Reading the disk | several threads give the tree that one thread would: each folder is listed once, in order and by its own path, and the scan ends. This holds for any answers that the disk gives | proved in `rattle/scan` |
 | Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/translate` |
 | Edge | a message of Windows is the right event, a found file the right entry, and a link is never followed | proved in `rattle/translate` |
+| Edge | `WM_DPICHANGED` gives the new DPI from the low word of `wparam` | proved in `rattle/translate` |
 | Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |

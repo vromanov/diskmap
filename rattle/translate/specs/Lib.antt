@@ -27,6 +27,10 @@ moved x y = Moved x y
 abbrev pub pressed : ℤ → ℤ → Event
 pressed x y = Pressed x y
 
+-- The new DPI is the low word of `WM_DPICHANGED`'s `wparam`.
+abbrev pub dpi_of : ℕ → ℕ
+dpi_of wparam = wparam % 65536
+
 -- WM_SIZE, WM_MOUSEMOVE, WM_LBUTTONDOWN, and then WM_RBUTTONDOWN, or WM_KEYDOWN with the key Back or Escape.
 abbrev pub event_of : (message wparam low high dpi : ℕ) → Option Event
 event_of message wparam low high dpi = cond (eqb message 0x0005) (some (sized low high dpi))

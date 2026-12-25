@@ -6,17 +6,19 @@ use crate::reader::{Shared, long_path, read_all};
 use disk::Tree;
 use layout::Rect;
 use lent::{Files, Font, Screen};
-use map::{Command, Map, Picture, draw_reading};
+use map::{Command, Event, Map, Picture, draw_reading};
 use std::sync::Arc;
-use translate::{colour as themed_colour, event_of, look_of, palette as make_palette, Palette, Theme};
+use translate::{colour as themed_colour, dpi_of, event_of, look_of, palette as make_palette, Palette, Theme};
 use windows::wide;
 
+const WM_DPICHANGED: u32 = 0x02e0;
 const WM_PAINT: u32 = 0x000f;
 const WM_SETTINGCHANGE: u32 = 0x001a;
 const WM_THEMECHANGED: u32 = 0x031a;
 const WM_TIMER: u32 = 0x0113;
 
 /// How often the window shows how much was read, in milliseconds.
+/// The timer also wakes the loop for messages that Windows sends without queuing them.
 const TOLD_EACH: u32 = 100;
 
 /// The frame buffers hold a whole tree, and the old frame as well as the new one.
@@ -77,8 +79,9 @@ pub fn show(folder: &str, cuts: u32) {
     let screen = Screen::open("Disk map").expect("Windows opened no window");
     let theme = if screen.dark_mode() { Theme::Dark } else { Theme::Light };
     let mut palette = make_palette(theme, screen.accent());
-    let large = screen.font(15 * screen.dpi / 96);
-    let small = screen.font(12 * screen.dpi / 96);
+    let mut dpi = screen.dpi;
+    let mut large = screen.font(15 * dpi / 96);
+    let mut small = screen.font(12 * dpi / 96);
     screen.start_timer(TOLD_EACH);
     let mut picture = Picture::new(4, 512);
     let mut map: Option<Map> = None;
@@ -88,26 +91,46 @@ pub fn show(folder: &str, cuts: u32) {
                 let theme = if screen.dark_mode() { Theme::Dark } else { Theme::Light };
                 palette = make_palette(theme, screen.accent());
                 screen.repaint();
+            } else if event.message == WM_DPICHANGED {
+                let new_dpi = dpi_of(event.wparam);
+                screen.resize_for_dpi(dpi, new_dpi);
+                dpi = new_dpi;
+                screen.give_back_font(large);
+                screen.give_back_font(small);
+                large = screen.font(15 * dpi / 96);
+                small = screen.font(12 * dpi / 96);
+                screen.repaint();
             } else if event.message == WM_PAINT {
+                if let Some(map) = &mut map {
+                    let (width, height) = screen.size();
+                    let _ = map.update(Event::Sized { width, height, dpi });
+                }
                 paint(&screen, &shared, map.as_ref(), &mut picture, palette, &large, &small);
+            } else if event.message == WM_TIMER {
+                if let Some(scan) = shared.take() {
+                    let (width, height) = screen.size();
+                    let (command_capacity, text_capacity) = frame_capacity(&scan.tree);
+                    map = Some(Map::new(scan.tree, scan.unreadable, width, height, dpi));
+                    picture = Picture::new(command_capacity, text_capacity);
+                    screen.repaint();
+                } else if let Some(map) = &mut map {
+                    let (width, height) = screen.size();
+                    if let Some(area) = map.update(Event::Sized { width, height, dpi }) {
+                        screen.repaint_area([area.x, area.y, area.x + area.width, area.y + area.height]);
+                    }
+                } else {
+                    screen.repaint();
+                }
             } else if let Some(map) = &mut map {
-                if let Some(event) = event_of(event.message, event.wparam, event.lparam, screen.dpi) {
+                if let Some(event) = event_of(event.message, event.wparam, event.lparam, dpi) {
                     if let Some(area) = map.update(event) {
                         screen.repaint_area([area.x, area.y, area.x + area.width, area.y + area.height]);
                     }
                 }
-            } else if event.message == WM_TIMER {
-                if let Some(scan) = shared.take() {
-                    screen.stop_timer();
-                    let (width, height) = screen.size();
-                    let (command_capacity, text_capacity) = frame_capacity(&scan.tree);
-                    map = Some(Map::new(scan.tree, scan.unreadable, width, height, screen.dpi));
-                    picture = Picture::new(command_capacity, text_capacity);
-                }
-                screen.repaint();
             }
         }
     }
+    screen.stop_timer();
     screen.give_back_font(large);
     screen.give_back_font(small);
 }

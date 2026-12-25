@@ -33,6 +33,16 @@ fn signed(half: usize) -> i32
     if half < 32768 { half as i32 } else { half as i32 - 65536 }
 }
 
+/// The new dots per inch in the low word of `WM_DPICHANGED`'s `wparam`.
+/// Steps: constant.
+/// Memory: none.
+pub fn dpi_of(wparam: usize) -> u32
+    ensures { result ≡ specs.dpi_of wparam }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    (wparam % 65536) as u32
+}
+
 /// What a message to the window means. `None` if the map has nothing to do with it.
 /// Steps: constant.
 /// Memory: none.
