@@ -410,20 +410,33 @@ fn main() -> u8 {
             let mut tree = disk(shape, n);
             tree.roll_up().forget();
             let mut width = 60000;
-            let mut map = Map::new(tree, 1, width, 60000, 96);
+            let (mut map, steps) = Map::new(tree, 1, width, 60000, 96);
+            steps.forget();
             let mut picture = draw::Picture::new(0, 0);
             // The caller keeps the lists of a frame, so they are there before the measurement.
-            assert!(map.make_room(&mut picture));
-            map.draw(&mut picture);
+            let (made, steps) = map.make_room(&mut picture);
+            steps.forget();
+            assert!(made);
+            map.draw(&mut picture).forget();
             match what {
                 "map_arrange" => probe::measure(1, || {
                     width -= 1;
-                    black_box(map.update(Event::Sized { width, height: 60000, dpi: 96 }));
+                    let (area, steps) = map.update(Event::Sized { width, height: 60000, dpi: 96 });
+                    steps.forget();
+                    black_box(area);
                 }),
-                "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture))),
-                "map_room" => probe::measure(1, || { black_box(black_box(&map).make_room(black_box(&mut picture))); }),
+                "map_draw" => probe::measure(1, || black_box(&map).draw(black_box(&mut picture)).forget()),
+                "map_room" => probe::measure(1, || {
+                    let (made, steps) = black_box(&map).make_room(black_box(&mut picture));
+                    steps.forget();
+                    black_box(made);
+                }),
                 // This point is in the header, so no tile is there and all are looked at.
-                _ => probe::measure(1, || { black_box(map.update(Event::Moved { x: black_box(5), y: black_box(5) })); }),
+                _ => probe::measure(1, || {
+                    let (area, steps) = map.update(Event::Moved { x: black_box(5), y: black_box(5) });
+                    steps.forget();
+                    black_box(area);
+                }),
             }
         }
         "scan" => {
@@ -461,7 +474,8 @@ fn main() -> u8 {
         "keyboard" => {
             let mut tree = disk(shape, n);
             tree.roll_up().forget();
-            let mut map = Map::new(tree, 0, 60000, 60000, 96);
+            let (mut map, steps) = Map::new(tree, 0, 60000, 60000, 96);
+            steps.forget();
             probe::measure(1, || {
                 for i in 0..n {
                     let event = if shape == "previous" && i % 2 == 0 {
@@ -471,7 +485,9 @@ fn main() -> u8 {
                     } else {
                         KeyboardEvent::Next
                     };
-                    black_box(map.keyboard(event));
+                    let (area, steps) = map.keyboard(event);
+                    steps.forget();
+                    black_box(area);
                 }
             });
         }
@@ -507,17 +523,25 @@ fn main() -> u8 {
             let mut tree = disk(shape, n);
             tree.roll_up().forget();
             let mut browser = Browser::new();
-            let _ = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
-            let _ = browser.update(Input::News(News::Done { tree, unreadable: 0 }));
+            let (_, steps) = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
+            steps.forget();
+            let (_, steps) = browser.update(Input::News(News::Done { tree, unreadable: 0 }));
+            steps.forget();
             // This point is in the header, so no tile is there and all are looked at.
-            probe::measure(1, || { black_box(browser.update(Input::Moved { x: black_box(5), y: black_box(5) })); });
+            probe::measure(1, || {
+                let (answer, steps) = browser.update(Input::Moved { x: black_box(5), y: black_box(5) });
+                steps.forget();
+                black_box(answer);
+            });
         }
         "engine_feed" => {
             let mut browser = Browser::new();
             let mut driver = Driver::new(false, palette(Theme::Dark, 0));
             probe::measure(1, || {
                 let inputs: Vec<Input<News>> = (0..n).map(|i| Input::Moved { x: i as i32, y: 0 }).collect();
-                black_box(driver.feed(&mut browser, inputs));
+                let (orders, steps) = driver.feed(&mut browser, inputs);
+                steps.forget();
+                black_box(orders);
             });
         }
         "draw_colour" => probe::measure(1, || {

@@ -31,16 +31,20 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> Sho
     let nothing = Shown { width: 0, height: 0, commands: 0, background: 0, digit: 0, map_background: 0 };
     let mut browser = Browser::new();
     let mut driver = Driver::new(false, draw::palette(Theme::Dark, 0));
-    let _ = driver.feed(&mut browser, vec![
+    let (_, steps) = driver.feed(&mut browser, vec![
         Input::Sized { width: 640, height: 480, dpi: 96 },
         Input::News(News::Found { files, folders, bytes }),
     ]);
-    let orders = driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 });
+    steps.forget();
+    let (orders, steps) = driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 });
+    steps.forget();
     let Redraw::Area(area) = orders.redraw else {
         return nothing;
     };
     let mut picture = Picture::new(0, 0);
-    if !frame(&browser, &mut picture) {
+    let (drawn, steps) = frame(&browser, &mut picture);
+    steps.forget();
+    if !drawn {
         return nothing;
     }
     let commands = picture.commands.len();
@@ -48,14 +52,17 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> Sho
         return nothing;
     };
     let digit = picture.texts.as_slice()[9];
-    let _ = driver.feed(&mut browser, vec![
+    let (_, steps) = driver.feed(&mut browser, vec![
         Input::News(News::Done { tree, unreadable: 0 }),
         Input::Key(Key::Escape),
         Input::Moved { x: -1, y: -1 },
         Input::Tick,
     ]);
+    steps.forget();
     let mut finished = Picture::new(0, 0);
-    if !frame(&browser, &mut finished) {
+    let (drawn, steps) = frame(&browser, &mut finished);
+    steps.forget();
+    if !drawn {
         return nothing;
     }
     let Command::Fill { area: _, colour: map_background, fades: _ } = finished.commands.as_slice()[0] else {

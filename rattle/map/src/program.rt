@@ -6,6 +6,7 @@ use disk::Tree;
 use draw::Picture;
 use engine::{Answer, Input, Key, Program};
 use layout::Rect;
+use steps::Steps;
 
 ghost { from Rattle.draw.types use Picture as Shown_picture };
 ghost { from Rattle.layout.types use Rect as ScreenRect };
@@ -62,71 +63,74 @@ impl Browser {
         Answer { redraw: Some(Rect { x: 0, y: 0, width: self.width, height: self.height }), animate }
     }
 
-    /// Steps: those of `Map::update`.
     /// Memory: that of `Map::update`.
-    fn resize(&mut self, width: u32, height: u32, dpi: u32) -> Answer
-        ensures does { specs.Resizes width height dpi self.old self.new result }
+    fn resize(&mut self, width: u32, height: u32, dpi: u32) -> (Answer, Steps)
+        ensures does { specs.Resizes width height dpi self.old self.new result.0 }
+        ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
         if width == self.width && height == self.height && dpi == self.dpi {
-            return nothing();
+            return (nothing(), Steps::none());
         }
+        let mut steps = Steps::none();
         if let Stage::Shown(map) = &mut self.stage {
-            let _ = map.update(Event::Sized { width, height, dpi });
+            let (_, updated) = map.update(Event::Sized { width, height, dpi });
+            steps.add(updated);
         }
         self.width = width;
         self.height = height;
         self.dpi = dpi;
-        self.changed(false)
+        (self.changed(false), steps)
     }
 
     /// Passes a pointer's event on to the map. A move of the mouse that marks a tile is animated.
-    /// Steps: those of `Map::update`.
     /// Memory: that of `Map::update`.
-    fn point(&mut self, event: Event, is_move: bool) -> Answer
+    fn point(&mut self, event: Event, is_move: bool) -> (Answer, Steps)
         requires { specs.KeepsSize event }
-        ensures does { specs.Points event is_move self.old self.new result }
+        ensures does { specs.Points event is_move self.old self.new result.0 }
+        ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
-        let Stage::Shown(map) = &mut self.stage else { return nothing() };
-        let area = map.update(event);
+        let Stage::Shown(map) = &mut self.stage else { return (nothing(), Steps::none()) };
+        let (area, steps) = map.update(event);
         let marked = map.is_marked();
         match area {
-            Some(_) => self.changed(is_move && marked),
-            None => nothing(),
+            Some(_) => (self.changed(is_move && marked), steps),
+            None => (nothing(), steps),
         }
     }
 
     /// Passes a key on to the map. A step of the focus is animated.
-    /// Steps: those of `Map::keyboard`.
     /// Memory: that of `Map::keyboard`.
-    fn steer(&mut self, event: KeyboardEvent, is_step: bool) -> Answer
-        ensures does { specs.Steers event is_step self.old self.new result }
+    fn steer(&mut self, event: KeyboardEvent, is_step: bool) -> (Answer, Steps)
+        ensures does { specs.Steers event is_step self.old self.new result.0 }
+        ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
-        let Stage::Shown(map) = &mut self.stage else { return nothing() };
-        match map.keyboard(event) {
-            Some(_) => self.changed(is_step),
-            None => nothing(),
+        let Stage::Shown(map) = &mut self.stage else { return (nothing(), Steps::none()) };
+        let (area, steps) = map.keyboard(event);
+        match area {
+            Some(_) => (self.changed(is_step), steps),
+            None => (nothing(), steps),
         }
     }
 
     /// Takes what the thread tells. The same numbers again change nothing, and nothing changes once the map is there.
-    /// Steps: those of `Map::new`.
     /// Memory: that of `Map::new`.
-    fn hear(&mut self, news: News) -> Answer
-        ensures does { specs.Hears news self.old self.new result }
+    fn hear(&mut self, news: News) -> (Answer, Steps)
+        ensures does { specs.Hears news self.old self.new result.0 }
+        ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
-        let Stage::Waiting { files, folders, bytes } = self.stage else { return nothing() };
+        let Stage::Waiting { files, folders, bytes } = self.stage else { return (nothing(), Steps::none()) };
         match news {
             News::Found { files: found, folders: seen, bytes: size } => {
                 if found == files && seen == folders && size == bytes {
-                    return nothing();
+                    return (nothing(), Steps::none());
                 }
                 self.stage = Stage::Waiting { files: found, folders: seen, bytes: size };
-                self.changed(false)
+                (self.changed(false), Steps::none())
             }
             News::Done { tree, unreadable } => {
-                let map = Map::new(tree, unreadable, self.width, self.height, self.dpi);
+                let (map, steps) = Map::new(tree, unreadable, self.width, self.height, self.dpi);
                 self.stage = Stage::Shown(map);
-                self.changed(false)
+                (self.changed(false), steps)
             }
         }
     }
@@ -138,12 +142,14 @@ impl Program<News> for Browser {
     ghost fits = { λ state picture. specs.Fits state picture };
     ghost drawn = { λ state picture. specs.Pictured state picture };
     ghost too_large = { λ state. specs.TooLarge state };
+    ghost update_bound = { λ old input new. specs.browsing old.stage new.stage };
+    ghost room_bound = { λ state. specs.stage_room state.stage };
+    ghost view_bound = { λ state. specs.stage_view state.stage };
 
     /// The keys and the other button of the mouse do what the map says. The theme, less motion and the steps of the animation change
     /// nothing here.
-    /// Steps: those of the map.
     /// Memory: that of the map.
-    fn update(&mut self, input: Input<News>) -> Answer {
+    fn update(&mut self, input: Input<News>) -> (Answer, Steps) {
         match input {
             Input::Sized { width, height, dpi } => self.resize(width, height, dpi),
             Input::Moved { x, y } => self.point(Event::Moved { x, y }, true),
@@ -157,32 +163,28 @@ impl Program<News> for Browser {
                 Key::Escape => self.point(Event::Back, false),
             },
             Input::News(news) => self.hear(news),
-            Input::Theme(_) => nothing(),
-            Input::LessMotion(_) => nothing(),
-            Input::Tick => nothing(),
+            Input::Theme(_) => (nothing(), Steps::none()),
+            Input::LessMotion(_) => (nothing(), Steps::none()),
+            Input::Tick => (nothing(), Steps::none()),
         }
     }
 
-    /// Steps: those of `Map::make_room`.
     /// Memory: the lists of the picture, if they are too small.
-    fn make_room(&self, out: &mut Picture) -> bool {
+    fn make_room(&self, out: &mut Picture) -> (bool, Steps) {
         match &self.stage {
             Stage::Waiting { .. } => {
                 let reading = b"Reading: ".len() + 20 + b" files in ".len() + 20 + b" folders, ".len() + 26;
                 out.hold(2, reading);
-                true
+                (true, Steps::none())
             }
             Stage::Shown(map) => map.make_room(out),
         }
     }
 
-    /// Steps: those of `draw_reading` or `Map::draw`.
     /// Memory: none.
-    fn view(&self, out: &mut Picture) {
+    fn view(&self, out: &mut Picture) -> Steps {
         match &self.stage {
-            Stage::Waiting { files, folders, bytes } => {
-                draw_reading(self.width, self.height, *files, *folders, *bytes, out);
-            }
+            Stage::Waiting { files, folders, bytes } => draw_reading(self.width, self.height, *files, *folders, *bytes, out),
             Stage::Shown(map) => map.draw(out),
         }
     }
