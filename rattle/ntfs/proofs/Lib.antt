@@ -8,6 +8,7 @@ pub mod Layout
 pub mod Listing
 pub mod Names
 pub mod Numbers
+pub mod Reads
 pub mod Repair
 pub mod RunList
 pub mod Scan
@@ -82,6 +83,29 @@ from Rattle.ntfs.crate.needs use parse_attributes-returns-else-u16_at-goal,
 from Rattle.ntfs.crate.proofs.Walking use names_step, seen_step, walk_snoc, facts_damaged, facts_end, facts_bad, facts_next,
   kept, no_attributes, with_attributes, after_names, refused_takes, accepted_takes, no_room_for
 from Rattle.ntfs.specs use record_facts, facts, names_of, with_names, seen_of, Kept, Room
+from Rattle.ntfs.crate.needs use push_jobs-loop-at-init-goal, push_jobs-loop-at-preserved-goal
+from Rattle.ntfs.crate.proofs.Reads use get_left, all_join, none_in, one_in, some_left, some_right, order_join, order_none,
+  order_one, multiple_back, multiple_sum, multiple_diff, min_whole, holds_one, between, fewer, not_after, before_record,
+  block_whole, block_fits, block_holds, not_used
+from Rattle.ntfs.specs use RunJob, RunReads, AddsReads, InSome, InOrder, used, some_used, any_used
+from Rattle.ntfs.types use Job
+from native.Nat use add-mul, mul-mod_left, mul-lt-mul_of_pos_right
+from Prim.Native.Nat use min
+from Rattle.ntfs.crate.needs use make_jobs-push_jobs-more-requires-goal,
+  make_jobs-returns-else-checked_mul-2-clause-fast-goal,
+  make_jobs-returns-else-checked_add-clause-fast-goal,
+  make_jobs-returns-then-run_end-ne0-clause-fast-goal,
+  make_jobs-returns-else-checked_mul-3-clause-fast-goal,
+  make_jobs-returns-then-is_none-clause-fast-goal,
+  make_jobs-loop-run-preserved-goal,
+  make_jobs-returns-goal,
+  make_jobs-returns-clause-fast-goal
+from Rattle.ntfs.crate.proofs.Reads use clusters_snoc, position_inside, position_hole, position_past, steps_all, steps_more,
+  steps_hole, not_negative, negative, some_of
+from Rattle.ntfs.specs use PlannedSoFar, AllGood, AllRead, GoodJob, ReadableRuns, clusters_of, position
+from Rattle.ntfs.types use Run
+from RattleIntegers.Integer use positive_part, pos
+from native.List use length-append
 from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
@@ -1936,3 +1960,395 @@ mod _ where
     (ap (λ w. w.1) walk,
       known.end-part ∙ part_is ∙ ap (λ found. with_names owner (names_of found) old) (sym all),
       seen_is ∙ ap seen_of (sym all))
+
+-- The reads of one run
+next_side : (x y : ℕ) → (x < y) ⊎ (y ≤ x) → (suc x < suc y) ⊎ (suc y ≤ suc x)
+next_side x y (inl less) = inl (omega (less))
+next_side x y (inr more) = inr (omega (more))
+
+before_or_at : (x y : ℕ) → (x < y) ⊎ (y ≤ x)
+before_or_at x zero = inr omega
+before_or_at zero (suc y) = inl omega
+before_or_at (suc x) (suc y) = next_side x y (before_or_at x y)
+
+pub push_jobs-loop-at-init {𝓁} : push_jobs-loop-at-init-goal {𝓁}
+push_jobs-loop-at-init known =
+  let (some_size, fits, far, high, from_whole, to_whole) = known.requires in
+  let from = known.args.from in
+  let none : AddsReads known.args.record_size from from known.args.start known.args.bitmap.now known.args.jobs.old
+      known.args.jobs.old =
+    ([], sym (append-nil _),
+      (none_in, order_none known.args.record_size,
+        λ r. λ low. λ below. λ read. absurd (omega (low, below)))) in
+  (omega, inr refl, from_whole, grind (known.none-steps.ensures.value), none)
+
+pub push_jobs-loop-at-preserved {𝓁} : push_jobs-loop-at-preserved-goal {𝓁}
+push_jobs-loop-at-preserved known =
+  let (some_size, fits, far, high, from_whole, to_whole) = known.requires in
+  let rs = known.args.record_size in
+  let from = known.args.from in
+  let to = known.args.to in
+  let start = known.args.start in
+  let bitmap = known.args.bitmap.now in
+  let at = known.loop-at.at in
+  let jobs = known.loop-at.jobs in
+  let (low, high_at, at_whole, counted, reads) = known.loop-at.invariant in
+  let (added, jobs_is, all_reads) = reads in
+  let (every, ordered, covered) = all_reads in
+  let block = known.block.result in
+  let L = known.min-length.result in
+  let below : at < to = known.loop-at-test.is in
+  let block_is : block ≡ 1048576 / rs * rs = known.block.is in
+  let block_rs : block % rs ≡ 0 = ap (λ x. x % rs) block_is ∙ block_whole rs in
+  let block_low : rs ≤ block = grind (block_holds rs some_size fits, block_is) in
+  let block_high : block ≤ 1048576 = grind (block_fits rs, block_is) in
+  let L_is : L ≡ min (to - at) block = known.min-length.ensures.value in
+  let L_whole : L % rs ≡ 0 =
+    ap (λ x. x % rs) L_is ∙ min_whole (to - at) block rs (multiple_diff to at rs to_whole at_whole) block_rs in
+  let L_some : 0 < L = omega (L_is, below, block_low, some_size) in
+  let L_rest : L ≤ to - at = omega (L_is) in
+  let L_block : L ≤ 1048576 = omega (L_is, block_high) in
+  let L_record : rs ≤ L = holds_one L rs L_whole L_some in
+  let first = known.first.result in
+  let first_is : first * rs ≡ at = ap (λ x. x * rs) known.first.is ∙ multiple_back at rs at_whole in
+  let next : known.at.result ≡ at + L = known.at.is in
+  let next_whole : (at + L) % rs ≡ 0 = multiple_sum at L rs at_whole L_whole in
+  let last = (at + L) / rs in
+  let last_is : last * rs ≡ at + L = multiple_back (at + L) rs next_whole in
+  let span : (last - first) * rs ≡ L = grind (between first last rs, last_is, first_is) in
+  let asked : known.any_used-wanted.result.1 ≤ last - first = known.any_used-wanted.ensures.fast in
+  let asked_bytes : known.any_used-wanted.result.1 * rs ≤ L =
+    grind (fewer known.any_used-wanted.result.1 (last - first) rs asked, span) in
+  let steps_now : known.borrow-add.new ≡ known.loop-at.steps + 1 + known.any_used-wanted.result.1 =
+    grind (known.one.ensures.value, known.add.ensures.value) in
+  let split : (known.loop-at.steps + 1 + known.any_used-wanted.result.1) * rs
+      ≡ known.loop-at.steps * rs + rs + known.any_used-wanted.result.1 * rs =
+    grind (add-mul (known.loop-at.steps + 1) known.any_used-wanted.result.1 rs, add-mul known.loop-at.steps 1 rs) in
+  let cheap : known.borrow-add.new * rs ≤ 2 * (at + L - from) =
+    grind (steps_now, split, counted, asked_bytes, L_record, low) in
+  let older : (i : ℕ) (job : Job) → get_elem? added i ≡ some job → RunJob rs from (at + L) start job =
+    λ i. λ job. λ there.
+      let (after, ends, some_bytes, short, whole, placed) = every i job there in
+      (after, omega (ends), some_bytes, short, whole, placed) in
+  let old_ends : (i : ℕ) (job : Job) → get_elem? added i ≡ some job → job.first * rs + job.length ≤ at =
+    λ i. λ job. λ there. (every i job there).1 in
+  let kept : (new_jobs : List Job) → new_jobs ≡ jobs → known.any_used-wanted.result.0 ≡ false
+      → AddsReads rs from (at + L) start bitmap known.args.jobs.old new_jobs =
+    λ new_jobs. λ unchanged. λ unwanted.
+      (added, unchanged ∙ jobs_is,
+        (older, ordered,
+          λ r. λ after. λ inside. λ read.
+            elim (before_or_at (r * rs) at) [
+              | inl before ↦ covered r after before read
+              | inr here ↦
+                let lower : first ≤ r = not_after first r rs some_size (grind (first_is, here)) in
+                let upper : r < last = before_record r last rs (grind (last_is, inside)) in
+                let asked_false : any_used bitmap first last ≡ false =
+                  sym known.any_used-wanted.ensures.value ∙ unwanted in
+                let none_used : some_used bitmap first (last - first) ≡ false = grind (asked_false) in
+                let unused : used bitmap r ≡ false =
+                  not_used bitmap (last - first) first r none_used lower (omega (lower, upper)) in
+                let bitmap_there : eqb (length bitmap) 0 ≡ false = grind (asked_false) in
+                absurd (grind (read, unused, bitmap_there))
+            ])) in
+  let grown : AddsReads rs from (at + L) start bitmap known.args.jobs.old known.if-wanted.jobs =
+    elim known.if-wanted.branch [
+      | inl pushed ↦
+        let job : Job = record { offset = start + (at - from); length = L; first = first; } in
+        let new_job : RunJob rs from (at + L) start job =
+          (grind (first_is, low), grind (first_is), L_some, L_block, L_whole, ap (λ x. start + (x - from)) (sym first_is)) in
+        let all : (i : ℕ) (one : Job) → get_elem? (added ++ [ job ]) i ≡ some one → RunJob rs from (at + L) start one =
+          all_join added [ job ] older (one_in job new_job) in
+        let in_order : InOrder rs (added ++ [ job ]) =
+          order_join rs at added [ job ] ordered (order_one rs job) old_ends
+            (one_in {P = λ one. at ≤ one.first * rs} job (grind (first_is))) in
+        let read_all : (r : ℕ) → from ≤ r * rs → r * rs < at + L → (used bitmap r || eqb (length bitmap) 0) ≡ true
+            → InSome rs r (added ++ [ job ]) =
+          λ r. λ after. λ inside. λ read.
+            elim (before_or_at (r * rs) at) [
+              | inl before ↦ some_left rs r added [ job ] (covered r after before read)
+              | inr here ↦
+                let lower : first ≤ r = not_after first r rs some_size (grind (first_is, here)) in
+                let near : (r - first) * rs < L = grind (between first r rs, first_is, here, inside) in
+                some_right rs r added [ job ] (0, job, refl, lower, near)
+            ] in
+        (added ++ [ job ],
+          pushed.jobs-is ∙ pushed.push.ensures.value ∙ ap (λ x. x ++ [ job ]) jobs_is
+            ∙ append_assoc known.args.jobs.old added [ job ],
+          (all, in_order, read_all))
+      | inr skipped ↦ kept known.if-wanted.jobs skipped.jobs-is skipped.if-wanted.is
+    ] in
+  let result : AddsReads rs from known.at.result start bitmap known.args.jobs.old known.if-wanted.jobs =
+    subst (λ x. AddsReads rs from x start bitmap known.args.jobs.old known.if-wanted.jobs) (sym next) grown in
+  (omega (next, low), inl (omega (next, L_rest, below)), ap (λ x. x % rs) next ∙ next_whole,
+    grind (cheap, next), result)
+
+-- The reads of the whole table
+positive_cluster : (c n logical b : ℕ) → logical ≤ b → b < logical + n * c → 0 < c
+positive_cluster zero n logical b low high = absurd (grind (low, high))
+positive_cluster (suc c) n logical b low high = omega
+
+past_all : (runs : List Run) (c b : ℕ) → clusters_of runs * c ≤ b → position runs b c ≡ none
+past_all runs zero b past = grind
+past_all runs (suc c) b past = position_past runs (suc c) b omega past
+
+push_jobs_facts : (rs count logical n c run_end size to start : ℕ) → 0 < rs → rs ≤ 1048576 → count < 4294967296
+  → size ≡ count * rs → to ≡ min run_end size → run_end ≡ logical + n * c → start + n * c < 2 ^ 64
+  → logical % rs ≡ 0 → run_end % rs ≡ 0
+  → (0 < rs) × (rs ≤ 1048576) × (to < 4294967296 * rs) × (start + (to - logical) < 2 ^ 64) × (logical % rs ≡ 0)
+    × (to % rs ≡ 0)
+push_jobs_facts rs count logical n c run_end size to start some_size fits counted is_size is_to is_end room from_whole end_whole =
+  let size_whole : size % rs ≡ 0 = ap (λ x. x % rs) is_size ∙ mul-mod_left count rs in
+  let inside : to ≤ size = omega (is_to) in
+  let below : count * rs < 4294967296 * rs = mul-lt-mul_of_pos_right counted some_size in
+  (some_size, fits, omega (inside, is_size, below), omega (is_to, is_end, room), from_whole,
+    ap (λ x. x % rs) is_to ∙ min_whole run_end size rs end_whole size_whole)
+
+pub make_jobs-push_jobs-more-requires {𝓁} : make_jobs-push_jobs-more-requires-goal {𝓁}
+make_jobs-push_jobs-more-requires known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let rs = known.record_size.result in
+  let run = known.in-Some-next.field-0.now in
+  let c = known.args.boot.cluster_size in
+  let n = run.clusters in
+  let logical = known.loop-run.logical in
+  let (first, lcn_is, cast_is) = not_negative run.lcn known.if-lcn-ge0.is in
+  let bytes_is : known.in-Some-checked_mul.field-0 ≡ n * c =
+    grind (known.checked_mul-bytes.ensures.value, known.in-Some-checked_mul.is) in
+  let end_is : known.in-Some-checked_add.field-0 ≡ logical + n * c =
+    grind (known.checked_add-run_end.ensures.value, known.in-Some-checked_add.is, bytes_is) in
+  let size_is : known.in-Some.field-0 ≡ known.args.count * rs =
+    grind (known.checked_mul-size.ensures.value, known.in-Some.is) in
+  let (sum, found) = some_of known.checked_add.result (sym known.is_none.ensures.value ∙ known.if-is_none.is) in
+  let room : known.in-Some-checked_mul-2.field-0 + n * c < 2 ^ 64 =
+    grind (known.checked_add.ensures.value, found, bytes_is) in
+  push_jobs_facts rs known.args.count logical n c known.in-Some-checked_add.field-0 known.in-Some.field-0
+    known.min.result known.in-Some-checked_mul-2.field-0 (omega (known.if-record_size-eq0.is))
+    (omega (known.if-record_size-gt1048576.is)) known.ranges.count size_is known.min.ensures.value end_is room
+    from_whole (grind (known.if-run_end-ne0.is))
+
+pub make_jobs-returns-else-checked_mul-2-clause-fast {𝓁} : make_jobs-returns-else-checked_mul-2-clause-fast-goal {𝓁}
+make_jobs-returns-else-checked_mul-2-clause-fast known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let rs = known.record_size.result in
+  let done = steps_all known.loop-run.steps (length before) known.args.count rs (min known.loop-run.logical known.in-Some.field-0)
+    known.in-Some.field-0 (omega (known.if-record_size-eq0.is)) counted (omega)
+    (grind (known.checked_mul-size.ensures.value, known.in-Some.is)) in
+  let here : known.loop-run.run-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next.new =
+    grind (known.next.ensures.value, known.in-Some-next.is) in
+  let longer : length before + 1 ≤ length known.args.runs.now =
+    grind (ap length split, length-append before known.loop-run.run-iterator, ap length here) in
+  grind (done, longer, known.one.ensures.value)
+
+pub make_jobs-returns-else-checked_add-clause-fast {𝓁} : make_jobs-returns-else-checked_add-clause-fast-goal {𝓁}
+make_jobs-returns-else-checked_add-clause-fast known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let rs = known.record_size.result in
+  let done = steps_all known.loop-run.steps (length before) known.args.count rs (min known.loop-run.logical known.in-Some.field-0)
+    known.in-Some.field-0 (omega (known.if-record_size-eq0.is)) counted (omega)
+    (grind (known.checked_mul-size.ensures.value, known.in-Some.is)) in
+  let here : known.loop-run.run-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next.new =
+    grind (known.next.ensures.value, known.in-Some-next.is) in
+  let longer : length before + 1 ≤ length known.args.runs.now =
+    grind (ap length split, length-append before known.loop-run.run-iterator, ap length here) in
+  grind (done, longer, known.one.ensures.value)
+
+pub make_jobs-returns-then-run_end-ne0-clause-fast {𝓁} : make_jobs-returns-then-run_end-ne0-clause-fast-goal {𝓁}
+make_jobs-returns-then-run_end-ne0-clause-fast known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let rs = known.record_size.result in
+  let done = steps_all known.loop-run.steps (length before) known.args.count rs (min known.loop-run.logical known.in-Some.field-0)
+    known.in-Some.field-0 (omega (known.if-record_size-eq0.is)) counted (omega)
+    (grind (known.checked_mul-size.ensures.value, known.in-Some.is)) in
+  let here : known.loop-run.run-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next.new =
+    grind (known.next.ensures.value, known.in-Some-next.is) in
+  let longer : length before + 1 ≤ length known.args.runs.now =
+    grind (ap length split, length-append before known.loop-run.run-iterator, ap length here) in
+  grind (done, longer, known.one.ensures.value)
+
+pub make_jobs-returns-else-checked_mul-3-clause-fast {𝓁} : make_jobs-returns-else-checked_mul-3-clause-fast-goal {𝓁}
+make_jobs-returns-else-checked_mul-3-clause-fast known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let rs = known.record_size.result in
+  let done = steps_all known.loop-run.steps (length before) known.args.count rs (min known.loop-run.logical known.in-Some.field-0)
+    known.in-Some.field-0 (omega (known.if-record_size-eq0.is)) counted (omega)
+    (grind (known.checked_mul-size.ensures.value, known.in-Some.is)) in
+  let here : known.loop-run.run-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next.new =
+    grind (known.next.ensures.value, known.in-Some-next.is) in
+  let longer : length before + 1 ≤ length known.args.runs.now =
+    grind (ap length split, length-append before known.loop-run.run-iterator, ap length here) in
+  grind (done, longer, known.one.ensures.value)
+
+pub make_jobs-returns-then-is_none-clause-fast {𝓁} : make_jobs-returns-then-is_none-clause-fast-goal {𝓁}
+make_jobs-returns-then-is_none-clause-fast known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let rs = known.record_size.result in
+  let done = steps_all known.loop-run.steps (length before) known.args.count rs (min known.loop-run.logical known.in-Some.field-0)
+    known.in-Some.field-0 (omega (known.if-record_size-eq0.is)) counted (omega)
+    (grind (known.checked_mul-size.ensures.value, known.in-Some.is)) in
+  let here : known.loop-run.run-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next.new =
+    grind (known.next.ensures.value, known.in-Some-next.is) in
+  let longer : length before + 1 ≤ length known.args.runs.now =
+    grind (ap length split, length-append before known.loop-run.run-iterator, ap length here) in
+  grind (done, longer, known.one.ensures.value)
+
+pub make_jobs-returns-clause-fast {𝓁} : make_jobs-returns-clause-fast-goal {𝓁}
+make_jobs-returns-clause-fast known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let done = steps_all known.loop-run.steps (length before) known.args.count known.record_size.result
+    (min known.loop-run.logical known.in-Some.field-0) known.in-Some.field-0 (omega (known.if-record_size-eq0.is)) counted
+    (omega) (grind (known.checked_mul-size.ensures.value, known.in-Some.is)) in
+  let ended : known.loop-run.run-iterator ≡ [] = grind (known.next.ensures.value, known.in-None-next.is) in
+  let all : length before ≡ length known.args.runs.now =
+    grind (ap length split, length-append before known.loop-run.run-iterator, ap length ended) in
+  grind (done, all)
+
+pub make_jobs-returns {𝓁} : make_jobs-returns-goal {𝓁}
+make_jobs-returns known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let (good, ordered, ends, read, logical_is) = planned in
+  let rs = known.record_size.result in
+  let c = known.args.boot.cluster_size in
+  let runs = known.args.runs.now in
+  let count = known.args.count in
+  let ended : known.loop-run.run-iterator ≡ [] = grind (known.next.ensures.value, known.in-None-next.is) in
+  let whole : runs ≡ before = split ∙ ap (λ rest. before ++ rest) ended ∙ append-nil before in
+  let size_is : rs ≡ known.args.boot.record_size = known.record_size.is in
+  let all_read : (r : ℕ) → r < count → (used known.args.bitmap.now r || eqb (length known.args.bitmap.now) 0) ≡ true
+      → position runs (r * rs) c ≢ none → InSome rs r known.loop-run.jobs =
+    λ r. λ below. λ wanted. λ stands.
+      elim (before_or_at (r * rs) known.loop-run.logical) [
+        | inl done ↦ read r below done wanted stands
+        | inr past ↦
+          let nothing : position runs (r * rs) c ≡ none = past_all runs c (r * rs)
+            (grind (past, logical_is, ap clusters_of whole)) in
+          absurd (stands nothing)
+      ] in
+  subst (λ size. AllGood runs c size count known.loop-run.jobs × InOrder size known.loop-run.jobs
+    × AllRead runs c size known.args.bitmap.now count known.loop-run.jobs) size_is (good, ordered, all_read)
+
+pub make_jobs-loop-run-preserved {𝓁} : make_jobs-loop-run-preserved-goal {𝓁}
+make_jobs-loop-run-preserved known =
+  let (before, split, from_whole, readable, counted, planned) = known.loop-run.invariant in
+  let (good, ordered, ends, read, logical_is) = planned in
+  let rs = known.record_size.result in
+  let run = known.in-Some-next.field-0.now in
+  let c = known.args.boot.cluster_size in
+  let n = run.clusters in
+  let runs = known.args.runs.now in
+  let count = known.args.count in
+  let bitmap = known.args.bitmap.now in
+  let logical = known.loop-run.logical in
+  let jobs = known.loop-run.jobs in
+  let run_end = known.in-Some-checked_add.field-0 in
+  let size = known.in-Some.field-0 in
+  let rest = known.borrow-next.new in
+  let some_size : 0 < rs = omega (known.if-record_size-eq0.is) in
+  let here : known.loop-run.run-iterator ≡ run ∷ rest = grind (known.next.ensures.value, known.in-Some-next.is) in
+  let parts : runs ≡ before ++ run ∷ rest = split ∙ ap (λ items. before ++ items) here in
+  let bytes_is : known.in-Some-checked_mul.field-0 ≡ n * c =
+    grind (known.checked_mul-bytes.ensures.value, known.in-Some-checked_mul.is) in
+  let end_is : run_end ≡ logical + n * c =
+    grind (known.checked_add-run_end.ensures.value, known.in-Some-checked_add.is, bytes_is) in
+  let size_is : size ≡ count * rs = grind (known.checked_mul-size.ensures.value, known.in-Some.is) in
+  let end_whole : run_end % rs ≡ 0 = grind (known.if-run_end-ne0.is) in
+  let ahead : logical ≤ run_end = omega (end_is) in
+  let next_bytes : run_end ≡ clusters_of (before ++ [ run ]) * c =
+    end_is ∙ grind (logical_is, add-mul (clusters_of before) n c) ∙ ap (λ total. total * c) (sym (clusters_snoc before run)) in
+  let more_runs : length (before ++ [ run ]) ≡ length before + 1 = grind (length-append before [ run ]) in
+  let next_split : runs ≡ (before ++ [ run ]) ++ rest = parts ∙ sym (append_assoc before [ run ] rest) in
+  let still : ReadableRuns c rs 0 runs → ReadableRuns c rs run_end rest = λ all.
+    let at_run = subst (λ items. ReadableRuns c rs logical items) here (readable all) in
+    subst (λ at. ReadableRuns c rs at rest) (sym end_is) at_run.3 in
+  let room_for : (r : ℕ) → r < count → r * rs < run_end → r * rs < min run_end size = λ r. λ below. λ inside.
+    let in_table : r * rs < count * rs = mul-lt-mul_of_pos_right below some_size in
+    grind (inside, in_table, size_is) in
+  let hole_read : ((first : ℕ) → run.lcn ≡ pos first → ⊥) → (r : ℕ) → r < count → r * rs < run_end
+      → (used bitmap r || eqb (length bitmap) 0) ≡ true → position runs (r * rs) c ≢ none → InSome rs r jobs =
+    λ hole. λ r. λ below. λ inside. λ wanted. λ stands.
+      elim (before_or_at (r * rs) logical) [
+        | inl done ↦ read r below done wanted stands
+        | inr past ↦
+          let some_cluster : 0 < c = positive_cluster c n logical (r * rs) past (grind (inside, end_is)) in
+          let nothing : position runs (r * rs) c ≡ none =
+            ap (λ items. position items (r * rs) c) parts
+              ∙ position_hole before rest run c (r * rs) hole some_cluster (grind (past, logical_is))
+                (grind (past, inside, end_is, logical_is)) in
+          absurd (stands nothing)
+      ] in
+  let next : (AllGood runs c rs count known.if-lcn-ge0.jobs) × (InOrder rs known.if-lcn-ge0.jobs)
+      × ((i : ℕ) (job : Job) → get_elem? known.if-lcn-ge0.jobs i ≡ some job → job.first * rs + job.length ≤ run_end)
+      × ((r : ℕ) → r < count → r * rs < run_end → (used bitmap r || eqb (length bitmap) 0) ≡ true
+          → position runs (r * rs) c ≢ none → InSome rs r known.if-lcn-ge0.jobs)
+      × (known.if-lcn-ge0.steps * rs ≤ (length before + 1) * rs + 2 * min run_end size) =
+    elim known.if-lcn-ge0.branch [
+      | inl planned_now ↦
+        let (first, lcn_is, cast_is) = not_negative run.lcn planned_now.if-lcn-ge0.is in
+        let to = planned_now.min.result in
+        let to_is : to ≡ min run_end size = planned_now.min.ensures.value in
+        let start = planned_now.in-Some-checked_mul-2.field-0 in
+        let start_is : start ≡ first * c =
+          grind (planned_now.checked_mul-start.ensures.value, planned_now.in-Some-checked_mul-2.is, cast_is) in
+        let (sum, found) = some_of planned_now.checked_add.result
+          (sym planned_now.is_none.ensures.value ∙ planned_now.if-is_none.is) in
+        let fits : start + n * c < 2 ^ 64 = grind (planned_now.checked_add.ensures.value, found, bytes_is) in
+        let (added, joined_is, about) = planned_now.push_jobs-more.ensures.value in
+        let (each, added_order, added_read) = about in
+        let new_good : (i : ℕ) (job : Job) → get_elem? added i ≡ some job → GoodJob runs c rs count job =
+          λ i. λ job. λ there.
+            let (low, high, some_bytes, short, records, placed) = each i job there in
+            let in_table : job.first * rs + job.length ≤ count * rs = omega (high, to_is, size_is) in
+            let place : (k : ℕ) → k < job.length → position runs (job.first * rs + k) c ≡ some (job.offset + k) =
+              λ k. λ small.
+                let b = job.first * rs + k in
+                let inside : b < logical + n * c = omega (small, high, to_is, end_is) in
+                let some_cluster : 0 < c = positive_cluster c n logical b (omega (low)) inside in
+                let stands : position (before ++ run ∷ rest) b c ≡ some (first * c + (b - clusters_of before * c)) =
+                  position_inside before rest run first c b lcn_is some_cluster (grind (fits, start_is))
+                    (grind (low, logical_is)) (grind (low, inside, logical_is)) in
+                ap (λ items. position items b c) parts ∙ stands
+                  ∙ ap (λ x. some x) (grind (placed, start_is, low, logical_is)) in
+            (some_bytes, short, records, in_table, place) in
+        let added_ends : (i : ℕ) (job : Job) → get_elem? added i ≡ some job → job.first * rs + job.length ≤ run_end =
+          λ i. λ job. λ there. omega ((each i job there).1, to_is) in
+        let all_good : AllGood runs c rs count (jobs ++ added) = all_join jobs added good new_good in
+        let all_order : InOrder rs (jobs ++ added) =
+          order_join rs logical jobs added ordered added_order ends (λ i. λ job. λ there. (each i job there).0) in
+        let all_ends : (i : ℕ) (job : Job) → get_elem? (jobs ++ added) i ≡ some job → job.first * rs + job.length ≤ run_end =
+          all_join jobs added (λ i. λ job. λ there. omega (ends i job there, ahead)) added_ends in
+        let all_read : (r : ℕ) → r < count → r * rs < run_end → (used bitmap r || eqb (length bitmap) 0) ≡ true
+            → position runs (r * rs) c ≢ none → InSome rs r (jobs ++ added) =
+          λ r. λ below. λ inside. λ wanted. λ stands.
+            elim (before_or_at (r * rs) logical) [
+              | inl done ↦ some_left rs r jobs added (read r below done wanted stands)
+              | inr past ↦ some_right rs r jobs added
+                (added_read r past (grind (room_for r below inside, to_is)) wanted)
+            ] in
+        let now_jobs : known.if-lcn-ge0.jobs ≡ jobs ++ added = planned_now.jobs-is ∙ joined_is in
+        let counted_now : known.if-lcn-ge0.steps * rs ≤ (length before + 1) * rs + 2 * min run_end size =
+          grind (steps_more known.loop-run.steps planned_now.push_jobs-more.result (length before) rs logical run_end size
+            counted (grind (planned_now.push_jobs-more.ensures.fast, to_is)) ahead,
+            planned_now.steps-is, known.one.ensures.value, planned_now.add.ensures.value) in
+        subst (λ all. (AllGood runs c rs count all) × (InOrder rs all)
+            × ((i : ℕ) (job : Job) → get_elem? all i ≡ some job → job.first * rs + job.length ≤ run_end)
+            × ((r : ℕ) → r < count → r * rs < run_end → (used bitmap r || eqb (length bitmap) 0) ≡ true
+                → position runs (r * rs) c ≢ none → InSome rs r all)
+            × (known.if-lcn-ge0.steps * rs ≤ (length before + 1) * rs + 2 * min run_end size))
+          (sym now_jobs) (all_good, all_order, all_ends, all_read, counted_now)
+      | inr skipped ↦
+        let hole : (first : ℕ) → run.lcn ≡ pos first → ⊥ = negative run.lcn skipped.if-lcn-ge0.is in
+        let counted_now : known.if-lcn-ge0.steps * rs ≤ (length before + 1) * rs + 2 * min run_end size =
+          grind (steps_hole known.loop-run.steps (length before) rs logical run_end size counted ahead,
+            skipped.steps-is, known.one.ensures.value) in
+        subst (λ all. (AllGood runs c rs count all) × (InOrder rs all)
+            × ((i : ℕ) (job : Job) → get_elem? all i ≡ some job → job.first * rs + job.length ≤ run_end)
+            × ((r : ℕ) → r < count → r * rs < run_end → (used bitmap r || eqb (length bitmap) 0) ≡ true
+                → position runs (r * rs) c ≢ none → InSome rs r all)
+            × (known.if-lcn-ge0.steps * rs ≤ (length before + 1) * rs + 2 * min run_end size))
+          (sym skipped.jobs-is)
+          (good, ordered, λ i. λ job. λ there. omega (ends i job there, ahead), hole_read hole, counted_now)
+    ] in
+  let (next_good, next_order, next_ends, next_read, next_steps) = next in
+  (before ++ [ run ], next_split, end_whole, still,
+    grind (next_steps, more_runs),
+    (next_good, next_order, next_ends, next_read, next_bytes))

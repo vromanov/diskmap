@@ -654,8 +654,10 @@ pub fn any_used(bitmap: &[u8], first: u32, last: u32) -> (bool, Steps)
 fn push_jobs(jobs: &mut Vec<Job>, from: u64, to: u64, start: u64, record_size: u64, bitmap: &[u8]) -> Steps
     requires {
         (0 < record_size) × (record_size ≤ 1048576) × (to < 4294967296 * record_size) × (start + (to - from) < 2 ^ 64)
+            × (from % record_size ≡ 0) × (to % record_size ≡ 0)
     }
-    ensures { ⊤ }
+    ensures value { specs.AddsReads record_size from to start bitmap.now jobs.old jobs.new }
+    ensures fast { result * record_size ≤ 2 * (to - from) }
 {
     let mut steps = Steps::none();
     let block = BLOCK / record_size * record_size;
@@ -678,7 +680,10 @@ fn push_jobs(jobs: &mut Vec<Job>, from: u64, to: u64, start: u64, record_size: u
 /// or a number does not fit.
 /// Memory: a job for each block of the table.
 pub fn make_jobs(runs: &[Run], boot: Boot, bitmap: &[u8], count: u32) -> (Option<Vec<Job>>, Steps)
-    ensures { ⊤ }
+    ensures value {
+        specs.planned runs.now boot.cluster_size boot.record_size bitmap.now count result.0
+    }
+    ensures fast { result.1 ≤ length runs.now + 2 * count }
 {
     let mut steps = Steps::none();
     let record_size = boot.record_size as u64;

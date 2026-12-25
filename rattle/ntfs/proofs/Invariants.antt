@@ -5,9 +5,10 @@ from Rattle.ntfs.crate.given use
   add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
   parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
   runs-given, tree_from_parts-given, uint-given, validate_parts-given
-from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, ◌%◌, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take
-from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact
+from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
+from Rattle.ntfs.types use Run
 from std.Bool use true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -73,13 +74,21 @@ any_used = record {
 
 abbrev pub push_jobs {𝓁} : push_jobs-given {𝓁, _}
 push_jobs = record {
-  loop-at = λ now. now.args.from ≤ now.at;
+  loop-at = λ now. (now.args.from ≤ now.at) × ((now.at ≤ now.args.to) ⊎ (now.at ≡ now.args.from))
+    × (now.at % now.args.record_size ≡ 0) × (now.steps * now.args.record_size ≤ 2 * (now.at - now.args.from))
+    × AddsReads now.args.record_size now.args.from now.at now.args.start now.args.bitmap.now now.args.jobs.old now.jobs.old;
   loop-at-measure = λ now. now.args.to - now.at;
 }
 
 abbrev pub make_jobs {𝓁} : make_jobs-given {𝓁, _}
 make_jobs = record {
-  loop-run = λ now. ⊤;
+  loop-run = λ now. (before : List Run) × (now.args.runs.now ≡ before ++ now.run-iterator)
+    × (now.logical % now.record_size ≡ 0)
+    × (ReadableRuns now.args.boot.cluster_size now.record_size 0 now.args.runs.now
+      → ReadableRuns now.args.boot.cluster_size now.record_size now.logical now.run-iterator)
+    × (now.steps * now.record_size ≤ length before * now.record_size + 2 * min now.logical now.size)
+    × PlannedSoFar now.args.runs.now before now.args.boot.cluster_size now.record_size now.args.bitmap.now now.args.count
+        now.logical now.jobs;
 }
 
 abbrev pub all_zero {𝓁} : all_zero-given {𝓁, _}

@@ -457,6 +457,19 @@ abbrev pub AllRead : List Run → ℕ → ℕ → List ℕ → ℕ → List Job 
 AllRead runs cluster size bitmap limit jobs = (r : ℕ) → r < limit → (used bitmap r || eqb (length bitmap) 0) ≡ true
   → position runs (r * size) cluster ≢ none → InSome size r jobs
 
+abbrev pub clusters_of : List Run → ℕ
+clusters_of [] = 0
+clusters_of (run ∷ rest) = run.clusters + clusters_of rest
+
+-- What has been planned when the runs `before` are done, which hold the first `logical` bytes of the table.
+abbrev pub PlannedSoFar : (runs before : List Run) → ℕ → ℕ → List ℕ → ℕ → (logical : ℕ) → List Job → Type 0
+PlannedSoFar runs before cluster size bitmap count logical jobs = AllGood runs cluster size count jobs
+  × InOrder size jobs
+  × ((i : ℕ) (job : Job) → get_elem? jobs i ≡ some job → job.first * size + job.length ≤ logical)
+  × ((r : ℕ) → r < count → r * size < logical → (used bitmap r || eqb (length bitmap) 0) ≡ true
+      → position runs (r * size) cluster ≢ none → InSome size r jobs)
+  × (logical ≡ clusters_of before * cluster)
+
 -- A table whose runs, from the byte `at` on, end at the ends of records, and whose bytes have 64-bit numbers.
 abbrev pub ReadableRuns : ℕ → ℕ → ℕ → List Run → Type 0
 ReadableRuns cluster size at [] = ⊤
@@ -464,6 +477,28 @@ ReadableRuns cluster size at (run ∷ rest) = (at + run.clusters * cluster < 2 ^
   × ((at + run.clusters * cluster) % size ≡ 0)
   × ((lcn : ℕ) → run.lcn ≡ pos lcn → lcn * cluster + run.clusters * cluster < 2 ^ 64)
   × ReadableRuns cluster size (at + run.clusters * cluster) rest
+
+-- A read of whole records between the bytes `from` and `to` of the table, where the byte `from` stands at `start` on the volume.
+abbrev pub RunJob : ℕ → ℕ → ℕ → ℕ → Job → Type 0
+RunJob size from to start job = (from ≤ job.first * size) × (job.first * size + job.length ≤ to) × (0 < job.length)
+  × (job.length ≤ 1048576) × (job.length % size ≡ 0) × (job.offset ≡ start + (job.first * size - from))
+
+-- The reads of those bytes: none is read twice, and each used record there is read.
+abbrev pub RunReads : ℕ → ℕ → ℕ → ℕ → List ℕ → List Job → Type 0
+RunReads size from to start bitmap jobs = ((i : ℕ) (job : Job) → get_elem? jobs i ≡ some job → RunJob size from to start job)
+  × InOrder size jobs
+  × ((r : ℕ) → from ≤ r * size → r * size < to → (used bitmap r || eqb (length bitmap) 0) ≡ true → InSome size r jobs)
+
+-- The reads of those bytes go behind the ones that were planned.
+abbrev pub AddsReads : ℕ → ℕ → ℕ → ℕ → List ℕ → (old new : List Job) → Type 0
+AddsReads size from to start bitmap old new = (added : List Job) × (new ≡ old ++ added) × RunReads size from to start bitmap added
+
+-- The reads of the whole table. No read is refused for a table that can be read at all.
+abbrev pub planned : List Run → ℕ → ℕ → List ℕ → ℕ → Option (List Job) → Type 0
+planned runs cluster size bitmap count result = elim result [
+  | none ↦ 0 < size → size ≤ 1048576 → count * size < 2 ^ 64 → ReadableRuns cluster size 0 runs → ⊥
+  | some jobs ↦ AllGood runs cluster size count jobs × InOrder size jobs × AllRead runs cluster size bitmap count jobs
+]
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- What a record says about a file
