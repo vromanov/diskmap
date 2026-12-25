@@ -526,20 +526,28 @@ fn main() -> u8 {
             if shape == "chain" {
                 let buffer = listing_chain(n);
                 let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
-                assert!(add_listing(&mut listing, &buffer));
+                let (added, steps) = add_listing(&mut listing, &buffer);
+                steps.forget();
+                assert!(added);
                 assert!(listing.entries.len() == n);
                 probe::measure(1, || {
                     let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
-                    black_box(add_listing(black_box(&mut listing), black_box(&buffer)));
+                    let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer));
+                    steps.forget();
+                    black_box(added);
                 });
             } else {
                 let mut buffer = vec![0u16; n + 34];
                 buffer[0] = 1;
                 let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
-                assert!(!add_listing(&mut listing, &buffer));
+                let (added, steps) = add_listing(&mut listing, &buffer);
+                steps.forget();
+                assert!(!added);
                 probe::measure(1, || {
                     let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
-                    black_box(add_listing(black_box(&mut listing), black_box(&buffer)));
+                    let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer));
+                    steps.forget();
+                    black_box(added);
                 });
             }
         }

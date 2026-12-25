@@ -6,6 +6,7 @@ rattle_library(
     deps = [
         "//crates/disk",
         "//crates/scan",
+        "//crates/steps",
         "@rattle//library/std",
     ],
 )
