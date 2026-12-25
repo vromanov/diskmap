@@ -2,6 +2,8 @@
 # The last ones are answers that are made up where Windows is to be asked.
 
 [[bug]]
+# This one can't compile: `H` has no `Drop`, so the compiler refuses every way to lose an open folder. `list` can get rid of it
+# only by `close`. No clause of `list` says that the folder is closed, so the type alone holds it.
 name = "forgets_close_on_error"
 meaning = "a buffer is refused and the folder stays open"
 old = """if !added {
@@ -68,7 +70,7 @@ name = "lazy_unread"
 meaning = "no folder is ever read"
 old = "let mut thread = Thread { failed: 0 };"
 new = """if path.len() < 100000 {
-        return unread();
+        return (unread(), Steps::none());
     }
     let mut thread = Thread { failed: 0 };"""
 
