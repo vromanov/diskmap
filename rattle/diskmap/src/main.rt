@@ -2,6 +2,7 @@
 //!
 //! diskmap [FOLDER]                 opens the map, of C:\ by default
 //! diskmap --scan FOLDER [CUTS]     prints totals and times. 2^CUTS threads read, 64 by default
+//! diskmap --table PATH             reads an NTFS volume or image from its master file table
 //!
 //! What decides is in libraries with proofs: `scan`, `disk`, `map`, `words`, `layout` and `translate`. This program only passes on
 //! what Windows says, and draws what `map` says. `lent` has every function of Windows that it calls.
@@ -10,8 +11,10 @@
 #![targets("x86_64-windows")]
 
 mod reader;
+mod table;
 mod window;
 
+use disk::Kind;
 use lent::Files;
 use reader::{Shared, long_path, read_all};
 use std::sync::Arc;
@@ -42,9 +45,50 @@ fn print_scan(folder: &str, cuts: u32) {
     println!("sum_us {summed}");
 }
 
+fn print_table(folder: &str) -> Result<(), String> {
+    let start = Instant::now();
+    let mut done = table::read_table(folder)?;
+    let scan_us = start.elapsed().as_micros();
+    let head_us = done.head_us;
+    let read_us = done.read_us;
+    let tree_us = done.tree_us;
+    let mut scan = done.scan;
+    let start = Instant::now();
+    scan.tree.roll_up();
+    let summed = start.elapsed().as_micros();
+    let mut files = 0u64;
+    let mut folders = 0u64;
+    for i in 0..scan.tree.len() {
+        match scan.tree.node(i as u32).kind {
+            Kind::Folder => folders += 1,
+            Kind::File | Kind::Link => files += 1,
+        }
+    }
+    println!("folders {}", folders);
+    println!("files {}", files);
+    println!("bytes {}", scan.tree.node(0).size);
+    println!("unreadable {}", scan.unreadable);
+    println!("head_us {head_us}");
+    println!("read_us {read_us}");
+    println!("tree_us {tree_us}");
+    println!("scan_us {scan_us}");
+    println!("sum_us {summed}");
+    Ok(())
+}
+
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     match words.first() {
+        Some(word) if word == "--table" => {
+            let folder = match words.get(1) {
+                Some(folder) => folder.as_str(),
+                None => ".",
+            };
+            if let Err(reason) = print_table(folder) {
+                eprintln!("table: {reason}");
+                std::process::exit(1);
+            }
+        }
         Some(word) if word == "--scan" => {
             let folder = match words.get(1) {
                 Some(folder) => folder.as_str(),

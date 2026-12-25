@@ -1,0 +1,96 @@
+from RattleGenerated.Prelude use ThisTarget, ⊤, true
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.ntfs.crate.given use
+  add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
+  parse_attributes-given, repair_record-given, root_drive-given, runs-given, tree_from_parts-given, uint-given
+from Rattle.ntfs.specs use uint_prefix, all_zero as zero_test, path_length
+from native.List use length, take, drop
+from std.List use List
+from std.Path use ◌≡◌
+from std.Logic use ◌⊎◌
+
+abbrev pub add_extensions {𝓁} : add_extensions-given {𝓁, _}
+add_extensions = record {
+  loop-at = λ now. now.at ≤ length now.list.now;
+  loop-at-measure = λ now. length now.list - now.at;
+}
+
+abbrev pub all_zero {𝓁} : all_zero-given {𝓁, _}
+all_zero = record {
+  loop-i = λ now. now.i ≤ length now.bytes.now × (zero_test (take now.i now.bytes.now) ≡ true);
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub any_used {𝓁} : any_used-given {𝓁, _}
+any_used = record {
+  loop-record = λ now. now.args.first ≤ now.record;
+  loop-record-measure = λ now. now.args.last - now.record;
+}
+
+abbrev pub make_jobs {𝓁} : make_jobs-given {𝓁, _}
+make_jobs = record {
+  loop-run = λ now. now.logical ≤ now.size;
+  loop-logical = λ now.
+    (now.logical ≤ now.run_end) × (now.logical ≤ now.size);
+  loop-logical-measure = λ now. now.run_end - now.logical;
+}
+
+abbrev pub mft_layout {𝓁} : mft_layout-given {𝓁, _}
+mft_layout = record {
+  loop-at = λ now. now.at ≤ length now.record.now;
+  loop-at-measure = λ now. length now.record - now.at;
+}
+
+abbrev pub parse_attributes {𝓁} : parse_attributes-given {𝓁, _}
+parse_attributes = record {
+  loop-at = λ now. now.at ≤ length now.bytes.now;
+  loop-at-measure = λ now. length now.bytes - now.at;
+  loop-i = λ now. now.i ≤ now.name_length;
+  loop-i-measure = λ now. now.name_length - now.i;
+}
+
+abbrev pub repair_record {𝓁} : repair_record-given {𝓁, _}
+repair_record = record {
+  loop-i = λ now. now.i ≤ now.count;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub root_drive {𝓁} : root_drive-given {𝓁, _}
+root_drive = record {
+  loop-length = λ now. now.length ≤ length now.path.now
+    × (now.length + path_length (drop now.length now.path.now) ≡ path_length now.path.now);
+  loop-length-measure = λ now. length now.path - now.length;
+}
+
+abbrev pub runs {𝓁} : runs-given {𝓁, _}
+runs = record {
+  loop-at = λ now. now.at ≤ length now.attribute.now;
+  loop-at-measure = λ now. length now.attribute - now.at;
+}
+
+abbrev pub tree_from_parts {𝓁} : tree_from_parts-given {𝓁, _}
+tree_from_parts = record {
+  loop-count_part = λ now. now.count_part ≤ length now.parts.now;
+  loop-count_part-measure = λ now. length now.parts - now.count_part;
+  loop-count_link = λ now. now.count_link ≤ 18446744073709551615;
+  loop-count_link-measure = λ now. 18446744073709551615 - now.count_link;
+  loop-i = λ now. (2 ≤ now.i) × (now.i ≤ now.count + 2);
+  loop-i-measure = λ now. now.count + 2 - now.i;
+  loop-place_part = λ now. now.place_part ≤ length now.parts.now;
+  loop-place_part-measure = λ now. length now.parts - now.place_part;
+  loop-place_link = λ now. now.place_link ≤ 18446744073709551615;
+  loop-place_link-measure = λ now. 18446744073709551615 - now.place_link;
+  loop-remaining = λ now. now.remaining ≤ now.count;
+  loop-remaining-measure = λ now. now.remaining;
+  loop-child = λ now. (now.first ≤ now.child) × (now.child ≤ now.last);
+  loop-child-measure = λ now. now.last - now.child;
+}
+
+abbrev pub uint {𝓁} : uint-given {𝓁, _}
+uint = record {
+  loop-i = λ now. now.i ≤ now.count × (now.value ≡ uint_prefix now.bytes.now now.at now.i)
+    × ((now.i ≡ 0) ⊎ (now.at + now.i ≤ length now.bytes.now));
+  loop-i-measure = λ now. now.count - now.i;
+}

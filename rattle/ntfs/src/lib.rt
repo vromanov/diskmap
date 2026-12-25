@@ -1,0 +1,890 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Pure NTFS structures. Every input is bytes, and every refusal is an ordinary answer.
+
+use disk::{Entry, Kind, Tree};
+
+ghost { from native.List use get_elem? as item_at, length, set, take, drop, get_or };
+ghost { from std.List use List };
+ghost { from Rattle.disk.types use Tree as DiskTree, Node as DiskNode, Entry as DiskEntry, Kind as DiskKind };
+ghost { from Rattle.disk.specs use Families, Named, ParentsFirst, ChildrenInside };
+
+const REF: u64 = (1u64 << 48) - 1;
+const LIMIT: usize = 4294967295;
+const LINK_TAG: u32 = 0x2000_0000;
+const BLOCK: u64 = 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub struct Boot {
+    pub cluster_size: u64,
+    pub record_size: usize,
+    pub mft_offset: u64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Run {
+    pub lcn: i64,
+    pub clusters: u64,
+}
+
+#[derive(Drop)]
+pub struct MftLayout {
+    pub data: Vec<Run>,
+    pub bitmap: Vec<Run>,
+    pub bitmap_size: u64,
+    pub list: Vec<Run>,
+    pub list_size: u64,
+    pub resident_list: Vec<u8>,
+    pub size: u64,
+}
+
+/// One name in one thread's flat name list.
+#[derive(Clone, Copy)]
+pub struct Link {
+    pub parent: u32,
+    /// The base record that owns the name.
+    pub rec: u32,
+    pub at: u32,
+    pub len: u16,
+}
+
+#[derive(Clone, Copy)]
+pub enum PartError {
+    NamesTooLong,
+    LinkIndexTooLarge,
+    ParentTooLarge,
+    TooManyParts,
+}
+
+impl PartError {
+    /// The explanation of one error.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn reason(self) -> &'static str
+        ensures { result.now ≡ specs.reason self }
+    {
+        match self {
+            PartError::NamesTooLong => "names exceed u32",
+            PartError::LinkIndexTooLarge => "link index exceeds u32",
+            PartError::ParentTooLarge => "parent exceeds u32",
+            PartError::TooManyParts => "too many threads",
+        }
+    }
+}
+
+/// The flat output of one thread. There is no record object here.
+#[derive(Drop)]
+pub struct Part {
+    pub links: Vec<Link>,
+    pub names: Vec<u16>,
+    pub records: u64,
+    pub bad: u64,
+    pub error: Option<PartError>,
+}
+
+impl Part {
+    /// An empty thread result.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn new() -> Part
+        ensures { result ≡ specs.empty_part }
+        spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+    {
+        Part { links: Vec::new(), names: Vec::new(), records: 0, bad: 0, error: None }
+    }
+}
+
+/// The two values that one record writes into the volume arrays.
+#[derive(Clone, Copy)]
+pub struct Update {
+    pub owner: u32,
+    pub size: Option<u64>,
+    pub kind: u8,
+}
+
+#[derive(Clone, Copy)]
+pub struct Job {
+    pub offset: u64,
+    pub length: usize,
+    pub first: u32,
+}
+
+#[derive(Clone, Copy)]
+pub enum OpenAnswer {
+    Refused,
+    Volume,
+    Image,
+}
+
+#[derive(Clone, Copy)]
+pub enum Way {
+    Table,
+    Scan,
+}
+
+/// The little-endian 16-bit number at `at`, or `None` if two bytes are missing.
+/// Steps: constant.
+/// Memory: none.
+fn u16_at(bytes: &[u8], at: usize) -> Option<u16>
+    ensures { result ≡ specs.u16_at bytes.now at }
+{
+    let Some(end) = at.checked_add(2) else { return None; };
+    if end > bytes.len() { return None; }
+    Some(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
+}
+
+/// The little-endian 32-bit number at `at`, or `None` if four bytes are missing.
+/// Steps: constant.
+/// Memory: none.
+fn u32_at(bytes: &[u8], at: usize) -> Option<u32>
+    ensures { result ≡ specs.u32_at bytes.now at }
+{
+    let Some(end) = at.checked_add(4) else { return None; };
+    if end > bytes.len() { return None; }
+    Some(u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]))
+}
+
+/// The little-endian 64-bit number at `at`, or `None` if eight bytes are missing.
+/// Steps: constant.
+/// Memory: none.
+fn u64_at(bytes: &[u8], at: usize) -> Option<u64>
+    ensures { result ≡ specs.u64_at bytes.now at }
+{
+    let Some(end) = at.checked_add(8) else { return None; };
+    if end > bytes.len() { return None; }
+    Some(u64::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3],
+      bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]))
+}
+
+/// The little-endian unsigned number of `count` bytes, at most eight.
+/// Steps: one for each byte.
+/// Memory: none.
+fn uint(bytes: &[u8], at: usize, count: usize) -> Option<u64>
+    ensures { result ≡ specs.uint bytes.now at count }
+{
+    if count > 8 {
+        return None;
+    }
+    let mut value = 0u64;
+    let mut i = 0;
+    while i < count {
+        let Some(index) = at.checked_add(i) else { return None; };
+        if index >= bytes.len() { return None; }
+        let byte = bytes[index];
+        value |= (byte as u64) << (i as u32 * 8);
+        i += 1;
+    }
+    Some(value)
+}
+
+/// The cluster size, record size and first MFT byte of an NTFS boot sector.
+pub fn boot_sector(bytes: &[u8]) -> Option<Boot>
+    ensures { ⊤ }
+{
+    if bytes.get(3..7)? != b"NTFS" {
+        return None;
+    }
+    let sector = u16_at(bytes, 11)? as u64;
+    let per_cluster = *bytes.get(13)? as u64;
+    if sector == 0 || per_cluster == 0 {
+        return None;
+    }
+    let cluster = sector.checked_mul(per_cluster)?;
+    let cluster_bytes = usize::try_from(cluster).ok()?;
+    let code = *bytes.get(64)?;
+    let record = if code < 128 {
+        (code as usize).checked_mul(cluster_bytes)?
+    } else {
+        let shift = (256u16 - code as u16) as u32;
+        1usize.checked_shl(shift)?
+    };
+    if record < 512 {
+        return None;
+    }
+    let mft = u64_at(bytes, 48)?.checked_mul(cluster)?;
+    Some(Boot { cluster_size: cluster, record_size: record, mft_offset: mft })
+}
+
+/// Restores the update sequence array in the supplied block.
+pub fn repair_record(bytes: &mut [u8]) -> bool
+    ensures { ⊤ }
+{
+    if bytes.len() < 8 || bytes.get(0..4) != Some(&b"FILE"[..]) {
+        return false;
+    }
+    let (Some(usa), Some(count)) = (u16_at(bytes, 4), u16_at(bytes, 6)) else { return false };
+    let usa = usa as usize;
+    let count = count as usize;
+    if count == 0 {
+        return false;
+    }
+    let Some(count_bytes) = count.checked_mul(2) else { return false };
+    let Some(usa_end) = usa.checked_add(count_bytes) else { return false };
+    let Some(last) = (count - 1).checked_mul(512) else { return false };
+    if usa_end > bytes.len() || last > bytes.len() {
+        return false;
+    }
+    let (Some(mark_low), Some(mark_high)) = (bytes.get(usa).copied(), bytes.get(usa + 1).copied()) else {
+        return false;
+    };
+    let mut i = 1;
+    while i < count {
+        let Some(end) = i.checked_mul(512).and_then(|value| value.checked_sub(2)) else { return false };
+        let (Some(low), Some(high)) = (bytes.get(end).copied(), bytes.get(end + 1).copied()) else {
+            return false;
+        };
+        if low != mark_low || high != mark_high {
+            return false;
+        }
+        let replacement = i * 2;
+        let (Some(new_low), Some(new_high)) = (
+            bytes.get(usa + replacement).copied(), bytes.get(usa + replacement + 1).copied(),
+        ) else {
+            return false;
+        };
+        bytes[end] = new_low;
+        bytes[end + 1] = new_high;
+        i += 1;
+    }
+    true
+}
+
+/// Decodes the run list of a nonresident attribute, including sparse runs.
+pub fn runs(attribute: &[u8]) -> Option<Vec<Run>>
+    ensures { ⊤ }
+{
+    if attribute.len() < 34 {
+        return None;
+    }
+    let mut at = u16_at(attribute, 32)? as usize;
+    if at > attribute.len() {
+        return None;
+    }
+    let mut lcn = 0i64;
+    let mut result = Vec::new();
+    while at < attribute.len() {
+        let header = *attribute.get(at)?;
+        if header == 0 {
+            break;
+        }
+        let Some(next) = at.checked_add(1) else { return None };
+        if next > attribute.len() {
+            return None;
+        }
+        at = next;
+        let count_bytes = (header & 15) as usize;
+        let offset_bytes = (header >> 4) as usize;
+        if count_bytes == 0 || offset_bytes > 8 {
+            return None;
+        }
+        let count = uint(attribute, at, count_bytes)?;
+        let Some(next) = at.checked_add(count_bytes) else { return None };
+        if next > attribute.len() {
+            return None;
+        }
+        at = next;
+        if count == 0 {
+            return None;
+        }
+        if offset_bytes == 0 {
+            result.push(Run { lcn: -1, clusters: count });
+            continue;
+        }
+        let raw = uint(attribute, at, offset_bytes)?;
+        let Some(next) = at.checked_add(offset_bytes) else { return None };
+        if next > attribute.len() {
+            return None;
+        }
+        at = next;
+        let bits = offset_bytes * 8;
+        let wide = i128::from(raw);
+        let wide_delta = if offset_bytes == 8 && raw & (1u64 << 63) != 0 {
+            wide.wrapping_sub(1i128 << 64)
+        } else if offset_bytes < 8 && raw & (1u64 << (bits - 1)) != 0 {
+            wide.wrapping_sub(1i128 << bits)
+        } else {
+            wide
+        };
+        let delta = i64::try_from(wide_delta).ok()?;
+        lcn = lcn.checked_add(delta)?;
+        result.push(Run { lcn, clusters: count });
+    }
+    Some(result)
+}
+
+fn resident_value(attribute: &[u8]) -> Option<&[u8]> {
+    let length = u32_at(attribute, 16)? as usize;
+    let offset = u16_at(attribute, 20)? as usize;
+    if offset > attribute.len() || length > attribute.len() - offset {
+        return None;
+    }
+    Some(&attribute[offset..offset + length])
+}
+
+/// The attributes of one record. The whole layout is checked after all extensions.
+pub fn mft_layout(record: &[u8]) -> Option<MftLayout>
+    ensures { ⊤ }
+{
+    let mut result = MftLayout {
+        data: Vec::new(), bitmap: Vec::new(), bitmap_size: 0,
+        list: Vec::new(), list_size: 0, resident_list: Vec::new(), size: 0,
+    };
+    let mut size_found = false;
+    let mut bitmap_size_found = false;
+    let mut list_size_found = false;
+    let mut at = u16_at(record, 20)? as usize;
+    if at > record.len() {
+        return None;
+    }
+    while at < record.len() {
+        if record.len() - at < 8 {
+            return None;
+        }
+        let kind = u32_at(record, at)?;
+        if kind == 0xffff_ffff {
+            break;
+        }
+        let length = u32_at(record, at + 4)? as usize;
+        if length < 24 || length > record.len() - at {
+            return None;
+        }
+        let attribute = &record[at..at + length];
+        if *attribute.get(9)? == 0 {
+            if kind == 0x80 {
+                if *attribute.get(8)? == 0 {
+                    if !size_found {
+                        result.size = u32_at(attribute, 16)? as u64;
+                        size_found = true;
+                    }
+                } else {
+                    if u64_at(attribute, 16)? == 0 && !size_found {
+                        result.size = u64_at(attribute, 48)?;
+                        size_found = true;
+                    }
+                    result.data.extend_from_slice(&runs(attribute)?);
+                }
+            } else if kind == 0xb0 {
+                if *attribute.get(8)? != 0 {
+                    if !bitmap_size_found {
+                        result.bitmap_size = u64_at(attribute, 48)?;
+                        bitmap_size_found = true;
+                    }
+                    result.bitmap.extend_from_slice(&runs(attribute)?);
+                }
+            } else if kind == 0x20 {
+                if *attribute.get(8)? == 0 {
+                    let value = resident_value(attribute)?;
+                    result.list_size = result.list_size.saturating_add(value.len() as u64);
+                    result.resident_list.extend_from_slice(value);
+                } else {
+                    if !list_size_found {
+                        result.list_size = u64_at(attribute, 48)?;
+                        list_size_found = true;
+                    }
+                    result.list.extend_from_slice(&runs(attribute)?);
+                }
+            }
+        }
+        at += length;
+    }
+    Some(result)
+}
+
+/// The number of records in a complete MFT layout, within the tree's index limit.
+pub fn record_count(layout: &MftLayout, record_size: usize) -> Option<u32>
+    ensures { result ≡ specs.record_count layout.now record_size }
+{
+    if record_size == 0 || layout.size == 0 || layout.data.is_empty() {
+        return None;
+    }
+    let count = layout.size / record_size as u64;
+    if count == 0 || count > LIMIT as u64 {
+        return None;
+    }
+    Some(count as u32)
+}
+
+/// Appends new extension record numbers in their attribute-list order.
+pub fn add_extensions(into: &mut Vec<u32>, list: &[u8]) -> Option<()>
+    ensures { ⊤ }
+{
+    let mut at = 0;
+    while at < list.len() {
+        if list.len() - at < 26 {
+            return None;
+        }
+        let kind = u32_at(list, at)?;
+        let length = u16_at(list, at + 4)? as usize;
+        if length == 0 {
+            break;
+        }
+        if length < 26 || length > list.len() - at {
+            return None;
+        }
+        if kind == 0x80 || kind == 0xb0 {
+            let record = u64_at(list, at + 16)? & REF;
+            if record != 0 && record <= LIMIT as u64 {
+                let record = record as u32;
+                if !into.contains(&record) {
+                    into.push(record);
+                }
+            }
+        }
+        at += length;
+    }
+    Some(())
+}
+
+/// Record numbers named by DATA and BITMAP entries of an attribute list.
+pub fn extension_records(list: &[u8]) -> Option<Vec<u32>>
+    ensures { ⊤ }
+{
+    let mut result = Vec::new();
+    add_extensions(&mut result, list)?;
+    Some(result)
+}
+
+/// The physical byte of a logical MFT offset, or `None` for a sparse or missing run.
+pub fn position(runs: &[Run], offset: u64, cluster_size: u64) -> Option<u64>
+    ensures { ⊤ }
+{
+    if cluster_size == 0 {
+        return None;
+    }
+    let mut cluster = offset / cluster_size;
+    let within = offset % cluster_size;
+    for run in runs {
+        if cluster < run.clusters {
+            if run.lcn < 0 {
+                return None;
+            }
+            let base = (run.lcn as u64).checked_mul(cluster_size)?;
+            let delta = cluster.checked_mul(cluster_size)?;
+            return base.checked_add(delta)?.checked_add(within);
+        }
+        cluster -= run.clusters;
+    }
+    None
+}
+
+pub fn used(bitmap: &[u8], rec: u32) -> bool
+    ensures { result ≡ specs.used bitmap.now rec }
+{
+    let index = rec as usize;
+    let Some(byte) = bitmap.get(index / 8) else { return false };
+    (*byte >> (index % 8)) & 1 != 0
+}
+
+pub fn any_used(bitmap: &[u8], first: u32, last: u32) -> bool
+    ensures { ⊤ }
+{
+    if bitmap.is_empty() {
+        return true;
+    }
+    let mut record = first;
+    while record < last {
+        if used(bitmap, record) {
+            return true;
+        }
+        record += 1;
+    }
+    false
+}
+
+/// Splits the MFT runs into bounded read jobs, skipping unused records.
+pub fn make_jobs(runs: &[Run], boot: Boot, bitmap: &[u8], count: u32) -> Option<Vec<Job>>
+    ensures { ⊤ }
+{
+    let count = count as u64;
+    let record_size = boot.record_size as u64;
+    if record_size == 0 {
+        return None;
+    }
+    let size = count.checked_mul(record_size)?;
+    let mut jobs = Vec::new();
+    let mut logical = 0u64;
+    for run in runs {
+        let run_end = logical.checked_add(run.clusters.checked_mul(boot.cluster_size)?)?;
+        while logical < run_end && logical < size {
+            let remaining = (run_end - logical).min(size - logical);
+            let mut length = remaining.min(BLOCK) / record_size * record_size;
+            if length == 0 {
+                length = remaining.min(record_size);
+            }
+            if length == 0 {
+                break;
+            }
+            let first = logical / record_size;
+            let last = (logical + length) / record_size;
+            if first <= u32::MAX as u64 && last <= u32::MAX as u64 + 1
+                && any_used(bitmap, first as u32, last as u32)
+            {
+                if let Some(offset) = position(runs, logical, boot.cluster_size) {
+                    if length <= usize::MAX as u64 {
+                        jobs.push(Job { offset, length: length as usize, first: first as u32 });
+                    }
+                }
+            }
+            logical = logical.checked_add(length)?;
+        }
+        if logical >= size {
+            break;
+        }
+    }
+    Some(jobs)
+}
+
+fn all_zero(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.all_zero bytes.now }
+{    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn parse_attributes(bytes: &[u8], owner: u32, base: bool, flags: u16, part: &mut Part) -> Option<Update> {
+    let mut update = Update {
+        owner,
+        size: None,
+        kind: if base { 1u8 | if flags & 2 != 0 { 2u8 } else { 0u8 } } else { 0u8 },
+    };
+    let mut at = u16_at(bytes, 20)? as usize;
+    if at > bytes.len() {
+        return None;
+    }
+    while at < bytes.len() {
+        if bytes.len() - at < 8 {
+            break;
+        }
+        let kind = u32_at(bytes, at)?;
+        if kind == 0xffff_ffff {
+            break;
+        }
+        let length = u32_at(bytes, at + 4)? as usize;
+        if length < 24 || length > bytes.len() - at {
+            break;
+        }
+        let attribute = &bytes[at..at + length];
+        if *attribute.get(9)? == 0 && kind == 0x30 && *attribute.get(8)? == 0 {
+            let value = resident_value(attribute)?;
+            if value.len() >= 66 {
+                let name_length = *value.get(64)? as usize;
+                let namespace = *value.get(65)?;
+                if namespace != 2 && name_length <= (value.len() - 66) / 2 {
+                    if part.names.len() > LIMIT || name_length > LIMIT - part.names.len() {
+                        part.error = Some(PartError::NamesTooLong);
+                        return None;
+                    }
+                    if part.links.len() >= LIMIT {
+                        part.error = Some(PartError::LinkIndexTooLarge);
+                        return None;
+                    }
+                    let parent_ref = u64_at(value, 0)? & REF;
+                    if parent_ref > LIMIT as u64 {
+                        part.error = Some(PartError::ParentTooLarge);
+                        return None;
+                    }
+                    let parent = parent_ref as u32;
+                    let name_at = part.names.len() as u32;
+                    let mut i = 0;
+                    while i < name_length {
+                        part.names.push(u16::from_le_bytes([*value.get(66 + 2 * i)?, *value.get(67 + 2 * i)?]));
+                        i += 1;
+                    }
+                    part.links.push(Link { parent, rec: owner, at: name_at, len: name_length as u16 });
+                }
+            }
+        } else if *attribute.get(9)? == 0 && kind == 0x80 {
+            if *attribute.get(8)? == 0 {
+                update.size = Some(u32_at(attribute, 16)? as u64);
+            } else if u64_at(attribute, 16)? == 0 {
+                update.size = Some(u64_at(attribute, 48)?);
+            }
+        } else if *attribute.get(9)? == 0 && kind == 0xc0 && *attribute.get(8)? == 0 {
+            if let Some(value) = resident_value(attribute) {
+                if value.len() >= 4 && u32_at(value, 0)? & LINK_TAG != 0 {
+                    update.kind |= 4;
+                }
+            }
+        }
+        at += length;
+    }
+    Some(update)
+}
+
+/// A zero record is ignored. A damaged record rolls back its names and links, counts one bad record,
+/// and gives no update. A limit error sets `part.error` and gives no update either.
+pub fn parse_record(record: &mut [u8], number: u32, count: u32, part: &mut Part) -> Option<Update>
+    ensures { ⊤ }
+{
+    if part.error.is_some() || all_zero(record) {
+        return None;
+    }
+    if !repair_record(record) {
+        part.bad = part.bad.saturating_add(1);
+        return None;
+    }
+    let bytes: &[u8] = record;
+    if bytes.len() < 42 || bytes.get(0..4) != Some(&b"FILE"[..]) || number >= count {
+        part.bad = part.bad.saturating_add(1);
+        return None;
+    }
+    let Some(flags) = u16_at(bytes, 22) else { part.bad = part.bad.saturating_add(1); return None };
+    if flags & 1 == 0 {
+        return None;
+    }
+    let Some(full) = u64_at(bytes, 32) else { part.bad = part.bad.saturating_add(1); return None };
+    let owner = if full == 0 {
+        number
+    } else {
+        let base = full & REF;
+        if base >= count as u64 {
+            part.bad = part.bad.saturating_add(1);
+            return None;
+        }
+        base as u32
+    };
+    let names_before = part.names.len();
+    let links_before = part.links.len();
+    let Some(update) = parse_attributes(bytes, owner, full == 0, flags, part) else {
+        part.names.truncate(names_before);
+        part.links.truncate(links_before);
+        if part.error.is_none() {
+            part.bad = part.bad.saturating_add(1);
+        }
+        return None;
+    };
+    part.records = part.records.saturating_add(1);
+    Some(update)
+}
+
+fn root_drive(path: &[u16]) -> Option<u16>
+    ensures { result ≡ specs.root_drive path.now }
+{
+    let mut length = 0;
+    while length < path.len() && path[length] != 0 {
+        length += 1;
+    }
+    if length != 2 && length != 3 || *path.get(1)? != 58 {
+        return None;
+    }
+    let drive = *path.get(0)?;
+    if !(drive >= 65 && drive <= 90 || drive >= 97 && drive <= 122) {
+        return None;
+    }
+    if length == 3 && *path.get(2)? != 92 && *path.get(2)? != 47 {
+        return None;
+    }
+    Some(drive)
+}
+
+/// The device path of a volume root, with its terminating zero.
+pub fn volume_path(path: &[u16]) -> Option<Vec<u16>>
+    ensures { result ≡ specs.volume_path path.now }
+{
+    let drive = root_drive(path)?;
+    Some(vec![92, 92, 46, 92, drive, 58, 0])
+}
+
+/// Chooses the table only for an opened volume root or an explicitly opened image.
+pub fn choose(path: &[u16], answer: OpenAnswer) -> Way
+    ensures { result ≡ specs.choose path.now answer }
+{
+    match answer {
+        OpenAnswer::Refused => Way::Scan,
+        OpenAnswer::Image => Way::Table,
+        OpenAnswer::Volume => if root_drive(path).is_some() { Way::Table } else { Way::Scan },
+    }
+}
+
+/// Checks every narrowing conversion needed by the tree builder.
+pub fn validate_parts(parts: &[Part]) -> Result<(), PartError>
+    ensures { ⊤ }
+{    if parts.len() > u16::MAX as usize {
+        return Err(PartError::TooManyParts);
+    }
+    for part in parts {
+        if let Some(error) = part.error {
+            return Err(error);
+        }
+        if part.names.len() > LIMIT {
+            return Err(PartError::NamesTooLong);
+        }
+        if part.links.len() > LIMIT {
+            return Err(PartError::LinkIndexTooLarge);
+        }
+    }
+    Ok(())
+}
+
+fn usable(link: &Link, count: usize) -> bool
+    ensures { result ≡ specs.usable link.now count }
+{    (link.parent as usize) < count && link.rec >= 16 && (link.rec as usize) < count
+}
+
+/// Builds a disk tree from flat thread parts and the volume arrays.
+/// A folder occurs once, so a circle in a damaged table ends.
+pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &[u16]) -> Option<Tree>
+    ensures { ⊤ }
+{
+    if validate_parts(parts).is_err() {
+        return None;
+    }
+    let count = sizes.len();
+    if count <= 5 || count > LIMIT || kinds.len() != count || count > usize::MAX - 2 {
+        return None;
+    }
+    let mut start = vec![0u32; count + 2];
+    let mut total = 0usize;
+    let mut count_part = 0;
+    while count_part < parts.len() {
+        let mut count_link = 0;
+        while count_link < parts[count_part].links.len() {
+            let current = count_link;
+            if count_link == usize::MAX {
+                return None;
+            }
+            count_link += 1;
+            let link = parts[count_part].links[current];
+            if usable(&link, count) {
+                let parent = link.parent as usize;
+                if parent + 2 >= start.len() {
+                    return None;
+                }
+                start[parent + 2] = start[parent + 2].saturating_add(1);
+                total = total.saturating_add(1);
+            }
+        }
+        count_part += 1;
+    }
+    if total > LIMIT {
+        return None;
+    }
+    let mut i = 2;
+    while i < count + 2 {
+        if i == 0 || i >= start.len() {
+            return None;
+        }
+        let left = start[i - 1];
+        let right = start[i];
+        start[i] = left.saturating_add(right);
+        i += 1;
+    }
+    let mut kids = vec![(0u16, 0u32); total];
+    let mut place_part = 0;
+    while place_part < parts.len() {
+        let mut place_link = 0;
+        while place_link < parts[place_part].links.len() {
+            let current = place_link;
+            if place_link == usize::MAX {
+                return None;
+            }
+            place_link += 1;
+            let link = parts[place_part].links[current];
+            if usable(&link, count) {
+                let parent = link.parent as usize;
+                if parent + 1 >= start.len() {
+                    return None;
+                }
+                let at = start[parent + 1] as usize;
+                if at >= kids.len() || place_part > u16::MAX as usize || current > LIMIT {
+                    return None;
+                }
+                kids[at] = (place_part as u16, current as u32);
+                start[parent + 1] = start[parent + 1].saturating_add(1);
+            }
+        }
+        place_part += 1;
+    }
+    let mut tree = Tree::new(root_name)?;
+    let mut seen = vec![false; count];
+    seen[5] = true;
+    let mut owners = vec![5u32];
+    let mut remaining = count;
+    while remaining > 0 {
+        remaining -= 1;
+        let folder = match tree.take_folder() {
+            Some(folder) => folder,
+            None => break,
+        };
+        let folder_index = folder as usize;
+        if folder_index >= owners.len() {
+            return None;
+        }
+        let parent = owners[folder_index];
+        if parent as usize >= count || parent as usize + 1 >= start.len() {
+            return None;
+        }
+        let first = start[parent as usize] as usize;
+        let last = start[parent as usize + 1] as usize;
+        if first > last || last > kids.len() {
+            return None;
+        }
+        let mut entries = Vec::new();
+        let mut names = Vec::new();
+        let mut entry_owners = Vec::new();
+        let mut child = first;
+        while child < last {
+            let current = child;
+            child += 1;
+            if current >= kids.len() {
+                return None;
+            }
+            let (part_index, link_index) = kids[current];
+            let Some(part) = parts.get(part_index as usize) else { return None };
+            let Some(link) = part.links.get(link_index as usize).copied() else { return None };
+            let owner = link.rec as usize;
+            if owner >= kinds.len() || owner >= sizes.len() || owner >= seen.len() {
+                continue;
+            }
+            let kind_bits = kinds[owner];
+            if kind_bits & 1 == 0 {
+                continue;
+            }
+            let is_folder = kind_bits & 2 != 0 && kind_bits & 4 == 0;
+            if is_folder && seen[owner] {
+                continue;
+            }
+            let name_start = link.at as usize;
+            let name_length = link.len as usize;
+            if name_start > part.names.len() || name_length > part.names.len() - name_start {
+                continue;
+            }
+            if name_length > LIMIT || names.len() > LIMIT - name_length || entries.len() >= LIMIT {
+                return None;
+            }
+            let kind = if kind_bits & 4 != 0 {
+                Kind::Link
+            } else if is_folder {
+                Kind::Folder
+            } else {
+                Kind::File
+            };
+            let size = if is_folder || kind_bits & 4 != 0 { 0 } else { sizes[owner] };
+            entries.push(Entry {
+                name_at: names.len() as u32, name_length: name_length as u16, kind, size,
+            });
+            names.extend_from_slice(&part.names[name_start..name_start + name_length]);
+            entry_owners.push(if is_folder { link.rec } else { u32::MAX });
+            if is_folder {
+                seen[owner] = true;
+            }
+        }
+        if entries.is_empty() {
+            continue;
+        }
+        match tree.add_children(folder, &entries, &names) {
+            Some(_) => owners.extend_from_slice(&entry_owners),
+            None => return None,
+        }
+    }
+    if tree.take_folder().is_some() {
+        return None;
+    }
+    Some(tree)
+}
