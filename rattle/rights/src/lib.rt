@@ -1,0 +1,334 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a window and the process with the rights may do with each other. That process reads a volume's table, which needs
+//! the rights, and sends the tree through a pipe that the window made. The bytes of the tree are `handover`'s. Here is the
+//! rest of what decides: the command line, the name of the pipe, who is trusted, and what the window does next.
+//! The edge only calls Windows.
+
+use handover::Refusal;
+use steps::Steps;
+
+ghost { from std.Option use none, some };
+
+/// The units of the number in a pipe's name: 16 random bytes, two digits each.
+pub const DIGITS: usize = 32;
+
+/// How long the window waits for the next bytes of a process that says nothing, in milliseconds.
+pub const LIMIT: u64 = 30000;
+
+/// `ERROR_CANCELLED`: the person answered no to Windows' question.
+pub const CANCELLED: u32 = 1223;
+
+/// The process could not read the table of the volume.
+pub const NO_TABLE: u32 = 1;
+
+/// The process built a tree that `handover` can't send as it is.
+pub const NOT_SENDABLE: u32 = 2;
+
+/// What the command line of the process with the rights may ask for.
+#[derive(Drop)]
+pub struct Request {
+    /// The digits of the number in the pipe's name.
+    pub number: Vec<u16>,
+    /// The letter of the volume, `A` to `Z`.
+    pub drive: u16,
+}
+
+/// Whether the unit is a digit `0` to `9` or `a` to `f`.
+/// Steps: constant.
+/// Memory: none.
+pub fn is_digit(unit: u16) -> bool
+    ensures { result ≡ specs.is_digit unit }
+{
+    (unit >= 48 && unit <= 57) || (unit >= 97 && unit <= 102)
+}
+
+/// Whether two lists of units are the same.
+/// Memory: none.
+pub fn same(first: &[u16], second: &[u16]) -> (bool, Steps)
+    ensures yes { result.0 ≡ true → first.now ≡ second.now }
+    ensures no { result.0 ≡ false → first.now ≡ second.now → ⊥ }
+    ensures fast { result.1 ≤ length first.now }
+{
+    let mut steps = Steps::none();
+    if first.len() != second.len() {
+        return (false, steps);
+    }
+    let mut i = 0;
+    while i < first.len() {
+        steps.one();
+        if first[i] != second[i] {
+            return (false, steps);
+        }
+        i += 1;
+    }
+    (true, steps)
+}
+
+/// Whether there are `DIGITS` units and each is a digit.
+/// Memory: none.
+pub fn is_number(units: &[u16]) -> (bool, Steps)
+    ensures value { result.0 ≡ specs.is_number units.now }
+    ensures fast { result.1 ≤ 32 }
+{
+    let mut steps = Steps::none();
+    if units.len() != DIGITS {
+        return (false, steps);
+    }
+    let mut i = 0;
+    while i < DIGITS {
+        steps.one();
+        if !is_digit(units[i]) {
+            return (false, steps);
+        }
+        i += 1;
+    }
+    (true, steps)
+}
+
+/// Reads the arguments of the process with the rights: `--hand-over NUMBER C:`, and nothing else. No path, no other form of
+/// a volume and nothing behind it gets through, so the process writes only to the pipe whose name it builds itself.
+/// Memory: a copy of the number.
+pub fn read_command(words: &[Vec<u16>]) -> (Option<Request>, Steps)
+    ensures sound {
+        (request : types.Request) → result.0 ≡ some request
+        → (words.now ≡ specs.written request.number request.drive) × (specs.valid request.number request.drive ≡ true)
+    }
+    ensures complete {
+        (number : List ℕ) (drive : ℕ) → words.now ≡ specs.written number drive → specs.valid number drive ≡ true
+        → result.0 ≡ none → ⊥
+    }
+    ensures fast { result.1 ≤ 43 }
+{
+    let mut steps = Steps::none();
+    if words.len() != 3 {
+        return (None, steps);
+    }
+    let verb = [45u16, 45, 104, 97, 110, 100, 45, 111, 118, 101, 114];
+    let (is_verb, more) = same(&verb, &words[0]);
+    steps.add(more);
+    if !is_verb {
+        return (None, steps);
+    }
+    let (is_hex, more) = is_number(&words[1]);
+    steps.add(more);
+    if !is_hex {
+        return (None, steps);
+    }
+    let volume: &[u16] = &words[2];
+    if volume.len() != 2 || volume[0] < 65 || volume[0] > 90 || volume[1] != 58 {
+        return (None, steps);
+    }
+    let mut number = Vec::new();
+    number.extend_from_slice(&words[1]);
+    (Some(Request { number, drive: volume[0] }), steps)
+}
+
+/// The parameters that the window starts the process with, ending in a zero.
+/// Memory: the line.
+pub fn command_line(number: &[u16], drive: u16) -> Vec<u16>
+    ensures { result ≡ specs.line number.now drive }
+{
+    let mut line = vec![45u16, 45, 104, 97, 110, 100, 45, 111, 118, 101, 114, 32];
+    line.extend_from_slice(number);
+    line.push(32);
+    line.push(drive);
+    line.push(58);
+    line.push(0);
+    line
+}
+
+/// The name of the pipe, ending in a zero. Both sides build it from the number, and no other part of it comes from outside.
+/// Memory: the name.
+pub fn pipe_name(number: &[u16]) -> Vec<u16>
+    ensures { result ≡ specs.pipe_name number.now }
+{
+    let mut name = vec![92u16, 92, 46, 92, 112, 105, 112, 101, 92, 100, 105, 115, 107, 109, 97, 112, 45];
+    name.extend_from_slice(number);
+    name.push(0);
+    name
+}
+
+/// The digit of a value below 16.
+/// Steps: constant.
+/// Memory: none.
+fn digit(value: u8) -> u16
+    requires { value < 16 }
+    ensures { specs.is_digit result ≡ true }
+{
+    if value < 10 { 48 + value as u16 } else { 87 + value as u16 }
+}
+
+/// The number as digits, from 16 random bytes.
+/// Memory: the digits.
+pub fn digits(random: [u8; 16]) -> (Vec<u16>, Steps)
+    ensures number { specs.is_number result.0 ≡ true }
+    ensures fast { result.1 ≤ 16 }
+{
+    let mut out = Vec::new();
+    let mut steps = Steps::none();
+    let mut i = 0;
+    while i < 16 {
+        steps.one();
+        out.push(digit(random[i] / 16));
+        out.push(digit(random[i] % 16));
+        i += 1;
+    }
+    (out, steps)
+}
+
+/// Whether the window takes the bytes of the process that connected to its pipe: only of the one that it started.
+/// Steps: constant.
+/// Memory: none.
+pub fn trusts_client(started: u32, client: u32) -> bool
+    ensures { result ≡ specs.trusts_client started client }
+{
+    started != 0 && client == started
+}
+
+/// Whether the process with the rights writes to a pipe whose server runs the program at `server`: only if that is its own
+/// program, at `own`. The names of all pipes can be listed, so another program could take the name after the window left.
+/// Memory: none.
+pub fn trusts_server(own: &[u16], server: &[u16]) -> (bool, Steps)
+    ensures yes { result.0 ≡ true → (own.now ≡ server.now) × (own.now ≡ [] → ⊥) }
+    ensures no { result.0 ≡ false → own.now ≡ server.now → own.now ≡ [] }
+    ensures fast { result.1 ≤ length own.now }
+{
+    if own.len() == 0 {
+        return (false, Steps::none());
+    }
+    same(own, server)
+}
+
+/// What happened while the window waits for the tree.
+#[derive(Clone, Copy)]
+pub enum Event {
+    /// Windows didn't start the process, with this error.
+    StartFailed(u32),
+    /// A process connected to the pipe.
+    Connected { started: u32, client: u32 },
+    /// This many bytes came, and the receiver has refused them, or not yet.
+    Took { bytes: usize, refusal: Option<Refusal> },
+    /// The pipe is closed, and this is what the receiver said at its end. `None`: the tree is whole.
+    PipeEnded(Option<Refusal>),
+    /// The process ended before it connected.
+    Exited,
+    /// No news. `closed`: the window was closed meanwhile.
+    Tick { closed: bool },
+}
+
+/// Why the folders are listed in place of a tree from the table.
+#[derive(Clone, Copy)]
+pub enum Why {
+    /// The person answered no.
+    Declined,
+    /// Windows didn't start the process, with this error.
+    NotStarted(u32),
+    /// Another process connected to the pipe.
+    Stranger,
+    /// The process ended without a word, or in the middle of the tree.
+    Ended,
+    /// The process sent this reason.
+    Reason(u32),
+    /// Its bytes were refused.
+    BadBytes(Refusal),
+    /// It said nothing for too long.
+    Silent,
+}
+
+/// What the window does next.
+#[derive(Clone, Copy)]
+pub enum Next {
+    Wait,
+    /// The tree is whole: show its map.
+    Show,
+    /// Close the pipe and list the folders.
+    Ordinary(Why),
+    /// Close the pipe: nobody waits for a tree.
+    Leave,
+}
+
+/// The window's wait for one tree.
+pub struct Watch {
+    /// When the process last said something, in milliseconds.
+    heard: u64,
+}
+
+/// Why a stream that the receiver didn't take gives no tree.
+/// Steps: constant.
+/// Memory: none.
+fn why(refusal: Refusal) -> Why
+    ensures { result ≡ specs.why refusal }
+{
+    match refusal {
+        Refusal::Truncated => Why::Ended,
+        Refusal::Reported(reason) => Why::Reason(reason),
+        other => Why::BadBytes(other),
+    }
+}
+
+impl Watch {
+    /// The wait that starts at `now`, when the process was started.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn new(now: u64) -> Watch
+        ensures { specs.heard result ≡ now }
+    {
+        Watch { heard: now }
+    }
+
+    /// What the window does after `event` at the time `now`. It waits only for the process that it started, only while that
+    /// one was heard less than `LIMIT` ago, and never after the window was closed. Every other answer ends the wait, with a
+    /// map only for a whole tree.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn next(&mut self, event: Event, now: u64) -> Next
+        ensures value { result ≡ specs.next (specs.heard self.old) event now }
+        ensures remembers { specs.heard self.new ≡ specs.heard_after (specs.heard self.old) event now }
+        ensures silent_ends {
+            (closed : Bool) → event ≡ types.Tick closed → specs.heard self.old + 30000 ≤ now → result ≡ types.Wait → ⊥
+        }
+        ensures whole { result ≡ types.Show → event ≡ types.PipeEnded none }
+        ensures only_ours {
+            (started client : ℕ) → event ≡ types.Connected started client → result ≡ types.Wait → client ≡ started
+        }
+    {
+        match event {
+            Event::StartFailed(error) => {
+                if error == CANCELLED { Next::Ordinary(Why::Declined) } else { Next::Ordinary(Why::NotStarted(error)) }
+            }
+            Event::Connected { started, client } => {
+                if trusts_client(started, client) {
+                    self.heard = now;
+                    Next::Wait
+                } else {
+                    Next::Ordinary(Why::Stranger)
+                }
+            }
+            Event::Took { bytes, refusal } => match refusal {
+                Some(refusal) => Next::Ordinary(why(refusal)),
+                None => {
+                    if bytes > 0 {
+                        self.heard = now;
+                    }
+                    Next::Wait
+                }
+            },
+            Event::PipeEnded(refusal) => match refusal {
+                Some(refusal) => Next::Ordinary(why(refusal)),
+                None => Next::Show,
+            },
+            Event::Exited => Next::Ordinary(Why::Ended),
+            Event::Tick { closed } => {
+                if closed {
+                    Next::Leave
+                } else if now.saturating_sub(self.heard) >= LIMIT {
+                    Next::Ordinary(Why::Silent)
+                } else {
+                    Next::Wait
+                }
+            }
+        }
+    }
+}

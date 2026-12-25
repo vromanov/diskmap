@@ -1,0 +1,104 @@
+-- What a window and the process with the rights may do with each other.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.handover.types use
+    BadKind, MissingFolder, NameOutside, NotOurs, OtherVersion, Refusal, Reported, SecondRoot, TooLarge, Trailing, Truncated,
+    Unfinished, UnknownMessage
+from Rattle.rights.types use
+    BadBytes, Connected, Declined, Ended, Event, Exited, Leave, Next, NotStarted, Ordinary, PipeEnded, Reason, Request, Show,
+    Silent, StartFailed, Stranger, Tick, Took, Wait, Watch, Why
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The command line and the pipe's name, in UTF-16 units
+
+abbrev pub is_digit : ℕ → Bool
+is_digit unit = (leb 48 unit && leb unit 57) || (leb 97 unit && leb unit 102)
+
+abbrev pub all_digits : List ℕ → Bool
+all_digits [] = true
+all_digits (unit ∷ rest) = is_digit unit && all_digits rest
+
+abbrev pub is_number : List ℕ → Bool
+is_number units = eqb (length units) 32 && all_digits units
+
+abbrev pub is_letter : ℕ → Bool
+is_letter unit = leb 65 unit && leb unit 90
+
+-- `--hand-over`
+abbrev pub verb : List ℕ
+verb = [ 45, 45, 104, 97, 110, 100, 45, 111, 118, 101, 114 ]
+
+-- The arguments of the process with the rights. A volume is a letter and a colon.
+abbrev pub written : List ℕ → ℕ → List (List ℕ)
+written number drive = [ verb, number, [ drive, 58 ] ]
+
+abbrev pub valid : List ℕ → ℕ → Bool
+valid number drive = is_number number && is_letter drive
+
+-- The same arguments as one line that ends in a zero.
+abbrev pub line : List ℕ → ℕ → List ℕ
+line number drive = verb ++ ([ 32 ] ++ (number ++ [ 32, drive, 58, 0 ]))
+
+-- `\\.\pipe\diskmap-`, the number and a zero.
+abbrev pub pipe_name : List ℕ → List ℕ
+pipe_name number = [ 92, 92, 46, 92, 112, 105, 112, 101, 92, 100, 105, 115, 107, 109, 97, 112, 45 ] ++ (number ++ [ 0 ])
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- What the window does
+
+abbrev pub trusts_client : ℕ → ℕ → Bool
+trusts_client started client = cond (eqb started 0) false (eqb client started)
+
+abbrev pub why : Refusal → Why
+why refusal = elim refusal [
+  | NotOurs ↦ BadBytes NotOurs
+  | OtherVersion ↦ BadBytes OtherVersion
+  | UnknownMessage ↦ BadBytes UnknownMessage
+  | MissingFolder ↦ BadBytes MissingFolder
+  | SecondRoot ↦ BadBytes SecondRoot
+  | BadKind ↦ BadBytes BadKind
+  | NameOutside ↦ BadBytes NameOutside
+  | TooLarge ↦ BadBytes TooLarge
+  | Unfinished ↦ BadBytes Unfinished
+  | Trailing ↦ BadBytes Trailing
+  | Truncated ↦ Ended
+  | Reported reason ↦ Reason reason
+]
+
+abbrev pub refused : Option Refusal → Next → Next
+refused none otherwise = otherwise
+refused (some reason) otherwise = Ordinary (why reason)
+
+-- The answer to an event at the time `now`, when the process was last heard at `heard`.
+abbrev pub next : ℕ → Event → ℕ → Next
+next heard event now = elim event [
+  | StartFailed error ↦ Ordinary (cond (eqb error 1223) Declined (NotStarted error))
+  | Connected started client ↦ cond (trusts_client started client) Wait (Ordinary Stranger)
+  | Took bytes refusal ↦ refused refusal Wait
+  | PipeEnded refusal ↦ refused refusal Show
+  | Exited ↦ Ordinary Ended
+  | Tick closed ↦ cond closed Leave (cond (leb 30000 (now - heard)) (Ordinary Silent) Wait)
+]
+
+abbrev pub unless_refused : Option Refusal → ℕ → ℕ → ℕ
+unless_refused none heard after = after
+unless_refused (some reason) heard after = heard
+
+-- Only the process that was started, and bytes that the receiver takes, count as a word from it.
+abbrev pub heard_after : ℕ → Event → ℕ → ℕ
+heard_after heard event now = elim event [
+  | StartFailed error ↦ heard
+  | Connected started client ↦ cond (trusts_client started client) now heard
+  | Took bytes refusal ↦ unless_refused refusal heard (cond (ltb 0 bytes) now heard)
+  | PipeEnded refusal ↦ heard
+  | Exited ↦ heard
+  | Tick closed ↦ heard
+]
+
+abbrev pub heard : Watch → ℕ
+heard watch = watch.heard

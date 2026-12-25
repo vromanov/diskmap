@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "rights",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/handover",
+        "//crates/steps",
+        "@rattle//library/std",
+    ],
+)
