@@ -108,6 +108,34 @@ from Rattle.ntfs.specs use PlannedSoFar, AllGood, AllRead, GoodJob, ReadableRuns
 from Rattle.ntfs.types use Run
 from RattleIntegers.Integer use positive_part, pos
 from native.List use length-append, get_or, set
+from Rattle.ntfs.crate.needs use tree_from_parts-loop-remaining-init-goal,
+  tree_from_parts-returns-then-folder_index-len-clause-refused-goal,
+  tree_from_parts-returns-then-folder_index-len-clause-fast-goal,
+  tree_from_parts-returns-then-parent-len-clause-refused-goal,
+  tree_from_parts-returns-then-parent-len-clause-fast-goal,
+  tree_from_parts-returns-then-last-len-clause-refused-goal,
+  tree_from_parts-returns-then-last-len-clause-fast-goal,
+  tree_from_parts-returns-then-not-fits-clause-refused-goal,
+  tree_from_parts-returns-then-not-fits-clause-fast-goal,
+  tree_from_parts-returns-then-is_some-clause-refused-goal,
+  tree_from_parts-returns-then-is_some-clause-fast-goal,
+  tree_from_parts-loop-remaining-preserved-goal,
+  tree_from_parts-returns-in-None-clause-refused-goal,
+  tree_from_parts-returns-in-None-clause-fast-goal,
+  tree_from_parts-loop-remaining-preserved-2-goal,
+  tree_from_parts-returns-clause-built-goal,
+  tree_from_parts-returns-clause-fast-goal
+from Rattle.ntfs.crate.proofs.Table use before_used, before_next
+from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight, Owned, start_shown, start_nodes, start_owned,
+  start_work, in_budget, used_links, given_of, none_of_flag, inside_of, owner_at, folder_line, passed_at, work_after,
+  owned_longer, grown_view, next_found, folder_pending, get_drop, nothing_left, walk_step, room_for, cut_is,
+  names_resolve, entries_named, empty_of, line_texts_more, line_texts_under, line_owners_more, line_owners_under,
+  length_shown_nodes, length_shown_lines, length_line_owners, length_under, back_at, line_of, folder_counts,
+  walk_done, walk_zero
+from Rattle.disk.specs use Fits, Grown, alone
+from native.List use replicate, length-replicate
+from Rattle.ntfs.specs use Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners,
+  is_a_folder, under, next_folder, listing, AllResolve, Listable, tabled
 from Rattle.ntfs.crate.needs use take_names-loop-spot-init-goal, take_names-loop-spot-preserved-goal,
   take_names-returns-then-not-take_name-clause-refused-goal, take_names-returns-clause-kept-goal
 from Rattle.ntfs.crate.proofs.Walk use at_middle, texts_more, owners_more, entries_more, length_entries
@@ -3462,3 +3490,1034 @@ take_names-returns-clause-kept known =
         × (known.args.names.new ≡ known.args.names.old ++ texts found.0)
         × (known.args.owners.new ≡ known.args.owners.old ++ owners_of found.0))
     (sym last) (known.end-seen, known.end-entries ∙ entries, known.end-names ∙ names, known.end-owners ∙ owners)
+
+pub tree_from_parts-returns-then-folder_index-len-clause-refused {𝓁} : tree_from_parts-returns-then-folder_index-len-clause-refused-goal {𝓁}
+tree_from_parts-returns-then-folder_index-len-clause-refused known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  λ _. λ listable.
+  let owners_long : length known.loop-remaining.owners ≡ length lines =
+    ap length owners_ok ∙ length_line_owners lines in
+  absurd (omega (known.if-folder_index-len.is, known.len-2.ensures.value, known.folder_index.is, owners_long,
+    inside_of lines folder line line_at))
+
+pub tree_from_parts-returns-then-folder_index-len-clause-fast {𝓁} : tree_from_parts-returns-then-folder_index-len-clause-fast-goal {𝓁}
+tree_from_parts-returns-then-folder_index-len-clause-fast known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  omega (known.one.ensures.value, count_is,
+    in_budget known.loop-remaining.steps 0
+      (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count (links_of parts)
+      (before count parts count) left (omega (spent)) (omega) names_fit)
+
+pub tree_from_parts-returns-then-parent-len-clause-refused {𝓁} : tree_from_parts-returns-then-parent-len-clause-refused-goal {𝓁}
+tree_from_parts-returns-then-parent-len-clause-refused known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  λ _. λ listable.
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  absurd (elim known.after-if-parent-count-2.branch [
+    | inl way ↦ omega (way.if-parent-count.is, parent_is, r_in)
+    | inr way ↦ omega (way.if-parent-len.is, way.len-else-parent-count.ensures.value, start_len, parent_is, r_in)
+  ])
+
+pub tree_from_parts-returns-then-parent-len-clause-fast {𝓁} : tree_from_parts-returns-then-parent-len-clause-fast-goal {𝓁}
+tree_from_parts-returns-then-parent-len-clause-fast known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  omega (known.one.ensures.value, count_is,
+    in_budget known.loop-remaining.steps 0
+      (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count (links_of parts)
+      (before count parts count) left (omega (spent)) (omega) names_fit)
+
+pub tree_from_parts-returns-then-last-len-clause-refused {𝓁} : tree_from_parts-returns-then-last-len-clause-refused-goal {𝓁}
+tree_from_parts-returns-then-last-len-clause-refused known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  λ _. λ listable.
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  let first_is : known.first.result ≡ get_or start r 0 =
+    let found : get_elem? start parent ≡ some known.element-value-3.value =
+      grind (known.deref.ensures.value, known.element-value-3.is) in
+    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
+      ∙ ap (λ x. get_or start x 0) parent_is in
+  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
+    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
+      grind (known.deref-2.ensures.value, known.element-value-4.is) in
+    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
+      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
+  let (next_start, fits, elements) = table_ok r r_in in
+  absurd (elim known.after-if-first-last-2.branch [
+    | inl way ↦ omega (way.if-first-last.is, first_is, last_is, next_start)
+    | inr way ↦ omega (way.if-last-len.is, way.len-else-first-last.ensures.value, last_is, next_start, fits)
+  ])
+
+pub tree_from_parts-returns-then-last-len-clause-fast {𝓁} : tree_from_parts-returns-then-last-len-clause-fast-goal {𝓁}
+tree_from_parts-returns-then-last-len-clause-fast known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  omega (known.one.ensures.value, count_is,
+    in_budget known.loop-remaining.steps 0
+      (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count (links_of parts)
+      (before count parts count) left (omega (spent)) (omega) names_fit)
+
+pub tree_from_parts-returns-then-not-fits-clause-refused {𝓁} : tree_from_parts-returns-then-not-fits-clause-refused-goal {𝓁}
+tree_from_parts-returns-then-not-fits-clause-refused known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  let first_is : known.first.result ≡ get_or start r 0 =
+    let found : get_elem? start parent ≡ some known.element-value-3.value =
+      grind (known.deref.ensures.value, known.element-value-3.is) in
+    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
+      ∙ ap (λ x. get_or start x 0) parent_is in
+  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
+    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
+      grind (known.deref-2.ensures.value, known.element-value-4.is) in
+    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
+      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
+  let (next_start, fits, elements) = table_ok r r_in in
+  let spots = known.index.result.now in
+  let picked : spots ≡ drop known.first.result (take known.last.result kids) =
+    grind (known.index.ensures.value, known.deref-3.ensures.value) in
+  let ys = named count r 0 parts in
+  let ended : known.last.result ≡ get_or start r 0 + length ys = last_is ∙ next_start in
+  let spots_are : spots ≡ ys =
+    picked ∙ ap (λ a. drop a (take known.last.result kids)) first_is
+      ∙ ap (λ b. drop (get_or start r 0) (take b kids)) ended
+      ∙ cut_is kids ys (get_or start r 0) elements fits in
+  let listed = collected parts sizes kinds seen (named (length sizes) r 0 parts) in
+  let spots_listed : collected parts sizes kinds seen spots ≡ listed =
+    ap (collected parts sizes kinds seen) (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let room_long : length spots ≡ length (named (length sizes) r 0 parts) =
+    ap length (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let fuel = left - 1 in
+  let left_is : left ≡ suc fuel = omega (known.loop-remaining-test.is) in
+  let found : next_folder tree.next (drop tree.next lines) ≡ some (folder, r) =
+    next_found lines tree.next folder line low line_at a_folder_line between_lines in
+  let here : walk parts sizes kinds count 0 [ root_line root ] (only_root count)
+      ≡ walk parts sizes kinds (suc fuel) tree.next lines seen =
+    whole ∙ ap (λ f. walk parts sizes kinds f tree.next lines seen) left_is in
+  λ _. λ listable.
+  let (valid_ok, big_enough, few_records, kinds_long, used_ok, root_short, short, few) = listable in
+  let whole_listing : listing parts sizes kinds root
+      ≡ walk parts sizes kinds (suc fuel) tree.next lines seen =
+    ap (λ c. walk parts sizes kinds c 0 [ root_line root ] (only_root c)) (sym count_is) ∙ here in
+  let (lines_room, texts_room) =
+    room_for parts sizes kinds root fuel tree.next folder r lines seen whole_listing found short few in
+  let entries_none : length known.new-entries.result ≡ 0 = ap length known.new-entries.ensures.value in
+  let names_none : length known.new-names.result ≡ 0 = ap length known.new-names.ensures.value in
+  let room : Roomy (length known.new-entries.result) (length known.new-names.result)
+      (collected parts sizes kinds seen spots).0 =
+    subst (λ x. Roomy (length known.new-entries.result) (length known.new-names.result) x.0) (sym spots_listed)
+      (omega (lines_room, entries_none), omega (texts_room, names_none)) in
+  let all : AllResolve parts spots = subst (λ l. AllResolve parts l) (sym spots_are) (names_resolve count r parts) in
+  known.take_names-fits.ensures.refused known.if-not-fits.is all room
+
+pub tree_from_parts-returns-then-not-fits-clause-fast {𝓁} : tree_from_parts-returns-then-not-fits-clause-fast-goal {𝓁}
+tree_from_parts-returns-then-not-fits-clause-fast known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  let first_is : known.first.result ≡ get_or start r 0 =
+    let found : get_elem? start parent ≡ some known.element-value-3.value =
+      grind (known.deref.ensures.value, known.element-value-3.is) in
+    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
+      ∙ ap (λ x. get_or start x 0) parent_is in
+  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
+    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
+      grind (known.deref-2.ensures.value, known.element-value-4.is) in
+    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
+      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
+  let (next_start, fits, elements) = table_ok r r_in in
+  let spots = known.index.result.now in
+  let picked : spots ≡ drop known.first.result (take known.last.result kids) =
+    grind (known.index.ensures.value, known.deref-3.ensures.value) in
+  let ys = named count r 0 parts in
+  let ended : known.last.result ≡ get_or start r 0 + length ys = last_is ∙ next_start in
+  let spots_are : spots ≡ ys =
+    picked ∙ ap (λ a. drop a (take known.last.result kids)) first_is
+      ∙ ap (λ b. drop (get_or start r 0) (take b kids)) ended
+      ∙ cut_is kids ys (get_or start r 0) elements fits in
+  let listed = collected parts sizes kinds seen (named (length sizes) r 0 parts) in
+  let spots_listed : collected parts sizes kinds seen spots ≡ listed =
+    ap (collected parts sizes kinds seen) (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let room_long : length spots ≡ length (named (length sizes) r 0 parts) =
+    ap length (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let (folders_split, load_split) =
+    passed_at parts count lines tree.next folder line low line_at a_folder_line between_lines in
+  let more = known.take_names-fits.result.1 in
+  let small : more ≤ load parts count (drop tree.next lines) + weight parts count 0 seen =
+    omega (known.take_names-fits.ensures.fast, ap length spots_are, load_split) in
+  omega (known.one.ensures.value, known.add-3.ensures.value, count_is,
+    in_budget known.loop-remaining.steps more
+      (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count (links_of parts)
+      (before count parts count) left (omega (spent)) small names_fit)
+
+pub tree_from_parts-returns-in-None-clause-fast {𝓁} : tree_from_parts-returns-in-None-clause-fast-goal {𝓁}
+tree_from_parts-returns-in-None-clause-fast known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  let first_is : known.first.result ≡ get_or start r 0 =
+    let found : get_elem? start parent ≡ some known.element-value-3.value =
+      grind (known.deref.ensures.value, known.element-value-3.is) in
+    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
+      ∙ ap (λ x. get_or start x 0) parent_is in
+  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
+    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
+      grind (known.deref-2.ensures.value, known.element-value-4.is) in
+    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
+      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
+  let (next_start, fits, elements) = table_ok r r_in in
+  let spots = known.index.result.now in
+  let picked : spots ≡ drop known.first.result (take known.last.result kids) =
+    grind (known.index.ensures.value, known.deref-3.ensures.value) in
+  let ys = named count r 0 parts in
+  let ended : known.last.result ≡ get_or start r 0 + length ys = last_is ∙ next_start in
+  let spots_are : spots ≡ ys =
+    picked ∙ ap (λ a. drop a (take known.last.result kids)) first_is
+      ∙ ap (λ b. drop (get_or start r 0) (take b kids)) ended
+      ∙ cut_is kids ys (get_or start r 0) elements fits in
+  let listed = collected parts sizes kinds seen (named (length sizes) r 0 parts) in
+  let spots_listed : collected parts sizes kinds seen spots ≡ listed =
+    ap (collected parts sizes kinds seen) (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let room_long : length spots ≡ length (named (length sizes) r 0 parts) =
+    ap length (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let (folders_split, load_split) =
+    passed_at parts count lines tree.next folder line low line_at a_folder_line between_lines in
+  let more = known.take_names-fits.result.1 in
+  let small : more ≤ load parts count (drop tree.next lines) + weight parts count 0 seen =
+    omega (known.take_names-fits.ensures.fast, ap length spots_are, load_split) in
+  omega (known.one.ensures.value, known.add-3.ensures.value, count_is,
+    in_budget known.loop-remaining.steps more
+      (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count (links_of parts)
+      (before count parts count) left (omega (spent)) small names_fit)
+
+pub tree_from_parts-returns-in-None-clause-refused {𝓁} : tree_from_parts-returns-in-None-clause-refused-goal {𝓁}
+tree_from_parts-returns-in-None-clause-refused known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  let first_is : known.first.result ≡ get_or start r 0 =
+    let found : get_elem? start parent ≡ some known.element-value-3.value =
+      grind (known.deref.ensures.value, known.element-value-3.is) in
+    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
+      ∙ ap (λ x. get_or start x 0) parent_is in
+  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
+    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
+      grind (known.deref-2.ensures.value, known.element-value-4.is) in
+    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
+      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
+  let (next_start, fits, elements) = table_ok r r_in in
+  let spots = known.index.result.now in
+  let picked : spots ≡ drop known.first.result (take known.last.result kids) =
+    grind (known.index.ensures.value, known.deref-3.ensures.value) in
+  let ys = named count r 0 parts in
+  let ended : known.last.result ≡ get_or start r 0 + length ys = last_is ∙ next_start in
+  let spots_are : spots ≡ ys =
+    picked ∙ ap (λ a. drop a (take known.last.result kids)) first_is
+      ∙ ap (λ b. drop (get_or start r 0) (take b kids)) ended
+      ∙ cut_is kids ys (get_or start r 0) elements fits in
+  let listed = collected parts sizes kinds seen (named (length sizes) r 0 parts) in
+  let spots_listed : collected parts sizes kinds seen spots ≡ listed =
+    ap (collected parts sizes kinds seen) (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let room_long : length spots ≡ length (named (length sizes) r 0 parts) =
+    ap length (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let fuel = left - 1 in
+  let left_is : left ≡ suc fuel = omega (known.loop-remaining-test.is) in
+  let found : next_folder tree.next (drop tree.next lines) ≡ some (folder, r) =
+    next_found lines tree.next folder line low line_at a_folder_line between_lines in
+  let here : walk parts sizes kinds count 0 [ root_line root ] (only_root count)
+      ≡ walk parts sizes kinds (suc fuel) tree.next lines seen =
+    whole ∙ ap (λ f. walk parts sizes kinds f tree.next lines seen) left_is in
+  let (seen_is, entries_is, names_is, owners_is) = known.take_names-fits.ensures.kept known.if-not-fits.is in
+  let new_seen = known.borrow-take_names.new in
+  let new_entries = known.borrow-take_names-2.new in
+  let new_names = known.borrow-take_names-3.new in
+  let new_owners = known.borrow-take_names-4.new in
+  let seen_new : new_seen ≡ listed.1 = seen_is ∙ ap (λ x. x.1) spots_listed in
+  let entries_new : new_entries ≡ entries_for 0 listed.0 =
+    entries_is ∙ ap (λ e. e ++ entries_for (length known.new-names.result) (collected parts sizes kinds seen spots).0)
+        known.new-entries.ensures.value
+      ∙ ap (λ n. entries_for (length n) (collected parts sizes kinds seen spots).0) known.new-names.ensures.value
+      ∙ ap (λ x. entries_for 0 x.0) spots_listed in
+  let names_new : new_names ≡ texts listed.0 =
+    names_is ∙ ap (λ n. n ++ texts (collected parts sizes kinds seen spots).0) known.new-names.ensures.value
+      ∙ ap (λ x. texts x.0) spots_listed in
+  let owners_new : new_owners ≡ owners_of listed.0 =
+    owners_is ∙ ap (λ o. o ++ owners_of (collected parts sizes kinds seen spots).0)
+        known.new-entry_owners.ensures.value
+      ∙ ap (λ x. owners_of x.0) spots_listed in
+  λ _. λ listable.
+  let (valid_ok, big_enough, few_records, kinds_long, used_ok, root_short, short, few) = listable in
+  let whole_listing : listing parts sizes kinds root
+      ≡ walk parts sizes kinds (suc fuel) tree.next lines seen =
+    ap (λ c. walk parts sizes kinds c 0 [ root_line root ] (only_root c)) (sym count_is) ∙ here in
+  let (lines_room, texts_room) =
+    room_for parts sizes kinds root fuel tree.next folder r lines seen whole_listing found short few in
+  let (unchanged, no_fit) = known.add_children.ensures.refused known.in-None-add_children.is in
+  let (same_nodes, same_names) = known.take_folder.ensures.same in
+  let old = known.borrow-take_folder.new in
+  let entries = known.deref-4.result.now in
+  let batch = known.deref-5.result.now in
+  let entries_here : entries ≡ entries_for 0 listed.0 =
+    grind (known.deref-4.ensures.value) ∙ entries_new in
+  let batch_here : batch ≡ texts listed.0 = grind (known.deref-5.ensures.value) ∙ names_new in
+  let nodes_long : length old.nodes ≡ length lines =
+    ap length same_nodes ∙ sym (length_shown_nodes tree.names tree.nodes) ∙ ap length shown_ok
+      ∙ length_shown_lines lines in
+  let names_long : length old.names ≡ length (line_texts lines) = ap length (same_names ∙ names_ok) in
+  let entries_long : length entries ≡ length listed.0 = ap length entries_here ∙ length_entries 0 listed.0 in
+  let batch_long : length batch ≡ length (texts listed.0) = ap length batch_here in
+  let (node, at_node, no_files) = there in
+  let fits_all : Fits old.nodes old.names folder entries batch =
+    (omega (lines_room, nodes_long, entries_long),
+     omega (texts_room, names_long, batch_long),
+     λ i. λ entry. λ at_entry.
+       let at_listed : get_elem? (entries_for 0 listed.0) i ≡ some entry =
+         sym (ap (λ l. get_elem? l i) entries_here) ∙ at_entry in
+       omega (entries_named [] listed.0 i entry at_listed, batch_long),
+     (node, ap (λ l. get_elem? l folder) same_nodes ∙ at_node, no_files,
+      childless folder node low at_node)) in
+  no_fit fits_all
+
+pub tree_from_parts-loop-remaining-preserved {𝓁} : tree_from_parts-loop-remaining-preserved-goal {𝓁}
+tree_from_parts-loop-remaining-preserved known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  let first_is : known.first.result ≡ get_or start r 0 =
+    let found : get_elem? start parent ≡ some known.element-value-3.value =
+      grind (known.deref.ensures.value, known.element-value-3.is) in
+    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
+      ∙ ap (λ x. get_or start x 0) parent_is in
+  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
+    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
+      grind (known.deref-2.ensures.value, known.element-value-4.is) in
+    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
+      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
+  let (next_start, fits, elements) = table_ok r r_in in
+  let spots = known.index.result.now in
+  let picked : spots ≡ drop known.first.result (take known.last.result kids) =
+    grind (known.index.ensures.value, known.deref-3.ensures.value) in
+  let ys = named count r 0 parts in
+  let ended : known.last.result ≡ get_or start r 0 + length ys = last_is ∙ next_start in
+  let spots_are : spots ≡ ys =
+    picked ∙ ap (λ a. drop a (take known.last.result kids)) first_is
+      ∙ ap (λ b. drop (get_or start r 0) (take b kids)) ended
+      ∙ cut_is kids ys (get_or start r 0) elements fits in
+  let listed = collected parts sizes kinds seen (named (length sizes) r 0 parts) in
+  let spots_listed : collected parts sizes kinds seen spots ≡ listed =
+    ap (collected parts sizes kinds seen) (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let room_long : length spots ≡ length (named (length sizes) r 0 parts) =
+    ap length (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let fuel = left - 1 in
+  let left_is : left ≡ suc fuel = omega (known.loop-remaining-test.is) in
+  let found : next_folder tree.next (drop tree.next lines) ≡ some (folder, r) =
+    next_found lines tree.next folder line low line_at a_folder_line between_lines in
+  let here : walk parts sizes kinds count 0 [ root_line root ] (only_root count)
+      ≡ walk parts sizes kinds (suc fuel) tree.next lines seen =
+    whole ∙ ap (λ f. walk parts sizes kinds f tree.next lines seen) left_is in
+  let (seen_is, entries_is, names_is, owners_is) = known.take_names-fits.ensures.kept known.if-not-fits.is in
+  let new_seen = known.borrow-take_names.new in
+  let new_entries = known.borrow-take_names-2.new in
+  let new_names = known.borrow-take_names-3.new in
+  let new_owners = known.borrow-take_names-4.new in
+  let seen_new : new_seen ≡ listed.1 = seen_is ∙ ap (λ x. x.1) spots_listed in
+  let entries_new : new_entries ≡ entries_for 0 listed.0 =
+    entries_is ∙ ap (λ e. e ++ entries_for (length known.new-names.result) (collected parts sizes kinds seen spots).0)
+        known.new-entries.ensures.value
+      ∙ ap (λ n. entries_for (length n) (collected parts sizes kinds seen spots).0) known.new-names.ensures.value
+      ∙ ap (λ x. entries_for 0 x.0) spots_listed in
+  let names_new : new_names ≡ texts listed.0 =
+    names_is ∙ ap (λ n. n ++ texts (collected parts sizes kinds seen spots).0) known.new-names.ensures.value
+      ∙ ap (λ x. texts x.0) spots_listed in
+  let owners_new : new_owners ≡ owners_of listed.0 =
+    owners_is ∙ ap (λ o. o ++ owners_of (collected parts sizes kinds seen spots).0)
+        known.new-entry_owners.ensures.value
+      ∙ ap (λ x. owners_of x.0) spots_listed in
+  let total = length parts + (length sizes + 2) + 2 * (length parts + links_of parts)
+    + before (length sizes) parts (length sizes) + (length sizes - left) in
+  let spent_long : known.loop-remaining.steps + load parts (length sizes) (drop tree.next lines)
+      + weight parts (length sizes) 0 seen ≤ total =
+    subst (λ c. known.loop-remaining.steps + load parts c (drop tree.next lines) + weight parts c 0 seen
+        ≤ length parts + (c + 2) + 2 * (length parts + links_of parts) + before c parts c + (c - left))
+      count_is spent in
+  let more = known.take_names-fits.result.1 in
+  let (seen_long, next_long, work_left, work_spent, new_owned) =
+    work_after parts sizes kinds seen lines tree.next folder line left known.loop-remaining.steps more total
+      (seen_len ∙ count_is) low line_at a_folder_line between_lines counting
+      (omega (known.take_names-fits.ensures.fast, room_long)) spent_long in
+  let now_left = known.remaining.result in
+  let now_steps = known.borrow-add-3.new in
+  let steps_are : now_steps ≡ known.loop-remaining.steps + 1 + more =
+    omega (known.one.ensures.value, known.add-3.ensures.value) in
+  let owned_now : (k : ℕ) (other : Line) → get_elem? (lines ++ under folder listed.0) k ≡ some other
+      → is_a_folder other.1.sort ≡ true → other.1.owner < count =
+    owned_longer count folder lines listed.0 owned (subst (λ c. Owned c listed.0) (sym count_is) new_owned) in
+  let walked : walk parts sizes kinds count 0 [ root_line root ] (only_root count)
+      ≡ walk parts sizes kinds fuel (folder + 1) (lines ++ under folder listed.0) listed.1 =
+    here ∙ walk_step parts sizes kinds fuel tree.next folder r lines seen found in
+  let longer = lines ++ under folder listed.0 in
+  let still_left : pending (drop (folder + 1) longer) + unseen listed.1 ≤ now_left =
+    omega (work_left, known.remaining.is) in
+  let left_bound : now_left ≤ count = omega (left_le, known.remaining.is) in
+  let spent_now : now_steps + load parts count (drop (folder + 1) longer) + weight parts count 0 listed.1
+      ≤ length parts + (count + 2) + 2 * (length parts + links_of parts) + before count parts count
+        + (count - now_left) =
+    subst (λ c. now_steps + load parts c (drop (folder + 1) longer) + weight parts c 0 listed.1
+        ≤ length parts + (c + 2) + 2 * (length parts + links_of parts) + before c parts c + (c - now_left))
+      (sym count_is)
+      (omega (work_spent, steps_are, known.remaining.is, known.loop-remaining-test.is, left_le, count_is)) in
+  let none_here : listed.0 ≡ [] =
+    let empty : length new_entries ≡ 0 = grind (known.is_empty.ensures.value, known.if-is_empty.is) in
+    empty_of listed.0 (sym (length_entries 0 listed.0) ∙ sym (ap length entries_new) ∙ empty) in
+  let same_lines : longer ≡ lines = ap (λ l. lines ++ under folder l) none_here ∙ append-nil lines in
+  let (same_nodes, same_names) = known.take_folder.ensures.same in
+  let new_tree = known.borrow-take_folder.new in
+  (lines,
+   walked ∙ ap (λ f. walk parts sizes kinds f (folder + 1) longer listed.1) (sym known.remaining.is)
+     ∙ ap (λ n. walk parts sizes kinds now_left n longer listed.1) (sym next_is)
+     ∙ ap (λ l. walk parts sizes kinds now_left new_tree.next l listed.1) same_lines
+     ∙ ap (λ m. walk parts sizes kinds now_left new_tree.next lines m) (sym seen_new),
+   ap (shown_nodes new_tree.names) same_nodes ∙ ap (λ n. shown_nodes n tree.nodes) same_names ∙ shown_ok,
+   same_names ∙ names_ok,
+   owners_ok,
+   λ i. λ node. λ at_node.
+     let was : get_elem? tree.nodes i ≡ some node = sym (ap (λ l. get_elem? l i) same_nodes) ∙ at_node in
+     omega (named_ok i node was, ap length same_names),
+   λ k. λ node. λ far. λ at_node.
+     childless k node (omega (far, next_is, low))
+       (sym (ap (λ l. get_elem? l k) same_nodes) ∙ at_node),
+   owned,
+   ap length seen_new ∙ seen_long ∙ sym count_is,
+   omega (next_long, next_is, ap length same_lines),
+   omega (still_left, next_is, ap (λ l. pending (drop (folder + 1) l)) same_lines,
+     ap (λ n. pending (drop n lines)) next_is, ap unseen seen_new),
+   left_bound,
+   omega (spent_now, ap (λ l. load parts count (drop (folder + 1) l)) same_lines,
+     ap (λ n. load parts count (drop n lines)) next_is, ap (weight parts count 0) seen_new))
+
+pub tree_from_parts-loop-remaining-preserved-2 {𝓁} : tree_from_parts-loop-remaining-preserved-2-goal {𝓁}
+tree_from_parts-loop-remaining-preserved-2 known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let folder = known.in-Some-take_folder.field-0 in
+  let (low, there, before_it, next_is) = known.take_folder.ensures.found folder known.in-Some-take_folder.is in
+  let (line, line_at, a_folder_line, between_lines) =
+    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
+  let r = line.1.owner in
+  let r_in : r < count = owned folder line line_at a_folder_line in
+  let parent = known.element-value-2.value in
+  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
+    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
+  let parent_is : parent ≡ r =
+    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
+  let first_is : known.first.result ≡ get_or start r 0 =
+    let found : get_elem? start parent ≡ some known.element-value-3.value =
+      grind (known.deref.ensures.value, known.element-value-3.is) in
+    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
+      ∙ ap (λ x. get_or start x 0) parent_is in
+  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
+    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
+      grind (known.deref-2.ensures.value, known.element-value-4.is) in
+    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
+      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
+  let (next_start, fits, elements) = table_ok r r_in in
+  let spots = known.index.result.now in
+  let picked : spots ≡ drop known.first.result (take known.last.result kids) =
+    grind (known.index.ensures.value, known.deref-3.ensures.value) in
+  let ys = named count r 0 parts in
+  let ended : known.last.result ≡ get_or start r 0 + length ys = last_is ∙ next_start in
+  let spots_are : spots ≡ ys =
+    picked ∙ ap (λ a. drop a (take known.last.result kids)) first_is
+      ∙ ap (λ b. drop (get_or start r 0) (take b kids)) ended
+      ∙ cut_is kids ys (get_or start r 0) elements fits in
+  let listed = collected parts sizes kinds seen (named (length sizes) r 0 parts) in
+  let spots_listed : collected parts sizes kinds seen spots ≡ listed =
+    ap (collected parts sizes kinds seen) (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let room_long : length spots ≡ length (named (length sizes) r 0 parts) =
+    ap length (spots_are ∙ ap (λ c. named c r 0 parts) count_is) in
+  let fuel = left - 1 in
+  let left_is : left ≡ suc fuel = omega (known.loop-remaining-test.is) in
+  let found : next_folder tree.next (drop tree.next lines) ≡ some (folder, r) =
+    next_found lines tree.next folder line low line_at a_folder_line between_lines in
+  let here : walk parts sizes kinds count 0 [ root_line root ] (only_root count)
+      ≡ walk parts sizes kinds (suc fuel) tree.next lines seen =
+    whole ∙ ap (λ f. walk parts sizes kinds f tree.next lines seen) left_is in
+  let (seen_is, entries_is, names_is, owners_is) = known.take_names-fits.ensures.kept known.if-not-fits.is in
+  let new_seen = known.borrow-take_names.new in
+  let new_entries = known.borrow-take_names-2.new in
+  let new_names = known.borrow-take_names-3.new in
+  let new_owners = known.borrow-take_names-4.new in
+  let seen_new : new_seen ≡ listed.1 = seen_is ∙ ap (λ x. x.1) spots_listed in
+  let entries_new : new_entries ≡ entries_for 0 listed.0 =
+    entries_is ∙ ap (λ e. e ++ entries_for (length known.new-names.result) (collected parts sizes kinds seen spots).0)
+        known.new-entries.ensures.value
+      ∙ ap (λ n. entries_for (length n) (collected parts sizes kinds seen spots).0) known.new-names.ensures.value
+      ∙ ap (λ x. entries_for 0 x.0) spots_listed in
+  let names_new : new_names ≡ texts listed.0 =
+    names_is ∙ ap (λ n. n ++ texts (collected parts sizes kinds seen spots).0) known.new-names.ensures.value
+      ∙ ap (λ x. texts x.0) spots_listed in
+  let owners_new : new_owners ≡ owners_of listed.0 =
+    owners_is ∙ ap (λ o. o ++ owners_of (collected parts sizes kinds seen spots).0)
+        known.new-entry_owners.ensures.value
+      ∙ ap (λ x. owners_of x.0) spots_listed in
+  let total = length parts + (length sizes + 2) + 2 * (length parts + links_of parts)
+    + before (length sizes) parts (length sizes) + (length sizes - left) in
+  let spent_long : known.loop-remaining.steps + load parts (length sizes) (drop tree.next lines)
+      + weight parts (length sizes) 0 seen ≤ total =
+    subst (λ c. known.loop-remaining.steps + load parts c (drop tree.next lines) + weight parts c 0 seen
+        ≤ length parts + (c + 2) + 2 * (length parts + links_of parts) + before c parts c + (c - left))
+      count_is spent in
+  let more = known.take_names-fits.result.1 in
+  let (seen_long, next_long, work_left, work_spent, new_owned) =
+    work_after parts sizes kinds seen lines tree.next folder line left known.loop-remaining.steps more total
+      (seen_len ∙ count_is) low line_at a_folder_line between_lines counting
+      (omega (known.take_names-fits.ensures.fast, room_long)) spent_long in
+  let now_left = known.remaining.result in
+  let now_steps = known.borrow-add-3.new in
+  let steps_are : now_steps ≡ known.loop-remaining.steps + 1 + more =
+    omega (known.one.ensures.value, known.add-3.ensures.value) in
+  let owned_now : (k : ℕ) (other : Line) → get_elem? (lines ++ under folder listed.0) k ≡ some other
+      → is_a_folder other.1.sort ≡ true → other.1.owner < count =
+    owned_longer count folder lines listed.0 owned (subst (λ c. Owned c listed.0) (sym count_is) new_owned) in
+  let walked : walk parts sizes kinds count 0 [ root_line root ] (only_root count)
+      ≡ walk parts sizes kinds fuel (folder + 1) (lines ++ under folder listed.0) listed.1 =
+    here ∙ walk_step parts sizes kinds fuel tree.next folder r lines seen found in
+  let longer = lines ++ under folder listed.0 in
+  let still_left : pending (drop (folder + 1) longer) + unseen listed.1 ≤ now_left =
+    omega (work_left, known.remaining.is) in
+  let left_bound : now_left ≤ count = omega (left_le, known.remaining.is) in
+  let spent_now : now_steps + load parts count (drop (folder + 1) longer) + weight parts count 0 listed.1
+      ≤ length parts + (count + 2) + 2 * (length parts + links_of parts) + before count parts count
+        + (count - now_left) =
+    subst (λ c. now_steps + load parts c (drop (folder + 1) longer) + weight parts c 0 listed.1
+        ≤ length parts + (c + 2) + 2 * (length parts + links_of parts) + before c parts c + (c - now_left))
+      (sym count_is)
+      (omega (work_spent, steps_are, known.remaining.is, known.loop-remaining-test.is, left_le, count_is)) in
+  let (same_nodes, same_names) = known.take_folder.ensures.same in
+  let old = known.borrow-take_folder.new in
+  let new_tree = known.borrow-add_children.new in
+  let entries = known.deref-4.result.now in
+  let batch = known.deref-5.result.now in
+  let entries_here : entries ≡ entries_for 0 listed.0 = grind (known.deref-4.ensures.value) ∙ entries_new in
+  let batch_here : batch ≡ texts listed.0 = grind (known.deref-5.ensures.value) ∙ names_new in
+  let (first_is_new, fitted, names_added, grown) =
+    known.add_children.ensures.added known.in-Some-add_children.field-0 known.in-Some-add_children.is in
+  let (node, at_node, no_files) = there in
+  let spelled : new_tree.names ≡ tree.names ++ texts listed.0 =
+    names_added ∙ ap (λ n. n ++ batch) same_names ∙ ap (λ b. tree.names ++ b) batch_here in
+  let grown_here : Grown folder (entries_for 0 listed.0) (length tree.names) tree.nodes new_tree.nodes =
+    subst (λ n. Grown folder (entries_for 0 listed.0) (length tree.names) n new_tree.nodes) same_nodes
+      (subst (λ m. Grown folder (entries_for 0 listed.0) (length m) old.nodes new_tree.nodes) same_names
+        (subst (λ e. Grown folder e (length old.names) old.nodes new_tree.nodes) entries_here grown)) in
+  let (shown_now, named_now, childless_now) =
+    grown_view tree.names new_tree.names tree.nodes new_tree.nodes lines folder node listed.0 shown_ok named_ok
+      at_node spelled grown_here in
+  let next_new : new_tree.next ≡ folder + 1 = known.add_children.ensures.same_next ∙ next_is in
+  let owners_after : known.borrow-extend_from_slice.new ≡ known.loop-remaining.owners ++ owners_of listed.0 =
+    let other : known.deref-in-Some.result.now ≡ owners_of listed.0 =
+      grind (known.deref-in-Some.ensures.value) ∙ owners_new in
+    equal_appends known.extend_from_slice.ensures.value ∙ ap (λ o. known.loop-remaining.owners ++ o) other in
+  (longer,
+   walked ∙ ap (λ f. walk parts sizes kinds f (folder + 1) longer listed.1) (sym known.remaining.is)
+     ∙ ap (λ n. walk parts sizes kinds now_left n longer listed.1) (sym next_new)
+     ∙ ap (λ m. walk parts sizes kinds now_left new_tree.next longer m) (sym seen_new),
+   shown_now,
+   spelled ∙ ap (λ n. n ++ texts listed.0) names_ok
+     ∙ sym (line_texts_more lines (under folder listed.0)
+         ∙ ap (λ t. line_texts lines ++ t) (line_texts_under folder listed.0)),
+   owners_after ∙ ap (λ o. o ++ owners_of listed.0) owners_ok
+     ∙ sym (line_owners_more lines (under folder listed.0)
+         ∙ ap (λ o. line_owners lines ++ o) (line_owners_under folder listed.0)),
+   named_now,
+   λ k. λ other. λ far. λ at_other.
+     childless_now tree.next low childless k other (omega (far, next_new)) at_other,
+   owned_now,
+   ap length seen_new ∙ seen_long ∙ sym count_is,
+   omega (next_long, next_new),
+   omega (still_left, ap (λ n. pending (drop n longer)) next_new, ap unseen seen_new),
+   left_bound,
+   omega (spent_now, ap (λ n. load parts count (drop n longer)) next_new, ap (weight parts count 0) seen_new))
+
+pub tree_from_parts-loop-remaining-init {𝓁} : tree_from_parts-loop-remaining-init-goal {𝓁}
+tree_from_parts-loop-remaining-init known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let big : 5 < count = known.if-count-le5.is in
+  let (made_names, made_next, made_nodes) = known.new-tree.ensures.made known.in-Some-new.field-0 known.in-Some-new.is in
+  let tree = known.in-Some-new.field-0 in
+  let seen = known.borrow-deref_mut.new in
+  let marked : seen ≡ only_root count =
+    grind (known.vec!from_zero-seen.ensures.elements, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
+      known.end-value) in
+  let lines = [ root_line root ] in
+  let (folders, names_left) = start_work parts count root big in
+  let at_start : drop tree.next lines ≡ lines = ap (λ n. drop n lines) made_next in
+  let owners_start : known.vec!from_array-owners.result ≡ line_owners lines =
+    known.vec!from_array-owners.ensures.value in
+  let flags_long : length seen ≡ count =
+    ap length marked ∙ length_set_of (replicate count false) 5 true ∙ length-replicate count false in
+  let steps_start : known.borrow-add-2.new ≤ length parts + (count + 2) + 2 * (length parts + links_of parts) =
+    omega (known.none-steps.ensures.value, known.validate_parts-valid.ensures.fast, known.add.ensures.value,
+      known.children_table-table.ensures.fast, known.add-2.ensures.value) in
+  (lines,
+   ap (λ n. walk parts sizes kinds count n lines (only_root count)) (sym made_next)
+     ∙ ap (walk parts sizes kinds count tree.next lines) (sym marked),
+   ap (λ n. shown_nodes n tree.nodes) made_names ∙ ap (shown_nodes root) made_nodes ∙ start_shown root,
+   made_names ∙ sym (append-nil root),
+   owners_start,
+   λ i. λ node. λ at_node.
+     let was : get_elem? [ alone (length root) ] i ≡ some node =
+       sym (ap (λ l. get_elem? l i) made_nodes) ∙ at_node in
+     omega ((start_nodes root i node was).0, ap length made_names),
+   λ k. λ node. λ far. λ at_node.
+     (start_nodes root k node (sym (ap (λ l. get_elem? l k) made_nodes) ∙ at_node)).1,
+   start_owned root count big,
+   flags_long,
+   omega (made_next),
+   omega (folders, ap (λ l. pending l) at_start, ap unseen marked),
+   omega,
+   omega (steps_start, names_left, ap (load parts count) at_start, ap (weight parts count 0) marked))
+
+pub tree_from_parts-returns-then-is_some-clause-refused {𝓁} : tree_from_parts-returns-then-is_some-clause-refused-goal {𝓁}
+tree_from_parts-returns-then-is_some-clause-refused known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  λ _. λ listable.
+  let (third, at_third) = given_of known.take_folder-2.result
+    (sym known.is_some.ensures.value ∙ known.if-is_some.is) in
+  let (low, there, before_it, next_is) = known.take_folder-2.ensures.found third at_third in
+  let after = known.after-loop-remaining.tree in
+  let (node, at_node, no_files) = there in
+  elim known.after-loop-remaining.branch [
+    | inl way ↦
+      let (none_left, at_end) = way.take_folder.ensures.none way.in-None-take_folder.is in
+      let (same_nodes, same_names) = way.take_folder.ensures.same in
+      let after_is : after ≡ way.borrow-take_folder.new = way.tree-is in
+      let ends : after.next ≡ length tree.nodes = ap (λ t. t.next) after_is ∙ at_end in
+      let nodes_are : after.nodes ≡ tree.nodes = ap (λ t. t.nodes) after_is ∙ same_nodes in
+      let inside : third < length tree.nodes =
+        inside_of tree.nodes third node (sym (ap (λ l. get_elem? l third) nodes_are) ∙ at_node) in
+      absurd (omega (low, ends, inside))
+    | inr way ↦
+      let after_is : after ≡ tree = way.tree-is in
+      let was : get_elem? tree.nodes third ≡ some node =
+        sym (ap (λ t. get_elem? t.nodes third) after_is) ∙ at_node in
+      let far : tree.next ≤ third = omega (low, ap (λ t. t.next) after_is) in
+      let (line, line_at, sorts) = line_of tree.names tree.nodes lines shown_ok third node was in
+      let yes_it : is_a_folder line.1.sort ≡ true = ap is_a_folder sorts ∙ folder_counts node.kind no_files in
+      let d = third - tree.next in
+      let at_rest : get_elem? (drop tree.next lines) d ≡ some line =
+        get_drop lines tree.next d ∙ ap (get_elem? lines) (back_at tree.next third far) ∙ line_at in
+      absurd (omega (folder_pending (drop tree.next lines) d line at_rest yes_it, counting,
+        way.loop-remaining-test.is))
+  ]
+
+pub tree_from_parts-returns-then-is_some-clause-fast {𝓁} : tree_from_parts-returns-then-is_some-clause-fast-goal {𝓁}
+tree_from_parts-returns-then-is_some-clause-fast known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let after_steps = known.after-loop-remaining.steps in
+  let bounded : after_steps ≤ 3 * length parts + 3 * links_of parts + 2 * count + 3 =
+    elim known.after-loop-remaining.branch [
+      | inl way ↦
+        omega (ap (λ x. x) way.steps-is, way.one.ensures.value,
+          in_budget known.loop-remaining.steps 0
+            (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count
+            (links_of parts) (before count parts count) left (omega (spent)) (omega) names_fit)
+      | inr way ↦
+        omega (way.steps-is,
+          in_budget known.loop-remaining.steps 0
+            (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count
+            (links_of parts) (before count parts count) left (omega (spent)) (omega) names_fit)
+    ] in
+  omega (bounded, count_is)
+
+pub tree_from_parts-returns-clause-fast {𝓁} : tree_from_parts-returns-clause-fast-goal {𝓁}
+tree_from_parts-returns-clause-fast known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let start = known.in-Some.field-0.0 in
+  let kids = known.in-Some.field-0.1 in
+  let (used_fits, start_len, table_ok) =
+    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
+  let names_fit : before count parts count ≤ links_of parts =
+    omega (before_used count count parts, used_links count parts) in
+  let after_steps = known.after-loop-remaining.steps in
+  let bounded : after_steps ≤ 3 * length parts + 3 * links_of parts + 2 * count + 3 =
+    elim known.after-loop-remaining.branch [
+      | inl way ↦
+        omega (ap (λ x. x) way.steps-is, way.one.ensures.value,
+          in_budget known.loop-remaining.steps 0
+            (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count
+            (links_of parts) (before count parts count) left (omega (spent)) (omega) names_fit)
+      | inr way ↦
+        omega (way.steps-is,
+          in_budget known.loop-remaining.steps 0
+            (load parts count (drop tree.next lines) + weight parts count 0 seen) (length parts) count
+            (links_of parts) (before count parts count) left (omega (spent)) (omega) names_fit)
+    ] in
+  omega (bounded, count_is)
+
+pub tree_from_parts-returns-clause-built {𝓁} : tree_from_parts-returns-clause-built-goal {𝓁}
+tree_from_parts-returns-clause-built known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le, counting,
+    left_le, spent) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  λ made. λ is_made.
+  let last = known.borrow-take_folder-2.new in
+  let same_made : last ≡ made = ap (λ o. elim o [ | none ↦ last | some v ↦ v ]) is_made in
+  let after = known.after-loop-remaining.tree in
+  let (last_nodes, last_names) = known.take_folder-2.ensures.same in
+  let ended : (after.nodes ≡ tree.nodes) × (after.names ≡ tree.names)
+      × (walk parts sizes kinds count 0 [ root_line root ] (only_root count) ≡ lines) =
+    elim known.after-loop-remaining.branch [
+      | inl way ↦
+        let (none_left, at_end) = way.take_folder.ensures.none way.in-None-take_folder.is in
+        let (same_nodes, same_names) = way.take_folder.ensures.same in
+        let after_is : after ≡ way.borrow-take_folder.new = way.tree-is in
+        (ap (λ t. t.nodes) after_is ∙ same_nodes, ap (λ t. t.names) after_is ∙ same_names,
+         whole ∙ walk_done parts sizes kinds left tree.next lines seen
+           (nothing_left tree.names tree.nodes lines tree.next shown_ok none_left))
+      | inr way ↦
+        let after_is : after ≡ tree = way.tree-is in
+        let none_left : left ≡ 0 = omega (way.loop-remaining-test.is) in
+        (ap (λ t. t.nodes) after_is, ap (λ t. t.names) after_is,
+         whole ∙ ap (λ f. walk parts sizes kinds f tree.next lines seen) none_left
+           ∙ walk_zero parts sizes kinds tree.next lines seen)
+    ] in
+  let (nodes_end, names_end, walk_end) = ended in
+  let listed_end : listing parts sizes kinds root ≡ lines =
+    ap (λ c. walk parts sizes kinds c 0 [ root_line root ] (only_root c)) (sym count_is) ∙ walk_end in
+  let nodes_made : made.nodes ≡ tree.nodes = sym (ap (λ t. t.nodes) same_made) ∙ last_nodes ∙ nodes_end in
+  let names_made : made.names ≡ tree.names = sym (ap (λ t. t.names) same_made) ∙ last_names ∙ names_end in
+  ap (shown_nodes made.names) nodes_made ∙ ap (λ n. shown_nodes n tree.nodes) names_made ∙ shown_ok
+    ∙ ap shown_lines (sym listed_end)

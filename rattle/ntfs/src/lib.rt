@@ -1215,7 +1215,13 @@ fn take_names(
 /// A folder occurs once, so a circle in a damaged table ends.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
 pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &[u16]) -> (Option<Tree>, Steps)
-    ensures { ⊤ }
+    ensures built {
+        (tree : DiskTree) → result.0 ≡ some tree
+        → specs.shown_nodes tree.names tree.nodes
+            ≡ specs.shown_lines (specs.listing parts.now sizes.now kinds.now root_name.now)
+    }
+    ensures refused { result.0 ≡ none → specs.Listable parts.now sizes.now kinds.now root_name.now → ⊥ }
+    ensures fast { result.1 ≤ 3 * length parts.now + 3 * specs.links_of parts.now + 2 * length sizes.now + 3 }
 {
     let mut steps = Steps::none();
     let (valid, more) = validate_parts(parts);

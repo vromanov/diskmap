@@ -11,12 +11,16 @@ from native.Bool use ltb, leb
 from std.Bool use cond, ◌||◌
 from Rattle.ntfs.specs use counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
 from Rattle.ntfs.types use Run, Link, Part
-from Rattle.ntfs.specs use Item, Spot, collected, texts, owners_of, entries_for
+from Rattle.ntfs.specs use Item, Spot, collected, texts, owners_of, entries_for, Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners, is_a_folder
+from Rattle.disk.types use Node
+from Rattle.disk.specs use Named
+from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight
 from Rattle.ntfs.crate.proofs.Table use before
 from std.Bool use true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
-from std.List use List, ◌++◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some
 
 abbrev pub uint {𝓁} : uint-given {𝓁, _}
 uint = record {
@@ -187,7 +191,26 @@ children_table = record {
 
 abbrev pub tree_from_parts {𝓁} : tree_from_parts-given {𝓁, _}
 tree_from_parts = record {
-  loop-remaining = λ now. ⊤;
+  loop-remaining = λ now. (lines : List Line)
+    × (walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.count 0 [ root_line now.args.root_name.now ]
+          (only_root now.count)
+        ≡ walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.remaining now.tree.next lines now.seen)
+    × (shown_nodes now.tree.names now.tree.nodes ≡ shown_lines lines)
+    × (now.tree.names ≡ line_texts lines)
+    × (now.owners ≡ line_owners lines)
+    × Named now.tree.nodes (length now.tree.names)
+    × ((k : ℕ) (node : Node) → now.tree.next ≤ k → get_elem? now.tree.nodes k ≡ some node → node.children ≡ 0)
+    × ((k : ℕ) (line : Line) → get_elem? lines k ≡ some line → is_a_folder line.1.sort ≡ true
+        → line.1.owner < now.count)
+    × (length now.seen ≡ now.count)
+    × (now.tree.next ≤ length lines)
+    × (pending (drop now.tree.next lines) + unseen now.seen ≤ now.remaining)
+    × (now.remaining ≤ now.count)
+    × (now.steps + load now.args.parts.now now.count (drop now.tree.next lines)
+          + weight now.args.parts.now now.count 0 now.seen
+        ≤ length now.args.parts.now + (now.count + 2)
+            + 2 * (length now.args.parts.now + links_of now.args.parts.now)
+            + before now.count now.args.parts.now now.count + (now.count - now.remaining));
   loop-remaining-measure = λ now. now.remaining;
 }
 

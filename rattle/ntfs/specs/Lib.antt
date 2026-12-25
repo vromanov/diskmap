@@ -970,3 +970,70 @@ Resolves parts spot = (hit : Part × Link) × (resolved parts spot ≡ some hit)
 
 abbrev pub AllResolve : List Part → List Spot → Type 0
 AllResolve parts spots = (i : ℕ) (spot : Spot) → get_elem? spots i ≡ some spot → Resolves parts spot
+
+-- A line of the listing: the number of its folder's line, and what it shows.
+abbrev pub Line : Type 0
+Line = ℕ × Item
+
+abbrev pub is_a_folder : Kind → Bool
+is_a_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Shortcut ↦ false ]
+
+abbrev pub under : ℕ → List Item → List Line
+under above [] = []
+under above (item ∷ rest) = (above, item) ∷ under above rest
+
+-- The first line that shows a folder, from line `at` on: its number and the folder's record.
+abbrev pub next_folder : ℕ → List Line → Option (ℕ × ℕ)
+next_folder at [] = none
+next_folder at (line ∷ rest) = cond (is_a_folder line.1.sort) (some (at, line.1.owner)) (next_folder (at + 1) rest)
+
+-- Reads one folder after another, in the order of their lines, from line `at` on and at most `fuel` of them. Each gets the
+-- shown names whose parent is its record, at the end of the listing.
+abbrev pub walk : List Part → List ℕ → List ℕ → ℕ → ℕ → List Line → List Bool → List Line
+walk parts sizes kinds zero at lines seen = lines
+walk parts sizes kinds (suc fuel) at lines seen = elim (next_folder at (drop at lines)) [
+  | none ↦ lines
+  | some hit ↦
+    let listed = collected parts sizes kinds seen (named (length sizes) hit.1 0 parts) in
+    walk parts sizes kinds fuel (hit.0 + 1) (lines ++ under hit.0 listed.0) listed.1
+]
+
+-- The root folder of a volume is record 5.
+abbrev pub root_line : List ℕ → Line
+root_line name = (0, record { text = name; sort = Folder; bytes = 0; owner = 5; })
+
+abbrev pub only_root : ℕ → List Bool
+only_root count = set (replicate count false) 5 true
+
+-- The whole tree: the root, and what reading the folders one after another adds.
+abbrev pub listing : List Part → List ℕ → List ℕ → List ℕ → List Line
+listing parts sizes kinds name =
+  walk parts sizes kinds (length sizes) 0 [ root_line name ] (only_root (length sizes))
+
+-- What a line and a node show: the folder's number, the name, the kind and the size.
+abbrev pub Shown : Type 0
+Shown = ℕ × List ℕ × Kind × ℕ
+
+abbrev pub shown_lines : List Line → List Shown
+shown_lines [] = []
+shown_lines (line ∷ rest) = (line.0, line.1.text, line.1.sort, line.1.bytes) ∷ shown_lines rest
+
+abbrev pub shown_nodes : List ℕ → List Node → List Shown
+shown_nodes names [] = []
+shown_nodes names (node ∷ rest) =
+  (node.parent, name_in names (some node), node.kind, node.size) ∷ shown_nodes names rest
+
+abbrev pub line_texts : List Line → List ℕ
+line_texts [] = []
+line_texts (line ∷ rest) = line.1.text ++ line_texts rest
+
+abbrev pub line_owners : List Line → List ℕ
+line_owners [] = []
+line_owners (line ∷ rest) = line.1.owner ∷ line_owners rest
+
+-- The input makes sense, and the tree has room for all of it.
+abbrev pub Listable : List Part → List ℕ → List ℕ → List ℕ → Type 0
+Listable parts sizes kinds name = (validate_parts parts ≡ Ok tt) × (5 < length sizes) × (length sizes ≤ 4294967295)
+  × (length kinds ≡ length sizes) × (used_by (length sizes) parts ≤ 4294967295) × (length name ≤ 65535)
+  × (length (listing parts sizes kinds name) ≤ 4294967295)
+  × (length (line_texts (listing parts sizes kinds name)) ≤ 4294967295)

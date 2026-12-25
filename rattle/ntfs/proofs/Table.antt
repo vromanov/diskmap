@@ -560,6 +560,10 @@ inner count r parts below =
     ∙ ap (λ x. cond x 0 (min 4294967295 (length (named count (suc (suc r) - 2) 0 parts)))) high
     ∙ ap (λ x. min 4294967295 (length (named count x 0 parts))) back
 
+pub before_zero : (count : ℕ) (parts : List Part) → before count parts 0 ≡ 0
+unfolding before
+before_zero count parts = refl
+
 pub before_next : (count : ℕ) (parts : List Part) (r : ℕ)
   → before count parts (r + 1) ≡ before count parts r + length (named count r 0 parts)
 unfolding before
