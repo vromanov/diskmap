@@ -10,7 +10,7 @@ from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
 from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, LessMotion, Tab, Theme, Tick
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
-from Rattle.map.types use Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
+from Rattle.map.types use Unread, Folders, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
 from Rattle.map.types use program-Browser, program-News, program-Stage
 from Rattle.words.specs use AddsNumber, AddsSize
 from RattleGenerated.Prelude use ⊤
@@ -367,6 +367,11 @@ unread_word =
   [ 32, 102, 111, 108, 100, 101, 114, 115, 32, 99, 111, 117, 108, 100, 32, 110, 111, 116, 32, 98, 101, 32, 114, 101, 97, 100
     ]
 
+-- " damaged records in the file table"
+abbrev pub damaged_word : List ℕ
+damaged_word =
+  [ 32, 100, 97, 109, 97, 103, 101, 100, 32, 114, 101, 99, 111, 114, 100, 115, 32, 105, 110, 32, 116, 104, 101, 32, 102, 105, 108, 101, 32, 116, 97, 98, 108, 101 ]
+
 -- "Reading: "
 abbrev pub reading_word : List ℕ
 reading_word =
@@ -413,11 +418,20 @@ TileText nodes names tile none old new = (number : List ℕ) × AddsNumber tile.
 TileText nodes names tile (some node) old new = (size : List ℕ) × AddsSize (size_in (get_elem? nodes node)) old size
   × (new ≡ (size ++ [ 32, 32, 32 ]) ++ path_text nodes names node)
 
+abbrev pub count_of : Unread → ℕ
+count_of (Folders count) = count
+count_of (Records count) = count
+
+-- What stands behind the number: what it counts.
+abbrev pub unread_words : Unread → List ℕ
+unread_words (Folders _) = unread_word
+unread_words (Records _) = damaged_word
+
 -- What the second line of the header says: the tile under the mouse, or what the mouse can do and how much could not be read.
 abbrev pub HintText : Map → Option ℕ → List ℕ → List ℕ → Type 0
-HintText map none old new = (map.unreadable ≡ 0 → new ≡ old ++ click_hint)
-  × (0 < map.unreadable → (number : List ℕ) × AddsNumber map.unreadable ((old ++ click_hint) ++ full_stop) number
-     × (new ≡ number ++ unread_word))
+HintText map none old new = (count_of map.unreadable ≡ 0 → new ≡ old ++ click_hint)
+  × (0 < count_of map.unreadable → (number : List ℕ) × AddsNumber (count_of map.unreadable) ((old ++ click_hint) ++ full_stop) number
+     × (new ≡ number ++ unread_words map.unreadable))
 HintText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
   × TileText map.tree.nodes map.tree.names tile tile.node old new
 
@@ -436,7 +450,7 @@ hint_units_tile map (some tile) = hint_units_node map tile tile.node
 
 abbrev pub hint_units_hovered : Map → Option ℕ → ℕ
 hint_units_hovered map none =
-  length click_hint + cond (ltb 0 map.unreadable) (length full_stop + 20 + length unread_word) 0
+  length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 20 + length (unread_words map.unreadable)) 0
 hint_units_hovered map (some i) = hint_units_tile map (get_elem? map.tiles i)
 
 abbrev pub hint_units : Map → ℕ
@@ -796,7 +810,7 @@ hint_steps_tile map (some tile) = hint_steps_node map tile tile.node
 
 abbrev pub hint_steps_hovered : Map → Option ℕ → ℕ
 hint_steps_hovered map none =
-  length click_hint + cond (ltb 0 map.unreadable) (length full_stop + 40 + length unread_word) 0
+  length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 40 + length (unread_words map.unreadable)) 0
 hint_steps_hovered map (some i) = hint_steps_tile map (get_elem? map.tiles i)
 
 abbrev pub hint_steps : Map → ℕ

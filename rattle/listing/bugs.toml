@@ -1,12 +1,8 @@
 # Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
 # The last ones are answers that are made up where Windows is to be asked.
 
-[[bug]]
-name = "forgets_close_on_error"
-meaning = "a buffer is refused and the folder stays open"
-old = """if !added {
-            kernel.close(folder, &mut thread);"""
-new = """if !added {"""
+# A folder that stays open after a refusal is no bug here, since it can't be written: `H` has no `Drop`, so the compiler refuses every way
+# to lose an open folder. `list` can get rid of it only by `close`. No clause of `list` says that the folder is closed: the type alone holds it.
 
 [[bug]]
 name = "twice_the_bytes"
@@ -68,7 +64,7 @@ name = "lazy_unread"
 meaning = "no folder is ever read"
 old = "let mut thread = Thread { failed: 0 };"
 new = """if path.len() < 100000 {
-        return unread();
+        return (unread(), Steps::none());
     }
     let mut thread = Thread { failed: 0 };"""
 

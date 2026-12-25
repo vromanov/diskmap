@@ -3888,9 +3888,9 @@ tree_from_parts-loop-remaining-preserved known =
   let more = known.take_names-fits.result.1 in
   let few : more ≤ tr = omega (known.take_names-fits.ensures.fast, room_long) in
   let now_left = known.remaining.result in
-  let now_steps = known.borrow-add-4.new in
+  let now_steps = known.borrow-add-5.new in
   let steps_are : now_steps ≡ known.loop-remaining.steps + 1 + known.take_folder-next.result.1 + more =
-    omega (known.one.ensures.value, known.add-3.ensures.value, known.add-4.ensures.value) in
+    omega (known.one.ensures.value, known.add-4.ensures.value, known.add-5.ensures.value) in
   let owned_now : (k : ℕ) (other : Line) → get_elem? (lines ++ under folder listed.0) k ≡ some other
       → is_a_folder other.1.sort ≡ true → other.1.owner < count =
     owned_longer count folder lines listed.0 owned (subst (λ c. Owned c listed.0) (sym count_is) new_owned) in
@@ -4038,12 +4038,12 @@ tree_from_parts-loop-remaining-preserved-2 known =
   let more = known.take_names-fits.result.1 in
   let few : more ≤ tr = omega (known.take_names-fits.ensures.fast, room_long) in
   let now_left = known.remaining.result in
-  let now_steps = known.borrow-add-5.new in
+  let now_steps = known.borrow-add-6.new in
   let steps_are : now_steps
       ≡ known.loop-remaining.steps + 1 + known.take_folder-next.result.1 + more
         + known.add_children-added.result.1 =
-    omega (known.one.ensures.value, known.add-3.ensures.value, known.add-4.ensures.value,
-      known.add-5.ensures.value) in
+    omega (known.one.ensures.value, known.add-4.ensures.value, known.add-5.ensures.value,
+      known.add-6.ensures.value) in
   let owned_now : (k : ℕ) (other : Line) → get_elem? (lines ++ under folder listed.0) k ≡ some other
       → is_a_folder other.1.sort ≡ true → other.1.owner < count =
     owned_longer count folder lines listed.0 owned (subst (λ c. Owned c listed.0) (sym count_is) new_owned) in
@@ -4132,8 +4132,12 @@ tree_from_parts-loop-remaining-init known =
   let names_fit : before count parts count ≤ links_of parts =
     omega (before_used count count parts, used_links count parts) in
   let big : 5 < count = known.if-count-le5.is in
-  let (made_names, made_next, made_nodes) = known.new-tree.ensures.made known.in-Some-new.field-0 known.in-Some-new.is in
-  let tree = known.in-Some-new.field-0 in
+  let tree = known.borrow-reserve.new in
+  let same : tree ≡ known.in-Some-new.field-0 = known.reserve.ensures.value in
+  let (new_names, new_next, new_nodes) = known.new-tree.ensures.made known.in-Some-new.field-0 known.in-Some-new.is in
+  let made_names : tree.names ≡ root = ap (λ t. t.names) same ∙ new_names in
+  let made_next : tree.next ≡ 0 = ap (λ t. t.next) same ∙ new_next in
+  let made_nodes : tree.nodes ≡ [ alone (length root) ] = ap (λ t. t.nodes) same ∙ new_nodes in
   let seen = known.borrow-deref_mut.new in
   let marked : seen ≡ only_root count =
     grind (known.vec!from_zero-seen.ensures.elements, known.deref_mut.ensures.before, known.deref_mut.ensures.after,
@@ -4141,13 +4145,14 @@ tree_from_parts-loop-remaining-init known =
   let lines = [ root_line root ] in
   let (folders, names_left) = start_work parts count root big in
   let at_start : drop tree.next lines ≡ lines = ap (λ n. drop n lines) made_next in
-  let owners_start : known.vec!from_array-owners.result ≡ line_owners lines =
-    known.vec!from_array-owners.ensures.value in
+  let owners_start : known.borrow-reserve-2.new ≡ line_owners lines =
+    known.reserve-2.ensures.keeps ∙ known.vec!from_array-owners.ensures.value in
   let flags_long : length seen ≡ count =
     ap length marked ∙ length_set_of (replicate count false) 5 true ∙ length-replicate count false in
-  let steps_start : known.borrow-add-2.new ≤ length parts + (count + 2 * (length parts + links_of parts)) =
+  let steps_start : known.borrow-add-3.new ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) =
     omega (known.none-steps.ensures.value, known.validate_parts-valid.ensures.fast, known.add.ensures.value,
-      known.children_table-table.ensures.fast, known.add-2.ensures.value) in
+      known.children_table-table.ensures.fast, known.add-2.ensures.value, known.name_units-units.ensures.fast,
+      known.add-3.ensures.value) in
   (lines, 0,
    ap (λ n. walk parts sizes kinds count n lines (only_root count)) (sym made_next)
      ∙ ap (walk parts sizes kinds count tree.next lines) (sym marked),
@@ -4282,13 +4287,13 @@ tree_from_parts-returns-then-folder_index-len-clause-fast known =
   let asked_count : asked_now ≤ count = omega (left_le, known.loop-remaining-test.is) in
   let seen_names : examined ≤ used = omega (looked, most_used) in
   let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-3.new
-      ≤ length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
-    omega (spent, known.one.ensures.value, known.add-3.ensures.value, known.take_folder-next.ensures.fast,
+  let spent_all : known.borrow-add-4.new
+      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
+    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.take_folder-next.ensures.fast,
       next_is, inside, long) in
-  let bounded = in_budget known.borrow-add-3.new (length parts) (links_of parts) count used asked_now
+  let bounded = in_budget known.borrow-add-4.new (length parts) (links_of parts) count used asked_now
     examined spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-3.new ≤ 3 * length parts + 2 * links_of parts + 4 * used_by c parts + c
+  subst (λ c. known.borrow-add-4.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-then-parent-len-clause-fast {𝓁} : tree_from_parts-returns-then-parent-len-clause-fast-goal {𝓁}
@@ -4317,13 +4322,13 @@ tree_from_parts-returns-then-parent-len-clause-fast known =
   let asked_count : asked_now ≤ count = omega (left_le, known.loop-remaining-test.is) in
   let seen_names : examined ≤ used = omega (looked, most_used) in
   let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-3.new
-      ≤ length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
-    omega (spent, known.one.ensures.value, known.add-3.ensures.value, known.take_folder-next.ensures.fast,
+  let spent_all : known.borrow-add-4.new
+      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
+    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.take_folder-next.ensures.fast,
       next_is, inside, long) in
-  let bounded = in_budget known.borrow-add-3.new (length parts) (links_of parts) count used asked_now
+  let bounded = in_budget known.borrow-add-4.new (length parts) (links_of parts) count used asked_now
     examined spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-3.new ≤ 3 * length parts + 2 * links_of parts + 4 * used_by c parts + c
+  subst (λ c. known.borrow-add-4.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-then-last-len-clause-fast {𝓁} : tree_from_parts-returns-then-last-len-clause-fast-goal {𝓁}
@@ -4352,13 +4357,13 @@ tree_from_parts-returns-then-last-len-clause-fast known =
   let asked_count : asked_now ≤ count = omega (left_le, known.loop-remaining-test.is) in
   let seen_names : examined ≤ used = omega (looked, most_used) in
   let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-3.new
-      ≤ length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
-    omega (spent, known.one.ensures.value, known.add-3.ensures.value, known.take_folder-next.ensures.fast,
+  let spent_all : known.borrow-add-4.new
+      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
+    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.take_folder-next.ensures.fast,
       next_is, inside, long) in
-  let bounded = in_budget known.borrow-add-3.new (length parts) (links_of parts) count used asked_now
+  let bounded = in_budget known.borrow-add-4.new (length parts) (links_of parts) count used asked_now
     examined spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-3.new ≤ 3 * length parts + 2 * links_of parts + 4 * used_by c parts + c
+  subst (λ c. known.borrow-add-4.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-then-not-fits-clause-fast {𝓁} : tree_from_parts-returns-then-not-fits-clause-fast-goal {𝓁}
@@ -4421,13 +4426,13 @@ tree_from_parts-returns-then-not-fits-clause-fast known =
     omega (known.take_names-fits.ensures.fast, ap length spots_are) in
   let seen_names : examined + tr ≤ used = omega (looked, load_split, most_used) in
   let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-4.new
-      ≤ length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * (examined + tr) + 1 =
-    omega (spent, known.one.ensures.value, known.add-3.ensures.value, known.add-4.ensures.value,
+  let spent_all : known.borrow-add-5.new
+      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * (examined + tr) + 1 =
+    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.add-5.ensures.value,
       known.take_folder-next.ensures.fast, next_is, inside, long, few) in
-  let bounded = in_budget known.borrow-add-4.new (length parts) (links_of parts) count used asked_now
+  let bounded = in_budget known.borrow-add-5.new (length parts) (links_of parts) count used asked_now
     (examined + tr) spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-4.new ≤ 3 * length parts + 2 * links_of parts + 4 * used_by c parts + c
+  subst (λ c. known.borrow-add-5.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-in-None-clause-fast {𝓁} : tree_from_parts-returns-in-None-clause-fast-goal {𝓁}
@@ -4508,14 +4513,14 @@ tree_from_parts-returns-in-None-clause-fast known =
     omega (ap length entries_here, length_entries 0 listed.0, long_listed,
       ap (λ c. length (named c r 0 parts)) count_is) in
   let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-5.new
-      ≤ length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * (examined + tr) + 1 =
-    omega (spent, known.one.ensures.value, known.add-3.ensures.value, known.add-4.ensures.value,
-      known.add-5.ensures.value, known.add_children-added.ensures.fast, entries_few,
+  let spent_all : known.borrow-add-6.new
+      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * (examined + tr) + 1 =
+    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.add-5.ensures.value,
+      known.add-6.ensures.value, known.add_children-added.ensures.fast, entries_few,
       known.take_folder-next.ensures.fast, next_is, inside, long, few) in
-  let bounded = in_budget known.borrow-add-5.new (length parts) (links_of parts) count used asked_now
+  let bounded = in_budget known.borrow-add-6.new (length parts) (links_of parts) count used asked_now
     (examined + tr) spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-5.new ≤ 3 * length parts + 2 * links_of parts + 4 * used_by c parts + c
+  subst (λ c. known.borrow-add-6.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-then-is_some-clause-fast {𝓁} : tree_from_parts-returns-then-is_some-clause-fast-goal {𝓁}
@@ -4536,8 +4541,8 @@ tree_from_parts-returns-then-is_some-clause-fast known =
   let seen_names : examined ≤ used = omega (looked, most_used) in
   let nodes_long : length tree.nodes ≡ length lines =
     sym (length_shown_nodes tree.names tree.nodes) ∙ ap length shown_ok ∙ length_shown_lines lines in
-  let total = known.borrow-add-6.new in
-  let bounded : total ≤ 3 * length parts + 2 * links_of parts + 4 * used + count + min count (used + 2) + 1 =
+  let total = known.borrow-add-7.new in
+  let bounded : total ≤ 4 * length parts + 2 * links_of parts + 4 * used + count + min count (used + 2) + 1 =
     elim known.after-loop-remaining.branch [
       | inl way ↦
         let (same_nodes, same_names) = way.take_folder-next.ensures.same in
@@ -4549,8 +4554,8 @@ tree_from_parts-returns-then-is_some-clause-fast known =
         let asked_count : asked_now ≤ count = omega (left_le, way.loop-remaining-test.is) in
         let asked_names : asked_now ≤ used + 2 = omega (asked, long, seen_names) in
         in_budget total (length parts) (links_of parts) count used asked_now examined
-          (omega (spent, ap (λ x. x) way.steps-is, way.one.ensures.value, way.add-3.ensures.value, next_are,
-            nodes_are, known.add-6.ensures.value, known.take_folder-left.ensures.fast,
+          (omega (spent, ap (λ x. x) way.steps-is, way.one.ensures.value, way.add-4.ensures.value, next_are,
+            nodes_are, known.add-7.ensures.value, known.take_folder-left.ensures.fast,
             known.take_folder-left.ensures.inside, long))
           asked_count asked_names seen_names
       | inr way ↦
@@ -4561,11 +4566,11 @@ tree_from_parts-returns-then-is_some-clause-fast known =
         let asked_count : asked_now ≤ count = omega (left_le) in
         let asked_names : asked_now ≤ used + 2 = omega (asked, long, seen_names) in
         in_budget total (length parts) (links_of parts) count used asked_now examined
-          (omega (spent, way.steps-is, next_are, nodes_are, known.add-6.ensures.value,
+          (omega (spent, way.steps-is, next_are, nodes_are, known.add-7.ensures.value,
             known.take_folder-left.ensures.fast, known.take_folder-left.ensures.inside, long))
           asked_count asked_names seen_names
     ] in
-  subst (λ c. total ≤ 3 * length parts + 2 * links_of parts + 4 * used_by c parts + c
+  subst (λ c. total ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-clause-fast {𝓁} : tree_from_parts-returns-clause-fast-goal {𝓁}
@@ -4586,8 +4591,8 @@ tree_from_parts-returns-clause-fast known =
   let seen_names : examined ≤ used = omega (looked, most_used) in
   let nodes_long : length tree.nodes ≡ length lines =
     sym (length_shown_nodes tree.names tree.nodes) ∙ ap length shown_ok ∙ length_shown_lines lines in
-  let total = known.borrow-add-6.new in
-  let bounded : total ≤ 3 * length parts + 2 * links_of parts + 4 * used + count + min count (used + 2) + 1 =
+  let total = known.borrow-add-7.new in
+  let bounded : total ≤ 4 * length parts + 2 * links_of parts + 4 * used + count + min count (used + 2) + 1 =
     elim known.after-loop-remaining.branch [
       | inl way ↦
         let (same_nodes, same_names) = way.take_folder-next.ensures.same in
@@ -4599,8 +4604,8 @@ tree_from_parts-returns-clause-fast known =
         let asked_count : asked_now ≤ count = omega (left_le, way.loop-remaining-test.is) in
         let asked_names : asked_now ≤ used + 2 = omega (asked, long, seen_names) in
         in_budget total (length parts) (links_of parts) count used asked_now examined
-          (omega (spent, ap (λ x. x) way.steps-is, way.one.ensures.value, way.add-3.ensures.value, next_are,
-            nodes_are, known.add-6.ensures.value, known.take_folder-left.ensures.fast,
+          (omega (spent, ap (λ x. x) way.steps-is, way.one.ensures.value, way.add-4.ensures.value, next_are,
+            nodes_are, known.add-7.ensures.value, known.take_folder-left.ensures.fast,
             known.take_folder-left.ensures.inside, long))
           asked_count asked_names seen_names
       | inr way ↦
@@ -4611,9 +4616,9 @@ tree_from_parts-returns-clause-fast known =
         let asked_count : asked_now ≤ count = omega (left_le) in
         let asked_names : asked_now ≤ used + 2 = omega (asked, long, seen_names) in
         in_budget total (length parts) (links_of parts) count used asked_now examined
-          (omega (spent, way.steps-is, next_are, nodes_are, known.add-6.ensures.value,
+          (omega (spent, way.steps-is, next_are, nodes_are, known.add-7.ensures.value,
             known.take_folder-left.ensures.fast, known.take_folder-left.ensures.inside, long))
           asked_count asked_names seen_names
     ] in
-  subst (λ c. total ≤ 3 * length parts + 2 * links_of parts + 4 * used_by c parts + c
+  subst (λ c. total ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded

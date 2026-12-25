@@ -15,11 +15,12 @@ use engine::messages::input_of;
 use engine::{Driver, Input, Program};
 use field::Field;
 use flow::{Direction as FlowDirection, Node as FlowNode, Placement as FlowPlacement};
+use handover::{Receiver, Sender};
 use layers::Layer;
 use layout::Rect;
 use list::{focus_into_view, visible_rows, wheel, Scroll};
 use map::program::{Browser, News};
-use map::{Event, KeyboardEvent, Map};
+use map::{Event, KeyboardEvent, Map, Unread};
 use ntfs::{Link, Part, parse_record, tree_from_parts};
 use pictures::{Picture, Table};
 use scan::{Folders, Listing, Progress, heard};
@@ -111,6 +112,73 @@ fn disk(shape: &str, n: usize) -> Tree {
         first.unwrap();
     }
     tree
+}
+
+/// `n` folders side by side in the root.
+#[unconfined]
+#[partial]
+fn side_by_side(n: usize) -> Tree {
+    let mut tree = Tree::new(&[67]).unwrap();
+    let entries: Vec<Entry> = (0..n).map(|i| Entry { name_at: i as u32, name_length: 1, kind: Kind::Folder, size: 0 }).collect();
+    let (first, steps) = tree.add_children(0, &entries, &vec![97; n]);
+    steps.forget();
+    first.unwrap();
+    tree
+}
+
+/// Sends the tree block by block into a receiver, as the two sides of the pipe do. Returns the number of nodes that arrived.
+#[unconfined]
+#[partial]
+fn over_the_pipe(tree: &Tree) -> usize {
+    let mut block = Vec::new();
+    handover::start(&mut block);
+    let mut receiver = Receiver::new();
+    receiver.take(&block).forget();
+    let mut sender = Sender::new(0);
+    loop {
+        sender.next_block(tree, &mut block).forget();
+        if block.is_empty() {
+            break;
+        }
+        receiver.take(&block).forget();
+    }
+    receiver.finish().ok().unwrap().tree.len()
+}
+
+/// `flat` sends `n` names in one folder, `deep` a chain of `n` folders, `wide` `n` folders side by side. `noise` receives
+/// `n` random bytes. `claimed` receives `n` entries of a listing that says it has four billion of them.
+#[unconfined]
+#[partial]
+fn handover_case(shape: &str, n: usize) {
+    if shape == "noise" || shape == "claimed" {
+        let mut bytes = Vec::new();
+        if shape == "noise" {
+            let mut seed = 1u64;
+            for _ in 0..n {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                bytes.push((seed >> 33) as u8);
+            }
+        } else {
+            handover::start(&mut bytes);
+            bytes.extend_from_slice(&[6, 1, 0, 67, 0, 2, 255, 255, 255, 255, 255, 255, 255, 255]);
+            for _ in 0..n {
+                bytes.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 97, 0]);
+            }
+        }
+        probe::measure(1, || {
+            let mut receiver = Receiver::new();
+            receiver.take(black_box(&bytes)).forget();
+            black_box(receiver.finish().is_ok());
+        });
+    } else {
+        let tree = match shape {
+            "flat" => disk("small", n),
+            "deep" => disk("deep", n),
+            _ => side_by_side(n),
+        };
+        assert!(over_the_pipe(&tree) == n + 1);
+        probe::measure(1, || { black_box(over_the_pipe(black_box(&tree))); });
+    }
 }
 
 /// An app with one window and `n` elements over the same point.
@@ -354,6 +422,11 @@ fn main() -> u8 {
         println!("ntfs_tree:flat n n");
         println!("ntfs_tree:deep n n");
         println!("ntfs_tree:circle n n");
+        println!("handover:flat n n");
+        println!("handover:deep n n");
+        println!("handover:wide n n");
+        println!("handover:noise n 0");
+        println!("handover:claimed n n");
         return 0;
     }
     let (what, shape) = given[0].split_once(":").unwrap();
@@ -545,7 +618,7 @@ fn main() -> u8 {
             let mut tree = disk(shape, n);
             tree.roll_up().forget();
             let mut width = 60000;
-            let (mut map, steps) = Map::new(tree, 1, width, 60000, 96);
+            let (mut map, steps) = Map::new(tree, Unread::Folders(1), width, 60000, 96);
             steps.forget();
             let mut picture = draw::Picture::new(0, 0);
             // The caller keeps the lists of a frame, so they are there before the measurement.
@@ -619,7 +692,7 @@ fn main() -> u8 {
         "keyboard" => {
             let mut tree = disk(shape, n);
             tree.roll_up().forget();
-            let (mut map, steps) = Map::new(tree, 0, 60000, 60000, 96);
+            let (mut map, steps) = Map::new(tree, Unread::Folders(0), 60000, 60000, 96);
             steps.forget();
             probe::measure(1, || {
                 for i in 0..n {
@@ -638,6 +711,7 @@ fn main() -> u8 {
         }
         "ntfs_records" => ntfs_records(shape, n),
         "ntfs_tree" => ntfs_tree(shape, n),
+        "handover" => handover_case(shape, n),
         "input_of" => probe::measure(1, || {
             for i in 0..n {
                 let message = if i % 2 == 0 { 0x0100 } else { 0x0200 };
@@ -688,7 +762,7 @@ fn main() -> u8 {
             let mut browser = Browser::new();
             let (_, steps) = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
             steps.forget();
-            let (_, steps) = browser.update(Input::News(News::Done { tree, unreadable: 0 }));
+            let (_, steps) = browser.update(Input::News(News::Done { tree, unreadable: Unread::Folders(0) }));
             steps.forget();
             // This point is in the header, so no tile is there and all are looked at.
             probe::measure(1, || {

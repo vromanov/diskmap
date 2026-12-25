@@ -4,12 +4,12 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.ntfs.crate.given use
   add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
   parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
-  runs-given, count_links-given, add_up-given, place_links-given, children_table-given, tree_from_parts-given, take_names-given, uint-given, validate_parts-given
+  runs-given, count_links-given, add_up-given, place_links-given, children_table-given, tree_from_parts-given, take_names-given, uint-given, validate_parts-given, name_units-given
 from Prim.Native.Nat use ℕ, min, ◌%◌, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take, get_or, get_elem?
 from native.Bool use ltb, leb
 from std.Bool use cond, ◌||◌
-from Rattle.ntfs.specs use counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
+from Rattle.ntfs.specs use units_of, counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
 from Rattle.ntfs.types use Run, Link, Part
 from Rattle.ntfs.specs use Item, Spot, collected, texts, owners_of, entries_for, Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners, is_a_folder
 from Rattle.disk.types use Node
@@ -132,6 +132,13 @@ root_drive = record {
   loop-length-measure = λ now. length now.path - now.length;
 }
 
+abbrev pub name_units {𝓁} : name_units-given {𝓁, _}
+name_units = record {
+  loop-part = λ now. (min 4294967295 (now.units + units_of now.part-iterator) ≡ min 4294967295 (units_of now.args.parts.now))
+    × (now.units ≤ 4294967295)
+    × (now.steps + length now.part-iterator ≡ length now.args.parts.now);
+}
+
 abbrev pub validate_parts {𝓁} : validate_parts-given {𝓁, _}
 validate_parts = record {
   loop-part = λ now. (validate_parts_loop now.parts.now ≡ validate_parts_loop now.part-iterator)
@@ -206,7 +213,7 @@ tree_from_parts = record {
     × (now.tree.next ≤ length lines)
     × (pending (drop now.tree.next lines) + unseen now.seen ≤ now.remaining)
     × (now.remaining ≤ now.count)
-    × (now.steps + 2 ≤ length now.args.parts.now
+    × (now.steps + 2 ≤ 2 * length now.args.parts.now
             + (now.count + 2 * (length now.args.parts.now + links_of now.args.parts.now))
             + (now.count - now.remaining) + examined + now.tree.next + 2 * length lines)
     × (examined + load now.args.parts.now now.count (drop now.tree.next lines)

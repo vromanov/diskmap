@@ -7,9 +7,9 @@ from Rattle.disk.types use Node, Tree
 from Rattle.draw.specs use filled
 from Rattle.draw.types use Command, Picture
 from Rattle.engine.types use Answer, Escape, Input, Key, LessMotion, Nothing, Moved as Mouse-moved, News as News-of, Sized as Window-sized, Tick
-from Rattle.map.specs use browser, caption_units, click_hint, draw_units, drawn_anew, header_units, scaled, under_header, Full, Made, hint_units, path_text,
+from Rattle.map.specs use count_of, browser, caption_units, click_hint, draw_units, drawn_anew, header_units, scaled, under_header, Full, Made, hint_units, path_text,
   tiles_units, total_units, unread, whole, without_mark, Blank, Browses, Draws, DrawsHeader, DrawsTiles, Under
-from Rattle.map.types use program-Browser, program-News, program-Stage, Map, Tile
+from Rattle.map.types use Folders, program-Browser, program-News, program-Stage, Map, Tile
 from Rattle.whole.crate.proofs.Tiles use few, Known
 from Rattle.whole.specs use Shape
 from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, neg_ℤ
@@ -69,12 +69,12 @@ nowhere tiles x y left (some i) (tile, _, covers, _) =
 -- The finished tree shows: the map of the root, with nothing under the mouse.
 abbrev pub Finished : Tree → (width : ℕ) → program-Browser → Type 0
 Finished tree width state = (map : Map) × (state ≡ browser (program-Stage.Shown map) width 600 96) × (map.tree ≡ tree)
-  × (map.unreadable ≡ 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
+  × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
   × Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
 
 pub finished : (tree : Tree) (files folders bytes width : ℕ) (one two three new : program-Browser)
   (first second third fourth : Answer)
-  → Browses (News-of (program-News.Done tree 0)) (browser (program-Stage.Waiting files folders bytes) width 600 96) one first
+  → Browses (News-of (program-News.Done tree (Folders 0))) (browser (program-Stage.Waiting files folders bytes) width 600 96) one first
   → Browses (Key Escape) one two second
   → Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) two three third
   → Browses (Tick 15) three new fourth
@@ -135,7 +135,7 @@ captions nodes names short (tile ∷ tiles) known =
   omega (head, rest)
 
 -- The picture of the finished tree can be held: it has few tiles and short texts.
-pub small : (tree : Tree) → Shape tree.nodes → (width : ℕ) (map : Map) → map.tree ≡ tree → map.unreadable ≡ 0 → map.folder ≡ 0
+pub small : (tree : Tree) → Shape tree.nodes → (width : ℕ) (map : Map) → map.tree ≡ tree → map.unreadable ≡ Folders 0 → map.folder ≡ 0
   → map.hovered ≡ none → Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
   → (3 * length map.tiles + 4 ≤ 19) × (draw_units map ≤ 400)
 small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) width map tree_is unreadable folder hovered full =
@@ -158,10 +158,10 @@ small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) w
   let hint : hint_units map ≤ 48 =
     let bare : hint_units map ≡ Rattle.map.specs.hint_units_hovered map none =
       ap (Rattle.map.specs.hint_units_hovered map) hovered in
-    let all_read : ltb 0 map.unreadable ≡ false = ap (ltb 0) unreadable in
+    let all_read : ltb 0 (count_of map.unreadable) ≡ false = ap (λ u. ltb 0 (count_of u)) unreadable in
     let is : hint_units map ≡ length click_hint + 0 =
       bare ∙ ap (λ flag. length click_hint + cond flag
-        (length Rattle.map.specs.full_stop + 20 + length Rattle.map.specs.unread_word) 0) all_read in
+        (length Rattle.map.specs.full_stop + 20 + length (Rattle.map.specs.unread_words map.unreadable)) 0) all_read in
     omega (is, click) in
   (omega only five, omega (tiles, path, total, hint))
 
@@ -215,7 +215,7 @@ pub seen : (tree : Tree) (files folders bytes width : ℕ) (start middle shown e
   → (one : program-Browser) × Passed start (Window-sized 640 480 96) one
       × ((two : program-Browser) × Passed one (News-of (program-News.Found files folders bytes)) two × (two ≡ middle))
   → (answer : Answer) → Browses (Window-sized width 600 96) middle shown answer
-  → (three : program-Browser) × Passed shown (News-of (program-News.Done tree 0)) three
+  → (three : program-Browser) × Passed shown (News-of (program-News.Done tree (Folders 0))) three
       × ((four : program-Browser) × Passed three (Key Escape) four
         × ((five : program-Browser) × Passed four (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) five
           × ((six : program-Browser) × Passed five (Tick 15) six × (six ≡ end))))
@@ -228,6 +228,6 @@ seen tree files folders bytes width start middle shown end no_width no_height dp
   let middle_is : middle ≡ browser (program-Stage.Waiting files folders bytes) 640 480 96 = sym two_is ∙ at_two in
   let anew = resized files folders bytes width shown answer
     (subst (λ b. Browses (Window-sized width 600 96) b shown answer) middle_is step) in
-  let from_shown = subst (λ b. Browses (News-of (program-News.Done tree 0)) b three third) anew.0 done in
+  let from_shown = subst (λ b. Browses (News-of (program-News.Done tree (Folders 0))) b three third) anew.0 done in
   let last = finished tree files folders bytes width three four five six third fourth fifth sixth from_shown escaped moved ticked in
   (anew.0, anew.1, subst (Finished tree width) six_is last)

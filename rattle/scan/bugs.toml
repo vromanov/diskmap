@@ -10,7 +10,7 @@ new = "second.append(&mut first);\n    let mut first = second;"
 name = "one_half_twice"
 meaning = "both threads read the same folders"
 old = "{ read(from, tree, right, less) }"
-new = "{ read(from, tree, left, less) }"
+new = "{ let _unread = &right; read(from, tree, left, less) }"
 
 [[bug]]
 name = "long_path_is_read"

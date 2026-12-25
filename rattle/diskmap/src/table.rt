@@ -3,7 +3,7 @@
 #![dialect(Rust)]
 
 use crate::reader::Shared;
-use lent::volume::{Block, Volume, VolumeHandle};
+use lent::volume::{Reader, Volume, VolumeHandle};
 use ntfs::{self, Boot, Job, MftLayout, OpenAnswer, Part, Run, Way};
 use scan::Scan;
 use steps::Steps;
@@ -73,9 +73,7 @@ fn extension_list(handle: &VolumeHandle, layout: &MftLayout, cluster: u64) -> Op
 
 /// What every thread reads, and the queue of the pieces.
 struct Table<'a> {
-    volume: Volume,
-    path: &'a [u16],
-    no_buffering: bool,
+    handle: &'a VolumeHandle,
     boot: Boot,
     bitmap: &'a [u8],
     count: u32,
@@ -88,11 +86,11 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn parse_piece(&self, handle: &VolumeHandle, block: &mut Block, jobs: &[Job]) -> Option<Part> {
+    fn parse_piece(&self, reader: &mut Reader, jobs: &[Job]) -> Option<Part> {
         let record_size = self.boot.record_size;
         let mut part = Part::new();
         for job in jobs {
-            let bytes = handle.read_into(block, job.offset, job.length)?;
+            let bytes = self.handle.read_into(reader, job.offset, job.length)?;
             let mut at = 0;
             while at + record_size <= bytes.len() {
                 let number = job.first as usize + at / record_size;
@@ -117,13 +115,13 @@ impl<'a> Table<'a> {
         Some(part)
     }
 
-    fn take_pieces(&self, handle: &VolumeHandle) -> Option<Vec<(usize, Part)>> {
-        let mut block = Block::new(0)?;
+    fn take_pieces(&self) -> Option<Vec<(usize, Part)>> {
+        let mut reader = self.handle.reader()?;
         let mut parts = Vec::new();
         loop {
             let index = self.next.fetch_add(1, Ordering::Relaxed);
             let Some(jobs) = self.pieces.get(index) else { return Some(parts) };
-            match self.parse_piece(handle, &mut block, jobs) {
+            match self.parse_piece(&mut reader, jobs) {
                 Some(part) => {
                     parts.push((index, part));
                     self.shared.piece_read();
@@ -139,10 +137,7 @@ impl<'a> Table<'a> {
 
     fn parse(&self, cuts: u32) -> Option<Vec<(usize, Part)>> {
         if cuts == 0 {
-            let handle = self.volume.open_path(self.path, self.no_buffering)?;
-            let parts = self.take_pieces(&handle);
-            handle.close();
-            return parts;
+            return self.take_pieces();
         }
         let (first, second) = thread::join(move || self.parse(cuts - 1), move || self.parse(cuts - 1));
         let mut parts = first?;
@@ -158,9 +153,7 @@ fn parse_all(table: &Table) -> Option<Vec<Part>> {
     Some(parts.into_iter().map(|(_, part)| part).collect())
 }
 
-fn read_open(
-    volume: Volume, handle: &VolumeHandle, path: &[u16], root: &[u16], no_buffering: bool, shared: &Shared,
-) -> Result<TableScan, String> {
+fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<TableScan, String> {
     let head_start = Instant::now();
     let header = at_step("head read", handle.read_at(0, 512))?;
     let boot = at_step("head parse", ntfs::boot_sector(&header))?;
@@ -206,7 +199,7 @@ fn read_open(
     let parts = at_step(
         "record read",
         parse_all(&Table {
-            volume, path, no_buffering, boot, bitmap: &bitmap, count, sizes: &sizes, kinds: &kinds,
+            handle, boot, bitmap: &bitmap, count, sizes: &sizes, kinds: &kinds,
             pieces, next: AtomicUsize::new(0), shared,
         }),
     )?;
@@ -271,7 +264,7 @@ pub fn read_table(root: &[u16], shared: &Shared) -> Result<TableScan, String> {
     if no_buffering {
         shared.table_has(0);
     }
-    let result = read_open(volume, &handle, &open_path, root, no_buffering, shared);
+    let result = read_open(&handle, root, shared);
     handle.close();
     result
 }
