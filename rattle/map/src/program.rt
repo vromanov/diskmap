@@ -363,7 +363,7 @@ impl Browser {
     }
 
     /// Takes how much the ordinary scan has found. The same again changes nothing, and a map that nobody asked to replace
-    /// stays.
+    /// stays. One that was asked to be replaced is put aside until the new one is done.
     /// Memory: none.
     fn found(&mut self, found: u64, seen: u64, size: u64) -> Answer
         ensures does { specs.HearsFound found seen size self.old self.new result }
@@ -380,7 +380,10 @@ impl Browser {
                 return nothing();
             }
         }
-        self.stage = Stage::Waiting { files: found, folders: seen, bytes: size };
+        let old = core::mem::replace(&mut self.stage, Stage::Waiting { files: found, folders: seen, bytes: size });
+        if let Stage::Shown(map) = old {
+            self.aside = Some(map);
+        }
         self.changed(Animate::Nothing)
     }
 
@@ -444,7 +447,8 @@ impl Browser {
         (self.changed(Animate::Nothing), steps)
     }
 
-    /// The map from before stays: it comes back, as it was, if it was put aside.
+    /// The map from before stays: if it was put aside it comes back as it was, with the folder that was open. Only a window of
+    /// another size lays its tiles out again.
     /// Memory: that of `Map::update`.
     fn kept(&mut self) -> (Answer, Steps)
         ensures does { specs.HearsKept self.old self.new result.0 }
@@ -460,8 +464,10 @@ impl Browser {
         if let Some(mut map) = core::mem::replace(&mut self.aside, None) {
             // A map is put aside only while another screen is shown.
             if let Stage::Shown(_) = self.stage {} else {
-                let (_, _, updated) = map.update(Event::Sized { width: self.width, height: self.height, dpi: self.dpi });
-                steps.add(updated);
+                if map.width != self.width || map.height != self.height || map.dpi != self.dpi {
+                    let (_, _, updated) = map.update(Event::Sized { width: self.width, height: self.height, dpi: self.dpi });
+                    steps.add(updated);
+                }
                 self.stage = Stage::Shown(map);
             }
         }

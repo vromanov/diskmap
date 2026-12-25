@@ -688,8 +688,8 @@ new = ""
 name = "map_not_put_aside"
 meaning = "the map from before is lost while the other scan runs"
 file = "src/program.rt"
-old = "self.aside = Some(map);"
-new = "let _ = map;"
+old = "let old = core::mem::replace(&mut self.stage, next);\n        if let Stage::Shown(map) = old {\n            self.aside = Some(map);"
+new = "let old = core::mem::replace(&mut self.stage, next);\n        if let Stage::Shown(map) = old {\n            let _ = map;"
 
 [[bug]]
 name = "map_not_brought_back"
@@ -732,3 +732,17 @@ meaning = "Tab never leaves the switch"
 file = "src/program.rt"
 old = "            self.header.step(back);\n            if !self.header.has_focus() {"
 new = "            self.header.step(back);\n            if false {"
+
+[[bug]]
+name = "map_dropped_at_the_first_count"
+meaning = "the first folders counted after a turn throw away the map that was shown"
+file = "src/program.rt"
+old = "bytes: size });\n        if let Stage::Shown(map) = old {\n            self.aside = Some(map);"
+new = "bytes: size });\n        if let Stage::Shown(map) = old {\n            let _ = map;"
+
+[[bug]]
+name = "kept_map_closes_the_folder"
+meaning = "the map that comes back has left the folder that was open"
+file = "src/program.rt"
+old = "                self.stage = Stage::Shown(map);\n            }\n        }\n"
+new = "                let _ = map.update(Event::Back);\n                self.stage = Stage::Shown(map);\n            }\n        }\n"

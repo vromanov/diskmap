@@ -1055,19 +1055,20 @@ Hears news old new answer = Heard news
     Turns next = ((next ≡ old.stage) × (new ≡ old) × (answer ≡ quiet))
       ⊎ ((next ≡ old.stage → ⊥) × (new ≡ record old { stage = next; aside = put_aside old; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
-    -- The map that was put aside comes back as it was, at the size that the window has now.
+    -- The map that was put aside comes back, at the size that the window has now. One that has this size already is the same.
     Back : Option Map → program-Stage → program-Stage → Type 0
     Back none stage now = now ≡ stage
     Back (some map) (program-Stage.Shown shown) now = now ≡ program-Stage.Shown shown
     Back (some map) stage now = (next : Map) × (now ≡ program-Stage.Shown next)
       × Does (Sized old.width old.height old.dpi) map next × SameTree map next
+      × (map.width ≡ old.width → map.height ≡ old.height → map.dpi ≡ old.dpi → next ≡ map)
     Heard : program-News → Type 0
     Heard (program-News.Found found seen size) =
       (holds_map old ≡ true → (new ≡ old) × (answer ≡ quiet))
       × (holds_map old ≡ false
          → ((old.stage ≡ program-Stage.Waiting found seen size) × (new ≡ old) × (answer ≡ quiet))
            ⊎ (((old.stage ≡ program-Stage.Waiting found seen size) → ⊥)
-              × (new ≡ record old { stage = program-Stage.Waiting found seen size; })
+              × (new ≡ record old { stage = program-Stage.Waiting found seen size; aside = put_aside old; })
               × (answer ≡ drawn_anew old.width old.height Nothing)))
     Heard (program-News.Table read pieces) =
       (ignores_table old ≡ true → (new ≡ old) × (answer ≡ quiet))
