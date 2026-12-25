@@ -115,7 +115,7 @@ The official verdicts use `x86_64-linux`. The port can compile the same MIR for 
 | Question | Answer |
 |---|---|
 | Can the exe get a verdict of its own? | No. It needs a proved model of Windows, a runtime and a linker, and the port has none of the three |
-| What is the best that one can say? | "The functions are the proved ones. The runtime, the linker and Windows are trusted." For `rattle/search` and a layout probe, both compiled targets matched the usual output on the tested inputs |
+| What is the best that one can say? | "The functions are the proved ones. The runtime, the linker and Windows are trusted." For `rattle/search` and a layout probe, both compiled targets matched the usual output on the tested inputs. [proof-to-exe.md](proof-to-exe.md) records 64 equal layout triples |
 | Would the same proofs hold for Windows? | The official `verdict --mir` and the port `compile` produced Windows and Linux programs from the same MIR. This is not a verdict for the Windows runtime |
 
 So the engine keeps everything that decides in the proved libraries. The part that calls Windows stays thin and is tested by comparing pictures.
