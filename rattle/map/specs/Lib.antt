@@ -531,8 +531,8 @@ abbrev pub drawn_anew : (width height : ℕ) → (animate : Bool) → Answer
 drawn_anew width height animate = record { redraw = some (whole width height); animate = animate; }
 
 abbrev pub SameSize : program-Stage → (width height dpi : ℕ) → Type 0
-SameSize (program-Stage.Waiting files folders bytes) width height dpi = ⊤
 SameSize (program-Stage.Shown map) width height dpi = (map.width ≡ width) × (map.height ≡ height) × (map.dpi ≡ dpi)
+SameSize _ width height dpi = ⊤
 
 abbrev pub browser : program-Stage → (width height dpi : ℕ) → program-Browser
 browser stage width height dpi = record { stage = stage; width = width; height = height; dpi = dpi; }
@@ -553,9 +553,9 @@ Resizes width height dpi old new answer =
      × (answer ≡ drawn_anew width height false) × ResizedStage (Sized width height dpi) old.stage new.stage)
   where
     ResizedStage : Event → program-Stage → program-Stage → Type 0
-    ResizedStage event (program-Stage.Waiting files folders bytes) now = now ≡ program-Stage.Waiting files folders bytes
     ResizedStage event (program-Stage.Shown map) now = (next : Map) × (now ≡ program-Stage.Shown next) × Does event map next
       × SameTree map next
+    ResizedStage event stage now = now ≡ stage
 
 -- What the map does, as a step of the program. A change draws all again, and no change nothing. `animated` says whether the change
 -- of the new map is animated.
@@ -563,11 +563,11 @@ abbrev pub OnMap : (Map → Map → Type 0) → (Map → Bool) → program-Brows
 OnMap does animated old new answer = Stepped old.stage
   where
     Stepped : program-Stage → Type 0
-    Stepped (program-Stage.Waiting files folders bytes) = (new ≡ old) × (answer ≡ quiet)
     Stepped (program-Stage.Shown map) = (next : Map) × does map next
       × (new ≡ browser (program-Stage.Shown next) old.width old.height old.dpi)
       × (((next ≡ map) × (answer ≡ quiet)) ⊎ ((next ≡ map → ⊥) × (answer ≡ drawn_anew old.width old.height (animated next))))
       × SameTree map next
+    Stepped stage = (new ≡ old) × (answer ≡ quiet)
 
 abbrev pub Points : Event → (is_move : Bool) → program-Browser → program-Browser → Answer → Type 0
 Points event is_move old new answer = OnMap (Does event) (λ next. is_move && is_marked next.hovered) old new answer
@@ -575,10 +575,37 @@ Points event is_move old new answer = OnMap (Does event) (λ next. is_move && is
 abbrev pub Steers : KeyboardEvent → (is_step : Bool) → program-Browser → program-Browser → Answer → Type 0
 Steers event is_step old new answer = OnMap (KeyDoes event) (λ next. is_step) old new answer
 
--- What the thread that reads tells.
+-- The percentage of the table on the screen. Before there is one, it is 0.
+abbrev pub shown_percent : program-Stage → ℕ
+shown_percent (program-Stage.Table percent) = percent
+shown_percent _ = 0
+
+-- What news of the table makes of the screen before the map is there. Once all pieces are read the tree is built, and news of the
+-- table doesn't take that back. Else the larger of the percentage on the screen and the new one.
+abbrev pub on_table : program-Stage → Option ℕ → program-Stage
+on_table program-Stage.Building now = program-Stage.Building
+on_table stage none = program-Stage.Building
+on_table stage (some now) = program-Stage.Table (max (shown_percent stage) now)
+
+-- From one news to the next the table's percentage never falls, and none comes back once the tree is built.
+abbrev pub NeverFalls : program-Stage → program-Stage → Type 0
+NeverFalls (program-Stage.Table before) (program-Stage.Table now) = before ≤ now
+NeverFalls program-Stage.Building (program-Stage.Table now) = ⊥
+NeverFalls _ _ = ⊤
+
+-- The screen never says that all of the table is read.
+abbrev pub BelowHundred : program-Stage → Type 0
+BelowHundred (program-Stage.Table percent) = percent < 100
+BelowHundred _ = ⊤
+
+-- What the thread that reads tells. Numbers of the folders after news of the table say that the table was given up: they take its
+-- place on the screen, and nothing of it stays.
 abbrev pub Hears : program-News → program-Browser → program-Browser → Answer → Type 0
 Hears news old new answer = Heard news old.stage
   where
+    Turns : program-Stage → program-Stage → Type 0
+    Turns stage next = ((next ≡ stage) × (new ≡ old) × (answer ≡ quiet))
+      ⊎ ((next ≡ stage → ⊥) × (new ≡ browser next old.width old.height old.dpi) × (answer ≡ drawn_anew old.width old.height false))
     Heard : program-News → program-Stage → Type 0
     Heard told (program-Stage.Shown map) = (new ≡ old) × (answer ≡ quiet)
     Heard (program-News.Found found seen size) (program-Stage.Waiting files folders bytes) =
@@ -586,7 +613,10 @@ Hears news old new answer = Heard news old.stage
       ⊎ (((found ≡ files) → (seen ≡ folders) → (size ≡ bytes) → ⊥)
          × (new ≡ browser (program-Stage.Waiting found seen size) old.width old.height old.dpi)
          × (answer ≡ drawn_anew old.width old.height false))
-    Heard (program-News.Done tree unreadable) (program-Stage.Waiting files folders bytes) = (map : Map)
+    Heard (program-News.Found found seen size) stage = (new ≡ browser (program-Stage.Waiting found seen size) old.width old.height old.dpi)
+      × (answer ≡ drawn_anew old.width old.height false)
+    Heard (program-News.Table read pieces) stage = Turns stage (on_table stage (percent_read read pieces))
+    Heard (program-News.Done tree unreadable) stage = (map : Map)
       × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none)
       × Full map.tree.nodes 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
       × (new ≡ browser (program-Stage.Shown map) old.width old.height old.dpi)
@@ -612,12 +642,11 @@ abbrev pub Fits : program-Browser → Picture → Type 0
 Fits state picture = FitsStage state.stage
   where
     FitsStage : program-Stage → Type 0
-    FitsStage (program-Stage.Waiting files folders bytes) =
-      (2 ≤ picture.commands.capacity) × (reading_units ≤ picture.texts.capacity)
     FitsStage (program-Stage.Shown map) =
       (3 * length map.tiles + 4 ≤ picture.commands.capacity) × (draw_units map ≤ picture.texts.capacity)
+    FitsStage stage = (2 ≤ picture.commands.capacity) × (reading_units ≤ picture.texts.capacity)
 
--- While the disk is read, how much was found. Then the whole map, and nothing outside of the window.
+-- While the disk is read, how much was found, or how far its table is. Then the whole map, and nothing outside of the window.
 abbrev pub Pictured : program-Browser → Picture → Type 0
 Pictured state picture = PicturedStage state.stage
   where
@@ -625,14 +654,20 @@ Pictured state picture = PicturedStage state.stage
     PicturedStage (program-Stage.Waiting files folders bytes) =
       (picture.commands.items ≡ reading_commands state.width state.height (length picture.texts.items))
       × ReadingText files folders bytes picture.texts.items
+    PicturedStage (program-Stage.Table percent) =
+      (picture.commands.items ≡ reading_commands state.width state.height (length picture.texts.items))
+      × TableText percent picture.texts.items
+    PicturedStage program-Stage.Building =
+      (picture.commands.items ≡ reading_commands state.width state.height (length picture.texts.items))
+      × (picture.texts.items ≡ building_word)
     PicturedStage (program-Stage.Shown map) = Draws map picture × AllWithin map.width map.height picture.commands.items
 
 abbrev pub TooLarge : program-Browser → Type 0
 TooLarge state = TooLargeStage state.stage
   where
     TooLargeStage : program-Stage → Type 0
-    TooLargeStage (program-Stage.Waiting files folders bytes) = ⊥
     TooLargeStage (program-Stage.Shown map) = (2 ^ 64 ≤ 3 * length map.tiles + 4) ⊎ (2 ^ 64 ≤ draw_units map)
+    TooLargeStage stage = ⊥
 
 -- ---- Steps
 
@@ -747,14 +782,16 @@ building_steps = length building_word
 -- What an input costs. Before the tree is there, only its coming costs anything. After that each event looks at the tiles at
 -- most once, and makes them anew only for another folder or window.
 abbrev pub browsing : program-Stage → program-Stage → ℕ
-browsing (program-Stage.Waiting _ _ _) (program-Stage.Shown map) = arranging_of map
 browsing (program-Stage.Shown old) (program-Stage.Shown new) = length old.tiles + rearranged old new
+browsing _ (program-Stage.Shown map) = arranging_of map
 browsing _ _ = 0
 
 abbrev pub stage_room : program-Stage → ℕ
-stage_room (program-Stage.Waiting _ _ _) = 0
 stage_room (program-Stage.Shown map) = room_steps map
+stage_room _ = 0
 
 abbrev pub stage_view : program-Stage → ℕ
 stage_view (program-Stage.Waiting _ _ _) = reading_steps
+stage_view (program-Stage.Table _) = table_steps
+stage_view program-Stage.Building = building_steps
 stage_view (program-Stage.Shown map) = draw_steps map

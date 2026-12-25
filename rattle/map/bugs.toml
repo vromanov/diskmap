@@ -177,8 +177,8 @@ new = "Style::Caption, 0);"
 [[bug]]
 name = "wrong_mark_for_small_items"
 meaning = "the count of the small items has a minus"
-old = 'out.say(b"+")'
-new = 'out.say(b"-")'
+old = "out.say(b\"+\")"
+new = "out.say(b\"-\")"
 
 [[bug]]
 name = "path_with_mark"
@@ -372,8 +372,8 @@ new = "if false {"
 name = "news_ignored"
 meaning = "a lazy program hears nothing"
 file = "src/program.rt"
-old = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return (nothing(), Steps::none()) };\n"
-new = "        let Stage::Waiting { files, folders, bytes } = self.stage else { return (nothing(), Steps::none()) };\n        if true {\n            return (nothing(), Steps::none());\n        }\n"
+old = "        if let Stage::Shown(_) = self.stage {\n"
+new = "        if true {\n"
 
 [[bug]]
 name = "late_room_for_reading"
@@ -488,3 +488,52 @@ name = "building_not_said"
 meaning = "while the tree is built the window is empty"
 old = "let steps = out.say(b\"Building the map...\");"
 new = "let steps = Steps::none();"
+
+[[bug]]
+file = "src/program.rt"
+name = "percentage_falls"
+meaning = "older news of the table takes the percentage back"
+old = "if now <= shown {"
+new = "if now == shown {"
+
+[[bug]]
+file = "src/program.rt"
+name = "hundred_percent_on_screen"
+meaning = "with every piece read the header says 100%"
+old = "None => self.stage = Stage::Building,"
+new = "None => self.stage = Stage::Table { percent: 100 },"
+
+[[bug]]
+file = "src/program.rt"
+name = "first_try_stays"
+meaning = "after the table is given up the header keeps its percentage"
+old = "News::Found { files: found, folders: seen, bytes: size } => {"
+new = "News::Found { files: found, folders: seen, bytes: size } => {\n                if let Stage::Table { .. } = self.stage {\n                    return (nothing(), Steps::none());\n                }"
+
+[[bug]]
+file = "src/program.rt"
+name = "building_stays_after_refusal"
+meaning = "a table that is given up at its end leaves the header at the building"
+old = "News::Found { files: found, folders: seen, bytes: size } => {"
+new = "News::Found { files: found, folders: seen, bytes: size } => {\n                if let Stage::Building = self.stage {\n                    return (nothing(), Steps::none());\n                }"
+
+[[bug]]
+file = "src/program.rt"
+name = "building_taken_back"
+meaning = "news of the table after its end brings the percentage back"
+old = "Stage::Building => return (nothing(), Steps::none()),"
+new = "Stage::Building => None,"
+
+[[bug]]
+file = "src/program.rt"
+name = "building_not_drawn"
+meaning = "while the tree is built the header says 99%"
+old = "Stage::Building => draw_building(self.width, self.height, out),"
+new = "Stage::Building => draw_table(self.width, self.height, 99, out),"
+
+[[bug]]
+file = "src/program.rt"
+name = "table_drawn_as_folders"
+meaning = "while the table is read the header counts 0 files"
+old = "Stage::Table { percent } => draw_table(self.width, self.height, *percent, out),"
+new = "Stage::Table { .. } => draw_reading(self.width, self.height, 0, 0, 0, out),"

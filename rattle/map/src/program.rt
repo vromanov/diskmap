@@ -1,7 +1,7 @@
 //! The disk map as a program of the engine: what each input does, and what the window shows. First it shows how much was read,
 //! and then the map.
 
-use crate::{draw_reading, Event, KeyboardEvent, Map};
+use crate::{draw_building, draw_reading, draw_table, percent_read, Event, KeyboardEvent, Map};
 use disk::Tree;
 use draw::Picture;
 use engine::{Answer, Input, Key, Program};
@@ -16,6 +16,9 @@ ghost { from Rattle.layout.types use Rect as ScreenRect };
 pub enum News {
     /// How much it has found so far.
     Found { files: u64, folders: u64, bytes: u64 },
+    /// How many pieces of the volume's file table are read, and how many it has. Both are 0 until the pieces are known. A `Found`
+    /// after this says that the table was given up, and that the folders are listed.
+    Table { read: u32, pieces: u32 },
     /// All is read.
     Done { tree: Tree, unreadable: u64 },
 }
@@ -24,6 +27,10 @@ pub enum News {
 #[derive(Drop)]
 pub enum Stage {
     Waiting { files: u64, folders: u64, bytes: u64 },
+    /// The volume's file table is read, and this much of it is done.
+    Table { percent: u32 },
+    /// The whole table is read, and the tree is built from it.
+    Building,
     Shown(Map),
 }
 
@@ -36,6 +43,7 @@ pub struct Browser {
     dpi: u32,
     /// A map always has the size of the window.
     ghost sized: { specs.SameSize stage width height dpi },
+    ghost below: { specs.BelowHundred stage },
 }
 
 /// The answer to an input that changed nothing.
@@ -112,19 +120,44 @@ impl Browser {
         }
     }
 
-    /// Takes what the thread tells. The same numbers again change nothing, and nothing changes once the map is there.
+    /// Takes what the thread tells. The same again changes nothing, and nothing changes once the map is there.
     /// Memory: that of `Map::new`.
     fn hear(&mut self, news: News) -> (Answer, Steps)
         ensures does { specs.Hears news self.old self.new result.0 }
+        ensures never_falls { specs.NeverFalls self.old.stage self.new.stage }
         ensures fast { result.1 ≤ specs.browsing self.old.stage self.new.stage }
     {
-        let Stage::Waiting { files, folders, bytes } = self.stage else { return (nothing(), Steps::none()) };
+        if let Stage::Shown(_) = self.stage {
+            return (nothing(), Steps::none());
+        }
         match news {
             News::Found { files: found, folders: seen, bytes: size } => {
-                if found == files && seen == folders && size == bytes {
-                    return (nothing(), Steps::none());
+                if let Stage::Waiting { files, folders, bytes } = self.stage {
+                    if found == files && seen == folders && size == bytes {
+                        return (nothing(), Steps::none());
+                    }
                 }
                 self.stage = Stage::Waiting { files: found, folders: seen, bytes: size };
+                (self.changed(false), Steps::none())
+            }
+            News::Table { read, pieces } => {
+                let before = match self.stage {
+                    Stage::Waiting { .. } => None,
+                    Stage::Table { percent } => Some(percent),
+                    Stage::Building => return (nothing(), Steps::none()),
+                    Stage::Shown(_) => return (nothing(), Steps::none()),
+                };
+                match percent_read(read, pieces) {
+                    None => self.stage = Stage::Building,
+                    Some(now) => {
+                        if let Some(shown) = before {
+                            if now <= shown {
+                                return (nothing(), Steps::none());
+                            }
+                        }
+                        self.stage = Stage::Table { percent: now };
+                    }
+                }
                 (self.changed(false), Steps::none())
             }
             News::Done { tree, unreadable } => {
@@ -172,12 +205,12 @@ impl Program<News> for Browser {
     /// Memory: the lists of the picture, if they are too small.
     fn make_room(&self, out: &mut Picture) -> (bool, Steps) {
         match &self.stage {
-            Stage::Waiting { .. } => {
+            Stage::Shown(map) => map.make_room(out),
+            _ => {
                 let reading = b"Reading: ".len() + 20 + b" files in ".len() + 20 + b" folders, ".len() + 26;
                 out.hold(2, reading);
                 (true, Steps::none())
             }
-            Stage::Shown(map) => map.make_room(out),
         }
     }
 
@@ -185,6 +218,8 @@ impl Program<News> for Browser {
     fn view(&self, out: &mut Picture) -> Steps {
         match &self.stage {
             Stage::Waiting { files, folders, bytes } => draw_reading(self.width, self.height, *files, *folders, *bytes, out),
+            Stage::Table { percent } => draw_table(self.width, self.height, *percent, out),
+            Stage::Building => draw_building(self.width, self.height, out),
             Stage::Shown(map) => map.draw(out),
         }
     }
