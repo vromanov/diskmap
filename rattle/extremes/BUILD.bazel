@@ -22,6 +22,7 @@ rattle_binary(
         "//crates/scene",
         "//crates/tree",
         "//crates/text",
+        "//crates/translate",
         "//crates/window",
         "//crates/words",
         "@rattle//library/std",

@@ -246,6 +246,17 @@ pub enum Event {
     Back,
 }
 
+/// Keyboard navigation over the tiles of the current folder.
+#[derive(Clone, Copy)]
+pub enum KeyboardEvent {
+    /// The next tile, wrapping at the end.
+    Next,
+    /// The previous tile, wrapping at the start.
+    Previous,
+    /// Open the tile with the keyboard focus.
+    Select,
+}
+
 /// Which letters a text has, and where it stands in its area.
 #[derive(Clone, Copy)]
 pub enum Style {

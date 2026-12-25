@@ -1,9 +1,10 @@
 #![dialect(Rust)]
 
-//! Measures the room that the next frame needs. The proved drawing functions stay in the parent module.
+//! Edge measurements and keyboard navigation. The proved drawing functions stay in the parent module.
 
-use super::{Map, Picture, Tile, LONGEST_PATH};
+use super::{KeyboardEvent, Map, Picture, Tile, LONGEST_PATH};
 use disk::Tree;
+use layout::Rect;
 
 /// The units that the path of a node adds to a frame. The caller supplies the path buffer of the picture.
 #[unconfined]
@@ -44,6 +45,40 @@ impl Map {
                     None => 20 + b" small items in ".len() + path_units(&self.tree, tile.inside, room),
                     Some(node) => 26 + 3 + path_units(&self.tree, node, room),
                 }
+            }
+        }
+    }
+
+    /// Moves the keyboard focus through the tiles, or opens the focused tile.
+    #[unconfined]
+    pub fn keyboard(&mut self, event: KeyboardEvent) -> Option<Rect> {
+        match event {
+            KeyboardEvent::Next | KeyboardEvent::Previous => {
+                let count = self.tiles.len();
+                if count == 0 {
+                    return None;
+                }
+                let next = match (event, self.hovered) {
+                    (KeyboardEvent::Next, None) => 0,
+                    (KeyboardEvent::Next, Some(i)) => if i + 1 < count { i + 1 } else { 0 },
+                    (KeyboardEvent::Previous, None) => count - 1,
+                    (KeyboardEvent::Previous, Some(i)) => if i == 0 { count - 1 } else { i - 1 },
+                    _ => return None,
+                };
+                if self.hovered == Some(next) {
+                    return None;
+                }
+                self.hovered = Some(next);
+                self.changed_area()
+            }
+            KeyboardEvent::Select => {
+                let Some(i) = self.hovered else { return None };
+                let folder = self.folder_of(self.tiles[i]);
+                if folder == self.folder {
+                    return None;
+                }
+                self.show(folder, self.width, self.height, self.dpi);
+                self.changed_area()
             }
         }
     }

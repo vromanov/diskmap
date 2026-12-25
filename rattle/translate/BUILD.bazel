@@ -3,6 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "translate",
     visibility = ["//visibility:public"],
+    unproved = ["edge"],
     deps = [
         "//crates/disk",
         "//crates/map",

@@ -6,12 +6,14 @@ use crate::reader::{Shared, long_path, read_all};
 use animation::{self, Event as AnimationEvent};
 use layout::Rect;
 use lent::{Files, Font, Screen};
-use map::{Command, Event, Map, Picture, draw_reading, HOVERED};
+use map::{Command, Event, KeyboardEvent, Map, Picture, draw_reading, HOVERED};
 use std::sync::Arc;
+use translate::edge::keyboard_of;
 use translate::{background as themed_background, colour as themed_colour, dpi_of, event_of, look_of, palette as make_palette, Palette, Theme};
 use windows::wide;
 
 const WM_DPICHANGED: u32 = 0x02e0;
+const WM_KEYDOWN: u32 = 0x0100;
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_PAINT: u32 = 0x000f;
 const WM_SETTINGCHANGE: u32 = 0x001a;
@@ -181,7 +183,23 @@ pub fn show(folder: &str, cuts: u32) {
                 }
                 let mut repainted = false;
                 if let Some(map) = &mut map {
-                    if let Some(map_event) = event_of(event.message, event.wparam, event.lparam, dpi) {
+                    let key = if event.message == WM_KEYDOWN {
+                        keyboard_of(event.message, event.wparam, screen.shift_down())
+                    } else {
+                        None
+                    };
+                    if let Some(key) = key {
+                        if let Some(area) = map.keyboard(key) {
+                            if matches!(key, KeyboardEvent::Next | KeyboardEvent::Previous) {
+                                hover_animation = animation::new(screen.reduced_motion());
+                                if hover_animation.active {
+                                    screen.start_timer_at(ANIMATION_TIMER, ANIMATION_EACH);
+                                }
+                            }
+                            screen.repaint_area([area.x, area.y, area.x + area.width, area.y + area.height]);
+                            repainted = true;
+                        }
+                    } else if let Some(map_event) = event_of(event.message, event.wparam, event.lparam, dpi) {
                         if let Some(area) = map.update(map_event) {
                             if event.message == WM_MOUSEMOVE {
                                 hover_animation = animation::new(screen.reduced_motion());

@@ -7,6 +7,8 @@ use disk::{Entry, Kind};
 use map::{Event, Style};
 use scan::Listing;
 
+pub mod edge;
+
 const WM_SIZE: u32 = 0x0005;
 const WM_KEYDOWN: u32 = 0x0100;
 const WM_MOUSEMOVE: u32 = 0x0200;

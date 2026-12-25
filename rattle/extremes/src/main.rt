@@ -15,13 +15,14 @@ use flow::{Direction as FlowDirection, Node as FlowNode, Placement as FlowPlacem
 use layers::Layer;
 use layout::Rect;
 use list::{focus_into_view, visible_rows, wheel, Scroll};
-use map::{Event, Map};
+use map::{Event, KeyboardEvent, Map};
 use pictures::{Picture, Table};
 use scan::{Folders, Listing, Progress, heard};
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
 use tree::{Element, Elements};
 use text::{encode, fit, ime_insert, wrap};
+use translate::edge::keyboard_of;
 use window::Window;
 
 const SHAPES: [&str; 7] = ["equal", "zeros", "zeros-then-1", "1-then-zeros", "1-in-the-middle", "doubling", "largest"];
@@ -219,6 +220,10 @@ fn main() -> u8 {
         println!("animation:tick n 0");
         println!("animation:user n 0");
         println!("animation:reduced n 0");
+        println!("keyboard:next n 0");
+        println!("keyboard:previous n 0");
+        println!("keyboard:select n n");
+        println!("translate_keyboard:flat n 0");
         println!("compare:same n 0");
         println!("compare:all-differ n 0");
         println!("colours:all-differ n 0");
@@ -391,6 +396,30 @@ fn main() -> u8 {
                 words::push_ascii(black_box(&mut out), black_box(&text));
             });
         }
+        "keyboard" => {
+            let mut tree = disk(shape, n);
+            tree.roll_up();
+            let mut map = Map::new(tree, 0, 60000, 60000, 96);
+            probe::measure(1, || {
+                for i in 0..n {
+                    let event = if shape == "previous" && i % 2 == 0 {
+                        KeyboardEvent::Previous
+                    } else if shape == "select" && i % 3 == 0 {
+                        KeyboardEvent::Select
+                    } else {
+                        KeyboardEvent::Next
+                    };
+                    black_box(map.keyboard(event));
+                }
+            });
+        }
+        "translate_keyboard" => probe::measure(1, || {
+            for i in 0..n {
+                let message = if i % 2 == 0 { 0x0100 } else { 0 };
+                let key = if i % 3 == 0 { 0x09 } else { 0x0d };
+                black_box(keyboard_of(message, key, i % 2 == 0));
+            }
+        }),
         "animation" => probe::measure(1, || {
             let mut state = animation::new(shape == "reduced");
             for i in 0..n {
