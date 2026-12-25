@@ -36,8 +36,10 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | General layout | a placement that is too small carries its needed and available sizes | proved for `with_overflow`, `mark_overflows` and `arrange_into` in `rattle/flow` |
 | General layout | a flat tree is laid out in fixed passes without recursion | proved for `arrange_into` in `rattle/flow` |
 | Text | UTF-16 encoding keeps every scalar and uses a pair above `0xFFFF` | proved for `encode` in `rattle/text` |
-| Text | fitting returns the whole text or a prefix ending in one ellipsis | proved for `fit` and `whole` in `rattle/text` |
-| Text | line breaks lose no character, repeat none, and keep every line within its place | proved for `wrap` in `rattle/text`, with `WrapProperties` |
+| Text | the edge measures where each UTF-16 unit of a text ends. A list of the wrong length, or one that falls, is refused. A surrogate pair is one letter | proved for `Ends::of` in `rattle/text`, for any rising numbers |
+| Text | a text that fits stays whole. Else it is the longest beginning that fits with an ellipsis, or nothing if the ellipsis alone does not fit | proved for `fit` and `whole` in `rattle/text` |
+| Text | line breaks lose no letter and repeat none. Each line fits its place, unless it is one letter that is wider. A line ends behind its last space, if it has one | proved for `wrap` in `rattle/text`, with `WrapProperties` |
+| Text | a click puts the caret at the nearest border between two letters. From a border back to its caret is the same caret, if no letter has the width 0 | proved for `Ends::caret_at` and `Ends::place` in `rattle/text` |
 | Text | mouse and key selection stay inside the text, and the clipboard returns the selected range | proved for `select_at`, `select_key` and `clipboard` in `rattle/text` |
 | Text | IME insertion keeps every UTF-16 surrogate pair together | proved for `ime_insert` in `rattle/text` |
 | Long lists | scrolling clamps the position, also after the list gets shorter | proved for `max_offset`, `scroll_to` and `shorten` in `rattle/list` |
@@ -87,7 +89,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout has one cut fewer than the items | proved in `rattle/layout` |
 | Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
 | General layout | fixed passes over `n` nodes, with no recursion | proved loops in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
-| Text | one pass over `n` scalars, with copies of the result | measured with `rattle/extremes`: about 0.56 ms for encoding, 0.06 ms for fitting, 0.50 ms for wrapping and 0.22 ms for IME insertion at a million scalars |
+| Text | one pass over `n` scalars, with copies of the result | measured with `rattle/extremes`: at a million letters, about 1 to 3 ms for encoding, 1 ms for the letter ends, 0.3 ms for fitting or for a click, 5 to 6 ms for wrapping and 1.5 ms for IME insertion, on a loaded machine |
 | Long lists | visible rows take time only for the rows in the window | measured with `rattle/extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
 | Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
 | Depth of the tree of cuts | `2 ^ depth <= 2 * items * (2 * total + 1) ^ 2` for every input. It was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack of the Rust version. Now a loop with at most 323 waiting halves does the work, and a million such items take 14 ms | proved in `rattle/layout` |
@@ -107,7 +109,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Text added to a fixed buffer takes no new memory | `push_ascii`, `push_number` and `push_size` in `rattle/words` have `no_effects` and room preconditions | proved in `rattle/words` |
 | Memory grows only when an element is added | the tree reuses the places of removed elements. After 4 billion removals a place is given up, so that no old handle works again | proved in `rattle/tree` |
 
-`check extremes rattle/extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for fitting, 24.1 MB for wrapping and 11.7 MB for IME insertion. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
+`check extremes rattle/extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for the letter ends, 3.9 MB for fitting, 23.8 MB for wrapping and 11.7 MB for IME insertion. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
 
 `no_effects` also bans panics, system calls and threads. It can't bound the stack, so the depth of the tree gets its own limit.
 
