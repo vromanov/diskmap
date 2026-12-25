@@ -250,6 +250,7 @@ pub enum Next {
 }
 
 /// The window's wait for one tree.
+#[derive(Drop)]
 pub struct Watch {
     /// When the process last said something, in milliseconds.
     heard: u64,

@@ -1,0 +1,247 @@
+//! The tree of a volume from a process of its own that has the rights: the window's side and that process' side. `rights`
+//! decides, `handover` makes and reads the bytes, and `lent::pipe` calls Windows.
+
+#![dialect(Rust)]
+
+use crate::reader::{Shared, long_path};
+use crate::table::read_table;
+use handover::{Progress, Received, Receiver, Sender};
+use lent::Files;
+use lent::pipe::{self, Client, Process, Read, Server};
+use rights::{Event, Next, Watch, Why};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+use windows::wide;
+
+/// How long one look at the pipe waits, so the window's close and the silence of the process are seen in time.
+const LOOK: u32 = 50;
+
+/// How long the process with the rights sleeps between two looks at its reading and at the pipe.
+const NAP: Duration = Duration::from_millis(20);
+
+/// What the process with the rights ends with. Nobody has to read it: what the window needs is in the pipe.
+pub const DONE: u8 = 0;
+pub const BAD_COMMAND: u8 = 1;
+pub const NO_PIPE: u8 = 2;
+pub const NOT_OUR_SERVER: u8 = 3;
+pub const PIPE_BROKEN: u8 = 4;
+
+/// What the wait for a tree ends with.
+pub enum Outcome {
+    Tree(Received),
+    /// List the folders.
+    Ordinary(Why),
+    /// The window was closed meanwhile.
+    Left,
+}
+
+fn outcome(next: Next) -> Outcome {
+    match next {
+        Next::Ordinary(why) => Outcome::Ordinary(why),
+        // `rights` says `Show` only for a whole tree, which the caller has then, and `Wait` ends no wait.
+        Next::Show | Next::Wait | Next::Leave => Outcome::Left,
+    }
+}
+
+/// The window's side. Starts `program`, which ends in a zero, with the verb `verb` and the parameters that `parameters`
+/// makes from the number of the pipe, and takes the tree that it sends. `heard` gets the reading's progress. A `closed` that
+/// turns true ends the wait. The process is given back for who wants to see its end: the pipe is closed by then.
+pub fn ask(
+    verb: &str, program: &[u16], parameters: impl FnOnce(&[u16]) -> Vec<u16>, closed: &AtomicBool, mut heard: impl FnMut(Progress),
+) -> (Outcome, Option<Process>) {
+    // Without a number or a pipe no process is started.
+    let Some(random) = pipe::random() else { return (Outcome::Ordinary(Why::NotStarted(0)), None) };
+    let (number, steps) = rights::digits(random);
+    steps.forget();
+    let mut server = match Server::open(&rights::pipe_name(&number)) {
+        Ok(server) => server,
+        Err(error) => return (Outcome::Ordinary(Why::NotStarted(error)), None),
+    };
+    let parameters = parameters(&number);
+    // Windows asks the person inside of this call, so the clock starts after it.
+    let process = match Process::start(&wide(verb), program, &parameters) {
+        Ok(process) => process,
+        Err(error) => return (outcome(Watch::new(0).next(Event::StartFailed(error), 0)), None),
+    };
+    let began = Instant::now();
+    let now = || began.elapsed().as_millis() as u64;
+    let mut watch = Watch::new(now());
+    let mut receiver = Receiver::new();
+    let mut is_connected = false;
+    loop {
+        let mut next = watch.next(Event::Tick { closed: closed.load(Ordering::Relaxed) }, now());
+        if let Next::Wait = next {
+            if !is_connected {
+                // Looked at before the pipe, so a process that connected and ended at once counts as connected.
+                let is_over = process.ended(0);
+                if server.connected(LOOK) {
+                    is_connected = true;
+                    next = watch.next(Event::Connected { started: process.id(), client: server.client() }, now());
+                } else if is_over {
+                    next = watch.next(Event::Exited, now());
+                }
+            } else {
+                match server.read(LOOK) {
+                    Read::Nothing => {}
+                    Read::Bytes(count) => {
+                        receiver.take(server.bytes(count)).forget();
+                        if let Some(progress) = receiver.progress() {
+                            heard(progress);
+                        }
+                        next = watch.next(Event::Took { bytes: count, refusal: receiver.refusal() }, now());
+                    }
+                    Read::Closed => {
+                        let told = receiver.finish();
+                        let refusal = match &told {
+                            Ok(_) => None,
+                            Err(refusal) => Some(*refusal),
+                        };
+                        let next = watch.next(Event::PipeEnded(refusal), now());
+                        let outcome = match (next, told) {
+                            (Next::Show, Ok(received)) => Outcome::Tree(received),
+                            (next, _) => outcome(next),
+                        };
+                        return (outcome, Some(process));
+                    }
+                }
+            }
+        }
+        if !matches!(next, Next::Wait) {
+            return (outcome(next), Some(process));
+        }
+    }
+}
+
+/// Asks Windows for the rights and reads the volume with the letter `drive` in a process of its own.
+pub fn ask_for(drive: u16, closed: &AtomicBool, heard: impl FnMut(Progress)) -> Outcome {
+    let mut program = pipe::own_image();
+    program.push(0);
+    ask("runas", &program, |number| rights::command_line(number, drive), closed, heard).0
+}
+
+/// The other side. Reads the volume or image at `root`, in the form of `long_path`, and sends its tree to the pipe of
+/// `number`. It writes nothing but the pipe, and only to a pipe that a process of this same program made.
+pub fn hand_over(number: &[u16], root: Vec<u16>) -> u8 {
+    let Ok(client) = Client::open(&rights::pipe_name(number)) else { return NO_PIPE };
+    let (is_ours, steps) = rights::trusts_server(&pipe::own_image(), &client.server_image());
+    steps.forget();
+    if !is_ours {
+        return NOT_OUR_SERVER;
+    }
+    let mut block = Vec::new();
+    handover::start(&mut block);
+    handover::progress(&mut block, 0, 0);
+    if !client.write(&block) {
+        return PIPE_BROKEN;
+    }
+    let shared = Arc::new(Shared::new());
+    let read = Arc::new(Mutex::new(None));
+    let (theirs, slot) = (shared.clone(), read.clone());
+    thread::spawn(move || {
+        let scan = read_table(&root, &theirs).map(|table| table.scan);
+        *slot.lock().unwrap() = Some(scan);
+    });
+    let mut said = (0, 0);
+    let scan = loop {
+        if let Some(scan) = read.lock().unwrap().take() {
+            break scan;
+        }
+        thread::sleep(NAP);
+        block.clear();
+        if let Some(pieces) = shared.table() {
+            if (pieces.read, pieces.all) != said {
+                said = (pieces.read, pieces.all);
+                handover::progress(&mut block, pieces.read as u64, pieces.all as u64);
+            }
+        }
+        // With nothing to say this writes no bytes, which still shows a window that is gone. The process then ends in the
+        // middle of its reading.
+        if !client.write(&block) {
+            return PIPE_BROKEN;
+        }
+    };
+    block.clear();
+    let scan = match scan {
+        Ok(scan) => scan,
+        Err(_) => {
+            handover::failure(&mut block, rights::NO_TABLE);
+            return if client.write(&block) { DONE } else { PIPE_BROKEN };
+        }
+    };
+    let (is_sendable, steps) = handover::sendable(&scan.tree);
+    steps.forget();
+    if !is_sendable {
+        handover::failure(&mut block, rights::NOT_SENDABLE);
+        return if client.write(&block) { DONE } else { PIPE_BROKEN };
+    }
+    let mut sender = Sender::new(scan.unreadable.min(u32::MAX as u64) as u32);
+    loop {
+        sender.next_block(&scan.tree, &mut block).forget();
+        if block.is_empty() {
+            return DONE;
+        }
+        if !client.write(&block) {
+            return PIPE_BROKEN;
+        }
+    }
+}
+
+/// `--hand-over NUMBER C:`, the arguments of the process with the rights. `rights` refuses all else.
+pub fn hand_over_command(words: &[String]) -> u8 {
+    let words: Vec<Vec<u16>> = words.iter().map(|word| word.encode_utf16().collect()).collect();
+    let (request, steps) = rights::read_command(&words);
+    steps.forget();
+    let Some(request) = request else { return BAD_COMMAND };
+    // `C:\`, the root of the volume.
+    let root = long_path(&Files::open(), &[request.drive, 58, 92, 0]);
+    hand_over(&request.number, root)
+}
+
+/// What the folders are listed for, in words.
+pub fn reason(why: Why) -> String {
+    match why {
+        Why::Declined => "the person said no".to_string(),
+        Why::NotStarted(error) => format!("Windows started no process, error {error}"),
+        Why::Stranger => "another process took the pipe".to_string(),
+        Why::Ended => "the process ended before the whole tree".to_string(),
+        Why::Reason(reason) if reason == rights::NO_TABLE => "the process could not read the table".to_string(),
+        Why::Reason(reason) if reason == rights::NOT_SENDABLE => "the process built a tree that it can't send".to_string(),
+        Why::Reason(reason) => format!("the process sent the reason {reason}"),
+        Why::BadBytes(_) => "the bytes of the process were refused".to_string(),
+        Why::Silent => "the process said nothing for too long".to_string(),
+    }
+}
+
+/// `--ask C:`: asks for the rights as the window will, and prints what came of it. It opens no window.
+pub fn ask_command(words: &[String]) -> u8 {
+    let drive = match words.get(1).map(|word| word.as_bytes()) {
+        Some([letter, b':']) if letter.is_ascii_alphabetic() => letter.to_ascii_uppercase() as u16,
+        _ => {
+            eprintln!("usage: diskmap --ask C:");
+            return 2;
+        }
+    };
+    let began = Instant::now();
+    let mut told = (0, 0);
+    let outcome = ask_for(drive, &AtomicBool::new(false), |progress| told = (progress.done, progress.total));
+    match outcome {
+        Outcome::Tree(received) => {
+            let mut tree = received.tree;
+            tree.roll_up().forget();
+            println!("nodes {}", tree.len());
+            println!("bytes {}", tree.node(0).size);
+            println!("unreadable {}", received.unreadable);
+            println!("pieces {} of {}", told.0, told.1);
+            println!("ms {}", began.elapsed().as_millis());
+            0
+        }
+        Outcome::Ordinary(why) => {
+            println!("no tree: {}", reason(why));
+            println!("ms {}", began.elapsed().as_millis());
+            1
+        }
+        Outcome::Left => 1,
+    }
+}
