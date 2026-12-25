@@ -72,6 +72,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 |---|---|---|
 | Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items | proved in `rattle/search` |
 | Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout has one cut fewer than the items | proved in `rattle/layout` |
+| Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
 | General layout | fixed passes over `n` nodes, with no recursion | proved loops in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
 | Text | one pass over `n` scalars, with copies of the result | measured with `rattle/extremes`: about 0.56 ms for encoding, 0.06 ms for fitting, 0.50 ms for wrapping and 0.22 ms for IME insertion at a million scalars |
 | Long lists | visible rows take time only for the rows in the window | measured with `rattle/extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
