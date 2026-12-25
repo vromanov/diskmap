@@ -6,6 +6,7 @@
 
 mod probe;
 
+use animation::Event as AnimationEvent;
 use app::{App, Event as AppEvent};
 use buffer::FrameList;
 use disk::{Entry, Kind, Tree};
@@ -215,6 +216,9 @@ fn main() -> u8 {
             println!("summary:{shape} nlog 0");
         }
         println!("push_ascii:long n 0");
+        println!("animation:tick n 0");
+        println!("animation:user n 0");
+        println!("animation:reduced n 0");
         println!("compare:same n 0");
         println!("compare:all-differ n 0");
         println!("colours:all-differ n 0");
@@ -387,6 +391,22 @@ fn main() -> u8 {
                 words::push_ascii(black_box(&mut out), black_box(&text));
             });
         }
+        "animation" => probe::measure(1, || {
+            let mut state = animation::new(shape == "reduced");
+            for i in 0..n {
+                let event = if shape == "user" && i % 2 == 0 {
+                    AnimationEvent::User
+                } else if shape == "reduced" && i % 4 == 0 {
+                    AnimationEvent::ReducedOn
+                } else if shape == "reduced" && i % 4 == 2 {
+                    AnimationEvent::ReducedOff
+                } else {
+                    AnimationEvent::Tick
+                };
+                state = animation::update(black_box(state), event);
+                black_box(animation::view(state));
+            }
+        }),
         "compare" | "colours" | "bmp" => {
             let old = Picture::new(n as u32, 1, (0..n).map(|i| i as u32).collect()).unwrap();
             let other = if shape == "same" { 0 } else { 1 };
