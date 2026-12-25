@@ -48,6 +48,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
 | Animation | a user event finishes the current animation, and reduced motion finishes it at once | proved for `update` in `rattle/animation`, and measured for the Windows hover fade in `rattle/diskmap` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
+| Window as a list | `add` takes every node that an element can hold | proved in `rattle/scene`. Until 2026-12-25 a list that refused every node below the first met the contract |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
 | Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app` |
 | Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app` |
