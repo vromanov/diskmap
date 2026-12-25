@@ -772,7 +772,8 @@ fn push_units(names: &mut Vec<u16>, value: &[u8], count: usize) -> Steps
 /// Memory: a link and the units of its name.
 fn take_attribute(attribute: &[u8], owner: u32, seen: &mut Seen, part: &mut Part) -> (bool, Steps)
     requires { 24 ≤ length attribute.now }
-    ensures { ⊤ }
+    ensures value { specs.takes (specs.fact attribute.now) owner seen.old seen.new part.old part.new result.0 }
+    ensures fast { result.1 ≤ length attribute.now }
 {
     let mut steps = Steps::none();
     if attribute[9] != 0 {

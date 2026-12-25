@@ -1,7 +1,7 @@
 -- What the bytes of an NTFS volume mean, and what the functions of the library give for them.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, min
 from RattleGenerated.Prelude use ⊤, Result, Ok, Err
-from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, Gathered, NamesTooLong, LinkIndexTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
+from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, Gathered, Seen, NamesTooLong, LinkIndexTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
 from RattleIntegers.Integer use ℤ, pos, negsuc
 from native.Bool use eqb, ltb, leb
 from native.List use get_elem?, get_or, length, take, drop, set
@@ -612,6 +612,31 @@ counted_record part = record part { records = one_more part.records; }
 -- Bit 0 says that the record is a base record in use, bit 1 that it is a folder, and bit 2 that it is a link.
 abbrev pub kind_of : Bool → Bool → Bool → ℕ
 kind_of base folder link = cond base (cond folder 3 1) 0 + cond link 4 0
+
+-- A name fits if its units and its link still have positions below 2^32.
+abbrev pub name_fits : Option Name → Part → Bool
+name_fits named part = elim named [
+  | none ↦ true
+  | some name ↦ leb (length part.names + length name.1) 4294967295 && ltb (length part.links) 4294967295
+]
+
+abbrev pub with_found : ℕ → Option Name → Part → Part
+with_found owner named part = elim named [ | none ↦ part | some name ↦ with_name owner name part ]
+
+-- What has been seen of a record grows by one fact.
+abbrev pub seen_after : Fact → Seen → Seen
+seen_after one seen = record { size = first_of one.size seen.size; link = seen.link || one.link; }
+
+-- What one attribute of a record of `owner` does. A damaged one changes nothing. One whose name doesn't fit sets the error
+-- and changes nothing else.
+abbrev pub takes : Option Fact → ℕ → (seen_old seen_new : Seen) → (old new : Part) → (done : Bool) → Type 0
+takes found owner seen_old seen_new old new done = elim found [
+  | none ↦ (done ≡ false) × (new ≡ old)
+  | some one ↦ elim (name_fits one.name old) [
+    | true ↦ (done ≡ true) × (new ≡ with_found owner one.name old) × (seen_new ≡ seen_after one seen_old)
+    | false ↦ (done ≡ false) × (new.error ≢ none) × (new ≡ record old { error = new.error; })
+  ]
+]
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- One record

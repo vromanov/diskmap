@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Boot
 pub mod Lists
+pub mod Facts
 pub mod Layout
 pub mod Listing
 pub mod Names
@@ -57,6 +58,19 @@ from native.List use drop-drop, length-drop
 from Rattle.ntfs.crate.proofs.Layout use joined_assoc, nothing_joined, joined_end, attribute_size, pieces_end,
   pieces_refused, pieces_next, not_gathered, was_gathered, layout_none, layout_some, or_zero_is
 from Rattle.ntfs.specs use pieces, attribute_at, joined_maybe, attributes_from, has_attributes, layout_of, joined, or_zero
+from Rattle.ntfs.crate.needs use take_attribute-returns-goal,
+  take_attribute-returns-else-name_of-goal,
+  take_attribute-returns-else-resident_value-goal,
+  take_attribute-returns-else-resident_value-2-goal,
+  take_attribute-returns-else-u32_at-3-goal,
+  take_attribute-returns-else-u64_at-2-goal,
+  take_attribute-returns-then-attribute-ne0-goal,
+  take_attribute-returns-then-len-ge4294967295-goal,
+  take_attribute-returns-then-length-len-goal
+from Rattle.ntfs.crate.proofs.Facts use units_length, or_false, or_true, part_is, seen_is, refused, taken, no_room, fact_named,
+  fact_name, fact_data, fact_link, fact_other, name_no_value, name_damaged, name_found, data_here, data_later_fact,
+  data_first_fact, data_short_fact, link_no_value, link_short, link_found
+from Rattle.ntfs.specs use Name, Fact, takes, first_of, fact, no_fact, name_fact, data_fact, link_fact, name_head, name_fits, with_found, seen_after, units
 from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
@@ -79,7 +93,7 @@ from native.Bool use eqb, ltb, leb
 from Rattle.ntfs.types use Run
 from std.Option use Option, none, some
 from std.Path use ◌≡◌, ap, sym, refl, ◌∙◌
-from std.Bool use false, true
+from std.Bool use false, true, cond, ◌||◌, ◌&&◌
 from std.Logic use ◌⊎◌, ◌≢◌, inl, inr
 from native.Nat use mod-eq_of_lt, mul-le-mul_right
 
@@ -1379,3 +1393,334 @@ mod _ where
         ∙ ap (λ x. record (layout_of all) { list_size = x; size = known.unwrap_or-2.result; }) list_size
         ∙ ap (λ x. record (layout_of all) { size = x; }) size_is)
     ∙ sym (layout_some bytes all started whole)
+
+-- One attribute of a record
+mod _ where
+  unfolding little u32_at u64_at
+
+  pub take_attribute-returns-then-attribute-ne0 {𝓁} : take_attribute-returns-then-attribute-ne0-goal {𝓁}
+  take_attribute-returns-then-attribute-ne0 known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let named : unnamed a ≡ false =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    taken (fact a) no_fact known.args.owner known.args.seen.old known.args.seen.new old new true (fact_named a named) refl
+      refl known.end-part (known.end-seen ∙ seen_is known.args.seen.old known.args.seen.old no_fact refl
+        (or_false known.args.seen.old.link))
+
+  pub take_attribute-returns-else-resident_value {𝓁} : take_attribute-returns-else-resident_value-goal {𝓁}
+  take_attribute-returns-else-resident_value known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
+    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
+    let damaged : resident_value a ≡ none =
+      grind (known.resident_value-value.ensures.value, known.in-None-resident_value.is) in
+    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
+      (fact_name a plain is_kind here ∙ name_no_value a damaged) refl known.end-part
+
+  pub take_attribute-returns-else-name_of {𝓁} : take_attribute-returns-else-name_of-goal {𝓁}
+  take_attribute-returns-else-name_of known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
+    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
+    let value = known.in-Some-resident_value.field-0.now in
+    let found : resident_value a ≡ some value =
+      grind (known.resident_value-value.ensures.value, known.in-Some-resident_value.is) in
+    let damaged : name_head value ≡ none = sym known.name_of-name.ensures.value ∙ known.in-None-name_of.is in
+    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
+      (fact_name a plain is_kind here ∙ name_damaged a value found damaged) refl known.end-part
+
+  pub take_attribute-returns-then-length-len {𝓁} : take_attribute-returns-then-length-len-goal {𝓁}
+  take_attribute-returns-then-length-len known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
+    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
+    let value = known.in-Some-resident_value.field-0.now in
+    let found : resident_value a ≡ some value =
+      grind (known.resident_value-value.ensures.value, known.in-Some-resident_value.is) in
+    let parent = known.in-Some-name.field-0.0 in
+    let count = known.in-Some-name.field-0.1 in
+    let head : name_head value ≡ some (some (parent, count)) =
+      sym known.name_of-name.ensures.value ∙ known.in-Some-name_of.is
+        ∙ ap (λ o. some o) known.in-Some-name.is in
+    let name : Name = (parent, units (drop 66 value) count) in
+    let one = record no_fact { name = some name; } in
+    let said : fact a ≡ some one = fact_name a plain is_kind here ∙ name_found a value parent count found head in
+    let many : length (units (drop 66 value) count) ≡ count = units_length (drop 66 value) count in
+    let full : name_fits one.name old ≡ false = elim known.after-if-len-gt4294967295-then-resident.branch [
+      | inl over ↦
+        grind (over.if-len-gt4294967295.is, known.len.ensures.value, many)
+      | inr left ↦
+        grind (left.if-len-gt4294967295.is, left.len-else-len-gt4294967295.ensures.value, left.if-length-len.is, many)
+    ] in
+    let set : new.error ≢ none = λ gone.
+      absurd (grind (sym (ap (λ p. p.error) known.end-part) ∙ gone)) in
+    let kept : new ≡ record old { error = new.error; } =
+      part_is new (record old { error = new.error; }) (ap (λ p. p.links) known.end-part) (ap (λ p. p.names) known.end-part)
+        (ap (λ p. p.records) known.end-part) (ap (λ p. p.bad) known.end-part) refl in
+    no_room (fact a) one known.args.owner known.args.seen.old known.args.seen.new old new false said full refl set kept
+
+  pub take_attribute-returns-then-len-ge4294967295 {𝓁} : take_attribute-returns-then-len-ge4294967295-goal {𝓁}
+  take_attribute-returns-then-len-ge4294967295 known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
+    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
+    let value = known.in-Some-resident_value.field-0.now in
+    let found : resident_value a ≡ some value =
+      grind (known.resident_value-value.ensures.value, known.in-Some-resident_value.is) in
+    let parent = known.in-Some-name.field-0.0 in
+    let count = known.in-Some-name.field-0.1 in
+    let head : name_head value ≡ some (some (parent, count)) =
+      sym known.name_of-name.ensures.value ∙ known.in-Some-name_of.is
+        ∙ ap (λ o. some o) known.in-Some-name.is in
+    let name : Name = (parent, units (drop 66 value) count) in
+    let one = record no_fact { name = some name; } in
+    let said : fact a ≡ some one = fact_name a plain is_kind here ∙ name_found a value parent count found head in
+    let many : length (units (drop 66 value) count) ≡ count = units_length (drop 66 value) count in
+    let full : name_fits one.name old ≡ false =
+      grind (known.len-then-resident.ensures.value, known.if-len-ge4294967295.is, many) in
+    let set : new.error ≢ none = λ gone.
+      absurd (grind (sym (ap (λ p. p.error) known.end-part) ∙ gone)) in
+    let kept : new ≡ record old { error = new.error; } =
+      part_is new (record old { error = new.error; }) (ap (λ p. p.links) known.end-part) (ap (λ p. p.names) known.end-part)
+        (ap (λ p. p.records) known.end-part) (ap (λ p. p.bad) known.end-part) refl in
+    no_room (fact a) one known.args.owner known.args.seen.old known.args.seen.new old new false said full refl set kept
+
+  pub take_attribute-returns-else-u64_at-2 {𝓁} : take_attribute-returns-else-u64_at-2-goal {𝓁}
+  take_attribute-returns-else-u64_at-2 known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 128 = kind ∙ known.if-kind-eq128.is in
+    let away : resident a ≡ false = grind (flag, known.resident.is, known.if-resident-then-kind-eq128.is) in
+    let first : little a 16 8 ≡ 0 =
+      grind (known.u64_at-first.ensures.value, known.in-Some-u64_at.is, known.if-first-eq0.is, long) in
+    let short : length a < 56 = grind (known.u64_at-size.ensures.value, known.in-None-u64_at-2.is) in
+    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
+      (fact_data a plain is_kind ∙ data_short_fact a away first short) refl known.end-part
+
+  pub take_attribute-returns-else-resident_value-2 {𝓁} : take_attribute-returns-else-resident_value-2-goal {𝓁}
+  take_attribute-returns-else-resident_value-2 known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 192 = kind ∙ known.if-kind-eq192.is in
+    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident-then-kind-eq192.is) in
+    let damaged : resident_value a ≡ none =
+      grind (known.resident_value-value-then-resident.ensures.value, known.in-None-resident_value-2.is) in
+    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
+      (fact_link a plain is_kind here ∙ link_no_value a damaged) refl known.end-part
+
+  pub take_attribute-returns-else-u32_at-3 {𝓁} : take_attribute-returns-else-u32_at-3-goal {𝓁}
+  take_attribute-returns-else-u32_at-3 known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let is_kind : attribute_type a ≡ 192 = kind ∙ known.if-kind-eq192.is in
+    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident-then-kind-eq192.is) in
+    let value = known.in-Some-resident_value-2.field-0.now in
+    let found : resident_value a ≡ some value =
+      grind (known.resident_value-value-then-resident.ensures.value, known.in-Some-resident_value-2.is) in
+    let short : length value < 4 = grind (known.u32_at-tag.ensures.value, known.in-None-u32_at-2.is) in
+    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
+      (fact_link a plain is_kind here ∙ link_short a value found short) refl known.end-part
+
+  pub take_attribute-returns {𝓁} : take_attribute-returns-goal {𝓁}
+  take_attribute-returns known =
+    let a = known.args.attribute.now in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let long : 24 ≤ length a = known.requires in
+    let plain : unnamed a ≡ true =
+      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
+    let kind : attribute_type a ≡ known.in-Some.field-0 =
+      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
+    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
+      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let seen_old = known.args.seen.old in
+    let seen_new = known.args.seen.new in
+    let size : seen_new.size ≡ known.after-if-kind-eq48.seen-size = ap (λ s. s.size) known.end-seen in
+    let link : seen_new.link ≡ known.after-if-kind-eq48.seen-link = ap (λ s. s.link) known.end-seen in
+    let links : new.links ≡ known.after-if-kind-eq48.part-links = ap (λ p. p.links) known.end-part in
+    let names : new.names ≡ known.after-if-kind-eq48.part-names = ap (λ p. p.names) known.end-part in
+    let records : new.records ≡ old.records = ap (λ p. p.records) known.end-part in
+    let bad : new.bad ≡ old.bad = ap (λ p. p.bad) known.end-part in
+    let error : new.error ≡ old.error = ap (λ p. p.error) known.end-part in
+    elim known.after-if-kind-eq48.branch [
+      | inl named ↦
+        let is_kind : attribute_type a ≡ 48 = kind ∙ named.if-kind-eq48.is in
+        let here : resident a ≡ true = grind (flag, known.resident.is, named.if-resident.is) in
+        let value = named.in-Some-resident_value.field-0.now in
+        let found : resident_value a ≡ some value =
+          grind (named.resident_value-value.ensures.value, named.in-Some-resident_value.is) in
+        let parent = named.in-Some-name.field-0.0 in
+        let count = named.in-Some-name.field-0.1 in
+        let head : name_head value ≡ some (some (parent, count)) =
+          sym named.name_of-name.ensures.value ∙ named.in-Some-name_of.is ∙ ap (λ o. some o) named.in-Some-name.is in
+        let name : Name = (parent, units (drop 66 value) count) in
+        let one = record no_fact { name = some name; } in
+        let said : fact a ≡ some one = fact_name a plain is_kind here ∙ name_found a value parent count found head in
+        let many : length (units (drop 66 value) count) ≡ count = units_length (drop 66 value) count in
+        let fits : name_fits one.name old ≡ true =
+          grind (named.len.ensures.value, named.len-else-len-gt4294967295.ensures.value, named.if-length-len.is,
+            named.len-then-resident.ensures.value, named.if-len-ge4294967295.is, many) in
+        let pushed : named.borrow-push_units.new ≡ old.names ++ units (drop 66 value) count =
+          named.push_units-more.ensures.units in
+        let place : named.at.result ≡ length old.names = named.at.is ∙ named.len-then-resident-2.ensures.value in
+        let linked : named.borrow-push.new
+            ≡ old.links ++ [ record { parent = parent; rec = known.args.owner; at = length old.names; len = count; } ] =
+          named.push.ensures.value
+            ∙ ap (λ n. old.links ++ [ record { parent = parent; rec = known.args.owner; at = n; len = count; } ]) place in
+        let grown : new ≡ with_found known.args.owner one.name old =
+          part_is new (with_found known.args.owner one.name old)
+            (links ∙ named.part-links-is ∙ linked
+              ∙ ap (λ n. old.links ++ [ record { parent = parent; rec = known.args.owner; at = length old.names; len = n; } ])
+                (sym many))
+            (names ∙ named.part-names-is ∙ pushed) records bad error in
+        taken (fact a) one known.args.owner seen_old seen_new old new true said fits refl grown
+          (seen_is seen_new seen_old one (size ∙ named.seen-size-is) (link ∙ named.seen-link-is ∙ or_false seen_old.link))
+      | inr unnamed_kind ↦
+        let unchanged : new ≡ old = part_is new old (links ∙ unnamed_kind.part-links-is)
+          (names ∙ unnamed_kind.part-names-is) records bad error in
+        let plainly : (one : Fact) → fact a ≡ some one → one.name ≡ none → seen_new.size ≡ first_of one.size seen_old.size
+          → seen_new.link ≡ (seen_old.link || one.link)
+          → takes (fact a) known.args.owner seen_old seen_new old new true
+          = λ one. λ said. λ nameless. λ sized. λ linked.
+            taken (fact a) one known.args.owner seen_old seen_new old new true said
+              (ap (λ n. name_fits n old) nameless) refl (unchanged ∙ ap (λ n. with_found known.args.owner n old) (sym nameless))
+              (seen_is seen_new seen_old one sized linked) in
+        let size_now : seen_new.size ≡ unnamed_kind.if-kind-eq128.seen-size = size ∙ unnamed_kind.seen-size-is in
+        let link_now : seen_new.link ≡ unnamed_kind.if-kind-eq128.seen-link = link ∙ unnamed_kind.seen-link-is in
+        let not_name : (eqb (attribute_type a) 48 && resident a) ≡ false = elim unnamed_kind.not-then-kind-eq48.branch [
+          | inl other ↦ grind (kind, other.if-kind-eq48.is)
+          | inr away ↦ grind (flag, known.resident.is, away.if-resident.is)
+        ] in
+        elim unnamed_kind.if-kind-eq128.branch [
+          | inl stored ↦
+            let is_kind : attribute_type a ≡ 128 = kind ∙ stored.if-kind-eq128.is in
+            let same_link : seen_new.link ≡ (seen_old.link || false) =
+              link_now ∙ stored.seen-link-is ∙ or_false seen_old.link in
+            let sized : seen_new.size ≡ stored.if-resident-then-kind-eq128.seen-size = size_now ∙ stored.seen-size-is in
+            elim stored.if-resident-then-kind-eq128.branch [
+              | inl here ↦
+                let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-resident-then-kind-eq128.is) in
+                let room : 20 ≤ length a = omega (long) in
+                let said : some here.in-Some-u32_at.field-0 ≡ some (little a 16 4) =
+                  grind (here.u32_at-size.ensures.value, here.in-Some-u32_at.is, room) in
+                plainly (record no_fact { size = some (little a 16 4); })
+                  (fact_data a plain is_kind ∙ data_here a flag_is room) refl (sized ∙ here.seen-size-is ∙ said) same_link
+              | inr away ↦
+                let flag_is : resident a ≡ false = grind (flag, known.resident.is, away.if-resident-then-kind-eq128.is) in
+                let first : little a 16 8 ≡ away.in-Some-u64_at.field-0 =
+                  grind (away.u64_at-first.ensures.value, away.in-Some-u64_at.is, long) in
+                elim away.if-first-eq0.branch [
+                  | inl zero_first ↦
+                    let is_zero : little a 16 8 ≡ 0 = first ∙ zero_first.if-first-eq0.is in
+                    let said : some zero_first.in-Some-u64_at-2.field-0 ≡ some (little a 48 8) =
+                      grind (zero_first.u64_at-size.ensures.value, zero_first.in-Some-u64_at-2.is) in
+                    let room : 56 ≤ length a =
+                      grind (zero_first.u64_at-size.ensures.value, zero_first.in-Some-u64_at-2.is) in
+                    plainly (record no_fact { size = some (little a 48 8); })
+                      (fact_data a plain is_kind ∙ data_first_fact a flag_is room is_zero) refl
+                      (sized ∙ away.seen-size-is ∙ zero_first.seen-size-is ∙ said) same_link
+                  | inr later ↦
+                    let not_zero : little a 16 8 ≢ 0 = grind (first, later.if-first-eq0.is) in
+                    plainly no_fact (fact_data a plain is_kind ∙ data_later_fact a flag_is long not_zero) refl
+                      (sized ∙ away.seen-size-is ∙ later.seen-size-is) same_link
+                ]
+            ]
+          | inr not_data ↦
+            let same_size : seen_new.size ≡ seen_old.size = size_now ∙ not_data.seen-size-is in
+            let link_after : seen_new.link ≡ not_data.after-if-kind-eq192.seen-link = link_now ∙ not_data.seen-link-is in
+            let no_data : attribute_type a ≢ 128 = grind (kind, not_data.if-kind-eq128.is) in
+            elim not_data.after-if-kind-eq192.branch [
+              | inl tagged ↦
+                let is_kind : attribute_type a ≡ 192 = kind ∙ tagged.if-kind-eq192.is in
+                let here : resident a ≡ true = grind (flag, known.resident.is, tagged.if-resident-then-kind-eq192.is) in
+                let value = tagged.in-Some-resident_value-2.field-0.now in
+                let found : resident_value a ≡ some value =
+                  grind (tagged.resident_value-value-then-resident.ensures.value, tagged.in-Some-resident_value-2.is) in
+                let tag : tagged.in-Some-u32_at-2.field-0 ≡ little value 0 4 =
+                  grind (tagged.u32_at-tag.ensures.value, tagged.in-Some-u32_at-2.is) in
+                let room : 4 ≤ length value = grind (tagged.u32_at-tag.ensures.value, tagged.in-Some-u32_at-2.is) in
+                let flagged = eqb (little value 0 4 / 536870912 % 2) 1 in
+                let same_link : seen_new.link ≡ (seen_old.link || flagged) =
+                  link_after ∙ tagged.seen-link-is ∙ (elim tagged.if-tag-eq1.branch [
+                    | inl link_tag ↦
+                      let yes : flagged ≡ true = grind (tag, link_tag.if-tag-eq1.is) in
+                      link_tag.seen-link-is ∙ or_true seen_old.link ∙ ap (λ f. seen_old.link || f) (sym yes)
+                    | inr other_tag ↦
+                      let no : flagged ≡ false = grind (tag, other_tag.if-tag-eq1.is) in
+                      other_tag.seen-link-is ∙ or_false seen_old.link ∙ ap (λ f. seen_old.link || f) (sym no)
+                  ]) in
+                plainly (record no_fact { link = flagged; }) (fact_link a plain is_kind here ∙ link_found a value found room)
+                  refl same_size same_link
+              | inr no_tag ↦
+                let not_link : (eqb (attribute_type a) 192 && resident a) ≡ false =
+                  elim no_tag.not-then-kind-eq192.branch [
+                    | inl other ↦ grind (kind, other.if-kind-eq192.is)
+                    | inr away ↦ grind (flag, known.resident.is, away.if-resident-then-kind-eq192.is)
+                  ] in
+                plainly no_fact (fact_other a plain not_name no_data not_link) refl same_size
+                  (link_after ∙ no_tag.seen-link-is ∙ or_false seen_old.link)
+            ]
+        ]
+    ]
