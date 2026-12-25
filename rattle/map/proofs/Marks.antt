@@ -1,0 +1,105 @@
+-- The only fill that changes while the mark comes is the edge of the tile under the mouse.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.draw.specs use filled, written
+from Rattle.draw.types use Caption, Command, Fill, Hint, Title, TitleRight, Write
+from Rattle.map.specs use Draws, DrawsHeader, DrawsTile, DrawsTiles, MarkFits, OneMark, caption_area, has_caption, has_header,
+  header_line, inner, is_at, path_line, scaled, tile_fills, whole, PictureView
+from Rattle.map.types use Map, Tile
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What holds for the items of two lists holds for those of both together.
+both : (map : Map) (a b : List Command) → OneMark map a → OneMark map b → OneMark map (a ++ b)
+both map a b all_a all_b i command at_i =
+  let cases : (i < length a) ⊎ (length a ≤ i) = omega in elim cases [
+    | inl low ↦ all_a i command (sym (at_front a b i low) ∙ at_i)
+    | inr high ↦ all_b (i - length a) command (sym (at_back a b i (i - length a) (omega high)) ∙ at_i)
+  ]
+
+none_marked : (map : Map) → OneMark map []
+none_marked map i command at_i = absurd (omega (at_bound [] i at_i))
+
+just : (map : Map) (command : Command) → MarkFits map command → OneMark map [ command ]
+just map command fits i other at_i =
+  let first : i ≡ 0 = omega (at_bound [ command ] i at_i) in
+  let same : other ≡ command = grind only (sym (ap (get_elem? [ command ]) first) ∙ at_i) in
+  subst (MarkFits map) (sym same) fits
+
+if_so : (map : Map) (shown : Bool) (list : List Command) → (shown ≡ true → OneMark map list) → OneMark map (cond shown list [])
+if_so map true list all = all refl
+if_so map false list all = none_marked map
+
+marked_at : (hovered : Option ℕ) (i : ℕ) → is_at hovered i ≡ true → hovered ≡ some i
+marked_at none i is_so = absurd (grind only (is_so, is_at))
+marked_at (some k) i is_so = ap some ((eqb-eq-true_iff k i).0 is_so)
+
+-- The edge of a tile is marked only if it is the one under the mouse, and its inside never is.
+edge_fits : (map : Map) (i : ℕ) (tile : Tile) (marked : Bool) → (marked ≡ true → map.hovered ≡ some i) → get_elem? map.tiles i ≡ some tile
+  → MarkFits map (filled tile.area (cond marked 0xffffff 0x1e1a18) 0x1e1a18)
+edge_fits map i tile true under there = inr ((i, tile, under refl, there, refl), refl, refl)
+edge_fits map i tile false under there = inl refl
+
+fills_marked : (map : Map) (i : ℕ) (tile : Tile) (marked : Bool) → (marked ≡ true → map.hovered ≡ some i) → get_elem? map.tiles i ≡ some tile
+  → OneMark map (tile_fills marked tile)
+fills_marked map i tile marked under there =
+  let edge = filled tile.area (cond marked 0xffffff 0x1e1a18) 0x1e1a18 in
+  let middle = filled (inner tile.area) tile.colour tile.colour in
+  let has_middle = ltb 2 tile.area.width && ltb 2 tile.area.height in
+  if_so map (ltb 0 tile.area.width && ltb 0 tile.area.height) (edge ∷ cond has_middle [ middle ] []) λ some_pixels.
+    both map [ edge ] (cond has_middle [ middle ] []) (just map edge (edge_fits map i tile marked under there))
+      (if_so map has_middle [ middle ] λ large. just map middle (inl refl))
+
+tile_marked : (map : Map) (i : ℕ) (tile : Tile) (old new : PictureView)
+  → DrawsTile map.tree.nodes map.tree.names (scaled 20 map.dpi) (is_at map.hovered i) tile old new → get_elem? map.tiles i ≡ some tile
+  → OneMark map old.commands.items → OneMark map new.commands.items
+tile_marked map i tile old new (is_new, _, _) there before =
+  let label = scaled 20 map.dpi in
+  let caption = [ written (caption_area label tile.area) Caption (length old.texts.items) (length new.texts.items) ] in
+  subst (OneMark map) (sym is_new)
+    (both map (old.commands.items ++ tile_fills (is_at map.hovered i) tile) (cond (has_caption label tile.area) caption [])
+      (both map old.commands.items (tile_fills (is_at map.hovered i) tile) before
+        (fills_marked map i tile (is_at map.hovered i) (marked_at map.hovered i) there))
+      (if_so map (has_caption label tile.area) caption λ has_room.
+        just map (written (caption_area label tile.area) Caption (length old.texts.items) (length new.texts.items)) tt))
+
+tiles_marked : (map : Map) (i : ℕ) (tiles : List Tile) (old new : PictureView)
+  → ((j : ℕ) (tile : Tile) → get_elem? tiles j ≡ some tile → get_elem? map.tiles (i + j) ≡ some tile)
+  → DrawsTiles map.tree.nodes map.tree.names (scaled 20 map.dpi) map.hovered i tiles old new
+  → OneMark map old.commands.items → OneMark map new.commands.items
+tiles_marked map i [] old new _ is_new before =
+  subst (OneMark map) (sym (ap (λ picture. picture.commands.items) is_new)) before
+tiles_marked map i (tile ∷ tiles) old new there (next, one, others) before =
+  let here : i + 0 ≡ i = omega in
+  let first : get_elem? map.tiles i ≡ some tile = sym (ap (get_elem? map.tiles) here) ∙ there 0 tile refl in
+  tiles_marked map (i + 1) tiles next new
+    (λ j other at_j. let next_one : (i + 1) + j ≡ i + suc j = omega in ap (get_elem? map.tiles) next_one ∙ there (suc j) other at_j)
+    others (tile_marked map i tile old next one first before)
+
+header_marked : (map : Map) (old new : PictureView) → DrawsHeader map old new → OneMark map old.commands.items
+  → OneMark map new.commands.items
+header_marked map old new (no_header, some_header) before =
+  by_header (has_header map.width map.height map.dpi) refl
+  where
+    by_header : (yes : Bool) → has_header map.width map.height map.dpi ≡ yes → OneMark map new.commands.items
+    by_header false is_no = subst (OneMark map) (sym (ap (λ picture. picture.commands.items) (no_header is_no))) before
+    by_header true is_yes =
+      let (first, second, _, _, _, is_new) = some_header is_yes in
+      let one = written (path_line map.width map.dpi) Title (length old.texts.items) (length first) in
+      let two = written (header_line 0 map.width map.dpi) TitleRight (length first) (length second) in
+      let three = written (header_line (scaled 52 map.dpi / 2 - scaled 3 map.dpi) map.width map.dpi) Hint (length second) (length new.texts.items) in
+      subst (OneMark map) (sym is_new)
+        (both map ((old.commands.items ++ [ one ]) ++ [ two ]) [ three ]
+          (both map (old.commands.items ++ [ one ]) [ two ] (both map old.commands.items [ one ] before (just map one tt)) (just map two tt))
+          (just map three tt))
+
+pub marks : (map : Map) (new : PictureView) → Draws map new → OneMark map new.commands.items
+marks map new (blank, tiled, (is_blank, _), tiles, header) =
+  header_marked map tiled new header
+    (tiles_marked map 0 map.tiles blank tiled (λ j tile at_j. let from_start : 0 + j ≡ j = omega in ap (get_elem? map.tiles) from_start ∙ at_j) tiles
+      (subst (OneMark map) (sym is_blank) (just map (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) (inl refl))))

@@ -259,8 +259,8 @@ inner area = record { x = area.x + 1; y = area.y + 1; width = area.width - 2; he
 -- The edge of a tile and its inside. A tile without any pixel has neither.
 abbrev pub tile_fills : (hovered : Bool) → Tile → List Command
 tile_fills hovered tile = cond (ltb 0 tile.area.width && ltb 0 tile.area.height)
-  (filled tile.area (cond hovered 0xffffff 0x1e1a18) hovered
-    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour hovered ] []) []
+  (filled tile.area (cond hovered 0xffffff 0x1e1a18) 0x1e1a18
+    ∷ cond (ltb 2 tile.area.width && ltb 2 tile.area.height) [ filled (inner tile.area) tile.colour tile.colour ] []) []
 
 abbrev pub has_caption : (label : ℕ) → Rect → Bool
 has_caption label area = ltb (label * 2) area.width && leb label area.height
@@ -451,7 +451,7 @@ whole width height = record { x = 0; y = 0; width = width; height = height; }
 
 -- Nothing but the background.
 abbrev pub Blank : (width height : ℕ) → PictureView → Type 0
-Blank width height picture = (picture.commands.items ≡ [ filled (whole width height) 0x1e1a18 false ]) × (picture.texts.items ≡ [])
+Blank width height picture = (picture.commands.items ≡ [ filled (whole width height) 0x1e1a18 0x1e1a18 ]) × (picture.texts.items ≡ [])
 
 -- The whole window: the background, each tile once and in order, and the header.
 abbrev pub Draws : Map → PictureView → Type 0
@@ -460,7 +460,7 @@ Draws map new = (blank tiled : PictureView) × Blank map.width map.height blank
   × DrawsHeader map tiled new
 
 abbrev pub area_of : Command → Rect
-area_of (Fill area colour fades) = area
+area_of (Fill area colour unmarked) = area
 area_of (Write area style from to) = area
 
 -- A command draws nothing outside of the window.
@@ -471,8 +471,21 @@ Within width height command = ((area_of command).x + (area_of command).width ≤
 abbrev pub AllWithin : (width height : ℕ) → List Command → Type 0
 AllWithin width height commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → Within width height command
 
+-- The edge of the tile under the mouse, the one fill that changes while the mark comes.
+abbrev pub Marked : Map → Rect → Type 0
+Marked map area = (k : ℕ) × (tile : Tile) × (map.hovered ≡ some k) × (get_elem? map.tiles k ≡ some tile) × (area ≡ tile.area)
+
+-- Every other fill has the colour that it would have without the mouse, and that edge starts from the colour that it has then.
+-- So at strength 0 the picture is the one without the mark.
+abbrev pub MarkFits : Map → Command → Type 0
+MarkFits map (Fill area colour unmarked) = (colour ≡ unmarked) ⊎ (Marked map area × (colour ≡ 0xffffff) × (unmarked ≡ 0x1e1a18))
+MarkFits map (Write area style from to) = ⊤
+
+abbrev pub OneMark : Map → List Command → Type 0
+OneMark map commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → MarkFits map command
+
 abbrev pub reading_commands : (width height count : ℕ) → List Command
-reading_commands width height count = filled (whole width height) 0x1e1a18 false ∷ [ written (whole width height) Centre 0 count ]
+reading_commands width height count = filled (whole width height) 0x1e1a18 0x1e1a18 ∷ [ written (whole width height) Centre 0 count ]
 
 -- Such as `Reading: 5120 files in 310 folders, 12.4 GB`.
 abbrev pub ReadingText : (files folders bytes : ℕ) → List ℕ → Type 0

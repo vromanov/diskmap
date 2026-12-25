@@ -202,7 +202,7 @@ new = "out.fill(Rect { x: 0, y: 0, width: self.width"
 name = "largest_not_drawn"
 meaning = "the largest folder has no tile in the picture"
 old = "draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);"
-new = "if i > 0 { draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out); }"
+new = "if i > 0 { draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out) } else { Steps::none() };"
 
 [[bug]]
 name = "header_twice"
@@ -387,7 +387,7 @@ name = "view_blank"
 meaning = "the map is not drawn"
 file = "src/program.rt"
 old = "Stage::Shown(map) => map.draw(out),"
-new = "Stage::Shown(_) => out.clear(),"
+new = "Stage::Shown(_) => {\n                out.clear();\n                Steps::none()\n            }"
 
 [[bug]]
 name = "update_lazy"
@@ -537,3 +537,15 @@ name = "table_drawn_as_folders"
 meaning = "while the table is read the header counts 0 files"
 old = "Stage::Table { percent } => draw_table(self.width, self.height, *percent, out),"
 new = "Stage::Table { .. } => draw_reading(self.width, self.height, 0, 0, 0, out),"
+
+[[bug]]
+name = "inside_from_background"
+meaning = "the inside of a marked tile comes out of the background, so the tile under the mouse vanishes first"
+old = "width: area.width - 2, height: area.height - 2 }, tile.colour, tile.colour);"
+new = "width: area.width - 2, height: area.height - 2 }, tile.colour, BACKGROUND);"
+
+[[bug]]
+name = "edge_without_start"
+meaning = "the white edge is there at once"
+old = "out.fill(area, if hovered { MARKED } else { BACKGROUND }, BACKGROUND);"
+new = "out.fill(area, if hovered { MARKED } else { BACKGROUND }, if hovered { MARKED } else { BACKGROUND });"

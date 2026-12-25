@@ -50,7 +50,7 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Sh
         return (nothing, steps);
     }
     let commands = picture.commands.len();
-    let Command::Fill { area: _, colour: background, fades: _ } = picture.commands.as_slice()[0] else {
+    let Command::Fill { area: _, colour: background, unmarked: _ } = picture.commands.as_slice()[0] else {
         return (nothing, steps);
     };
     let digit = picture.texts.as_slice()[9];
@@ -67,7 +67,7 @@ pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Sh
     if !drawn {
         return (nothing, steps);
     }
-    let Command::Fill { area: _, colour: map_background, fades: _ } = finished.commands.as_slice()[0] else {
+    let Command::Fill { area: _, colour: map_background, unmarked: _ } = finished.commands.as_slice()[0] else {
         return (nothing, steps);
     };
     (Shown { width: area.width, height: area.height, commands, background, digit, map_background }, steps)

@@ -72,6 +72,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | proved for `keyboard` in `rattle/map`. A theorem about a whole round of Tab is open |
 | Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names. Nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `rattle/map` |
 | Reading the disk | several threads give the tree that one thread would: each folder is listed once, in order and by its own path, and the scan ends. This holds for any answers that the disk gives | proved in `rattle/scan` |
+| Mark of a tile | a fill goes from the colour that it has without the mark to its own: at strength 0 each of its three parts is that of the first, at 1000 that of the second, and between them it lies between the two | proved for `fill_colour` in `rattle/draw` |
+| Mark of a tile | the only fill of a frame that changes with the strength is the edge of the tile under the mouse, and it starts from the edge without the mouse. So at strength 0 the tiles look as without the mark | proved for `draw` in `rattle/map` |
 | Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/draw` |
 | Edge | a found file is the right entry, and a link is never followed | proved in `rattle/translate` |
 | Edge | one `FileFullDirectoryInfo` buffer adds exactly its valid chain, in order, and accepts it when names have room | proved in `rattle/translate` |

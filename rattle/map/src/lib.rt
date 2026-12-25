@@ -345,9 +345,9 @@ fn fill_tile(tile: Tile, hovered: bool, out: &mut Picture)
     if area.width == 0 || area.height == 0 {
         return;
     }
-    out.fill(area, if hovered { MARKED } else { BACKGROUND }, hovered);
+    out.fill(area, if hovered { MARKED } else { BACKGROUND }, BACKGROUND);
     if area.width > 2 && area.height > 2 {
-        out.fill(Rect { x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2 }, tile.colour, hovered);
+        out.fill(Rect { x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2 }, tile.colour, tile.colour);
     }
 }
 
@@ -805,6 +805,7 @@ impl Map {
         requires texts { specs.draw_units self.now ≤ out.old.texts.capacity }
         ensures drawn { specs.Draws self.now out.new }
         ensures inside { specs.AllWithin self.now.width self.now.height out.new.commands.items }
+        ensures marks { specs.OneMark self.now out.new.commands.items }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
@@ -814,7 +815,7 @@ impl Map {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         out.clear();
-        out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND, false);
+        out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND, BACKGROUND);
         let label = scaled(LABEL, self.dpi);
         let mut steps = Steps::none();
         let mut i = 0;
@@ -858,7 +859,7 @@ pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u6
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
-    out.fill(whole, BACKGROUND, false);
+    out.fill(whole, BACKGROUND, BACKGROUND);
     let mut steps = out.say(b"Reading: ");
     let counted = out.say_number(files);
     steps.add(counted);
@@ -908,7 +909,7 @@ pub fn draw_table(width: u32, height: u32, percent: u32, out: &mut Picture) -> S
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
-    out.fill(whole, BACKGROUND, false);
+    out.fill(whole, BACKGROUND, BACKGROUND);
     let mut steps = out.say(b"Reading the file table: ");
     let number = out.say_number(percent as u64);
     steps.add(number);
@@ -935,7 +936,7 @@ pub fn draw_building(width: u32, height: u32, out: &mut Picture) -> Steps
 {
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
-    out.fill(whole, BACKGROUND, false);
+    out.fill(whole, BACKGROUND, BACKGROUND);
     let steps = out.say(b"Building the map...");
     out.write(whole, Style::Centre, 0);
     steps

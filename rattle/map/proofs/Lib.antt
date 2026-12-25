@@ -5,6 +5,7 @@ pub mod Counting
 pub mod Drawing
 pub mod Filling
 pub mod Frame
+pub mod Marks
 pub mod Opening
 
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
@@ -23,11 +24,13 @@ from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i
   tile_for-returns-then-i-len-goal, fill_tile-returns-then-height-eq0-clause-commands-goal, fill_tile-returns-clause-commands-goal,
   draw_tile-returns-then-height-label-goal, 
   impl-Map-draw-draw_tile-drawn-requires-clause-room-goal, impl-Map-draw-draw_tile-drawn-requires-clause-known-goal,
-  impl-Map-draw-loop-tile-init-goal, impl-Map-draw-loop-tile-preserved-goal, impl-Map-draw-returns-clause-inside-goal
+  impl-Map-draw-loop-tile-init-goal, impl-Map-draw-loop-tile-preserved-goal, impl-Map-draw-returns-clause-inside-goal,
+  impl-Map-draw-returns-clause-marks-goal
 use Rattle.map.crate.proofs.Counting as counting
 use Rattle.map.crate.proofs.Drawing as drawing
 use Rattle.map.crate.proofs.Filling as filling
 use Rattle.map.crate.proofs.Frame as frame
+use Rattle.map.crate.proofs.Marks as marking
 use Rattle.map.crate.proofs.Opening as opening
 from Rattle.map.specs use AllInside, AllTilesIn, CutBySize, DrawsTile, DrawsTiles, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, has_caption, inner, is_at, path_text, scaled, tile_fills,
   tile_of, tiles_from, under_header, without_mark
@@ -368,12 +371,12 @@ fill_tile-returns-clause-commands known =
       | inl way ↦ way.value-is ∙ ap (λ yes. cond yes 0xffffff 0x1e1a18) (sym way.if-hovered.is)
       | inr way ↦ way.value-is ∙ ap (λ yes. cond yes 0xffffff 0x1e1a18) (sym way.if-hovered.is)
     ] in
-  let is_edge : known.borrow-fill.new.commands.items ≡ old ++ [ filled tile.area (cond args.hovered 0xffffff 0x1e1a18) args.hovered ] =
-    known.fill.ensures.value.0 ∙ ap (λ colour. old ++ [ filled tile.area colour args.hovered ]) is_colour in
+  let is_edge : known.borrow-fill.new.commands.items ≡ old ++ [ filled tile.area (cond args.hovered 0xffffff 0x1e1a18) 0x1e1a18 ] =
+    known.fill.ensures.value.0 ∙ ap (λ colour. old ++ [ filled tile.area colour 0x1e1a18 ]) is_colour in
   elim known.after-if-width-gt2.branch [
     | inl way ↦ way.fill-then-height-gt2.ensures.value.0
-      ∙ ap (λ list. list ++ [ filled (inner tile.area) tile.colour args.hovered ]) is_edge
-      ∙ append_assoc old [ filled tile.area (cond args.hovered 0xffffff 0x1e1a18) args.hovered ] [ filled (inner tile.area) tile.colour args.hovered ]
+      ∙ ap (λ list. list ++ [ filled (inner tile.area) tile.colour tile.colour ]) is_edge
+      ∙ append_assoc old [ filled tile.area (cond args.hovered 0xffffff 0x1e1a18) 0x1e1a18 ] [ filled (inner tile.area) tile.colour tile.colour ]
       ∙ ap (λ list. old ++ list) (sym (drawing.whole_fill args.hovered tile way.if-width-gt2.is way.if-height-gt2.is))
     | inr way ↦ ap (λ picture. picture.commands.items) way.end-out ∙ is_edge
       ∙ ap (λ list. old ++ list) (sym (drawing.edge_fill args.hovered tile (omega known.if-width-eq0.is) (omega known.if-height-eq0.is) (elim way.not-then-width-gt2.branch [
@@ -512,7 +515,7 @@ impl-Map-draw-loop-tile-init known =
     known.fill.ensures.capacity.1 ∙ known.clear.ensures.capacity.1 in
   let commands : length known.borrow-fill.new.commands.items ≡ 1 =
     omega (ap length known.fill.ensures.value.0, ap length known.clear.ensures.value.0,
-      length-append known.borrow-clear.new.commands.items [ filled (whole map.width map.height) 0x1e1a18 false ]) in
+      length-append known.borrow-clear.new.commands.items [ filled (whole map.width map.height) 0x1e1a18 0x1e1a18 ]) in
   let texts : length known.borrow-fill.new.texts.items ≡ 0 =
     omega (ap length known.fill.ensures.value.1, ap length known.clear.ensures.value.1) in
   let units : tiles_units nodes names known.into_iter.result + header_units map ≡ draw_units map =
@@ -583,6 +586,17 @@ impl-Map-draw-returns-clause-inside known =
   let tiles = subst (λ list. DrawsTiles nodes map.tree.names (scaled 20 map.dpi) map.hovered known.loop-tile.i list known.loop-tile.out known.loop-tile.out)
     (sym is_end) refl in
   frame.within map known.args.out.new (λ i tile at_i. let (is_known, inside, _) = known.ranges.self-invariant.standing.0 i tile at_i in (is_known, inside))
+    (blank, known.loop-tile.out, is_blank, leads known.loop-tile.out tiles, known.draw_header-header.ensures.value)
+
+pub impl-Map-draw-returns-clause-marks {𝓁} : impl-Map-draw-returns-clause-marks-goal {𝓁}
+impl-Map-draw-returns-clause-marks known =
+  let map = known.args.self.now in
+  let nodes = map.tree.nodes in
+  let ((blank, is_blank, leads), _, _, _, _, _, _, _, _, _) = known.loop-tile.invariant in
+  let is_end : known.loop-tile.tile-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let tiles = subst (λ list. DrawsTiles nodes map.tree.names (scaled 20 map.dpi) map.hovered known.loop-tile.i list known.loop-tile.out known.loop-tile.out)
+    (sym is_end) refl in
+  marking.marks map known.args.out.new
     (blank, known.loop-tile.out, is_blank, leads known.loop-tile.out tiles, known.draw_header-header.ensures.value)
 
 -- A plus, and a number of at most 10 digits.

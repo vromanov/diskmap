@@ -186,24 +186,24 @@ head_of list items more x y z first starts is =
 
 -- The map's picture begins with its background.
 pub background : (map : Map) (picture : Rattle.map.specs.PictureView) → Draws map picture
-  → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false)
+  → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18)
 background map picture (blank, tiled, (first, _), tiles, header) =
-  let bg : Command = filled (whole map.width map.height) 0x1e1a18 false in
+  let bg : Command = filled (whole map.width map.height) 0x1e1a18 0x1e1a18 in
   let (more, tiled_is) = keeps_first _ _ _ _ _ map.tiles blank tiled tiles in
   let starts : tiled.commands.items ≡ bg ∷ more = tiled_is ∙ ap (λ l. l ++ more) first in
   let has : Bool = Rattle.map.specs.has_header map.width map.height map.dpi in
   head has refl more starts
   where
     head : (has : Bool) → Rattle.map.specs.has_header map.width map.height map.dpi ≡ has → (more : List Command)
-      → tiled.commands.items ≡ filled (whole map.width map.height) 0x1e1a18 false ∷ more
-      → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false)
+      → tiled.commands.items ≡ filled (whole map.width map.height) 0x1e1a18 0x1e1a18 ∷ more
+      → get_elem? picture.commands.items 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18)
     head false absent more starts =
       let same : picture ≡ tiled = header.0 absent in
-      subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 false))
+      subst (λ l. get_elem? l 0 ≡ some (filled (whole map.width map.height) 0x1e1a18 0x1e1a18))
         (sym (ap (λ p. p.commands.items) same ∙ starts)) refl
     head true present more starts =
       let (_, _, _, _, _, commands) = header.1 present in
-      head_of picture.commands.items tiled.commands.items more _ _ _ (filled (whole map.width map.height) 0x1e1a18 false) starts
+      head_of picture.commands.items tiled.commands.items more _ _ _ (filled (whole map.width map.height) 0x1e1a18 0x1e1a18) starts
         commands
 
 -- All the inputs of `view::show`, in their order.
