@@ -5,6 +5,8 @@ from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
 from Rattle.draw.specs use filled, written
+from Rattle.engine.types use Animate, Mark, Moves, Nothing, Zoom
+from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
 from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, LessMotion, Tab, Theme, Tick
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
@@ -231,6 +233,43 @@ Shows folder old new = (new.folder ≡ folder) × (new.width ≡ old.width) × (
 abbrev pub Opens : Option ℕ → Map → Map → Type 0
 Opens none old new = new ≡ old
 Opens (some i) old new = (tile : Tile) × (get_elem? old.tiles i ≡ some tile) × Shows (folder_of old.tree.nodes tile) old new
+
+-- The node has no tile, or the tile `i` is its own.
+abbrev pub TileOf : List Tile → (node : ℕ) → Option ℕ → Type 0
+TileOf tiles node none = (i : ℕ) (tile : Tile) → get_elem? tiles i ≡ some tile → tile.node ≡ some node → ⊥
+TileOf tiles node (some i) = (tile : Tile) × (get_elem? tiles i ≡ some tile) × (tile.node ≡ some node)
+
+-- Whether the engine can zoom between these two.
+abbrev pub ZoomFits : Rect → Rect → Type 0
+ZoomFits tile area = CanZoom tile area
+
+-- A zoom between a tile and all that is under the header of the map.
+abbrev pub zoom_of : Map → Rect → (opens : Bool) → Zoom
+zoom_of map tile opens = record { area = under_header map.width map.height map.dpi; tile = tile; opens = opens; }
+
+-- Another folder is shown: it grows out of the tile `at` that was opened. The same folder comes without a zoom.
+abbrev pub OpensFrom : Option ℕ → Map → Map → Option Zoom → Type 0
+OpensFrom at old new zoom = ((new.folder ≡ old.folder) × (zoom ≡ none))
+  ⊎ ((new.folder ≡ old.folder → ⊥) × (i : ℕ) × (tile : Tile) × (at ≡ some i) × (get_elem? old.tiles i ≡ some tile)
+     × (zoom ≡ some (zoom_of new tile.area true)))
+
+-- The folder `left` shrinks into its tile in the folder above. One that is among the small items there has no tile of its own.
+abbrev pub ClosesInto : (left : ℕ) → Map → Option Zoom → Type 0
+ClosesInto left new zoom = ((zoom ≡ none) × TileOf new.tiles left none)
+  ⊎ ((i : ℕ) × (tile : Tile) × (get_elem? new.tiles i ≡ some tile) × (tile.node ≡ some left) × (zoom ≡ some (zoom_of new tile.area false)))
+
+-- From where to where the screen zooms after an event.
+abbrev pub Zooms : Event → Map → Map → Option Zoom → Type 0
+Zooms (Sized width height dpi) old new zoom = zoom ≡ none
+Zooms (Moved x y) old new zoom = zoom ≡ none
+Zooms (Pressed x y) old new zoom = (at : Option ℕ) × Under old.tiles x y at × OpensFrom at old new zoom
+Zooms Back old new zoom = ((new.folder ≡ old.folder) × (zoom ≡ none))
+  ⊎ ((new.folder ≡ old.folder → ⊥) × ClosesInto old.folder new zoom)
+
+abbrev pub KeyZooms : KeyboardEvent → Map → Map → Option Zoom → Type 0
+KeyZooms Next old new zoom = zoom ≡ none
+KeyZooms Previous old new zoom = zoom ≡ none
+KeyZooms Select old new zoom = OpensFrom old.hovered old new zoom
 
 -- What each event does.
 abbrev pub Does : Event → Map → Map → Type 0
@@ -538,9 +577,14 @@ is_marked (some i) = true
 
 -- The program of the disk map.
 abbrev pub quiet : Answer
-quiet = record { redraw = none; animate = false; }
+quiet = record { redraw = none; animate = Nothing; }
 
-abbrev pub drawn_anew : (width height : ℕ) → (animate : Bool) → Answer
+-- What comes into view with a change: the zoom into another folder, or else the mark of a tile.
+abbrev pub animation_of : Option Zoom → (marked : Bool) → Animate
+animation_of none marked = cond marked Mark Nothing
+animation_of (some zoom) marked = Moves zoom
+
+abbrev pub drawn_anew : (width height : ℕ) → (animate : Animate) → Answer
 drawn_anew width height animate = record { redraw = some (whole width height); animate = animate; }
 
 abbrev pub SameSize : program-Stage → (width height dpi : ℕ) → Type 0
@@ -563,30 +607,33 @@ abbrev pub Resizes : (width height dpi : ℕ) → program-Browser → program-Br
 Resizes width height dpi old new answer =
   ((old.width ≡ width) × (old.height ≡ height) × (old.dpi ≡ dpi) × (new ≡ old) × (answer ≡ quiet))
   ⊎ (((old.width ≡ width) → (old.height ≡ height) → (old.dpi ≡ dpi) → ⊥) × (new.width ≡ width) × (new.height ≡ height) × (new.dpi ≡ dpi)
-     × (answer ≡ drawn_anew width height false) × ResizedStage (Sized width height dpi) old.stage new.stage)
+     × (answer ≡ drawn_anew width height Nothing) × ResizedStage (Sized width height dpi) old.stage new.stage)
   where
     ResizedStage : Event → program-Stage → program-Stage → Type 0
     ResizedStage event (program-Stage.Shown map) now = (next : Map) × (now ≡ program-Stage.Shown next) × Does event map next
       × SameTree map next
     ResizedStage event stage now = now ≡ stage
 
--- What the map does, as a step of the program. A change draws all again, and no change nothing. `animated` says whether the change
--- of the new map is animated.
-abbrev pub OnMap : (Map → Map → Type 0) → (Map → Bool) → program-Browser → program-Browser → Answer → Type 0
-OnMap does animated old new answer = Stepped old.stage
+-- What the map does, as a step of the program. A change draws all again, and no change nothing. Another folder comes with its zoom,
+-- and else `marked` says whether the mark of the new map is animated.
+abbrev pub OnMap : (Map → Map → Option Zoom → Type 0) → (Map → Bool) → program-Browser → program-Browser → Answer → Type 0
+OnMap does marked old new answer = Stepped old.stage
   where
     Stepped : program-Stage → Type 0
-    Stepped (program-Stage.Shown map) = (next : Map) × does map next
+    Stepped (program-Stage.Shown map) = (next : Map) × (zoom : Option Zoom) × does map next zoom
       × (new ≡ browser (program-Stage.Shown next) old.width old.height old.dpi)
-      × (((next ≡ map) × (answer ≡ quiet)) ⊎ ((next ≡ map → ⊥) × (answer ≡ drawn_anew old.width old.height (animated next))))
+      × (((next ≡ map) × (answer ≡ quiet))
+         ⊎ ((next ≡ map → ⊥) × (answer ≡ drawn_anew old.width old.height (animation_of zoom (marked next)))))
       × SameTree map next
     Stepped stage = (new ≡ old) × (answer ≡ quiet)
 
 abbrev pub Points : Event → (is_move : Bool) → program-Browser → program-Browser → Answer → Type 0
-Points event is_move old new answer = OnMap (Does event) (λ next. is_move && is_marked next.hovered) old new answer
+Points event is_move old new answer = OnMap (λ map next zoom. Does event map next × Zooms event map next zoom)
+  (λ next. is_move && is_marked next.hovered) old new answer
 
 abbrev pub Steers : KeyboardEvent → (is_step : Bool) → program-Browser → program-Browser → Answer → Type 0
-Steers event is_step old new answer = OnMap (KeyDoes event) (λ next. is_step) old new answer
+Steers event is_step old new answer = OnMap (λ map next zoom. KeyDoes event map next × KeyZooms event map next zoom)
+  (λ next. is_step) old new answer
 
 -- The percentage of the table on the screen. Before there is one, it is 0.
 abbrev pub shown_percent : program-Stage → ℕ
@@ -618,22 +665,22 @@ Hears news old new answer = Heard news old.stage
   where
     Turns : program-Stage → program-Stage → Type 0
     Turns stage next = ((next ≡ stage) × (new ≡ old) × (answer ≡ quiet))
-      ⊎ ((next ≡ stage → ⊥) × (new ≡ browser next old.width old.height old.dpi) × (answer ≡ drawn_anew old.width old.height false))
+      ⊎ ((next ≡ stage → ⊥) × (new ≡ browser next old.width old.height old.dpi) × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard : program-News → program-Stage → Type 0
     Heard told (program-Stage.Shown map) = (new ≡ old) × (answer ≡ quiet)
     Heard (program-News.Found found seen size) (program-Stage.Waiting files folders bytes) =
       ((found ≡ files) × (seen ≡ folders) × (size ≡ bytes) × (new ≡ old) × (answer ≡ quiet))
       ⊎ (((found ≡ files) → (seen ≡ folders) → (size ≡ bytes) → ⊥)
          × (new ≡ browser (program-Stage.Waiting found seen size) old.width old.height old.dpi)
-         × (answer ≡ drawn_anew old.width old.height false))
+         × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard (program-News.Found found seen size) stage = (new ≡ browser (program-Stage.Waiting found seen size) old.width old.height old.dpi)
-      × (answer ≡ drawn_anew old.width old.height false)
+      × (answer ≡ drawn_anew old.width old.height Nothing)
     Heard (program-News.Table read pieces) stage = Turns stage (on_table stage (percent_read read pieces))
     Heard (program-News.Done tree unreadable) stage = (map : Map)
       × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none)
       × Full map.tree.nodes 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
       × (new ≡ browser (program-Stage.Shown map) old.width old.height old.dpi)
-      × (answer ≡ drawn_anew old.width old.height false)
+      × (answer ≡ drawn_anew old.width old.height Nothing)
 
 -- What each input does to the disk map.
 abbrev pub Browses : Input program-News → program-Browser → program-Browser → Answer → Type 0
@@ -649,7 +696,7 @@ Browses (Key Escape) old new answer = Points Back false old new answer
 Browses (News-of news) old new answer = Hears news old new answer
 Browses (Theme palette) old new answer = (new ≡ old) × (answer ≡ quiet)
 Browses (LessMotion less) old new answer = (new ≡ old) × (answer ≡ quiet)
-Browses Tick old new answer = (new ≡ old) × (answer ≡ quiet)
+Browses (Tick passed) old new answer = (new ≡ old) × (answer ≡ quiet)
 
 abbrev pub Fits : program-Browser → Picture → Type 0
 Fits state picture = FitsStage state.stage
@@ -717,7 +764,7 @@ same_view old new = eqb new.folder old.folder && eqb new.width old.width && eqb 
 
 -- The tiles are made anew only for another folder or another window.
 abbrev pub rearranged : Map → Map → ℕ
-rearranged old new = cond (same_view old new) 0 (arranging_of new)
+rearranged old new = cond (same_view old new) 0 (arranging_of new + length new.tiles)
 
 -- A path takes a round for the node and each folder above it, and one for each unit that is said.
 abbrev pub path_steps : List Node → (names : List ℕ) → ℕ → ℕ

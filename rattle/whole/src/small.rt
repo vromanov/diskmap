@@ -7,7 +7,7 @@ use list::ScrollKey;
 use pictures::{Area, Difference, Picture, Table};
 use steps::Steps;
 
-/// An animation after one tick, and after the person does something.
+/// An animation after a tenth of its time, and after the person does something.
 #[derive(Clone, Copy)]
 pub struct Moved {
     pub ticked: u32,
@@ -18,10 +18,10 @@ pub struct Moved {
 pub fn animate() -> Moved
     ensures { result ≡ specs.moved }
 {
-    let start = animation::new(false);
-    let ticked = animation::update(start, Move::Tick);
+    let start = animation::new(false, 1000);
+    let ticked = animation::update(start, Move::Passed(100));
     let finished = animation::update(ticked, Move::User);
-    Moved { ticked: animation::view(ticked), finished: animation::view(finished) }
+    Moved { ticked: animation::value(ticked), finished: animation::value(finished) }
 }
 
 /// Which window gets a click that only the lower one is under, a click on the modal one, and a key.

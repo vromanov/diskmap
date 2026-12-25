@@ -19,7 +19,7 @@ from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i
   arrange-returns-clause-fast-goal, say_caption-returns-else-node-clause-fast-goal, impl-Map-say_total-returns-clause-fast-goal,
   impl-Map-say_hint-returns-clause-fast-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal,
-  impl-Map-update-invariant_of-self-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
+  impl-Map-update-invariant_of-self-goal, impl-Map-update-in_bounds-value-2-goal, impl-Map-tile_of-returns-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
   impl-Map-text_room-loop-tile-preserved-goal,
   tile_for-returns-then-i-len-goal, fill_tile-returns-then-height-eq0-clause-commands-goal, fill_tile-returns-clause-commands-goal,
   draw_tile-returns-then-height-label-goal, 
@@ -32,7 +32,7 @@ use Rattle.map.crate.proofs.Filling as filling
 use Rattle.map.crate.proofs.Frame as frame
 use Rattle.map.crate.proofs.Marks as marking
 use Rattle.map.crate.proofs.Opening as opening
-from Rattle.map.specs use AllInside, AllTilesIn, CutBySize, DrawsTile, DrawsTiles, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, has_caption, inner, is_at, path_text, scaled, tile_fills,
+from Rattle.map.specs use TileOf, AllInside, AllTilesIn, CutBySize, DrawsTile, DrawsTiles, Filled, Full, Group, IsLeast, Levels, Standing, Under, opened, outermost, sizes_from, tile_for, caption_area, has_caption, inner, is_at, path_text, scaled, tile_fills,
   tile_of, tiles_from, under_header, without_mark
 from Rattle.draw.specs use filled, written
 from Rattle.map.specs use caption_units_node, caption_units, tiles_units, header_units, draw_units, Blank, whole
@@ -341,7 +341,23 @@ pub impl-Map-update-in_bounds-value {𝓁} : impl-Map-update-in_bounds-value-goa
 impl-Map-update-in_bounds-value known =
   let tiles = known.args.self.old.tiles in
   omega (found_there tiles _ _ known.tile_at-under-in-Pressed.result.0 known.in-Some.field-0 known.tile_at-under-in-Pressed.ensures.value known.in-Some.is,
-    ap length known.deref.ensures.value)
+    ap length known.deref-tile.ensures.value)
+
+-- The tile that was found for the folder that is left is one of the list.
+pub impl-Map-update-in_bounds-value-2 {𝓁} : impl-Map-update-in_bounds-value-2-goal {𝓁}
+impl-Map-update-in_bounds-value-2 known =
+  let said : TileOf known.borrow-show-in-Back.new.tiles known.args.self.old.folder (some known.in-Some-found.field-0) =
+    subst (λ found. TileOf known.borrow-show-in-Back.new.tiles known.args.self.old.folder found) known.in-Some-found.is
+      known.tile_of-found.ensures.value in
+  let (tile, at_it, _) = said in
+  omega (at_bound known.borrow-show-in-Back.new.tiles known.in-Some-found.field-0 at_it, ap length known.deref.ensures.value)
+
+-- No tile is left to look at, and none before is that of the node.
+pub impl-Map-tile_of-returns {𝓁} : impl-Map-tile_of-returns-goal {𝓁}
+impl-Map-tile_of-returns known = λ k tile found same.
+  let below : k < known.loop-i.i =
+    omega (at_bound known.args.self.now.tiles k found, known.len.ensures.value, known.loop-i-test.is) in
+  known.loop-i.invariant.1 k tile below found same
 
 pub impl-Map-update-invariant_of-self {𝓁} : impl-Map-update-invariant_of-self-goal {𝓁}
 impl-Map-update-invariant_of-self known =

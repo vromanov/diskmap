@@ -132,12 +132,12 @@ same_map old new folder width height dpi =
   let same : same_view old new ≡ true = grind (same_view, (eqb-eq-true_iff new.folder old.folder).1 folder,
     (eqb-eq-true_iff new.width old.width).1 width, (eqb-eq-true_iff new.height old.height).1 height,
     (eqb-eq-true_iff new.dpi old.dpi).1 dpi) in
-  ap (λ yes. cond yes 0 (arranging_of new)) same
+  ap (λ yes. cond yes 0 (arranging_of new + length new.tiles)) same
 
 -- After the tree came, only its coming arranges the map. The three inputs behind it look at its tiles at most.
 pub fed_last : (tree : Tree) → Shape tree.nodes → (files folders bytes width steps : ℕ) (old new : program-Browser)
   → old ≡ browser (program-Stage.Waiting files folders bytes) width 600 96
-  → Spent Passed Most (News-of (program-News.Done tree 0) ∷ Key Escape ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) ∷ Tick ∷ [])
+  → Spent Passed Most (News-of (program-News.Done tree 0) ∷ Key Escape ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) ∷ Tick 15 ∷ [])
       old new steps
   → steps ≤ 4 + arrange_steps + 3 * 5
 fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) files folders bytes width steps old new is_old paid =
@@ -148,12 +148,12 @@ fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) fi
   let done = subst (λ s. Browses (News-of (program-News.Done tree 0)) s one first.0) is_old first.1 in
   let (map, tree_is, _, folder, _, full, one_is, _) = done in
   let escaped = subst (λ s. Browses (Key Escape) s two second.0) one_is second.1 in
-  let (next, does, two_is, _, _) = escaped in
+  let (next, _, (does, _), two_is, _, _) = escaped in
   let unchanged : next ≡ map = does.0 folder in
   let two_shown : two ≡ browser (program-Stage.Shown map) width 600 96 =
     two_is ∙ ap (λ m. browser (program-Stage.Shown m) width 600 96) unchanged in
   let moved = subst (λ s. Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) s three third.0) two_shown third.1 in
-  let (last, pointed, three_is, _, _) = moved in
+  let (last, _, (pointed, _), three_is, _, _) = moved in
   let (_, same_folder, same_tiles, same_width, same_height, same_dpi) = pointed in
   let still : four ≡ three = fourth.1.0 in
   let at_old : old.stage ≡ program-Stage.Waiting files folders bytes = ap (λ s. s.stage) is_old in
@@ -167,7 +167,7 @@ fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) fi
     ap (λ s. browsing s two.stage) at_one ∙ ap (λ s. browsing (program-Stage.Shown map) s) at_two in
   let pointing : Most two (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) three ≡ length map.tiles + rearranged map last =
     ap (λ s. browsing s three.stage) at_two ∙ ap (λ s. browsing (program-Stage.Shown map) s) at_three in
-  let tick : Most three Tick four ≡ length last.tiles + rearranged last last =
+  let tick : Most three (Tick 15) four ≡ length last.tiles + rearranged last last =
     ap (λ s. browsing s four.stage) at_three ∙ ap (λ s. browsing (program-Stage.Shown last) s) at_four in
   let nodes_are : map.tree.nodes ≡ a ∷ b ∷ c ∷ d ∷ [] = ap (λ t. t.nodes) tree_is ∙ shape in
   let (five, arranged_in) = arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder full in
@@ -240,7 +240,7 @@ pub walked : (tree : Tree) → Shape tree.nodes → (files folders bytes width :
   → Spent Passed Most (Window-sized 640 480 96 ∷ News-of (program-News.Found files folders bytes) ∷ []) start middle first
   → stepped ≤ Most middle (Window-sized width 600 96) shown
   → made ≤ stage_room shown.stage + stage_view shown.stage
-  → Spent Passed Most (News-of (program-News.Done tree 0) ∷ Key Escape ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) ∷ Tick ∷ [])
+  → Spent Passed Most (News-of (program-News.Done tree 0) ∷ Key Escape ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) ∷ Tick 15 ∷ [])
       shown end last
   → drawn_last ≤ stage_room end.stage + stage_view end.stage
   → first + stepped + made + last + drawn_last ≤ show_steps
