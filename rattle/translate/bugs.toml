@@ -47,3 +47,16 @@ name = "full_listing_not_told"
 meaning = "a listing without room for a name seems to be whole"
 old = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return false;"
 new = "    if count > LIMIT || listing.names.len() > LIMIT - count {\n        return true;"
+
+[[bug]]
+name = "always_dark"
+meaning = "a light Windows shows a dark program"
+old = "    status != 0 || light == 0"
+new = "    true"
+
+[[bug]]
+name = "old_windows_is_light"
+meaning = "a Windows without the setting shows a light program"
+old = "    status != 0 || light == 0"
+new = "    status == 0 && light == 0"
+
