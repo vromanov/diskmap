@@ -685,6 +685,30 @@ update_of owner base folder found_facts = record {
   kind = kind_of base folder (link_in found_facts);
 }
 
+-- What reading a record does, by what the record is.
+abbrev pub gives_of : Meaning → (old new : Part) → Option Update → Type 0
+gives_of what old new result = elim what [
+  | unused ↦ (result ≡ none) × (new ≡ old)
+  | damaged ↦ (result ≡ none) × (new ≡ counted_bad old)
+  | found owner base folder seen_facts ↦ (result ≡ some (update_of owner base folder seen_facts))
+      × (new ≡ counted_record (with_names owner (names_of seen_facts) old))
+]
+
+-- A record whose names don't fit sets the error and changes nothing else.
+abbrev pub refuses_names : List Name → (old new : Part) → Option Update → Type 0
+refuses_names names old new result =
+  (result ≡ none) × (new.error ≢ none) × (new ≡ record old { error = new.error; }) × (Room names old → ⊥)
+
+-- What `parse_record` does. After an error it reads nothing. A record of zeros stays as it is, and any other is repaired
+-- where it stands. A record that is damaged anywhere gives no name and counts one bad record.
+abbrev pub reads : ℕ → ℕ → (before after : List ℕ) → (old new : Part) → Option Update → Type 0
+reads number count before after old new result = elim old.error [
+  | none ↦ (after ≡ cond (all_zero before) before (after_repair before))
+      × (gives_of (meaning before number count) old new result
+        ⊎ refuses_names (names_of (record_facts (repaired before)).0) old new result)
+  | some _ ↦ (result ≡ none) × (new ≡ old) × (after ≡ before)
+]
+
 ----------------------------------------------------------------------------------------------------------------------------------
 -- The path and the way
 

@@ -851,7 +851,8 @@ fn parse_attributes(bytes: &[u8], owner: u32, part: &mut Part) -> (Option<Seen>,
 /// record, and gives no update. A limit error sets `part.error` and gives no update either.
 /// Memory: the links and the names of the record.
 pub fn parse_record(record: &mut [u8], number: u32, count: u32, part: &mut Part) -> (Option<Update>, Steps)
-    ensures { ⊤ }
+    ensures value { specs.reads number count record.old record.new part.old part.new result.0 }
+    ensures fast { result.1 ≤ 4 * length record.old }
 {
     let mut steps = Steps::none();
     if part.error.is_some() {
