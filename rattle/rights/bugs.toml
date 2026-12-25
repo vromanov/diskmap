@@ -229,3 +229,31 @@ name = "old_tree_counts_as_current"
 meaning = "the window shows the tree of a fast run that was stopped"
 old = "Happened::Arrived(turn) => turn == self.table_turn && is_at_work(self.table),"
 new = "Happened::Arrived(turn) => turn == self.table_turn || is_at_work(self.table),"
+
+[[bug]]
+name = "opened_keeps_reading"
+meaning = "a folder is opened, and the fast run goes on for a tree that nobody will see"
+old = "Orders { walk: Order::Keep, table: Order::Stop, remember: None }"
+new = "Orders { walk: Order::Keep, table: Order::Keep, remember: None }"
+
+[[bug]]
+name = "opened_ignored"
+meaning = "a folder is opened, and the fast tree can still take the map's place"
+old = """
+                self.chosen = Way::ByFolders;
+                self.table = Table::Unasked;
+                Orders { walk: Order::Keep, table: Order::Stop, remember: None }"""
+new = """
+                idle"""
+
+[[bug]]
+name = "opened_gives_up_early"
+meaning = "the fast run is given up also while the ordinary scan still walks"
+old = "(Way::ByTable, Walk::Walked) => true,"
+new = "(Way::ByTable, _) => true,"
+
+[[bug]]
+name = "opened_is_remembered"
+meaning = "opening a folder turns the fast way off for the next start"
+old = "Orders { walk: Order::Keep, table: Order::Stop, remember: None }"
+new = "Orders { walk: Order::Keep, table: Order::Stop, remember: Some(Way::ByFolders) }"

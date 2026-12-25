@@ -6,7 +6,7 @@ from Rattle.handover.types use
 from Rattle.rights.types use
     BadBytes, Connected, Declined, Ended, Event, Exited, Leave, Next, NotStarted, Ordinary, PipeEnded, Reason, Request, Show,
     Silent, StartFailed, Stranger, Tick, Took, Wait, Watch, Why,
-    Accepted, Arrived, Asking, Begin, ByFolders, ByTable, Failed, Finished, Happened, Keep, Lost, MapOf, NotWalking, Order, Orders,
+    Accepted, Arrived, Asking, Begin, ByFolders, ByTable, Failed, Finished, Happened, Keep, Lost, MapOf, NotWalking, Opened, Order, Orders,
     Pause, Paused, ProgressOf, Reading, Resume, Stop, Table, Tabled, Turned, Unasked, View, Walk, Walked, Walking, Way, Ways
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
@@ -217,6 +217,19 @@ stale s event = elim event [
   | Arrived turn ↦ cond (eqb turn s.table_turn && at_work s.table) false true
   | Failed turn why ↦ cond (eqb turn s.table_turn && at_work s.table) false true
   | Finished turn ↦ cond (eqb turn s.walk_turn && under_way s.walk) false true
+  | Opened ↦ false
+]
+
+-- A folder opened in the finished ordinary map, while the fast run is behind it, gives that run up.
+abbrev pub opened : State → State
+opened s = elim s.chosen [
+  | ByFolders ↦ s
+  | ByTable ↦ elim s.walk [
+      | NotWalking ↦ s | Walking ↦ s | Paused ↦ s
+      | Walked ↦ record {
+          both = s.both; chosen = ByFolders; walk = Walked; table = Unasked; walk_turn = s.walk_turn; table_turn = s.table_turn;
+        }
+    ]
 ]
 
 abbrev pub taken : State → Happened → State
@@ -235,6 +248,7 @@ taken s event = elim event [
   | Finished turn ↦ record {
       both = s.both; chosen = s.chosen; walk = Walked; table = s.table; walk_turn = s.walk_turn; table_turn = s.table_turn;
     }
+  | Opened ↦ opened s
 ]
 
 abbrev pub after : State → Happened → State
@@ -274,6 +288,7 @@ to_remember old event new = elim event [
   | Arrived turn ↦ none
   | Failed turn why ↦ cond (stale old (Failed turn why)) none (cond (is_declined why) (some ByFolders) none)
   | Finished turn ↦ none
+  | Opened ↦ none
 ]
 
 abbrev pub orders : State → Happened → State → Orders

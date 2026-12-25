@@ -385,6 +385,8 @@ pub enum Happened {
     Failed { turn: u32, why: Why },
     /// The ordinary run is done.
     Finished(u32),
+    /// The person opened a folder in the map that the window shows. They didn't ask for the map that may still come.
+    Opened,
 }
 
 /// What the edge does with one of the two runs.
@@ -560,6 +562,10 @@ impl Ways {
             specs.walk_turn_of self.new ≢ specs.walk_turn_of self.old → specs.walk_of self.old ≡ types.NotWalking
         }
         ensures one_reads { specs.walk_of self.new ≡ types.Walking → specs.table_of self.new ≡ types.Reading → ⊥ }
+        ensures given_up {
+            (turn : ℕ) → event ≡ types.Happened.Opened → specs.walk_of self.old ≡ types.Walked
+            → specs.stale (specs.state self.new) (types.Happened.Arrived turn) ≡ true
+        }
     {
         let idle = Orders { walk: Order::Keep, table: Order::Keep, remember: None };
         match event {
@@ -617,6 +623,19 @@ impl Ways {
                 };
                 Orders { walk, table: Order::Keep, remember }
             }
+            Happened::Opened => {
+                // The ordinary map is done and in use. The fast run is given up, so its tree never takes the map's place.
+                let is_behind = match (self.chosen, self.walk) {
+                    (Way::ByTable, Walk::Walked) => true,
+                    _ => false,
+                };
+                if !is_behind {
+                    return idle;
+                }
+                self.chosen = Way::ByFolders;
+                self.table = Table::Unasked;
+                Orders { walk: Order::Keep, table: Order::Stop, remember: None }
+            }
             Happened::Finished(turn) => {
                 let is_at_it = match self.walk {
                     Walk::Walking | Walk::Paused => true,
@@ -661,7 +680,7 @@ impl Ways {
         ensures no { result ≡ false → specs.stale (specs.state self.now) event ≡ true }
     {
         match event {
-            Happened::Turned => true,
+            Happened::Turned | Happened::Opened => true,
             Happened::Accepted(turn) => turn == self.table_turn && match self.table {
                 Table::Asking => true,
                 _ => false,
