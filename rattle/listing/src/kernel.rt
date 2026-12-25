@@ -68,7 +68,9 @@ pub struct Search {
 pub struct Windows;
 
 /// `INVALID_HANDLE_VALUE`, which `CreateFileW` gives when it fails.
-fn opened(handle: Handle) -> Option<Search> {
+fn opened(handle: Handle) -> Option<Search>
+    ensures { result ≡ None → handle.value ≡ 18446744073709551615 }
+{
     if handle.value == 0xffff_ffff_ffff_ffff {
         let Handle { value: _ } = handle;
         None
@@ -100,6 +102,10 @@ impl Kernel<Search> for Windows {
     ghost Created = { λ _ _ _. ⊤ };
     ghost Gave = { λ _ _ _ _ _. ⊤ };
     ghost Said = { λ _ _ _. ⊤ };
+    // Nothing says that a folder of Windows ends, for example while others keep adding to it.
+    ghost Ends = { λ _ _. ⊥ };
+    ghost left = { λ _ _. 0 };
+    ghost most = { 0 };
 
     /// A path with a zero inside would open another folder, so it is refused, as one that Windows finds too long.
     fn create(&self, path: &[u16], thread: &mut Thread) -> Option<Search> {

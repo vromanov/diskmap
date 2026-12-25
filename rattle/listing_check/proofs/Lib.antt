@@ -2,5 +2,41 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.listing_check.crate.needs use made_up-impl-Kernel-Folder-for-Disk-information-returns-goal
+from Rattle.translate.specs use Chain
+from RattleGenerated.Prelude use List, refl, ℕ, ◌≡◌, [], inl, inr, ◌≤◌, ◌<◌, ◌-◌
+from native.List use length, lengths, replicate
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
+
+holds-a-header : 34 ≤ length {A = ℕ} (replicate 8192 0)
+holds-a-header = grind (lengths)
+
+-- A buffer of zeros is a chain of one entry: no next one, and no name.
+zeros-chain : Chain (replicate 8192 0) [] 0
+unfolding replicate
+zeros-chain = ((holds-a-header, refl, refl, omega, inl refl, holds-a-header), refl, refl)
+
+pub made_up-impl-Kernel-Folder-for-Disk-information-returns {𝓁} :
+    made_up-impl-Kernel-Folder-for-Disk-information-returns-goal {𝓁}
+made_up-impl-Kernel-Folder-for-Disk-information-returns known =
+  elim known.if-left-eq0.branch
+    [ inl way ↦ record
+        { gave = tt
+        ; chain = λ gave. absurd (gave way.value-is)
+        ; marked = λ _. ap (λ thread. thread.failed) known.end-thread ∙ way.thread-failed-is
+        ; nearer = λ _ gave. absurd (gave way.value-is) }
+    | inr way ↦ record
+        { gave = tt
+        ; chain = λ _.
+            ([], 0, subst (λ units. Chain units [] 0)
+              (sym (ap (λ buffer. buffer.units) known.end-buffer ∙ way.buffer-units-is)) zeros-chain)
+        ; marked = λ failed. absurd omega
+        ; nearer = λ _ _.
+            let now : known.args.folder.new.left ≡ known.args.folder.old.left - 1
+              = ap (λ folder. folder.left) known.end-folder ∙ way.folder-left-is in
+            let less : known.args.folder.new.left < known.args.folder.old.left
+              = omega (now, way.if-left-eq0.is) in
+            (less, tt) }
+    ]

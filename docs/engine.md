@@ -60,6 +60,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/translate` |
 | Edge | a message of Windows is the right event, a found file the right entry, and a link is never followed | proved in `rattle/translate` |
 | Edge | one `FileFullDirectoryInfo` buffer adds exactly its valid chain, in order, and accepts it when names have room | proved in `rattle/translate` |
+| Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic | proved in `rattle/listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
 | Edge | `WM_DPICHANGED` gives the new DPI from the low word of `wparam` | proved in `rattle/translate` |
 | Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
@@ -128,6 +129,12 @@ about that program on Linux, and it says what has to hold on Windows. One false 
   failure mark after any call. In the x86-64 convention the caller makes and frees the room for arguments
   ([x64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention)).
 - That a handle is open, and closed only once, comes from types: an open folder has no `Drop`, and `close` takes it.
+
+What the loop's promises don't cover:
+
+- The functions that pass a call on to Windows, in `rattle/listing/src/kernel.rt`, can answer by themselves and still be proved. A body
+  of `information` that never asks Windows was built and accepted. Only a run finds that.
+- That the listing takes the only memory, and that the 16 KB buffer is on the stack, is read from the code.
 
 ## What the proof says about the Windows program
 

@@ -3,7 +3,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
-from Rattle.listing.crate.needs use
+from RattleGenerated.Prelude use refl, inl, inr, ◌∷◌
+from std.Path use ◌∙◌
+from Rattle.listing.crate.needs use list-calls-preserved-goal,
+    list-create-folder-allowed-goal, list-information-answer-allowed-goal, list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-add_listing-allowed-goal,
     kernel-open_long-create_long-requires-clause-ends-goal, kernel-open_short-create_short-requires-clause-ends-goal
 
 pub ruleset default_tactic = (auto)
@@ -21,3 +24,36 @@ kernel-open_long-create_long-requires-clause-ends known =
   ( known.len-2.result
   , at_set_same known.borrow-index.new known.len-2.result 0
       (grind (known.len-2.ensures.value, known.requires, known.ranges-returned-name-units.name-units-length)))
+
+-- The call that gave this buffer joins the calls, and its chain is in the listing.
+pub list-calls-preserved {𝓁} : list-calls-preserved-goal {𝓁}
+list-calls-preserved generics known =
+  let (opened, created, buffers, run, _, unmarked, ends) = known.calls.invariant in
+  ( opened
+  , created
+  , known.borrow-information-2.new.units ∷ buffers
+  , ( known.calls.folder, known.information-answer.result, known.calls.listing, run, known.if-answer-eq0.is
+    , known.information-answer.ensures.gave, known.add_listing.ensures.added known.if-not-add_listing.is )
+  , refl
+  , known.add_listing.ensures.same ∙ unmarked
+  , λ every.
+      let (before, within) = ends every in
+      let (less, still) = known.information-answer.ensures.nearer before known.if-answer-eq0.is in
+      ( still, omega ) )
+
+-- `list` panics only where a method of the kernel does.
+
+pub list-create-folder-allowed {𝓁} : list-create-folder-allowed-goal {𝓁}
+list-create-folder-allowed generics known allows = inl (known.this-call, _, _, _, allows)
+
+pub list-information-answer-allowed {𝓁} : list-information-answer-allowed-goal {𝓁}
+list-information-answer-allowed generics known allows = inr (inl (known.this-call, _, _, _, _, allows))
+
+pub list-last_error-error-allowed {𝓁} : list-last_error-error-allowed-goal {𝓁}
+list-last_error-error-allowed generics known allows = inr (inr (inl (known.this-call, _, _, _, allows)))
+
+pub list-close-allowed {𝓁} : list-close-allowed-goal {𝓁}
+list-close-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
+
+pub list-close-then-not-add_listing-allowed {𝓁} : list-close-then-not-add_listing-allowed-goal {𝓁}
+list-close-then-not-add_listing-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
