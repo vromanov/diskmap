@@ -129,7 +129,7 @@ fn app_keyed(n: usize) -> App {
         let layer = Layer { left: 100, top: 0, right: 110, bottom: 10, modal: false };
         let _ = app.add_window(layer, Window::new(Scene::new()));
     }
-    let _ = app.update(AppEvent::Click { x: 5, y: 5 }, 8);
+    let _ = app.update(AppEvent::Click { x: 5, y: 5 }, &[]);
     app
 }
 
@@ -502,23 +502,23 @@ fn main() -> u8 {
         }
         "app_click" => {
             let mut app = app_click(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Click { x: 5, y: 5 }, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Click { x: 5, y: 5 }, &[])); });
         }
         "app_key" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Key(97), 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Key(97), &[])); });
         }
         "app_backspace" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Backspace, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Backspace, &[])); });
         }
         "app_tab" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Tab, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Tab, &[])); });
         }
         "app_press" => {
             let mut app = app_keyed(n);
-            probe::measure(1, || { black_box(app.update(AppEvent::Press, 8)); });
+            probe::measure(1, || { black_box(app.update(AppEvent::Press, &[])); });
         }
         "tree" => {
             let one = Element { kind: 0, visible: true, enabled: true };
