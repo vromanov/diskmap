@@ -21,21 +21,27 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+-- Before the thread has told anything, another size changes only the size.
+pub sized : (old middle : program-Browser) → old.width ≡ 0 → old.height ≡ 0 → old.dpi ≡ 96 → old.stage ≡ unread
+  → (first : Answer) → Browses (Window-sized 640 480 96) old middle first → middle ≡ browser unread 640 480 96
+sized old middle no_width no_height dpi nothing_read first resizing =
+  let start : old ≡ browser unread 0 0 96 = grind (browser, no_width, no_height, dpi, nothing_read) in
+  let resized = subst (λ b. Browses (Window-sized 640 480 96) b middle first) start resizing in
+  elim resized [
+    | inl (width, _, _, _, _) ↦ absurd (omega only width)
+    | inr (_, width, height, scale, _, stage) ↦
+      let same : middle.stage ≡ unread = stage in
+      grind (browser, width, height, scale, same)
+  ]
+
 -- Before the thread has told anything, the window gets its size and then the numbers.
 pub waiting : (files folders bytes : ℕ) (old middle new : program-Browser) → old.width ≡ 0 → old.height ≡ 0 → old.dpi ≡ 96
   → old.stage ≡ unread → (first second : Answer)
   → Browses (Window-sized 640 480 96) old middle first
   → Browses (News-of (program-News.Found files folders bytes)) middle new second
   → new ≡ browser (program-Stage.Waiting files folders bytes) 640 480 96
-waiting files folders bytes old middle new no_width no_height dpi nothing_read first second sized told =
-  let start : old ≡ browser unread 0 0 96 = grind (browser, no_width, no_height, dpi, nothing_read) in
-  let resized = subst (λ b. Browses (Window-sized 640 480 96) b middle first) start sized in
-  let between_them : middle ≡ browser unread 640 480 96 = elim resized [
-    | inl (width, _, _, _, _) ↦ absurd (omega only width)
-    | inr (_, width, height, scale, _, stage) ↦
-      let same : middle.stage ≡ unread = stage in
-      grind (browser, width, height, scale, same)
-  ] in
+waiting files folders bytes old middle new no_width no_height dpi nothing_read first second resizing told =
+  let between_them : middle ≡ browser unread 640 480 96 = sized old middle no_width no_height dpi nothing_read first resizing in
   let heard = subst (λ b. Browses (News-of (program-News.Found files folders bytes)) b new second) between_them told in
   elim heard [
     | inl (no_files, no_folders, no_bytes, same, _) ↦
@@ -94,7 +100,7 @@ finished tree files folders bytes width one two three new first second third fou
 short_between : (names : List ℕ) (from : ℕ) → length (between names from (from + 1)) ≤ 1
 short_between names from = omega (length-drop from (take (from + 1) names), length-take (from + 1) names)
 
-short_name : (a b c d : Node) → a.name_length ≡ 1 → b.name_length ≡ 1 → c.name_length ≡ 1 → d.name_length ≡ 1 → (names : List ℕ)
+pub short_name : (a b c d : Node) → a.name_length ≡ 1 → b.name_length ≡ 1 → c.name_length ≡ 1 → d.name_length ≡ 1 → (names : List ℕ)
   (i : ℕ) → length (name (a ∷ b ∷ c ∷ d ∷ []) names i) ≤ 1
 short_name a b c d one two three four names zero =
   subst (λ n. length (between names a.name_at (a.name_at + n)) ≤ 1) (sym one) (short_between names a.name_at)
@@ -106,7 +112,7 @@ short_name a b c d one two three four names (suc (suc (suc zero))) =
   subst (λ n. length (between names d.name_at (d.name_at + n)) ≤ 1) (sym four) (short_between names d.name_at)
 short_name _ _ _ _ _ _ _ _ _ (suc (suc (suc (suc _)))) = omega
 
-short_mark : (long marked : Bool) (given : List ℕ) → length given ≤ 1
+pub short_mark : (long marked : Bool) (given : List ℕ) → length given ≤ 1
   → length (cond long given (cond marked (drop 4 given) given)) ≤ 1
 short_mark true _ _ short = short
 short_mark false false _ short = short

@@ -8,19 +8,26 @@ pub mod Small
 pub mod Elements
 pub mod Tiles
 pub mod View
+pub mod Cost
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
 from Rattle.disk.specs use alone
+from Rattle.disk.types use Tree
+from Rattle.scan.specs use AddCost, ReadCost, Added, Answered, Taken
+from Rattle.whole.specs use root_listing, sub_listing
 from Rattle.scan.types use Listing
 from Rattle.whole.specs use answer
 use Rattle.whole.types as types
-from Rattle.whole.crate.needs use elements-type_password-returns-goal, elements-use_window-returns-goal, reading-read_disk-returns-goal, small-measure_two-returns-goal, small-picture-returns-goal, small-reach-returns-goal, small-write_numbers-returns-goal, view-show-in_bounds-value-3-goal, view-show-returns-else-as_slice-2-goal, view-show-returns-goal, view-show-returns-then-not-drawn-2-goal
+from Rattle.whole.crate.needs use elements-type_password-returns-goal, elements-use_window-returns-goal, reading-read_disk-returns-goal, reading-read_disk-returns-clause-fast-goal,
+  view-show-returns-then-not-drawn-2-clause-fast-goal, view-show-returns-else-as_slice-2-clause-fast-goal,
+  view-show-returns-clause-fast-goal, small-measure_two-returns-goal, small-picture-returns-goal, small-reach-returns-goal, small-write_numbers-returns-goal, view-show-in_bounds-value-3-goal, view-show-returns-else-as_slice-2-goal, view-show-returns-goal, view-show-returns-then-not-drawn-2-goal
 from Rattle.whole.crate.proofs.Line use one_digit
 from Rattle.whole.crate.proofs.Elements use click_presses_the_button, focus_is_the_button, seen_back, seen_button
 from Rattle.whole.specs use panel
 from Rattle.scene.specs use Seen
 from Rattle.whole.crate.proofs.Rolled use rolled
 from Rattle.whole.crate.proofs.Scanned use finished, scanned
+from Rattle.whole.crate.proofs.Cost use walked, Most
 from Rattle.whole.crate.proofs.Small use first_picture, second_picture, above_gets_its_click, beneath_gets_nothing, five_and_seven, keys_go_up, one_and_a_half, second_pixel_differs, two_colours
 from native.List use length
 from Rattle.draw.specs use filled
@@ -33,8 +40,49 @@ from std.Option use some
 from std.Logic use inl, inr
 from RattleGenerated.Prelude use Some, true, false
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.scan.specs use as_folder, total
+from native.List use drop
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+abbrev Lists : types.reading-MadeUp → List ℕ → Listing → Type 0
+Lists disk p l = l ≡ answer disk.file_size p
+
+-- Whatever the scan says that it did, on the made-up disk it listed `R` and `R\d` and left their four nodes.
+made_up : (size : ℕ) (first tree : Tree) (bad : ℕ) (folders : List ℕ) (listings : List Listing) → first.names ≡ [ 82 ]
+  → first.next ≡ 0 → first.nodes ≡ [ alone 1 ] → Taken tree.nodes first.next folders (length tree.nodes)
+  → Answered Lists record { file_size = size; } tree.nodes tree.names folders listings
+  → Added folders listings first.nodes first.names 0 tree.nodes tree.names bad
+  → (tree.nodes ≡ finished size) × (bad ≡ 0) × (folders ≡ [ 0, 1 ]) × (listings ≡ [ root_listing size, sub_listing ])
+made_up size first tree bad folders listings names_are next_is nodes_are taken answered added =
+  scanned Lists record { file_size = size; } size (λ p l found. found) tree.nodes tree.names bad folders listings
+    (subst (λ low. Taken tree.nodes low folders (length tree.nodes)) next_is taken)
+    answered
+    (subst (λ names. Added folders listings [ alone 1 ] names 0 tree.nodes tree.names bad) names_are
+      (subst (λ nodes. Added folders listings nodes first.names 0 tree.nodes tree.names bad) nodes_are added))
+
+-- The scan lists two folders, and `roll_up` takes a round for each node but the first.
+pub reading-read_disk-returns-clause-fast {𝓁} : reading-read_disk-returns-clause-fast-goal {𝓁}
+reading-read_disk-returns-clause-fast known =
+  let size = known.args.file_size in
+  let first = known.in-Some.field-0 in
+  let (names_are, next_is, nodes_are) = known.new-tree.ensures.made first known.in-Some.is in
+  let root_is : known.deref.result.now ≡ [ 82 ] =
+    grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
+  let tree = known.scan-tree.result.0.tree in
+  let (folders, listings, taken, answered, added, paid) = known.scan-tree.ensures.fast in
+  let done = made_up size first tree known.scan-tree.result.0.unreadable folders listings
+    (names_are ∙ root_is) next_is (nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is) taken answered added in
+  let reading : ReadCost tree.nodes folders ≡ 5 =
+    subst (λ l. ReadCost l folders ≡ 5) (sym done.0) (subst (λ f. ReadCost (finished size) f ≡ 5) (sym done.2) refl) in
+  let adding : AddCost listings ≡ 8 = subst (λ l. AddCost l ≡ 8) (sym done.3) refl in
+  let four : length tree.nodes ≡ 4 = ap length done.0 in
+  let two : length folders ≡ 2 = ap length done.2 in
+  let once : total as_folder (drop first.next tree.nodes) ≡ 2 =
+    subst (λ low. total as_folder (drop low tree.nodes) ≡ 2) (sym next_is)
+      (subst (λ l. total as_folder (drop 0 l) ≡ 2) (sym done.0) refl) in
+  omega (paid, next_is, known.scan-tree.ensures.once, once, reading, adding, four, two,
+    known.roll_up-summed.ensures.fast, known.add.ensures.value, known.add-2.ensures.value)
 
 -- The scan leaves the four nodes of the made-up disk, and `roll_up` gives `R` the bytes and the files of all.
 pub reading-read_disk-returns {𝓁} : reading-read_disk-returns-goal {𝓁}
@@ -45,22 +93,10 @@ reading-read_disk-returns known =
   let root_is : known.deref.result.now ≡ [ 82 ] =
     grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
   let (folders, listings, taken, answered, added) = known.scan-tree.ensures.read in
-  let start : first.names ≡ [ 82 ] = names_are ∙ root_is in
-  let one : first.nodes ≡ [ alone 1 ] = nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is in
-  let lists : types.reading-MadeUp → List ℕ → Listing → Type 0 = λ disk p l. l ≡ answer disk.file_size p in
-  let disk : types.reading-MadeUp = record { file_size = size; } in
-  let is_finished = scanned lists disk size (λ p l found. found) known.scan-tree.result.0.tree.nodes known.scan-tree.result.0.tree.names
-    known.scan-tree.result.0.unreadable folders listings
-    (subst (λ low. Rattle.scan.specs.Taken known.scan-tree.result.0.tree.nodes low folders (length known.scan-tree.result.0.tree.nodes))
-      next_is taken)
-    answered
-    (subst (λ names. Rattle.scan.specs.Added folders listings [ alone 1 ] names 0 known.scan-tree.result.0.tree.nodes
-        known.scan-tree.result.0.tree.names known.scan-tree.result.0.unreadable)
-      start
-      (subst (λ nodes. Rattle.scan.specs.Added folders listings nodes first.names 0 known.scan-tree.result.0.tree.nodes
-          known.scan-tree.result.0.tree.names known.scan-tree.result.0.unreadable) one added)) in
+  let is_finished = made_up size first known.scan-tree.result.0.tree known.scan-tree.result.0.unreadable folders listings
+    (names_are ∙ root_is) next_is (nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is) taken answered added in
   let summed = rolled size known.borrow-roll_up.new.nodes known.requires
-    (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up.ensures.sizes)
+    (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up-summed.ensures.sizes)
     _ known.node-top.ensures.value in
   (grind (Rattle.whole.specs.report, summed.0, summed.1, summed.2, is_finished.1, known.len.ensures.value), summed.3)
 
@@ -72,10 +108,10 @@ view-show-returns-then-not-drawn-2 known =
     known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
     known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
-      known.vec!from_array.ensures.value known.feed-steps.ensures.fed)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
-      known.vec!from_array-2.ensures.value known.feed-steps-2.ensures.fed) in
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
   let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
   let (few, short) = small known.args.tree known.requires.1 known.args.width map tree_is unreadable folder hovered full in
   let refused = known.frame-drawn-2.ensures.refused known.if-not-drawn-2.is in
@@ -93,10 +129,10 @@ view-show-in_bounds-value-3 known =
     known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
     known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
-      known.vec!from_array.ensures.value known.feed-steps.ensures.fed)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
-      known.vec!from_array-2.ensures.value known.feed-steps-2.ensures.fed) in
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
   let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
   let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
@@ -114,10 +150,10 @@ view-show-returns-else-as_slice-2 known =
     known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
     known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
-      known.vec!from_array.ensures.value known.feed-steps.ensures.fed)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
-      known.vec!from_array-2.ensures.value known.feed-steps-2.ensures.fed) in
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
   let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
   let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
@@ -139,10 +175,10 @@ view-show-returns known =
     known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
     known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
-      known.vec!from_array.ensures.value known.feed-steps.ensures.fed)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
-      known.vec!from_array-2.ensures.value known.feed-steps-2.ensures.fed) in
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
   let (map, map_is, tree_is, unreadable, folder, hovered, full) = last in
   let pictured = subst (λ b. Rattle.map.specs.Pictured b known.borrow-frame-2.new) map_is
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
@@ -167,6 +203,93 @@ view-show-returns known =
     grind only (same, known.in-Fill-as_slice.is, filled) in
   grind (Rattle.whole.specs.shown)
 
+pub view-show-returns-then-not-drawn-2-clause-fast {𝓁} : view-show-returns-then-not-drawn-2-clause-fast-goal {𝓁}
+view-show-returns-then-not-drawn-2-clause-fast known =
+  let passed = known.step-orders.ensures.passed in
+  let (at_shown, _, last) = seen known.args.tree known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
+    passed.0 passed.1
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
+  let paid = walked known.args.tree known.requires.1 known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
+    at_shown last
+    known.feed-first.result.1 known.step-orders.result.1 known.frame-drawn.result.1 known.feed-last.result.1
+    known.frame-drawn-2.result.1
+    (subst (λ all. Rattle.engine.specs.Spent Passed Most all known.new-browser.result known.borrow-feed.new known.feed-first.result.1)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fast)
+    known.step-orders.ensures.fast
+    known.frame-drawn.ensures.fast
+    (subst (λ all. Rattle.engine.specs.Spent Passed Most all known.borrow-step.new known.borrow-feed-3.new known.feed-last.result.1)
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fast)
+    known.frame-drawn-2.ensures.fast in
+  omega (paid, known.none-steps.ensures.value, known.add.ensures.value, known.add-2.ensures.value, known.add-3.ensures.value,
+    known.add-4.ensures.value, known.add-5.ensures.value)
+
+pub view-show-returns-else-as_slice-2-clause-fast {𝓁} : view-show-returns-else-as_slice-2-clause-fast-goal {𝓁}
+view-show-returns-else-as_slice-2-clause-fast known =
+  let passed = known.step-orders.ensures.passed in
+  let (at_shown, _, last) = seen known.args.tree known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
+    passed.0 passed.1
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
+  let paid = walked known.args.tree known.requires.1 known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
+    at_shown last
+    known.feed-first.result.1 known.step-orders.result.1 known.frame-drawn.result.1 known.feed-last.result.1
+    known.frame-drawn-2.result.1
+    (subst (λ all. Rattle.engine.specs.Spent Passed Most all known.new-browser.result known.borrow-feed.new known.feed-first.result.1)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fast)
+    known.step-orders.ensures.fast
+    known.frame-drawn.ensures.fast
+    (subst (λ all. Rattle.engine.specs.Spent Passed Most all known.borrow-step.new known.borrow-feed-3.new known.feed-last.result.1)
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fast)
+    known.frame-drawn-2.ensures.fast in
+  omega (paid, known.none-steps.ensures.value, known.add.ensures.value, known.add-2.ensures.value, known.add-3.ensures.value,
+    known.add-4.ensures.value, known.add-5.ensures.value)
+
+pub view-show-returns-clause-fast {𝓁} : view-show-returns-clause-fast-goal {𝓁}
+view-show-returns-clause-fast known =
+  let passed = known.step-orders.ensures.passed in
+  let (at_shown, _, last) = seen known.args.tree known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
+    passed.0 passed.1
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
+  let paid = walked known.args.tree known.requires.1 known.args.files known.args.folders known.args.bytes known.args.width
+    known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
+    known.new-browser.ensures.value.0 known.new-browser.ensures.value.1 known.new-browser.ensures.value.2 known.new-browser.ensures.value.3
+    (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fed)
+    at_shown last
+    known.feed-first.result.1 known.step-orders.result.1 known.frame-drawn.result.1 known.feed-last.result.1
+    known.frame-drawn-2.result.1
+    (subst (λ all. Rattle.engine.specs.Spent Passed Most all known.new-browser.result known.borrow-feed.new known.feed-first.result.1)
+      known.vec!from_array.ensures.value known.feed-first.ensures.fast)
+    known.step-orders.ensures.fast
+    known.frame-drawn.ensures.fast
+    (subst (λ all. Rattle.engine.specs.Spent Passed Most all known.borrow-step.new known.borrow-feed-3.new known.feed-last.result.1)
+      known.vec!from_array-2.ensures.value known.feed-last.ensures.fast)
+    known.frame-drawn-2.ensures.fast in
+  omega (paid, known.none-steps.ensures.value, known.add.ensures.value, known.add-2.ensures.value, known.add-3.ensures.value,
+    known.add-4.ensures.value, known.add-5.ensures.value)
+
 -- Nothing reaches the window beneath a modal one.
 pub small-reach-returns {𝓁} : small-reach-returns-goal {𝓁}
 small-reach-returns known =
@@ -180,10 +303,10 @@ small-reach-returns known =
 pub small-write_numbers-returns {𝓁} : small-write_numbers-returns-goal {𝓁}
 small-write_numbers-returns known =
   let number = known.args.number in
-  let (first, first_is, is_number) = known.push_number.ensures.value in
+  let (first, first_is, is_number) = known.push_number-steps.ensures.value in
   let digit_is = one_digit number first known.requires is_number in
-  let sized = one_and_a_half _ _ known.push_size.ensures.value in
-  grind (Rattle.whole.specs.written, first_is, digit_is, sized, known.new-text.ensures.value, known.push_ascii.ensures.value)
+  let sized = one_and_a_half _ _ known.push_size-size.ensures.value in
+  grind (Rattle.whole.specs.written, first_is, digit_is, sized, known.new-text.ensures.value, known.push_ascii-mark.ensures.value)
 
 pub small-measure_two-returns {𝓁} : small-measure_two-returns-goal {𝓁}
 small-measure_two-returns known =
@@ -231,10 +354,10 @@ elements-use_window-returns known =
   let three = known.borrow-update-3.new in
   let at_start : start.elements.nodes ≡ panel =
     ap (λ s. s.nodes) known.new-window.ensures.value.0 ∙ known.panel.ensures.value in
-  let at_one : one.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update.ensures.same_elements ∙ at_start in
+  let at_one : one.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-steps.ensures.same_elements ∙ at_start in
   let at_two : two.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-press.ensures.same_elements ∙ at_one in
   let at_three : three.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-click.ensures.same_elements ∙ at_two in
-  let (_, _, _, _, some_focus) = known.update.ensures.does in
+  let (_, _, _, _, some_focus) = known.update-steps.ensures.does in
   let tabbed : one.focus ≡ Some 1 = focus_is_the_button one.focus
     (λ i is. subst (λ nodes. Rattle.scene.specs.Active nodes i) at_one
       (known.ranges-returned-window.window-invariant.focused i is))

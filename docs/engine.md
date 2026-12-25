@@ -49,7 +49,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/draw` |
 | A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/draw` and `rattle/map` |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
-| Steps | a function that counts its rounds in `Steps` can bound them for every input, and its caller can't lose them | proved in `rattle/steps`, used by the libraries with loops. `check promises` calls a loop that doesn't start with `steps.one()` a gap |
+| Steps | a function that counts its rounds in `Steps` can bound them for every input, and its caller can't lose them | proved in `rattle/steps`, used by the libraries with loops. `check promises` calls a loop that doesn't start with `steps.one()` a gap, and so a call that loses the steps of a neighbour |
 | Tree | it stores: `add` refuses only with no free place and `grow` only when all numbers of places are used | proved in `rattle/tree`. Until 2026-12-25 a store that kept nothing met the contract |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
@@ -76,6 +76,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Picture of commands | room grows and never shrinks, and a picture that is large enough stays as it is. A text of a command is a part of the texts | proved in `rattle/draw` |
 | Colours | a fill that fades comes out of the background with the animation, and all others keep the theme's colour | proved for `fill_colour` in `rattle/draw` |
 | Driver | each input reaches the program exactly once, and a list of inputs in its order | proved for `step` and `feed` in `rattle/engine`, for any program |
+| The whole check program | reading the made-up disk takes at most 36 steps, showing its map 425 and one use of each library 85 | proved in `rattle/whole`. Counted: 36, 144 and 50 |
 | Driver | the timer of the animation runs exactly while an animation is active | proved in `rattle/engine` |
 | Driver | nothing is drawn again without a change, and the area that the program names is drawn again. If only the animation or the theme changed, the whole window is | proved in `rattle/engine` |
 | Driver | a user's input ends a running animation, and less motion ends it at once | proved in `rattle/engine` |

@@ -6,6 +6,7 @@ use flow::{Direction, Node as Flowed, Placement};
 use layers::Layer;
 use layout::Rect;
 use scene::{Area, Command, Node, Scene};
+use steps::Steps;
 use tree::{Element, Elements};
 use window::{Event, Window};
 
@@ -73,17 +74,18 @@ pub struct Used {
 }
 
 /// Memory: the window with its two elements, and two commands on the stack.
-pub fn use_window() -> Used
-    ensures { result ≡ specs.used }
+pub fn use_window() -> (Used, Steps)
+    ensures { result.0 ≡ specs.used }
+    ensures fast { result.1 ≤ 14 }
 {
     let mut window = Window::new(panel());
-    window.update(Event::Tab).1.forget();
+    let (_, mut steps) = window.update(Event::Tab);
     let tabbed = window.focus();
-    let (press, steps) = window.update(Event::Press);
-    steps.forget();
+    let (press, pressing) = window.update(Event::Press);
+    steps.add(pressing);
     let entered = press.pressed;
-    let (click, steps) = window.update(Event::Click { x: 3, y: 3 });
-    steps.forget();
+    let (click, clicking) = window.update(Event::Click { x: 3, y: 3 });
+    steps.add(clicking);
     let clicked = click.pressed;
     let empty = Command {
         index: 0,
@@ -91,9 +93,9 @@ pub fn use_window() -> Used
         has_focus: false,
     };
     let mut commands = [empty; 2];
-    let (drawn, steps) = window.draw(&mut commands);
-    steps.forget();
-    Used { tabbed, entered, clicked, drawn }
+    let (drawn, drawing) = window.draw(&mut commands);
+    steps.add(drawing);
+    (Used { tabbed, entered, clicked, drawn }, steps)
 }
 
 /// A password of two letters, one of which is erased: what is drawn, and the text.
@@ -131,22 +133,22 @@ pub struct Joined {
 
 /// The check refuses only a click that names a wrong target.
 /// Memory: the app, with one window and one field.
-pub fn join() -> Joined
-    ensures { result ≡ specs.joined }
+pub fn join() -> (Joined, Steps)
+    ensures { result.0 ≡ specs.joined }
+    ensures fast { result.1 ≤ 10 }
 {
     let mut app = App::new();
     app.add_window(Layer { left: 0, top: 0, right: 20, bottom: 10, modal: false }, Window::new(panel()));
     app.add_field(Field::new(false, 8));
-    let (press, steps) = app.update(AppEvent::Press, &[]);
-    steps.forget();
-    let (click, steps) = app.update(AppEvent::Click { x: 3, y: 3 }, &[]);
-    steps.forget();
+    let (press, mut steps) = app.update(AppEvent::Press, &[]);
+    let (click, clicking) = app.update(AppEvent::Click { x: 3, y: 3 }, &[]);
+    steps.add(clicking);
     let elsewhere = match click.target {
         Some((w, i)) => w != 0 || i != 1,
         None => false,
     };
     let _ = app.close_top();
-    Joined { entered: press.target, redraw: press.redraw, elsewhere, left: app.len() }
+    (Joined { entered: press.target, redraw: press.redraw, elsewhere, left: app.len() }, steps)
 }
 
 /// Two children side by side in a window 10 wide: where each starts, and how wide it is.
@@ -159,8 +161,9 @@ pub struct Laid {
 }
 
 /// Memory: none. The nodes and the answer are arrays on the stack.
-pub fn arrange() -> Laid
-    ensures { result ≡ specs.laid }
+pub fn arrange() -> (Laid, Steps)
+    ensures { result.0 ≡ specs.laid }
+    ensures fast { result.1 ≡ 12 }
 {
     let root =
         Flowed { direction: Direction::Row, gap: 0, margin: 0, min_width: 0, min_height: 0, weight: 1, first_child: 1, child_count: 2 };
@@ -169,8 +172,9 @@ pub fn arrange() -> Laid
     let nodes = [root, leaf, leaf];
     let empty = Placement { rect: Rect { x: 0, y: 0, width: 0, height: 0 }, overflow: None };
     let mut out = [empty; 3];
-    flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out).forget();
-    Laid { first_x: out[1].rect.x, first_width: out[1].rect.width, second_x: out[2].rect.x, second_width: out[2].rect.width }
+    let steps = flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out);
+    let laid = Laid { first_x: out[1].rect.x, first_width: out[1].rect.width, second_x: out[2].rect.x, second_width: out[2].rect.width };
+    (laid, steps)
 }
 
 /// The DPI that a message about a new screen gives, from its two halves.

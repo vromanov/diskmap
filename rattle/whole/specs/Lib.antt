@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌
 from Rattle.disk.types use Entry, File, Folder
 from Rattle.disk.types use Node as Node-of
 from std.Path use ◌≡◌
@@ -12,6 +12,8 @@ from Rattle.scene.types use Node
 from Rattle.tree.types use Element
 from RattleIntegers.Integer use pos
 from std.Option use none, some
+from native.List use length
+from Rattle.map.specs use click_hint, reading_steps, total_steps
 from RattleGenerated.Prelude use None, Option, Some
 
 -- The entry of a folder or a file, whose name is the unit `at` of the names.
@@ -120,3 +122,19 @@ joined = record { entered = None; redraw = false; elsewhere = false; left = 0; }
 
 abbrev pub laid : elements-Laid
 laid = record { first_x = 0; first_width = 5; second_x = 5; second_width = 5; }
+
+-- ---- Steps
+
+-- `roll_up` takes 3 for the four nodes. The scan counts 2 for the two folders that it lists, and 31 for its own work: see `Walked`.
+abbrev pub read_steps : ℕ
+read_steps = 36
+
+-- To arrange the map of the made-up tree: 2 rounds, 12 to fill the root, one for each of at most five tiles, and 4 to fill `d`.
+abbrev pub arrange_steps : ℕ
+arrange_steps = 2 + 12 + 5 + 4
+
+-- The walk of `view::show`. Its first two inputs take 2 rounds, and each frame and input costs what `map` says for it: the
+-- reading line once, then the four later inputs, of which one arranges the map and three look at five tiles at most.
+-- The last frame needs a round for each of those and for the path of the root, then draws 28 units for each, and the header.
+abbrev pub show_steps : ℕ
+show_steps = 2 + reading_steps + (4 + arrange_steps + 3 * 5) + 6 + (5 * 28 + 2 + total_steps + length click_hint)

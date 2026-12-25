@@ -11,13 +11,14 @@ mod reading;
 mod small;
 mod view;
 
-/// Steps: those of `reading::read_disk`, `view::show` and `checks::libraries`.
 /// Memory: the arguments, and what `reading::read_disk`, `view::show` and `checks::libraries` take.
 fn main() -> u8
     ensures { result ≡ length this-call.inputs.arguments % 100 + 42 }
 {
     let file_size = (std::env::args().len() % 100) as u64 + 40;
-    let read = reading::read_disk(file_size);
+    // An exit status has no place for a number of steps, so each one is let go here.
+    let (read, steps) = reading::read_disk(file_size);
+    steps.forget();
     let report = read.report;
     if report.unreadable != 0 {
         return 200;
@@ -29,7 +30,8 @@ fn main() -> u8
         return 202;
     }
     let width = 800 + report.bytes as u32;
-    let shown = view::show(read.tree, report.files as u64, 2, report.bytes, width);
+    let (shown, steps) = view::show(read.tree, report.files as u64, 2, report.bytes, width);
+    steps.forget();
     if shown.width != width {
         return 210;
     }
@@ -48,7 +50,8 @@ fn main() -> u8
     if shown.map_background != 0x1e1a18 {
         return 215;
     }
-    let failed = checks::libraries();
+    let (failed, steps) = checks::libraries();
+    steps.forget();
     if failed != 0 {
         return failed;
     }

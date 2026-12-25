@@ -327,7 +327,7 @@ cond_some true given got is = (refl, grind only is)
 cond_some false _ _ is = absurd (grind only is)
 
 -- Only a tile of `d` opens.
-opens : (a b c d : Node) → c.kind ≡ File → d.kind ≡ File → (label : ℕ) (tile : Tile) (i : ℕ) (place : Place) → Known tile
+pub opens : (a b c d : Node) → c.kind ≡ File → d.kind ≡ File → (label : ℕ) (tile : Tile) (i : ℕ) (place : Place) → Known tile
   → opened (a ∷ b ∷ c ∷ d ∷ []) label tile i ≡ some place → (tile.node ≡ some 1) × (place.folder ≡ 1)
 opens a b c d c_file d_file label tile i place known is_open =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
@@ -429,3 +429,23 @@ few a b c d a1 a2 b1 b2 c_file d_file area label i tiles made =
   let (top, extra, split, ok, (two, inner, _)) = bounded a b c d a1 a2 b1 b2 c_file d_file area label i tiles made in
   ( omega (ap length split, length-append top extra, ok.0, two)
   , λ k tile at_k. either_known top extra ok inner k tile (subst (λ l. get_elem? l k ≡ some tile) split at_k) )
+
+-- Only one tile is on `d`: it is one of the outermost, and those hold it once.
+pub only_one : (a b c d : Node) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
+  → d.kind ≡ File → (area : Rect) (label n : ℕ) (tiles : List Tile)
+  → Made (a ∷ b ∷ c ∷ d ∷ []) 0 area label n tiles
+  → (i j : ℕ) (one other : Tile) → get_elem? tiles i ≡ some one → get_elem? tiles j ≡ some other → one.node ≡ some 1
+  → other.node ≡ some 1 → i ≡ j
+only_one a b c d a1 a2 b1 b2 c_file d_file area label n tiles made i j one other at_i at_j one_is other_is =
+  let (top, extra, split, ok, (_, inner, _)) = bounded a b c d a1 a2 b1 b2 c_file d_file area label n tiles made in
+  let outer : (k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → tile.node ≡ some 1 → get_elem? top k ≡ some tile =
+    λ k tile at_k is.
+      elim (in_either top extra k tile (subst (λ l. get_elem? l k ≡ some tile) split at_k)) [
+        | inl above ↦ above
+        | inr (behind, found) ↦ elim (inner behind tile found) [
+            | inl nothing ↦ absurd (grind only (sym nothing ∙ is))
+            | inr three ↦ absurd (grind only (sym three ∙ is))
+          ]
+      ] in
+  ok.2 i j one other (outer i one at_i one_is) (outer j other at_j other_is) one_is other_is
+

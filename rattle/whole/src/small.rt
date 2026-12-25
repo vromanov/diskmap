@@ -5,6 +5,7 @@ use buffer::FrameList;
 use layers::Layer;
 use list::ScrollKey;
 use pictures::{Area, Difference, Picture, Table};
+use steps::Steps;
 
 /// An animation after one tick, and after the person does something.
 #[derive(Clone, Copy)]
@@ -32,20 +33,20 @@ pub struct Reached {
 }
 
 /// Memory: none. The windows are an array on the stack.
-pub fn reach() -> Reached
-    ensures { result ≡ specs.reached }
+pub fn reach() -> (Reached, Steps)
+    ensures { result.0 ≡ specs.reached }
+    ensures fast { result.1 ≤ 5 }
 {
     let windows = [
         Layer { left: 0, top: 0, right: 10, bottom: 10, modal: false },
         Layer { left: 20, top: 20, right: 30, bottom: 30, modal: true },
     ];
-    let (beneath, steps) = layers::clicked(&windows, 5, 5);
-    steps.forget();
-    let (above, steps) = layers::clicked(&windows, 25, 25);
-    steps.forget();
-    let (keys, steps) = layers::typed(&windows, 0);
-    steps.forget();
-    Reached { beneath, above, keys }
+    let (beneath, mut steps) = layers::clicked(&windows, 5, 5);
+    let (above, again) = layers::clicked(&windows, 25, 25);
+    steps.add(again);
+    let (keys, typing) = layers::typed(&windows, 0);
+    steps.add(typing);
+    (Reached { beneath, above, keys }, steps)
 }
 
 /// A list of 30 rows with room for 3: the offset at its end, the number of rows that show, and the offset with the first row in view.
@@ -57,14 +58,14 @@ pub struct Scrolled {
 }
 
 /// Memory: a list of the rows that show, 3 at most.
-pub fn scroll() -> Scrolled
-    ensures { result ≡ specs.scrolled }
+pub fn scroll() -> (Scrolled, Steps)
+    ensures { result.0 ≡ specs.scrolled }
+    ensures fast { result.1 ≡ 3 }
 {
     let state = list::key(list::new(30, 3), ScrollKey::End);
     let (rows, steps) = list::visible_rows(state);
-    steps.forget();
     let back = list::focus_into_view(state, 0);
-    Scrolled { end: state.offset, rows: rows.len(), back: back.offset }
+    (Scrolled { end: state.offset, rows: rows.len(), back: back.offset }, steps)
 }
 
 /// The units of a number of one digit, and of 1536 bytes behind it.
@@ -78,17 +79,20 @@ pub struct Written {
 }
 
 /// Memory: a list of 64 units.
-pub fn write_numbers(number: u64) -> Written
+pub fn write_numbers(number: u64) -> (Written, Steps)
     requires { number < 10 }
-    ensures { result ≡ specs.written number }
+    ensures { result.0 ≡ specs.written number }
+    ensures fast { result.1 ≤ 26 }
 {
     let mut text = FrameList::new(0, 64);
-    words::push_number(&mut text, number).forget();
+    let mut steps = words::push_number(&mut text, number);
     let digit = text.as_slice()[0];
-    words::push_size(&mut text, 1536).forget();
-    words::push_ascii(&mut text, b"!").forget();
+    let size = words::push_size(&mut text, 1536);
+    steps.add(size);
+    let mark = words::push_ascii(&mut text, b"!");
+    steps.add(mark);
     let units = text.as_slice();
-    Written { digit, length: units.len(), whole: units[1], tenth: units[3], unit: units[5] }
+    (Written { digit, length: units.len(), whole: units[1], tenth: units[3], unit: units[5] }, steps)
 }
 
 /// The least, the middle and the largest of two measurements.
@@ -120,27 +124,28 @@ pub struct Spelled {
 }
 
 /// Memory: the encoded text, the letter ends and the fitted text, a few numbers each.
-pub fn spell() -> Spelled
-    ensures { result ≡ specs.spelled }
+pub fn spell() -> (Spelled, Steps)
+    ensures { result.0 ≡ specs.spelled }
+    ensures fast { result.1 ≤ 7 }
 {
-    let (units, steps) = text::encode(&[65, 0x10000]);
-    steps.forget();
+    let (units, mut steps) = text::encode(&[65, 0x10000]);
     // Each of the three letters is 1 wide.
-    let (measured, steps) = text::Ends::of(&[65, 66, 67], &[1, 2, 3]);
-    steps.forget();
+    let (measured, measuring) = text::Ends::of(&[65, 66, 67], &[1, 2, 3]);
+    steps.add(measuring);
     let Some(ends) = measured else {
-        return Spelled { units: 0, high: 0, low: 0, kept: 0, last: 0, truncated: false };
+        return (Spelled { units: 0, high: 0, low: 0, kept: 0, last: 0, truncated: false }, steps);
     };
-    let (fitted, steps) = text::fit(&[65, 66, 67], &ends, 2, 1);
-    steps.forget();
-    Spelled {
+    let (fitted, fitting) = text::fit(&[65, 66, 67], &ends, 2, 1);
+    steps.add(fitting);
+    let spelled = Spelled {
         units: units.len(),
         high: units[1],
         low: units[2],
         kept: fitted.text.len(),
         last: fitted.text[1],
         truncated: fitted.truncated,
-    }
+    };
+    (spelled, steps)
 }
 
 /// A window of 4 rows that one item gets, and the item under a point of it.
@@ -152,15 +157,15 @@ pub struct Cut {
 }
 
 /// Memory: a sum and a rectangle for one size.
-pub fn cut(width: u32) -> Cut
+pub fn cut(width: u32) -> (Cut, Steps)
     requires { 2 ≤ width }
-    ensures { result ≡ specs.cut width }
+    ensures { result.0 ≡ specs.cut width }
+    ensures fast { result.1 ≤ 2 }
 {
-    let (tiles, steps) = layout::tile(&[7], width, 4);
-    steps.forget();
-    let (found, steps) = layout::find(&tiles, 1, 1);
-    steps.forget();
-    Cut { tiles: tiles.len(), width: tiles[0].width, found }
+    let (tiles, mut steps) = layout::tile(&[7], width, 4);
+    let (found, finding) = layout::find(&tiles, 1, 1);
+    steps.add(finding);
+    (Cut { tiles: tiles.len(), width: tiles[0].width, found }, steps)
 }
 
 /// Two pictures of two pixels that differ in the second one, the colours of the first, and the size of its BMP file.
@@ -172,22 +177,22 @@ pub struct Pictured {
 }
 
 /// Memory: two pictures of two pixels, one BMP file, and the table of colours, 2 MB.
-pub fn picture() -> Pictured
-    ensures { result ≡ specs.pictured }
+pub fn picture() -> (Pictured, Steps)
+    ensures { result.0 ≡ specs.pictured }
+    ensures fast { result.1 ≤ 6 }
 {
     let nothing = Pictured { difference: Difference::Size, colours: 0, file: 0 };
     let Some(one) = Picture::new(2, 1, vec![1, 2]) else {
-        return nothing;
+        return (nothing, Steps::none());
     };
     let Some(other) = Picture::new(2, 1, vec![1, 3]) else {
-        return nothing;
+        return (nothing, Steps::none());
     };
     let mut table = Table::new();
-    let (file, steps) = one.bmp();
-    steps.forget();
-    let (difference, steps) = one.compare(&other);
-    steps.forget();
-    let (colours, steps) = one.colours(&mut table);
-    steps.forget();
-    Pictured { difference, colours, file: file.len() }
+    let (file, mut steps) = one.bmp();
+    let (difference, comparing) = one.compare(&other);
+    steps.add(comparing);
+    let (colours, counting) = one.colours(&mut table);
+    steps.add(counting);
+    (Pictured { difference, colours, file: file.len() }, steps)
 }

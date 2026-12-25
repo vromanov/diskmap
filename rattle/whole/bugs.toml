@@ -25,7 +25,7 @@ new = "    43"
 file = "src/reading.rt"
 name = "no_sums"
 meaning = "the folders never get the sizes of what they hold"
-old = "    tree.roll_up().forget();\n"
+old = "    let summed = tree.roll_up();\n    steps.add(summed);\n"
 new = ""
 
 [[bug]]
@@ -88,8 +88,8 @@ new = "ScrollKey::Home)"
 file = "src/checks.rt"
 name = "lazy_wrong_status"
 meaning = "a check reports a failure that did not happen"
-old = "    0\n}"
-new = "    1\n}"
+old = "    (0, steps)\n}"
+new = "    (1, steps)\n}"
 
 [[bug]]
 file = "src/elements.rt"
@@ -123,5 +123,19 @@ new = "first_child: 1, child_count: 1"
 file = "src/view.rt"
 name = "frame_not_drawn"
 meaning = "the finished map is never drawn into its picture"
-old = "    let (drawn, steps) = frame(&browser, &mut finished);\n    steps.forget();\n    if !drawn {"
-new = "    let (drawn, steps) = frame(&browser, &mut finished);\n    steps.forget();\n    if false {"
+old = "    let (drawn, made) = frame(&browser, &mut finished);\n    steps.add(made);\n    if !drawn {"
+new = "    let (drawn, made) = frame(&browser, &mut finished);\n    steps.add(made);\n    if false {"
+
+[[bug]]
+name = "rows_listed_twice"
+meaning = "the right rows, but they are listed twice"
+file = "src/small.rt"
+old = "    let (rows, steps) = list::visible_rows(state);\n"
+new = "    let (_, first) = list::visible_rows(state);\n    let (rows, mut steps) = list::visible_rows(state);\n    steps.add(first);\n"
+
+[[bug]]
+name = "flow_laid_twice"
+meaning = "the right places, but the nodes are laid out twice"
+file = "src/elements.rt"
+old = "    let steps = flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out);\n"
+new = "    let mut steps = flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out);\n    let again = flow::arrange_into(&nodes, Rect { x: 0, y: 0, width: 10, height: 4 }, &mut out);\n    steps.add(again);\n"

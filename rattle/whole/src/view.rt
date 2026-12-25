@@ -5,6 +5,7 @@ use disk::Tree;
 use draw::{Command, Picture, Theme};
 use engine::{Driver, Input, Key, Redraw, frame};
 use map::program::{Browser, News};
+use steps::Steps;
 
 /// What the driver and the two pictures answered.
 #[derive(Clone, Copy)]
@@ -22,51 +23,52 @@ pub struct Shown {
 
 /// Shows these numbers in a window while the disk is read, gives the window another size, and then shows the tree, goes back at
 /// its root and moves the mouse outside of the window. An answer that the libraries do not promise gives a `Shown` of zeros.
-/// Steps: those of `Driver::feed` and `frame`.
 /// Memory: the map, and two pictures.
-pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> Shown
+pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Shown, Steps)
     requires { (files < 10) × specs.Shape tree.nodes }
-    ensures { result ≡ specs.shown width files }
+    ensures { result.0 ≡ specs.shown width files }
+    ensures fast { result.1 ≤ specs.show_steps }
 {
+    let mut steps = Steps::none();
     let nothing = Shown { width: 0, height: 0, commands: 0, background: 0, digit: 0, map_background: 0 };
     let mut browser = Browser::new();
     let mut driver = Driver::new(false, draw::palette(Theme::Dark, 0));
-    let (_, steps) = driver.feed(&mut browser, vec![
+    let (_, first) = driver.feed(&mut browser, vec![
         Input::Sized { width: 640, height: 480, dpi: 96 },
         Input::News(News::Found { files, folders, bytes }),
     ]);
-    steps.forget();
-    let (orders, steps) = driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 });
-    steps.forget();
+    steps.add(first);
+    let (orders, stepped) = driver.step(&mut browser, Input::Sized { width, height: 600, dpi: 96 });
+    steps.add(stepped);
     let Redraw::Area(area) = orders.redraw else {
-        return nothing;
+        return (nothing, steps);
     };
     let mut picture = Picture::new(0, 0);
-    let (drawn, steps) = frame(&browser, &mut picture);
-    steps.forget();
+    let (drawn, made) = frame(&browser, &mut picture);
+    steps.add(made);
     if !drawn {
-        return nothing;
+        return (nothing, steps);
     }
     let commands = picture.commands.len();
     let Command::Fill { area: _, colour: background, fades: _ } = picture.commands.as_slice()[0] else {
-        return nothing;
+        return (nothing, steps);
     };
     let digit = picture.texts.as_slice()[9];
-    let (_, steps) = driver.feed(&mut browser, vec![
+    let (_, last) = driver.feed(&mut browser, vec![
         Input::News(News::Done { tree, unreadable: 0 }),
         Input::Key(Key::Escape),
         Input::Moved { x: -1, y: -1 },
         Input::Tick,
     ]);
-    steps.forget();
+    steps.add(last);
     let mut finished = Picture::new(0, 0);
-    let (drawn, steps) = frame(&browser, &mut finished);
-    steps.forget();
+    let (drawn, made) = frame(&browser, &mut finished);
+    steps.add(made);
     if !drawn {
-        return nothing;
+        return (nothing, steps);
     }
     let Command::Fill { area: _, colour: map_background, fades: _ } = finished.commands.as_slice()[0] else {
-        return nothing;
+        return (nothing, steps);
     };
-    Shown { width: area.width, height: area.height, commands, background, digit, map_background }
+    (Shown { width: area.width, height: area.height, commands, background, digit, map_background }, steps)
 }

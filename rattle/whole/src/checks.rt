@@ -2,67 +2,76 @@
 
 use super::elements;
 use super::small;
+use steps::Steps;
 
 /// 0 if every library answered as its contracts say, else the status of the first that did not.
-/// Steps: those of the functions that it calls.
 /// Memory: theirs.
-pub fn libraries() -> u8
-    ensures { result ≡ 0 }
+pub fn libraries() -> (u8, Steps)
+    ensures { result.0 ≡ 0 }
+    ensures fast { result.1 ≤ 85 }
 {
     let moved = small::animate();
     if moved.ticked != 100 || moved.finished != 1000 {
-        return 220;
+        return (220, Steps::none());
     }
-    let reached = small::reach();
+    let (reached, mut steps) = small::reach();
     if reached.keys != 1 {
-        return 221;
+        return (221, steps);
     }
-    let scrolled = small::scroll();
+    let (scrolled, cost) = small::scroll();
+    steps.add(cost);
     if scrolled.end != 27 || scrolled.rows != 3 || scrolled.back != 0 {
-        return 222;
+        return (222, steps);
     }
-    let written = small::write_numbers(7);
+    let (written, cost) = small::write_numbers(7);
+    steps.add(cost);
     if written.digit != 55 || written.length != 8 || written.unit != 75 {
-        return 223;
+        return (223, steps);
     }
     let measured = small::measure_two();
     if measured.least != 5 || measured.most != 7 {
-        return 224;
+        return (224, steps);
     }
-    let spelled = small::spell();
+    let (spelled, cost) = small::spell();
+    steps.add(cost);
     if spelled.units != 3 || spelled.last != 0x2026 {
-        return 225;
+        return (225, steps);
     }
-    let cut = small::cut(10);
+    let (cut, cost) = small::cut(10);
+    steps.add(cost);
     if cut.tiles != 1 || cut.width != 10 {
-        return 226;
+        return (226, steps);
     }
-    let pictured = small::picture();
+    let (pictured, cost) = small::picture();
+    steps.add(cost);
     if pictured.colours != 2 || pictured.file != 62 {
-        return 227;
+        return (227, steps);
     }
     let stored = elements::store(5);
     if stored.found != Some(5) || stored.removed != Some(5) || stored.after != None {
-        return 228;
+        return (228, steps);
     }
-    let used = elements::use_window();
+    let (used, cost) = elements::use_window();
+    steps.add(cost);
     if used.tabbed != Some(1) || used.entered != Some(1) || used.clicked != Some(1) || used.drawn != 2 {
-        return 229;
+        return (229, steps);
     }
     let typed = elements::type_password(65);
     if typed.length != 1 || typed.drawn != field::DOT || typed.first != 65 {
-        return 230;
+        return (230, steps);
     }
-    let joined = elements::join();
+    let (joined, cost) = elements::join();
+    steps.add(cost);
     if joined.redraw || joined.elsewhere || joined.left != 0 {
-        return 231;
+        return (231, steps);
     }
-    let laid = elements::arrange();
+    let (laid, cost) = elements::arrange();
+    steps.add(cost);
     if laid.first_x != 0 || laid.first_width != 5 || laid.second_x != 5 || laid.second_width != 5 {
-        return 232;
+        return (232, steps);
     }
     if elements::new_dpi() != 144 {
-        return 233;
+        return (233, steps);
     }
-    0
+    (0, steps)
 }

@@ -58,23 +58,25 @@ pub struct Read {
 }
 
 /// Reads the whole made-up disk on 8 threads and adds up its folders, as the program does.
-/// Steps: those of `scan` and `roll_up`.
 /// Memory: the tree, and the listings.
-pub fn read_disk(file_size: u64) -> Read
+pub fn read_disk(file_size: u64) -> (Read, Steps)
     requires { file_size < 2 ^ 32 }
-    ensures { (result.report ≡ specs.report file_size) × specs.Shape result.tree.nodes }
+    ensures { (result.0.report ≡ specs.report file_size) × specs.Shape result.0.tree.nodes }
+    ensures fast { result.1 ≤ specs.read_steps }
     total_if { 5 < this-call.lock_limit }
 {
     let mut root = Vec::new();
     root.push(82);
     let Some(tree) = Tree::new(&root) else {
-        return Read { tree: Tree::new(&[]).unwrap(), report: Report { bytes: 0, files: 0, nodes: 0, unreadable: 0 } };
+        let nothing = Read { tree: Tree::new(&[]).unwrap(), report: Report { bytes: 0, files: 0, nodes: 0, unreadable: 0 } };
+        return (nothing, Steps::none());
     };
     let (Scan { mut tree, unreadable }, asked, walked) = scan(&MadeUp { file_size }, tree, 8, 3);
-    asked.forget();
-    walked.forget();
-    tree.roll_up().forget();
+    let mut steps = asked;
+    steps.add(walked);
+    let summed = tree.roll_up();
+    steps.add(summed);
     let top = tree.node(0);
     let report = Report { bytes: top.size, files: top.files, nodes: tree.len(), unreadable };
-    Read { tree, report }
+    (Read { tree, report }, steps)
 }

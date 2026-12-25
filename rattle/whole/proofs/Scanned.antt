@@ -135,8 +135,9 @@ unchanged size checked (folder ∷ folders) (listing ∷ listings) low high name
 -- After `R` and `R\d` there is no folder left to take.
 rest_is_empty : (size : ℕ) (nodes : List Node) (folders : List ℕ) (listings : List Listing) (high : ℕ) (names : List ℕ)
     (nodes' : List Node) (names' : List ℕ) (bad' : ℕ) → Taken nodes 2 folders high → nodes ≡ nodes'
-  → Added folders listings (finished size) names 0 nodes' names' bad' → (nodes' ≡ finished size) × (bad' ≡ 0)
-rest_is_empty _ _ [] [] _ _ _ _ _ _ _ added = (added.0, added.2)
+  → Added folders listings (finished size) names 0 nodes' names' bad'
+  → (nodes' ≡ finished size) × (bad' ≡ 0) × (folders ≡ []) × (listings ≡ [])
+rest_is_empty _ _ [] [] _ _ _ _ _ _ _ added = (added.0, added.2, refl, refl)
 rest_is_empty _ _ [] (_ ∷ _) _ _ _ _ _ _ _ added = absurd added
 rest_is_empty _ _ (_ ∷ _) [] _ _ _ _ _ _ _ added = absurd added
 rest_is_empty size nodes (folder ∷ folders) (listing ∷ listings) high names nodes' names' bad' taken same added =
@@ -154,7 +155,7 @@ second : {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (fro
   → Taken nodes 1 folders (length nodes) → Answered lists from nodes names folders listings
   → Added folders listings (after_root size) [ 82, 100, 97 ] 0 nodes names bad
   → (root : Node) → path nodes names 0 ≡ [ 82 ] → get_elem? nodes 0 ≡ some root
-  → (nodes ≡ finished size) × (bad ≡ 0)
+  → (nodes ≡ finished size) × (bad ≡ 0) × (folders ≡ [ 1 ]) × (listings ≡ [ sub_listing ])
 second lists from size answers nodes names bad [] [] taken _ added _ _ _ =
   let same : nodes ≡ after_root size = added.0 in
   let there : get_elem? nodes 1 ≡ get_elem? (after_root size) 1 = ap (λ all. get_elem? all 1) same in
@@ -203,7 +204,10 @@ second lists from size answers nodes names bad (folder ∷ folders) (listing ∷
             (subst (λ b. Added folders listings middle some_names b nodes names bad) none_bad rest)) in
       let later_from_two : Taken nodes 2 folders (length nodes) =
         subst (λ f. Taken nodes (f + 1) folders (length nodes)) first later in
-      rest_is_empty size nodes folders listings (length nodes) [ 82, 100, 97, 98 ] nodes names bad later_from_two refl rest_sub
+      let (done, none_bad_left, no_folders, no_listings) =
+        rest_is_empty size nodes folders listings (length nodes) [ 82, 100, 97, 98 ] nodes names bad later_from_two refl rest_sub in
+      ( done, none_bad_left, ap (λ f. f ∷ folders) first ∙ ap (λ more. 1 ∷ more) no_folders
+      , ap (λ l. l ∷ listings) is_sub ∙ ap (λ more. sub_listing ∷ more) no_listings )
     | inr (why, _, _, _) ↦ elim why [
         | inl unread ↦ absurd (grind (sub_listing, unread))
         | inr no_room ↦ absurd (no_room fits)
@@ -214,7 +218,8 @@ pub scanned : {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0)
     (answers : (p : List ℕ) (l : Listing) → lists from p l → l ≡ answer size p)
     (nodes : List Node) (names : List ℕ) (bad : ℕ) (folders : List ℕ) (listings : List Listing)
   → Taken nodes 0 folders (length nodes) → Answered lists from nodes names folders listings
-  → Added folders listings before [ 82 ] 0 nodes names bad → (nodes ≡ finished size) × (bad ≡ 0)
+  → Added folders listings before [ 82 ] 0 nodes names bad
+  → (nodes ≡ finished size) × (bad ≡ 0) × (folders ≡ [ 0, 1 ]) × (listings ≡ [ root_listing size, sub_listing ])
 scanned lists from size answers nodes names bad [] [] taken _ added =
   let same : nodes ≡ before = added.0 in
   let there : get_elem? nodes 0 ≡ some (alone 1) = ap (λ all. get_elem? all 0) same in
@@ -260,8 +265,11 @@ scanned lists from size answers nodes names bad (folder ∷ folders) (listing �
             (subst (λ b. Added folders listings middle some_names b nodes names bad) none_bad rest)) in
       let later_from_one : Taken nodes 1 folders (length nodes) =
         subst (λ f. Taken nodes (f + 1) folders (length nodes)) first later in
-      second lists from size answers nodes names bad folders listings later_from_one answered_later rest_root root root_path
-        at_root
+      let (done, none_bad_left, the_folders, the_listings) =
+        second lists from size answers nodes names bad folders listings later_from_one answered_later rest_root root root_path
+          at_root in
+      ( done, none_bad_left, ap (λ f. f ∷ folders) first ∙ ap (λ more. 0 ∷ more) the_folders
+      , ap (λ l. l ∷ listings) is_root ∙ ap (λ more. root_listing size ∷ more) the_listings )
     | inr (why, _, _, _) ↦ elim why [
         | inl unread ↦ absurd (grind (root_listing, unread))
         | inr no_room ↦ absurd (no_room fits)
