@@ -142,7 +142,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 
 | Part | Bound on the steps | State |
 |---|---|---|
-| Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items | proved in `rattle/search` |
+| Finding a place in a sorted list | `2 ^ looks <= 2 * items + 1`, so 20 looks for a million items. The check that the list is sorted takes at most one step for each item | proved in `rattle/search`. `looks` is a real counter that the program prints, so it is no `Steps` |
 | List of elements | the next element that can have the focus takes at most one step for each element, Tab at most two. What is at a point and the drawing commands take exactly one for each element | proved in `rattle/scene` |
 | Window | Tab and a change of an element take at most two steps for each element. A click and the drawing commands take exactly one | proved in `rattle/window` |
 | Windows on top of each other | a click takes at most one step for each window, a key at most one for each window above the focused one | proved in `rattle/layers` |
