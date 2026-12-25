@@ -1,0 +1,36 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+file = "src/reading.rt"
+name = "file_b_is_larger"
+meaning = "the made-up disk gives a file another size than the specification says"
+old = "size: 2 });"
+new = "size: 3 });"
+
+[[bug]]
+file = "src/reading.rt"
+name = "another_path"
+meaning = "the listing of one folder is the answer for another path"
+old = "path[2] == 100"
+new = "path[2] == 101"
+
+[[bug]]
+file = "src/main.rt"
+name = "lazy_status"
+meaning = "main gives the status of a run without arguments, whatever it was given"
+old = "    report.bytes as u8"
+new = "    43"
+
+[[bug]]
+file = "src/reading.rt"
+name = "no_sums"
+meaning = "the folders never get the sizes of what they hold"
+old = "    tree.roll_up();\n"
+new = ""
+
+[[bug]]
+file = "src/reading.rt"
+name = "size_not_kept"
+meaning = "the file `a` has a fixed size in place of the given one"
+old = "size: self.file_size"
+new = "size: 40"

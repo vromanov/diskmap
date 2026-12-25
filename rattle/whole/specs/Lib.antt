@@ -1,0 +1,36 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.disk.types use Entry, File, Folder
+from Rattle.scan.types use Listing
+from Rattle.whole.types use reading-Report
+from native.Bool use eqb
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌
+
+-- The entry of a folder or a file, whose name is the unit `at` of the names.
+abbrev pub entry_folder : ℕ → Entry
+entry_folder at = record { name_at = at; name_length = 1; kind = Folder; size = 0; }
+
+abbrev pub entry_file : ℕ → ℕ → Entry
+entry_file at size = record { name_at = at; name_length = 1; kind = File; size = size; }
+
+-- `R` holds the folder `d` and the file `a`.
+abbrev pub root_listing : ℕ → Listing
+root_listing size = record { is_read = true; entries = entry_folder 0 ∷ entry_file 1 size ∷ []; names = 100 ∷ 97 ∷ []; }
+
+-- `R\d` holds the file `b` of 2 bytes.
+abbrev pub sub_listing : Listing
+sub_listing = record { is_read = true; entries = entry_file 0 2 ∷ []; names = 98 ∷ []; }
+
+-- Any other path is not read.
+abbrev pub unread : Listing
+unread = record { is_read = false; entries = []; names = []; }
+
+-- What the made-up disk answers: the listing of `R`, that of `R\d`, or none.
+abbrev pub answer : ℕ → List ℕ → Listing
+answer size (a ∷ []) = cond (eqb a 82) (root_listing size) unread
+answer size (a ∷ b ∷ c ∷ []) = cond (eqb a 82) (cond (eqb b 92) (cond (eqb c 100) sub_listing unread) unread) unread
+answer size _ = unread
+
+-- The whole disk has `a`, `b` and two folders, `R` and `R\d`.
+abbrev pub report : ℕ → reading-Report
+report size = record { bytes = size + 2; files = 2; nodes = 4; unreadable = 0; }

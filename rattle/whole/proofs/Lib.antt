@@ -1,0 +1,47 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Scanned
+pub mod Rolled
+
+from Prim.Native.Nat use ℕ
+from Rattle.disk.specs use alone
+from Rattle.scan.types use Listing
+from Rattle.whole.specs use answer
+use Rattle.whole.types as types
+from Rattle.whole.crate.needs use reading-read_disk-returns-goal
+from Rattle.whole.crate.proofs.Rolled use rolled
+from Rattle.whole.crate.proofs.Scanned use finished, scanned
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- The scan leaves the four nodes of the made-up disk, and `roll_up` gives `R` the bytes and the files of all.
+pub reading-read_disk-returns {𝓁} : reading-read_disk-returns-goal {𝓁}
+reading-read_disk-returns known =
+  let size = known.args.file_size in
+  let first = known.in-Some.field-0 in
+  let (names_are, next_is, nodes_are) = known.new-tree.ensures.made first known.in-Some.is in
+  let root_is : known.deref.result.now ≡ [ 82 ] =
+    grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
+  let (folders, listings, taken, answered, added) = known.scan-tree.ensures.read in
+  let start : first.names ≡ [ 82 ] = names_are ∙ root_is in
+  let one : first.nodes ≡ [ alone 1 ] = nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is in
+  let lists : types.reading-MadeUp → List ℕ → Listing → Type 0 = λ disk p l. l ≡ answer disk.file_size p in
+  let disk : types.reading-MadeUp = record { file_size = size; } in
+  let is_finished = scanned lists disk size (λ p l found. found) known.scan-tree.result.tree.nodes known.scan-tree.result.tree.names
+    known.scan-tree.result.unreadable folders listings
+    (subst (λ low. Rattle.scan.specs.Taken known.scan-tree.result.tree.nodes low folders (length known.scan-tree.result.tree.nodes))
+      next_is taken)
+    answered
+    (subst (λ names. Rattle.scan.specs.Added folders listings [ alone 1 ] names 0 known.scan-tree.result.tree.nodes
+        known.scan-tree.result.tree.names known.scan-tree.result.unreadable)
+      start
+      (subst (λ nodes. Rattle.scan.specs.Added folders listings nodes first.names 0 known.scan-tree.result.tree.nodes
+          known.scan-tree.result.tree.names known.scan-tree.result.unreadable) one added)) in
+  let summed = rolled size known.borrow-roll_up.new.nodes known.requires
+    (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up.ensures.sizes)
+    _ known.node-top.ensures.value in
+  grind (Rattle.whole.specs.report, summed.0, summed.1, summed.2, is_finished.1, known.len.ensures.value)

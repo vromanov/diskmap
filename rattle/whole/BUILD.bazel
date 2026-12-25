@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "whole",
+    deps = [
+        "//crates/disk",
+        "//crates/scan",
+        "@rattle//library/std",
+    ],
+)

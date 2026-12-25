@@ -64,6 +64,17 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
 
+## What a whole program proves
+
+A library that builds can still have a false contract, so only the verdict of a whole program that uses it can be relied on. `rattle/whole` is that program. It reads no real disk and prints nothing: `main` is total, and its exit status is the number of bytes of a made-up disk, which grows with the number of arguments. `check build rattle/whole` says `the whole crate is proved` (2026-12-25).
+
+| Library | What the program's proof relies on | State |
+|---|---|---|
+| `rattle/disk` | `Tree::new`, `roll_up`, `node`, `len`, and through `scan` `add_children` and `take_folder` | in the program's verdict |
+| `rattle/scan` | `scan`: each folder listed once, by its own path, with what that listing has | in the program's verdict |
+
+The program covers only the contracts that it needs, on the one disk that it makes up. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
+
 ## Speed
 
 A proof bounds the number of steps, and a measurement gives the time. Each part needs both.
