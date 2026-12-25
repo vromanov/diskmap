@@ -67,10 +67,10 @@ old = "if !listing.is_read {"
 new = "if !listing.is_read && listing.entries.is_empty() {"
 
 [[bug]]
-name = "first_folder_for_all"
-meaning = "each listing goes to the first folder of the round"
-old = "folders[i], &listing"
-new = "folders[0], &listing"
+name = "first_listing_for_all"
+meaning = "all folders of a round get what the first one holds"
+old = "&listings[i]"
+new = "&listings[0]"
 
 [[bug]]
 name = "counts_from_one"
@@ -79,10 +79,10 @@ old = "let mut unreadable = 0;"
 new = "let mut unreadable = 1;"
 
 [[bug]]
-name = "folder_counter_stuck"
-meaning = "the folder counter does not advance"
-old = "folders[i], &listing);\n        i += 1;"
-new = "folders[i], &listing);\n        i += 0;"
+name = "one_folder_again"
+meaning = "each listing goes to the first folder of the round"
+old = "folders[i], &listings"
+new = "folders[0], &listings"
 
 [[bug]]
 name = "links_are_folders"

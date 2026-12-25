@@ -39,12 +39,11 @@ take_some = record {
 -- Whatever the folders that are left lead to, all folders lead to it from the first tree.
 abbrev pub add_all {𝓁} : add_all-given {𝓁, _}
 add_all = record {
-  loop-listing = λ now. (now.i ≤ length now.folders.now) × (now.tree.old.next ≡ now.args.tree.old.next) × (now.unreadable ≤ now.args.unreadable + now.i)
-    × (now.listing-iterator ≡ drop now.i now.listing-iterator-initial)
+  loop-i = λ now. (now.i ≤ length now.folders.now) × (now.tree.old.next ≡ now.args.tree.old.next) × (now.unreadable ≤ now.args.unreadable + now.i)
     × ((nodes : List Node) (names : List ℕ) (bad : ℕ)
-      → Added (drop now.i now.folders.now) now.listing-iterator now.tree.old.nodes now.tree.old.names now.unreadable nodes names bad
-      → Added now.folders.now now.listing-iterator-initial now.args.tree.old.nodes now.args.tree.old.names now.args.unreadable nodes names bad);
-  loop-listing-measure = λ now. length now.folders - now.i;
+      → Added (drop now.i now.folders.now) (drop now.i now.listings.now) now.tree.old.nodes now.tree.old.names now.unreadable nodes names bad
+      → Added now.folders.now now.listings.now now.args.tree.old.nodes now.args.tree.old.names now.args.unreadable nodes names bad);
+  loop-i-measure = λ now. length now.folders - now.i;
 }
 
 -- Whatever the nodes that are left lead to, all nodes lead to it from the start.
