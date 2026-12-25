@@ -1,8 +1,8 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from Rattle.disk.types use Entry, File, Folder, Kind, Link
 from Rattle.map.types use Back, Caption, Centre, Event, Hint, Moved, Pressed, Sized, Style, Title, TitleRight
 from Rattle.scan.types use Listing
-from Rattle.translate.types use Look
+from Rattle.translate.types use Look, Palette, Theme, Dark, Light
 from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
 from native.Bool use eqb, ltb
 from native.List use get_elem?, length
@@ -40,6 +40,33 @@ look_of TitleRight = record { is_large = true; colour = 0xf0f0f0; place = 0x8826
 look_of Caption = record { is_large = false; colour = 0xf0f0f0; place = 0x8824; }
 look_of Hint = record { is_large = false; colour = 0xa8a29c; place = 0x8824; }
 look_of Centre = record { is_large = true; colour = 0xf0f0f0; place = 0x8825; }
+
+abbrev pub palette : Theme → ℕ → Palette
+palette theme accent = record { theme = theme; accent = accent; }
+
+abbrev pub is_dark : Theme → Bool
+is_dark Dark = true
+is_dark Light = false
+
+abbrev pub background : Palette → ℕ
+background palette = cond (is_dark palette.theme) 0x1e1a18 0xf0f0f0
+
+abbrev pub foreground : Palette → ℕ
+foreground palette = cond (is_dark palette.theme) 0xf0f0f0 0x202020
+
+abbrev pub hint : Palette → ℕ
+hint palette = cond (is_dark palette.theme) 0xa8a29c 0x606060
+
+abbrev pub invert : ℕ → ℕ
+invert colour = 255 - colour % 256 + (255 - colour / 256 % 256) * 256 + (255 - colour / 65536 % 256) * 65536
+  + colour / 16777216 * 16777216
+
+abbrev pub colour : Palette → ℕ → ℕ
+colour palette value = cond (eqb value 0x1e1a18) (background palette)
+  (cond (eqb value 0xffffff) (cond (is_dark palette.theme) value palette.accent)
+    (cond (eqb value 0xf0f0f0) (foreground palette)
+      (cond (eqb value 0xa8a29c) (hint palette)
+        (cond (is_dark palette.theme) value (invert value)))))
 
 -- There is no zero before `count`, and there is one at `count` unless the text ends there.
 abbrev pub EndsAt : List ℕ → ℕ → Type 0

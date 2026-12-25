@@ -79,6 +79,98 @@ pub fn look_of(style: Style) -> Look
     }
 }
 
+/// A choice between the dark and light system themes.
+#[derive(Clone, Copy)]
+pub enum Theme {
+    Dark,
+    Light,
+}
+
+/// The colours of one theme and one system accent.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub theme: Theme,
+    pub accent: u32,
+}
+
+/// Makes a palette without reading anything else.
+pub fn palette(theme: Theme, accent: u32) -> Palette
+    ensures { result ≡ specs.palette theme accent }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    Palette { theme, accent }
+}
+
+/// The background of a theme.
+pub fn background(palette: Palette) -> u32
+    ensures { result ≡ specs.background palette }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match palette.theme {
+        Theme::Dark => 0x1e1a18,
+        Theme::Light => 0xf0f0f0,
+    }
+}
+
+/// The main text colour of a theme.
+pub fn foreground(palette: Palette) -> u32
+    ensures { result ≡ specs.foreground palette }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match palette.theme {
+        Theme::Dark => 0xf0f0f0,
+        Theme::Light => 0x202020,
+    }
+}
+
+/// The secondary text colour of a theme.
+pub fn hint(palette: Palette) -> u32
+    ensures { result ≡ specs.hint palette }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match palette.theme {
+        Theme::Dark => 0xa8a29c,
+        Theme::Light => 0x606060,
+    }
+}
+
+/// Inverts the three colour parts and keeps the high byte.
+fn invert(colour: u32) -> u32
+    ensures { result ≡ specs.invert colour }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let low = 255 - colour % 256;
+    let middle = 255 - colour / 256 % 256;
+    let high = 255 - colour / 65536 % 256;
+    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216
+}
+
+/// Gives a colour of the selected theme. The system accent marks the hovered tile.
+pub fn colour(palette: Palette, colour: u32) -> u32
+    ensures { result ≡ specs.colour palette colour }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if colour == 0x1e1a18 {
+        return background(palette);
+    }
+    if colour == 0xffffff {
+        return match palette.theme {
+            Theme::Dark => colour,
+            Theme::Light => palette.accent,
+        };
+    }
+    if colour == 0xf0f0f0 {
+        return foreground(palette);
+    }
+    if colour == 0xa8a29c {
+        return hint(palette);
+    }
+    match palette.theme {
+        Theme::Dark => colour,
+        Theme::Light => invert(colour),
+    }
+}
+
 /// The units before the first zero, or all if there is none.
 /// Steps: one for each unit.
 /// Memory: none.

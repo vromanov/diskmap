@@ -8,10 +8,12 @@ use layout::Rect;
 use lent::{Files, Font, Screen};
 use map::{Command, Map, Picture, draw_reading};
 use std::sync::Arc;
-use translate::{event_of, look_of};
+use translate::{colour as themed_colour, event_of, look_of, palette as make_palette, Palette, Theme};
 use windows::wide;
 
 const WM_PAINT: u32 = 0x000f;
+const WM_SETTINGCHANGE: u32 = 0x001a;
+const WM_THEMECHANGED: u32 = 0x031a;
 const WM_TIMER: u32 = 0x0113;
 
 /// How often the window shows how much was read, in milliseconds.
@@ -33,7 +35,7 @@ fn corners(area: Rect) -> [u32; 4] {
     [area.x, area.y, area.x + area.width, area.y + area.height]
 }
 
-fn paint(screen: &Screen, shared: &Shared, map: Option<&Map>, picture: &mut Picture, large: &Font, small: &Font) {
+fn paint(screen: &Screen, shared: &Shared, map: Option<&Map>, picture: &mut Picture, palette: Palette, large: &Font, small: &Font) {
     let (width, height) = screen.size();
     match map {
         Some(map) => map.draw(picture),
@@ -48,11 +50,11 @@ fn paint(screen: &Screen, shared: &Shared, map: Option<&Map>, picture: &mut Pict
     let texts = picture.texts.as_slice();
     for &command in commands {
         match command {
-            Command::Fill { area, colour } => screen.fill(&canvas, &corners(area), colour),
+            Command::Fill { area, colour } => screen.fill(&canvas, &corners(area), themed_colour(palette, colour)),
             Command::Write { area, style, from, to } => {
                 let look = look_of(style);
                 let font = if look.is_large { large } else { small };
-                screen.write(&canvas, &corners(area), &texts[from..to], font, look.colour, look.place);
+                screen.write(&canvas, &corners(area), &texts[from..to], font, themed_colour(palette, look.colour), look.place);
             }
         }
     }
@@ -73,6 +75,8 @@ pub fn show(folder: &str, cuts: u32) {
         theirs.finish(scan);
     });
     let screen = Screen::open("Disk map").expect("Windows opened no window");
+    let theme = if screen.dark_mode() { Theme::Dark } else { Theme::Light };
+    let mut palette = make_palette(theme, screen.accent());
     let large = screen.font(15 * screen.dpi / 96);
     let small = screen.font(12 * screen.dpi / 96);
     screen.start_timer(TOLD_EACH);
@@ -80,8 +84,12 @@ pub fn show(folder: &str, cuts: u32) {
     let mut map: Option<Map> = None;
     while screen.wait() {
         while let Some(event) = screen.event() {
-            if event.message == WM_PAINT {
-                paint(&screen, &shared, map.as_ref(), &mut picture, &large, &small);
+            if event.message == WM_SETTINGCHANGE || event.message == WM_THEMECHANGED {
+                let theme = if screen.dark_mode() { Theme::Dark } else { Theme::Light };
+                palette = make_palette(theme, screen.accent());
+                screen.repaint();
+            } else if event.message == WM_PAINT {
+                paint(&screen, &shared, map.as_ref(), &mut picture, palette, &large, &small);
             } else if let Some(map) = &mut map {
                 if let Some(event) = event_of(event.message, event.wparam, event.lparam, screen.dpi) {
                     if let Some(area) = map.update(event) {
