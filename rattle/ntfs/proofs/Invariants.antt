@@ -1,13 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.ntfs.crate.given use
   add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
   parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
   runs-given, tree_from_parts-given, uint-given, validate_parts-given
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take
-from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop
+from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used
 from std.Bool use true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -52,7 +52,8 @@ add_extensions = record {
 
 abbrev pub position {𝓁} : position-given {𝓁, _}
 position = record {
-  loop-run = λ now. ⊤;
+  loop-run = λ now. (physical now.args.runs.now (now.args.offset / now.args.cluster_size) ≡ physical now.run-iterator now.cluster)
+    × (now.steps + length now.run-iterator ≡ length now.args.runs.now);
 }
 
 abbrev pub any_used {𝓁} : any_used-given {𝓁, _}

@@ -565,7 +565,8 @@ pub fn extension_records(list: &[u8]) -> (Option<Vec<u32>>, Steps)
 /// The byte on the volume of a byte of the table, or `None` if it stands in a hole, behind the runs, or behind the largest number.
 /// Memory: none.
 pub fn position(runs: &[Run], offset: u64, cluster_size: u64) -> (Option<u64>, Steps)
-    ensures { ⊤ }
+    ensures value { result.0 ≡ specs.position runs.now offset cluster_size }
+    ensures fast { result.1 ≤ length runs.now }
 {
     let mut steps = Steps::none();
     if cluster_size == 0 {
