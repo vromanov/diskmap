@@ -1,0 +1,61 @@
+//! A made-up disk that has an end, unlike Windows: each folder gives two buffers, and each buffer holds one file with an
+//! empty name. It shows that the condition under which `list` ends can be met.
+
+use listing::{Buffer, Kernel, Thread};
+use scan::Listing;
+
+#[derive(Clone, Copy)]
+pub struct Disk;
+
+/// A folder with this many buffers left.
+pub struct Folder {
+    left: u32,
+}
+
+impl Kernel<Folder> for Disk {
+    ghost Refused = { λ _ _. ⊤ };
+    ghost Created = { λ _ _ folder. folder.left ≤ 2 };
+    ghost Gave = { λ _ _ _ _ _. ⊤ };
+    ghost Said = { λ _ _ _. ⊤ };
+    ghost Closed = { λ _ _. ⊤ };
+    ghost Ends = { λ _ _. ⊤ };
+    ghost left = { λ _ folder. folder.left };
+    ghost most = { 2 };
+
+    #[total]
+    fn create(&self, path: &[u16], _thread: &mut Thread) -> Option<Folder> {
+        if path.is_empty() { None } else { Some(Folder { left: 2 }) }
+    }
+
+    #[total]
+    fn information(&self, folder: &mut Folder, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
+        if folder.left == 0 {
+            thread.failed = 1;
+            0
+        } else {
+            folder.left -= 1;
+            // All zeros are one entry: no next one, and no name.
+            buffer.units = [0; 8192];
+            thread.failed = 0;
+            1
+        }
+    }
+
+    #[total]
+    fn last_error(&self, _folder: &Folder, _thread: &Thread) -> u32 {
+        18
+    }
+
+    #[total]
+    fn close(&self, folder: Folder, _thread: &mut Thread) {
+        let Folder { left: _ } = folder;
+    }
+}
+
+/// A folder of the made-up disk. That this is total proves that `list` ends on it.
+pub fn listed(path: &[u16]) -> Listing
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    listing::list(&Disk, path)
+}

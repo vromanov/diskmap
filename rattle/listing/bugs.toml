@@ -1,0 +1,142 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+# The last ones are answers that are made up where Windows is to be asked.
+
+[[bug]]
+name = "forgets_close_on_error"
+meaning = "a buffer is refused and the folder stays open"
+old = """if !add_listing(&mut listing, &buffer.units) {
+            kernel.close(folder, &mut thread);"""
+new = """if !add_listing(&mut listing, &buffer.units) {"""
+
+[[bug]]
+name = "twice_the_bytes"
+meaning = "Windows may write past the buffer"
+file = "src/kernel.rt"
+old = "buffer, 16384, thread,"
+new = "buffer, 32768, thread,"
+
+[[bug]]
+name = "wrong_class"
+meaning = "the buffer holds another layout than the one that is read"
+file = "src/kernel.rt"
+old = "folder.handle.value, 14, buffer"
+new = "folder.handle.value, 15, buffer"
+
+[[bug]]
+name = "error_of_another_call"
+meaning = "GetLastError is asked after another call"
+old = "let error = kernel.last_error(&folder, &thread);"
+new = """match kernel.create(path, &mut thread) {
+                Some(other) => kernel.close(other, &mut thread),
+                None => {}
+            }
+            let error = kernel.last_error(&folder, &thread);"""
+
+[[bug]]
+name = "error_taken_for_end"
+meaning = "a folder that could not be read to its end counts as read"
+old = "if listing_error(error, first).is_some() {"
+new = "if listing_error(error, first).is_some() || error != 0 {"
+
+[[bug]]
+name = "part_as_whole"
+meaning = "after a refused buffer the entries so far count as the folder"
+old = """if !add_listing(&mut listing, &buffer.units) {
+            kernel.close(folder, &mut thread);
+            return unread();"""
+new = """if !add_listing(&mut listing, &buffer.units) {
+            kernel.close(folder, &mut thread);
+            listing.is_read = true;
+            return listing;"""
+
+[[bug]]
+name = "skips_first_buffer"
+meaning = "the first entries of each folder are missing"
+old = "first = false;\n        if !add_listing"
+new = "let skip = first;\n        first = false;\n        if !skip && !add_listing"
+
+[[bug]]
+name = "always_first"
+meaning = "a missing file after some entries counts as an empty folder"
+old = "first = false;\n        if !add_listing"
+new = "if !add_listing"
+
+[[bug]]
+name = "lazy_unread"
+meaning = "no folder is ever read"
+old = "let mut thread = Thread { failed: 0 };"
+new = """if path.len() < 100000 {
+        return unread();
+    }
+    let mut thread = Thread { failed: 0 };"""
+
+[[bug]]
+name = "writes_to_the_disk"
+meaning = "opening a path creates or empties a file"
+file = "src/kernel.rt"
+old = "opened(create_short(&name, 1, 7, 0, 3,"
+new = "opened(create_short(&name, 1, 7, 0, 2,"
+
+[[bug]]
+name = "path_without_room_for_zero"
+meaning = "a path of 512 units goes into the short buffer"
+file = "src/kernel.rt"
+old = "} else if path.len() < 512 {"
+new = "} else if path.len() < 513 {"
+
+[[bug]]
+name = "invalid_handle_used"
+meaning = "a folder that did not open is listed and closed"
+file = "src/kernel.rt"
+old = "if handle.value == 0xffff_ffff_ffff_ffff {"
+new = "if handle.value == 0 {"
+
+[[bug]]
+name = "failure_not_marked"
+meaning = "nothing says that GetLastError is about this call"
+file = "src/kernel.rt"
+old = "thread.failed = if answer == 0 { 1 } else { 0 };"
+new = "thread.failed = 0;"
+
+[[bug]]
+name = "adapter_never_asks"
+meaning = "each folder ends at once, and Windows is not asked"
+file = "src/kernel.rt"
+old = "let answer = GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);"
+new = "let answer = 0u32;"
+
+[[bug]]
+name = "opens_nothing"
+meaning = "no short path is opened, and Windows is not asked"
+file = "src/kernel.rt"
+old = "opened(create_short(&name, 1, 7, 0, 3, 0x0200_0000, 0, thread))"
+new = "None"
+
+[[bug]]
+name = "error_made_up"
+meaning = "each failure is the end of the folder, and GetLastError is not asked"
+file = "src/kernel.rt"
+old = "        GetLastError(thread)\n"
+new = "        18\n"
+
+[[bug]]
+name = "handle_kept"
+meaning = "no folder is closed, and each one stays open"
+file = "src/kernel.rt"
+old = "CloseHandle(handle, thread);"
+new = "let Handle { value: _ } = handle;"
+
+[[bug]]
+name = "zero_inside_unseen"
+meaning = "a path with a zero inside opens another folder"
+file = "src/kernel.rt"
+old = "        if path[at] == 0 {\n            return true;\n        }\n"
+new = ""
+
+[[bug]]
+name = "asks_twice"
+meaning = "the first answer is thrown away, with its entries"
+file = "src/kernel.rt"
+old = "        let answer = GetFileInformationByHandleEx("
+new = """        GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);
+        let answer = GetFileInformationByHandleEx("""

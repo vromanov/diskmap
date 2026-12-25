@@ -1,0 +1,47 @@
+#![targets("x86_64-linux")]
+
+//! Runs the listing on the made-up Windows of `standin.c`, and on the made-up disk of `made_up`. Its verdict is the one that
+//! prints what Windows is trusted to do.
+
+mod made_up;
+
+use listing::kernel::Windows;
+
+/// Whether the folder that `letter` picks gives this answer.
+fn answers(letter: u16, is_read: bool, entries: usize) -> bool {
+    let listing = listing::list(&Windows, &[letter]);
+    listing.is_read == is_read && listing.entries.len() == entries
+}
+
+/// The number of the first answer that is wrong, or zero.
+fn first_wrong() -> u8 {
+    let long = [108u16; 1000];
+    let through_long = listing::list(&Windows, &long);
+    if !answers(102, true, 2) {
+        1
+    } else if !answers(101, true, 0) {
+        2
+    } else if !answers(114, true, 0) {
+        3
+    } else if !answers(110, false, 0) {
+        4
+    } else if !answers(120, false, 0) {
+        5
+    } else if !answers(100, false, 0) {
+        6
+    } else if !answers(98, false, 0) {
+        7
+    } else if !through_long.is_read || through_long.entries.len() != 2 {
+        8
+    } else if made_up::listed(&[97]).entries.len() != 2 || made_up::listed(&[]).is_read {
+        9
+    } else {
+        0
+    }
+}
+
+/// Prints what it found, since `check run` passes whatever a program returns.
+#[unconfined]
+fn main() {
+    println!("listing_check: first wrong answer {}, where 0 is none", first_wrong());
+}

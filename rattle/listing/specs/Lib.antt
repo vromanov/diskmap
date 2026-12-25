@@ -1,0 +1,64 @@
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.scan.types use Listing
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none
+from std.Path use ◌≡◌
+from native.List use get_elem?, length, take
+from std.Option use some
+
+pub mod Sealed
+
+pub from Rattle.listing.specs.Sealed use Answered, Closed, LastError, Opened
+pub from Rattle.translate.specs use Chain
+pub from Rattle.translate.specs use AddsChain, RoomChain, listing_error
+
+-- What was not read.
+abbrev pub nothing : Listing
+nothing = record { is_read = false; entries = []; names = [] }
+
+-- Whether no call has given a buffer yet.
+abbrev pub is_first : List (List ℕ) → Bool
+is_first [] = true
+is_first (_ ∷ _) = false
+
+-- The calls that gave a buffer, newest first. Each starts in the state that the one before it left, and its chain is added once
+-- to what was there. `gave` is the folder's own relation, so only a call that was made can stand here.
+abbrev pub Calls : {H : Type 0} → (H → ℕ → List ℕ → H → Type 0) → (opened : H) → List (List ℕ) → (now : H) → Listing → Type 0
+Calls gave opened [] now listing = (now ≡ opened) × (listing ≡ nothing)
+Calls {H} gave opened (buffer ∷ earlier) now listing =
+  (before : H) × (answer : ℕ) × (middle : Listing)
+    × Calls gave opened earlier before middle × answer ≢ 0 × gave before answer buffer now × AddsChain buffer middle listing
+
+-- The listing holds what all calls gave, and then a call failed with an error that says that the folder ends.
+abbrev pub Whole : {H : Type 0} → (H → ℕ → List ℕ → H → Type 0) → (H → ℕ → Type 0) → H → Listing → Type 0
+Whole {H} gave said opened listing =
+  (buffers : List (List ℕ)) × (last : H) × (after : H) × (buffer : List ℕ) × (error : ℕ)
+    × Calls gave opened buffers last listing × gave last 0 buffer after × said after error
+    × listing_error error (is_first buffers) ≢ none
+
+-- Why an open folder was not read: a call failed with another error, or a buffer's names have no room.
+abbrev pub Unreadable : {H : Type 0} → (H → ℕ → List ℕ → H → Type 0) → (H → ℕ → Type 0) → H → Type 0
+Unreadable {H} gave said opened =
+  (buffers : List (List ℕ)) × (last : H) × (after : H) × (buffer : List ℕ) × (answer : ℕ) × (listing : Listing)
+    × Calls gave opened buffers last listing × gave last answer buffer after
+    × ((answer ≡ 0 × (error : ℕ) × said after error × listing_error error (is_first buffers) ≡ none)
+        ⊎ (answer ≢ 0 × (RoomChain buffer listing → ⊥)))
+
+-- `INVALID_HANDLE_VALUE`.
+abbrev pub invalid : ℕ
+invalid = 18446744073709551615
+
+-- The name that Windows gets starts with the path, and a zero follows.
+abbrev pub Named : (path name : List ℕ) → Type 0
+Named path name = (take (length path) name ≡ path) × (get_elem? name (length path) ≡ some 0)
+
+-- Windows was asked to open this path, and gave this handle.
+abbrev pub Asked : (path : List ℕ) → (handle : ℕ) → Type 0
+Asked path handle = (name : List ℕ) × Named path name × Opened name handle
+
+-- Why a path gives no folder: a zero inside, too long, or Windows gave no handle.
+abbrev pub Refusal : List ℕ → Type 0
+Refusal path = ((at : ℕ) × get_elem? path at ≡ some 0) ⊎ (32768 ≤ length path) ⊎ Asked path invalid

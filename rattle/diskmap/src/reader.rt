@@ -4,9 +4,9 @@
 
 use disk::Tree;
 use lent::Files;
+use listing::kernel::Windows;
 use scan::{heard, Folders, Listing, Progress, Scan};
 use std::sync::{Arc, Mutex};
-use translate::{add_listing, listing_error};
 
 const BACKSLASH: u16 = 92;
 const QUESTION_MARK: u16 = 63;
@@ -41,7 +41,6 @@ impl Shared {
 }
 
 struct Reader {
-    files: Files,
     shared: Arc<Shared>,
 }
 
@@ -50,35 +49,8 @@ impl Folders for Reader {
     ghost lists = { λ _ _ _. ⊤ };
 
     fn list(&self, path: &[u16]) -> Listing {
-        let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
-        let Some(search) = self.files.folder(path) else { return listing };
-        // 2048 aligned 64-bit words are 16 KB, or 8192 units of `u16`.
-        let mut storage = [0u64; 2048];
-        let buffer = unsafe { std::slice::from_raw_parts_mut(storage.as_mut_ptr() as *mut u16, storage.len() * 4) };
-        let mut first = true;
-        let mut complete = false;
-        loop {
-            buffer.fill(0);
-            let error = self.files.read(&search, &mut *buffer);
-            if error != 0 {
-                match listing_error(error, first) {
-                    Some(false) | Some(true) => {
-                        complete = true;
-                        break;
-                    }
-                    None => break,
-                }
-            }
-            first = false;
-            if !add_listing(&mut listing, &*buffer) {
-                break;
-            }
-        }
-        self.files.close(search);
-        if !complete {
-            listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
-        } else {
-            listing.is_read = true;
+        let listing = listing::list(&Windows, path);
+        if listing.is_read {
             let mut progress = self.shared.progress.lock().unwrap();
             *progress = heard(*progress, &listing);
         }
@@ -103,7 +75,7 @@ pub fn long_path(files: &Files, path: &[u16]) -> Vec<u16> {
 }
 
 /// Reads all that the folder holds, on 2^`cuts` threads.
-pub fn read_all(files: Files, shared: &Arc<Shared>, root: &[u16], cuts: u32) -> Scan {
+pub fn read_all(_files: Files, shared: &Arc<Shared>, root: &[u16], cuts: u32) -> Scan {
     let tree = Tree::new(root).expect("the path of a folder is shorter than 65536");
-    scan::scan(&Reader { files, shared: shared.clone() }, tree, ROUND, cuts)
+    scan::scan(&Reader { shared: shared.clone() }, tree, ROUND, cuts)
 }
