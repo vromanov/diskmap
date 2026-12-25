@@ -44,6 +44,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Text | IME insertion keeps every UTF-16 surrogate pair together | proved for `ime_insert` in `rattle/text` |
 | Long lists | scrolling clamps the position, also after the list gets shorter | proved for `max_offset`, `scroll_to` and `shorten` in `rattle/list` |
 | Long lists | the visible rows take exactly one step for each row that shows | proved in `rattle/list`, measured with `rattle/extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
+| Pictures | comparing takes at most one step for each pixel, counting the colours and writing the file exactly one. Clearing the table of colours is a call of `std` | proved in `rattle/pictures` |
 | Long lists | wheel, keys, the bar and focus keep the position valid and show the focused row | proved for `wheel`, `key`, `bar` and `focus_into_view` in `rattle/list` |
 | Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/draw` |
 | A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/draw` and `rattle/map` |
