@@ -19,7 +19,8 @@ from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i
   arrange-returns-clause-fast-goal, say_caption-returns-else-node-clause-fast-goal, impl-Map-say_total-returns-clause-fast-goal,
   impl-Map-say_hint-returns-clause-fast-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal,
-  impl-Map-update-invariant_of-self-goal, impl-Map-update-in_bounds-value-2-goal, impl-Map-tile_of-returns-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
+  impl-Map-update-invariant_of-self-goal, impl-Map-update-in_bounds-value-2-goal,
+  impl-Map-update-opened_tile-of-requires-clause-there-goal, impl-Map-tile_of-returns-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
   impl-Map-text_room-loop-tile-preserved-goal,
   tile_for-returns-then-i-len-goal, fill_tile-returns-then-height-eq0-clause-commands-goal, fill_tile-returns-clause-commands-goal,
   draw_tile-returns-then-height-label-goal, 
@@ -342,6 +343,11 @@ impl-Map-update-in_bounds-value known =
   let tiles = known.args.self.old.tiles in
   omega (found_there tiles _ _ known.tile_at-under-in-Pressed.result.0 known.in-Some.field-0 known.tile_at-under-in-Pressed.ensures.value known.in-Some.is,
     ap length known.deref-tile.ensures.value)
+
+pub impl-Map-update-opened_tile-of-requires-clause-there {𝓁} : impl-Map-update-opened_tile-of-requires-clause-there-goal {𝓁}
+impl-Map-update-opened_tile-of-requires-clause-there known =
+  omega (found_there known.args.self.old.tiles _ _ known.tile_at-under-in-Pressed.result.0 known.in-Some.field-0 known.tile_at-under-in-Pressed.ensures.value
+    known.in-Some.is)
 
 -- The tile that was found for the folder that is left is one of the list.
 pub impl-Map-update-in_bounds-value-2 {𝓁} : impl-Map-update-in_bounds-value-2-goal {𝓁}

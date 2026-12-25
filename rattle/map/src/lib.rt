@@ -513,6 +513,25 @@ impl Map {
         Zoom { area: under_header(self.width, self.height, self.dpi), tile: tile.area, opens }
     }
 
+    /// The tile of the folder that a click on the tile `i` opens: that tile itself, or the one it lies on.
+    /// Steps: constant.
+    fn opened_tile(&self, i: usize, folder: u32) -> (usize, Tile)
+        requires there { i < length self.now.tiles }
+        requires opens { (tile : types.Tile) → item_at self.now.tiles i ≡ Some tile → folder ≡ specs.folder_of self.now.tree.nodes tile }
+        requires other { folder ≡ self.now.folder → ⊥ }
+        ensures found { (item_at self.now.tiles result.0 ≡ Some result.1) × (result.1.node ≡ Some folder) }
+        ensures inside { specs.Inside (specs.under_header self.now.width self.now.height self.now.dpi) result.1.area }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let tile = self.tiles[i];
+        if let Some(node) = tile.node {
+            if node == folder {
+                return (i, tile);
+            }
+        }
+        (tile.holder, self.tiles[tile.holder])
+    }
+
     /// Shows a folder in a window of this size.
     /// Memory: that of `arrange`.
     fn show(&mut self, folder: u32, width: u32, height: u32, dpi: u32) -> Steps
@@ -577,7 +596,8 @@ impl Map {
                 if folder == self.folder {
                     return (None, None, steps);
                 }
-                let zoom = self.zoom_of(tile, true);
+                let (_, of) = self.opened_tile(i, folder);
+                let zoom = self.zoom_of(of, true);
                 let shown = self.show(folder, self.width, self.height, self.dpi);
                 steps.add(shown);
                 (self.changed_area(), Some(zoom), steps)
@@ -725,7 +745,8 @@ impl Map {
                 if folder == self.folder {
                     return (None, None, Steps::none());
                 }
-                let zoom = self.zoom_of(tile, true);
+                let (_, of) = self.opened_tile(i, folder);
+                let zoom = self.zoom_of(of, true);
                 let steps = self.show(folder, self.width, self.height, self.dpi);
                 return (self.changed_area(), Some(zoom), steps);
             }

@@ -247,10 +247,10 @@ ZoomFits tile area = CanZoom tile area
 abbrev pub zoom_of : Map → Rect → (opens : Bool) → Zoom
 zoom_of map tile opens = record { area = under_header map.width map.height map.dpi; tile = tile; opens = opens; }
 
--- Another folder is shown: it grows out of the tile `at` that was opened. The same folder comes without a zoom.
-abbrev pub OpensFrom : Option ℕ → Map → Map → Option Zoom → Type 0
-OpensFrom at old new zoom = ((new.folder ≡ old.folder) × (zoom ≡ none))
-  ⊎ ((new.folder ≡ old.folder → ⊥) × (i : ℕ) × (tile : Tile) × (at ≡ some i) × (get_elem? old.tiles i ≡ some tile)
+-- Another folder is shown: it grows out of its own tile, whichever tile in it was opened. The same folder comes without a zoom.
+abbrev pub OpensFrom : Map → Map → Option Zoom → Type 0
+OpensFrom old new zoom = ((new.folder ≡ old.folder) × (zoom ≡ none))
+  ⊎ ((new.folder ≡ old.folder → ⊥) × (i : ℕ) × (tile : Tile) × (get_elem? old.tiles i ≡ some tile) × (tile.node ≡ some new.folder)
      × (zoom ≡ some (zoom_of new tile.area true)))
 
 -- The folder `left` shrinks into its tile in the folder above. One that is among the small items there has no tile of its own.
@@ -262,14 +262,14 @@ ClosesInto left new zoom = ((zoom ≡ none) × TileOf new.tiles left none)
 abbrev pub Zooms : Event → Map → Map → Option Zoom → Type 0
 Zooms (Sized width height dpi) old new zoom = zoom ≡ none
 Zooms (Moved x y) old new zoom = zoom ≡ none
-Zooms (Pressed x y) old new zoom = (at : Option ℕ) × Under old.tiles x y at × OpensFrom at old new zoom
+Zooms (Pressed x y) old new zoom = OpensFrom old new zoom
 Zooms Back old new zoom = ((new.folder ≡ old.folder) × (zoom ≡ none))
   ⊎ ((new.folder ≡ old.folder → ⊥) × ClosesInto old.folder new zoom)
 
 abbrev pub KeyZooms : KeyboardEvent → Map → Map → Option Zoom → Type 0
 KeyZooms Next old new zoom = zoom ≡ none
 KeyZooms Previous old new zoom = zoom ≡ none
-KeyZooms Select old new zoom = OpensFrom old.hovered old new zoom
+KeyZooms Select old new zoom = OpensFrom old new zoom
 
 -- What each event does.
 abbrev pub Does : Event → Map → Map → Type 0

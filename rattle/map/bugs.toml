@@ -572,6 +572,18 @@ old = "Some(i) => Some(self.zoom_of(self.tiles[i], false)),"
 new = "Some(i) => Some(self.zoom_of(self.tiles[i], true)),"
 
 [[bug]]
+name = "opens_out_of_the_file"
+meaning = "a click on a file in a folder grows the folder out of the file's tile"
+old = "        (tile.holder, self.tiles[tile.holder])"
+new = "        (i, tile)"
+
+[[bug]]
+name = "opens_out_of_the_tile_around"
+meaning = "a click on a folder's tile grows the folder out of the tile around it"
+old = "                return (i, tile);"
+new = "                return (tile.holder, self.tiles[tile.holder]);"
+
+[[bug]]
 name = "no_tile_has_the_folder"
 meaning = "a lazy answer: going back never zooms"
 old = "                    return (Some(i), steps);\n                }\n            }\n            i += 1;"
