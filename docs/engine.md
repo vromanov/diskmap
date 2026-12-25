@@ -55,6 +55,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
 | Window | a click presses the active element on top at the point, Tab moves on, Enter presses what has the focus | proved in `rattle/window` |
 | Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
+| Window as a part of a larger one | Tab and Shift+Tab go on by one active element, and past the last or before the first none keeps the focus. The focus can be given to one element, or taken away | proved in `rattle/window` |
 | Window | a drawing fits the buffer, keeps the order of the elements, and leaves the rest of the buffer | proved in `rattle/window`. Until 2026-12-25 `draw` of a window could return any count |
 | Animation | its place is the share of its time that has passed, so a slow frame makes it coarser and never longer. A user event finishes it, and reduced motion finishes it at once | proved for `update` and `value` in `rattle/animation`, and for every program in `rattle/engine` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
