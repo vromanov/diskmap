@@ -51,9 +51,9 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Window as a list | `add` takes every node that an element can hold | proved in `rattle/scene`. Until 2026-12-25 a list that refused every node below the first met the contract |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
-| Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app` |
-| Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app` |
-| Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
+| Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app`, only for an answer that names a target: a click that does nothing meets it too |
+| Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app`. A key that reaches nothing meets it too |
+| Joined app | an event goes to exactly one element, or to none | proved in `rattle/app`. \"None\" is allowed for every click and character |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map`. Extra empty tiles are not excluded |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
@@ -100,6 +100,23 @@ A library that builds can still have a false contract, so only the verdict of a 
 - `tile` of `layout` says nothing of whether two items stand side by side or on top of each other.
 
 `rattle/lent` and the programs that call Windows have no part in the verdict. The program covers only the contracts that it needs, on the one disk that it makes up. A contract can't say that `main` calls a library: the verdict says that each use in the crate meets its contract. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
+
+## The contracts against the known traps
+
+The contracts and `specs/` of all libraries were read on 2026-12-25 against "Contracts that mislead" and "Known holes" in Rattle's `docs/THREAT_MODEL_DETAILS.md`. No pattern binds a constant or a literal, no `requires` names `.new` or contradicts itself, no clause is cut by `--`, and no file of `specs/` runs a tactic.
+
+| Place | Trap | Harmful here | Why |
+|---|---|---|---|
+| `Standing` and `Full` in `map` | says less than it reads | yes, open | extra empty tiles are allowed, so no caller can draw |
+| `Does (Moved ..)` in `map` | says less than it reads | yes, open | the size and the DPI may change |
+| `Clicked`, `Keyed`, `Erased` in `app` | says less than it reads | yes, open | a body that does nothing meets them |
+| `add`, `grow`, `remove` in `tree`, `add` in `scene`, `draw` in `window` | says less than it reads | yes, repaired | see the promises above |
+| `Folders::tell` in `scan` | `ensures { ⊤ }` | no | it only tells, and what it is told is in its `requires` |
+| `Draws` in `map` | an existential over `Picture` ignores its invariant | no | the clauses fix the commands and the texts of both pictures that it names |
+| `total_if` of `scan` | a quantifier reuses the parameter's name `tree` | no | every tree is meant |
+| `field`, `types.DOT` | a constant is whatever the code defines | no | the promise is that only the length shows, which holds for any dot |
+| `-` and `/` in clauses | `-` stops at 0, a division by 0 gives 0 | no | a `requires`, a condition or an invariant keeps each one in range, or the code saturates too |
+| `edge` of `map` and of `translate` | an unproved module | no | it has no contract, so no proof assumes one |
 
 ## Speed
 
