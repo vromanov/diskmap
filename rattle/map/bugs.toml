@@ -208,7 +208,7 @@ new = "if i > 0 {\n                let drawn = draw_tile(&self.tree, tile, is_at
 name = "header_twice"
 meaning = "the header is also drawn under the tiles"
 old = "let label = scaled(LABEL, self.dpi);\n        let mut steps = Steps::none();"
-new = "let label = scaled(LABEL, self.dpi);\n        self.draw_header(out).forget();\n        let mut steps = Steps::none();"
+new = "let label = scaled(LABEL, self.dpi);\n        self.draw_header(out, 0).forget();\n        let mut steps = Steps::none();"
 
 [[bug]]
 name = "all_hovered"
