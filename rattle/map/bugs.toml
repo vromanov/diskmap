@@ -745,7 +745,7 @@ name = "kept_map_closes_the_folder"
 meaning = "the map that comes back has left the folder that was open"
 file = "src/program.rt"
 old = "                self.stage = Stage::Shown(map);\n            }\n        }\n"
-new = "                let _ = map.update(Event::Back);\n                self.stage = Stage::Shown(map);\n            }\n        }\n"
+new = "                let (_, _, closed) = map.update(Event::Back);\n                steps.add(closed);\n                self.stage = Stage::Shown(map);\n            }\n        }\n"
 
 [[bug]]
 name = "one_folders"
