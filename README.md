@@ -51,7 +51,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/measure` | the least, the middle and the largest of several measurements | 7 of 7 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
-| `rattle/whole` | a whole program over the libraries: `main` is total, and its exit status is the number of bytes of a made-up disk that it reads with `scan` and sums with `disk`. Then it shows the tree with `map`. The status grows with the number of arguments | 8 of 8 |
+| `rattle/whole` | a whole program over the libraries: `main` is total, and its exit status is the number of bytes of a made-up disk that it reads with `scan` and sums with `disk`. Then it shows the tree with `map`. The status grows with the number of arguments | 13 of 13 |
 | `rattle/patterns` | one small example for each kind of promise: undo, saving and loading, a list with a limit, a pure state and its view | 12 of 12 |
 
 In a Bazel workspace with the Rattle rules, `bazel run //CRATE:NAME.dev` lists the open goals, and `bazel build //CRATE:NAME` gives the verdict. A crate's `bugs.toml` has its deliberate bugs. The verdicts come from the official compiler, built from its sources. They are about the Linux build, so they don't cover `diskmap-rattle.exe`, which the port's compiler makes.

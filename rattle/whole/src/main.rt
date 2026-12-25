@@ -5,10 +5,12 @@
 //! The exit status is the number of bytes on that disk, which grows with the number of arguments. A status from 200 on says which
 //! check failed, and the verdict proves that none does.
 
+mod checks;
 mod reading;
+mod small;
 mod view;
 
-/// Steps: those of `reading::read_disk` and `view::show`.
+/// Steps: those of `reading::read_disk`, `view::show` and `checks::libraries`.
 fn main() -> u8
     ensures { result ≡ length this-call.inputs.arguments % 100 + 42 }
 {
@@ -40,6 +42,10 @@ fn main() -> u8
     }
     if shown.digit != 50 {
         return 214;
+    }
+    let failed = checks::libraries();
+    if failed != 0 {
+        return failed;
     }
     report.bytes as u8
 }

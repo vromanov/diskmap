@@ -55,3 +55,38 @@ name = "one_file_too_many"
 meaning = "the reading line counts a file that the disk doesn't have"
 old = "area.height, files, folders"
 new = "area.height, files + 1, folders"
+
+[[bug]]
+file = "src/small.rt"
+name = "modal_is_not_modal"
+meaning = "the window on top lets clicks through"
+old = "right: 30, bottom: 30, modal: true"
+new = "right: 30, bottom: 30, modal: false"
+
+[[bug]]
+file = "src/small.rt"
+name = "one_byte_short"
+meaning = "the size is 1535 bytes and not 1536"
+old = "push_size(&mut text, 1536)"
+new = "push_size(&mut text, 1535)"
+
+[[bug]]
+file = "src/small.rt"
+name = "same_pictures"
+meaning = "both pictures have the same pixels"
+old = "vec![1, 3]"
+new = "vec![1, 2]"
+
+[[bug]]
+file = "src/small.rt"
+name = "no_key"
+meaning = "the list goes to its start in place of its end"
+old = "ScrollKey::End)"
+new = "ScrollKey::Home)"
+
+[[bug]]
+file = "src/checks.rt"
+name = "lazy_wrong_status"
+meaning = "a check reports a failure that did not happen"
+old = "    0\n}"
+new = "    1\n}"

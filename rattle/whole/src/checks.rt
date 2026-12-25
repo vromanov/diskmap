@@ -1,0 +1,44 @@
+//! Calls each use of a library once and compares what it gives.
+
+use super::small;
+
+/// 0 if every library answered as its contracts say, else the status of the first that did not.
+/// Steps: those of the functions that it calls.
+/// Memory: theirs.
+pub fn libraries() -> u8
+    ensures { result ≡ 0 }
+{
+    let moved = small::animate();
+    if moved.ticked != 100 || moved.finished != 1000 {
+        return 220;
+    }
+    let reached = small::reach();
+    if reached.keys != 1 {
+        return 221;
+    }
+    let scrolled = small::scroll();
+    if scrolled.end != 27 || scrolled.rows != 3 || scrolled.back != 0 {
+        return 222;
+    }
+    let written = small::write_numbers(7);
+    if written.digit != 55 || written.length != 8 || written.unit != 75 {
+        return 223;
+    }
+    let measured = small::measure_two();
+    if measured.least != 5 || measured.most != 7 {
+        return 224;
+    }
+    let spelled = small::spell();
+    if spelled.units != 3 || spelled.last != 0x2026 {
+        return 225;
+    }
+    let cut = small::cut(10);
+    if cut.tiles != 1 || cut.width != 10 {
+        return 226;
+    }
+    let pictured = small::picture();
+    if pictured.colours != 2 || pictured.file != 62 {
+        return 227;
+    }
+    0
+}

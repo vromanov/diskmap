@@ -1,10 +1,13 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.disk.types use Entry, File, Folder
 from Rattle.scan.types use Listing
-from Rattle.whole.types use reading-Report, view-Shown
+from Rattle.whole.types use reading-Report, small-Cut, small-Measured, small-Moved, small-Pictured, small-Reached, small-Scrolled, small-Spelled, small-Written, view-Shown
 from native.Bool use eqb
 from std.Bool use cond, false, true
 from std.List use List, [], ◌∷◌
+from Rattle.pictures.types use Inside
+from std.Option use none, some
+from RattleGenerated.Prelude use None, Some
 
 -- The entry of a folder or a file, whose name is the unit `at` of the names.
 abbrev pub entry_folder : ℕ → Entry
@@ -39,3 +42,32 @@ report size = record { bytes = size + 2; files = 2; nodes = 4; unreadable = 0; }
 -- the number of files as one digit.
 abbrev pub shown : (width files : ℕ) → view-Shown
 shown width files = record { width = width; height = 600; commands = 2; background = 0x1e1a18; digit = 48 + files; }
+
+abbrev pub moved : small-Moved
+moved = record { ticked = 100; finished = 1000; }
+
+-- The lower window gets nothing under a modal one. That one gets its click and the keys.
+abbrev pub reached : small-Reached
+reached = record { beneath = None; above = Some 1; keys = 1; }
+
+abbrev pub scrolled : small-Scrolled
+scrolled = record { end = 27; rows = 3; back = 0; }
+
+-- The digit, then `1.5 KB` and `!`.
+abbrev pub written : ℕ → small-Written
+written number = record { digit = 48 + number; length = 8; whole = 49; tenth = 53; unit = 75; }
+
+abbrev pub measured : small-Measured
+measured = record { least = 5; middle = 7; most = 7; }
+
+-- `A` and a surrogate pair. Then `A` and an ellipsis.
+abbrev pub spelled : small-Spelled
+spelled = record { units = 3; high = 0xD800; low = 0xDC00; kept = 2; last = 0x2026; truncated = true; }
+
+abbrev pub cut : ℕ → small-Cut
+cut width = record { tiles = 1; width = width; found = Some 0; }
+
+abbrev pub pictured : small-Pictured
+pictured = record {
+  difference = Inside (record { left = 1; top = 0; right = 2; bottom = 1; }); colours = 2; file = 62;
+}

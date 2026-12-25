@@ -73,7 +73,14 @@ A library that builds can still have a false contract, so only the verdict of a 
 | `rattle/disk` | `Tree::new`, `roll_up`, `node`, `len`, and through `scan` `add_children` and `take_folder` | in the program's verdict |
 | `rattle/scan` | `scan`: each folder listed once, by its own path, with what that listing has | in the program's verdict |
 | `rattle/map` | `Map::new`, `update` for `Sized`, `Back` at the root and a click outside of the window, and `draw_reading` | in the program's verdict, without `Map::draw` |
-| `rattle/buffer`, `rattle/words` | through `draw_reading`: the room of the lists, and the digit of a number | in the program's verdict |
+| `rattle/buffer`, `rattle/words` | through `draw_reading` and directly: the room of the lists, a number of one digit, and a size of 1536 bytes | in the program's verdict |
+| `rattle/animation` | `new`, `update` for a tick and a user event, `view` | in the program's verdict |
+| `rattle/layers` | `clicked` and `typed` with a modal window on top | in the program's verdict |
+| `rattle/list` | `new`, `key`, `visible_rows`, `focus_into_view` | in the program's verdict |
+| `rattle/measure` | `summary` of two measurements | in the program's verdict |
+| `rattle/text` | `encode` and `fit` | in the program's verdict, without wrapping, selection and IME |
+| `rattle/layout` | `tile` of one item, and `find` | in the program's verdict. `tile` says nothing of whether two items stand side by side or on top of each other |
+| `rattle/pictures` | `new`, `compare`, `colours`, `bmp` | in the program's verdict |
 
 `map` is weaker for a caller than it reads:
 

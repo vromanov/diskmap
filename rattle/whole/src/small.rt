@@ -1,0 +1,165 @@
+//! One use of each small library, with the answer that its contracts give.
+
+use animation::Event as Move;
+use buffer::FrameList;
+use layers::Layer;
+use list::ScrollKey;
+use pictures::{Area, Difference, Picture, Table};
+
+/// An animation after one tick, and after the person does something.
+#[derive(Clone, Copy)]
+pub struct Moved {
+    pub ticked: u32,
+    pub finished: u32,
+}
+
+pub fn animate() -> Moved
+    ensures { result ≡ specs.moved }
+{
+    let start = animation::new(false);
+    let ticked = animation::update(start, Move::Tick);
+    let finished = animation::update(ticked, Move::User);
+    Moved { ticked: animation::view(ticked), finished: animation::view(finished) }
+}
+
+/// Which window gets a click that only the lower one is under, a click on the modal one, and a key.
+#[derive(Clone, Copy)]
+pub struct Reached {
+    pub beneath: Option<usize>,
+    pub above: Option<usize>,
+    pub keys: usize,
+}
+
+pub fn reach() -> Reached
+    ensures { result ≡ specs.reached }
+{
+    let windows = [
+        Layer { left: 0, top: 0, right: 10, bottom: 10, modal: false },
+        Layer { left: 20, top: 20, right: 30, bottom: 30, modal: true },
+    ];
+    let beneath = layers::clicked(&windows, 5, 5);
+    let above = layers::clicked(&windows, 25, 25);
+    Reached { beneath, above, keys: layers::typed(&windows, 0) }
+}
+
+/// A list of 30 rows with room for 3: the offset at its end, the number of rows that show, and the offset with the first row in view.
+#[derive(Clone, Copy)]
+pub struct Scrolled {
+    pub end: usize,
+    pub rows: usize,
+    pub back: usize,
+}
+
+pub fn scroll() -> Scrolled
+    ensures { result ≡ specs.scrolled }
+{
+    let state = list::key(list::new(30, 3), ScrollKey::End);
+    let rows = list::visible_rows(state);
+    let back = list::focus_into_view(state, 0);
+    Scrolled { end: state.offset, rows: rows.len(), back: back.offset }
+}
+
+/// The units of a number of one digit, and of 1536 bytes behind it.
+#[derive(Clone, Copy)]
+pub struct Written {
+    pub digit: u16,
+    pub length: usize,
+    pub whole: u16,
+    pub tenth: u16,
+    pub unit: u16,
+}
+
+pub fn write_numbers(number: u64) -> Written
+    requires { number < 10 }
+    ensures { result ≡ specs.written number }
+{
+    let mut text = FrameList::new(0, 64);
+    words::push_number(&mut text, number);
+    let digit = text.as_slice()[0];
+    words::push_size(&mut text, 1536);
+    words::push_ascii(&mut text, b"!");
+    let units = text.as_slice();
+    Written { digit, length: units.len(), whole: units[1], tenth: units[3], unit: units[5] }
+}
+
+/// The least, the middle and the largest of two measurements.
+#[derive(Clone, Copy)]
+pub struct Measured {
+    pub least: u64,
+    pub middle: u64,
+    pub most: u64,
+}
+
+pub fn measure_two() -> Measured
+    ensures { result ≡ specs.measured }
+{
+    let mut times = [7, 5];
+    let summary = measure::summary(&mut times);
+    Measured { least: summary.least, middle: summary.middle, most: summary.most }
+}
+
+/// A letter and a scalar above the first 2^16 in UTF-16, and three letters in a place for two.
+#[derive(Clone, Copy)]
+pub struct Spelled {
+    pub units: usize,
+    pub high: u16,
+    pub low: u16,
+    pub kept: usize,
+    pub last: u32,
+    pub truncated: bool,
+}
+
+pub fn spell() -> Spelled
+    ensures { result ≡ specs.spelled }
+{
+    let units = text::encode(&[65, 0x10000]);
+    let fitted = text::fit(&[65, 66, 67], 2, 1);
+    Spelled {
+        units: units.len(),
+        high: units[1],
+        low: units[2],
+        kept: fitted.text.len(),
+        last: fitted.text[1],
+        truncated: fitted.truncated,
+    }
+}
+
+/// A window of 4 rows that one item gets, and the item under a point of it.
+#[derive(Clone, Copy)]
+pub struct Cut {
+    pub tiles: usize,
+    pub width: u32,
+    pub found: Option<usize>,
+}
+
+pub fn cut(width: u32) -> Cut
+    requires { 2 ≤ width }
+    ensures { result ≡ specs.cut width }
+{
+    let tiles = layout::tile(&[7], width, 4);
+    let found = layout::find(&tiles, 1, 1);
+    Cut { tiles: tiles.len(), width: tiles[0].width, found }
+}
+
+/// Two pictures of two pixels that differ in the second one, the colours of the first, and the size of its BMP file.
+#[derive(Clone, Copy)]
+pub struct Pictured {
+    pub difference: Difference,
+    pub colours: usize,
+    pub file: usize,
+}
+
+pub fn picture() -> Pictured
+    ensures { result ≡ specs.pictured }
+{
+    let nothing = Pictured { difference: Difference::Size, colours: 0, file: 0 };
+    let Some(one) = Picture::new(2, 1, vec![1, 2]) else {
+        return nothing;
+    };
+    let Some(other) = Picture::new(2, 1, vec![1, 3]) else {
+        return nothing;
+    };
+    let mut table = Table::new();
+    let file = one.bmp();
+    Pictured { difference: one.compare(&other), colours: one.colours(&mut table), file: file.len() }
+}
