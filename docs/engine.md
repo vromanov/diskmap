@@ -147,7 +147,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Windows on top of each other | a click takes at most one step for each window, a key at most one for each window above the focused one | proved in `rattle/layers` |
 | Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout has one cut fewer than the items | proved in `rattle/layout` |
 | Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
-| General layout | fixed passes over `n` nodes, with no recursion | proved loops in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
+| General layout | exactly `5 * nodes - 3` steps: one for each parent, three for each child and one for each node | proved in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
 | Text | one pass over `n` scalars, with copies of the result | measured with `rattle/extremes`: at a million letters, about 1 to 3 ms for encoding, 1 ms for the letter ends, 0.3 ms for fitting or for a click, 5 to 6 ms for wrapping and 1.5 ms for IME insertion, on a loaded machine |
 | Long lists | visible rows take time only for the rows in the window | measured with `rattle/extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
 | Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
