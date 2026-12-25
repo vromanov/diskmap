@@ -143,18 +143,18 @@ fn add_one(tree: &mut Tree, unreadable: u64, folder: u32, listing: &Listing) -> 
 /// Adds the listings to their folders, one after the other, and counts those that are not read or don't fit in the tree.
 /// Steps: those of `add_children` for each folder.
 /// Memory: that of `add_children`.
-fn add_all(tree: &mut Tree, unreadable: u64, folders: &[u32], listings: &[Listing]) -> u64
-    requires { (length listings.now ≡ length folders.now) × (unreadable + length folders.now < 2 ^ 64) }
+fn add_all(tree: &mut Tree, unreadable: u64, folders: &[u32], listings: Vec<Listing>) -> u64
+    requires { (length listings ≡ length folders.now) × (unreadable + length folders.now < 2 ^ 64) }
     ensures added {
-        specs.Added folders.now listings.now tree.old.nodes tree.old.names unreadable tree.new.nodes tree.new.names result
+        specs.Added folders.now listings tree.old.nodes tree.old.names unreadable tree.new.nodes tree.new.names result
     }
     ensures same_next { tree.new.next ≡ tree.old.next }
     ensures few { result ≤ unreadable + length folders.now }
 {
     let mut unreadable = unreadable;
     let mut i = 0;
-    while i < folders.len() {
-        unreadable = add_one(tree, unreadable, folders[i], &listings[i]);
+    for listing in listings {
+        unreadable = add_one(tree, unreadable, folders[i], &listing);
         i += 1;
     }
     unreadable
@@ -247,7 +247,7 @@ pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> 
         }
         let listings = read(from, &tree, &folders, cuts);
         let old = tree.len();
-        unreadable = add_all(&mut tree, unreadable, &folders, &listings);
+        unreadable = add_all(&mut tree, unreadable, &folders, listings);
         progress = count(&tree, old, progress);
         from.tell(&tree, progress);
     }
