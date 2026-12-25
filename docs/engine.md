@@ -58,6 +58,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Window as a part of a larger one | Tab and Shift+Tab go on by one active element, and past the last or before the first none keeps the focus. The focus can be given to one element, or taken away | proved in `rattle/window` |
 | Window | a drawing fits the buffer, keeps the order of the elements, and leaves the rest of the buffer | proved in `rattle/window`. Until 2026-12-25 `draw` of a window could return any count |
 | Animation | its place is the share of its time that has passed, so a slow frame makes it coarser and never longer. A user event finishes it, and reduced motion finishes it at once | proved for `update` and `value` in `rattle/animation`, and for every program in `rattle/engine` |
+| Switch between two | a click on a half and Enter on the half with the focus turn it, a click elsewhere changes nothing, Tab and Shift+Tab go from half to half and then leave it, and it draws exactly its two halves with their labels | proved in `rattle/switch` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
 | Window as a list | `add` takes every node that an element can hold | proved in `rattle/scene`. Until 2026-12-25 a list that refused every node below the first met the contract |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
