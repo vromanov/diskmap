@@ -1,0 +1,244 @@
+-- What the clauses of the small libraries say of the inputs of `small`.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
+from Rattle.layers.specs use At, Modal
+from Rattle.layers.types use Layer
+from Rattle.pictures.specs use CountsColours, Differs, Holds, HoldsAll, Listed, Occurs, Once, Same, SameSize, Within
+from Rattle.pictures.types use Area, Difference, Inside, Picture, Same as SameResult, Size
+from Rattle.words.specs use AddsSize, IsNumber
+from Rattle.measure.specs use Ordered, Picked
+from Rattle.measure.types use Summary
+from Rattle.whole.crate.proofs.Line use one_digit
+from native.List use get_elem?, length
+from std.Bool use false, true
+from std.List use List, Mem, Perm, [], mem-cons, not-mem-nil, ◌++◌, ◌∷◌
+use std.List.Perm
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌, ◌∨₁◌
+use std.Logic.Or
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub lower : Layer
+lower = record { left = pos 0; top = pos 0; right = pos 10; bottom = pos 10; modal = false; }
+
+abbrev pub upper : Layer
+upper = record { left = pos 20; top = pos 20; right = pos 30; bottom = pos 30; modal = true; }
+
+abbrev pub windows : List Layer
+windows = [ lower, upper ]
+
+upper_is_modal : Modal windows 1
+upper_is_modal = (upper, refl, refl)
+
+pub beneath_gets_nothing : (found : Option ℕ)
+  → ((i : ℕ) → found ≡ some i → At windows i (pos 5) (pos 5))
+  → ((i j : ℕ) → found ≡ some i → i < j → Modal windows j → ⊥)
+  → found ≡ none
+beneath_gets_nothing none _ _ = refl
+beneath_gets_nothing (some zero) _ not_beneath = absurd (not_beneath 0 1 refl omega upper_is_modal)
+beneath_gets_nothing (some (suc zero)) there _ =
+  let (layer, is_layer, left, _, _, _) = there 1 refl in
+  let same : layer ≡ upper = grind (windows, is_layer) in
+  absurd (grind (upper, subst (λ l. l.left ≤ℤ pos 5) same left))
+beneath_gets_nothing (some (suc (suc i))) there _ =
+  let (_, is_layer, _, _, _, _) = there (suc (suc i)) refl in
+  absurd (grind (windows, is_layer))
+
+pub above_gets_its_click : (found : Option ℕ)
+  → ((i : ℕ) → found ≡ some i → At windows i (pos 25) (pos 25))
+  → ((j : ℕ) → found ≡ none → At windows j (pos 25) (pos 25) → (m : ℕ) × (j < m) × Modal windows m)
+  → found ≡ some 1
+above_gets_its_click none _ nothing =
+  let (m, higher, (_, is_layer, _)) = nothing 1 refl
+    (upper, refl, omega, omega, omega, omega) in
+  absurd (grind (windows, is_layer, higher))
+above_gets_its_click (some zero) there _ =
+  let (layer, is_layer, _, right, _, _) = there 0 refl in
+  let same : layer ≡ lower = grind (windows, is_layer) in
+  absurd (grind (lower, subst (λ l. pos 25 <ℤ l.right) same right))
+above_gets_its_click (some (suc zero)) _ _ = refl
+above_gets_its_click (some (suc (suc i))) there _ =
+  let (_, is_layer, _, _, _, _) = there (suc (suc i)) refl in
+  absurd (grind (windows, is_layer))
+
+pub keys_go_up : (w : ℕ) → ((j : ℕ) → w < j → Modal windows j → ⊥) → w < 2 → w ≡ 1
+keys_go_up zero not_beneath _ = absurd (not_beneath 1 omega upper_is_modal)
+keys_go_up (suc zero) _ _ = refl
+keys_go_up (suc (suc _)) _ below = absurd (omega only below)
+
+pub one_and_a_half : (old new : List ℕ) → AddsSize 1536 old new → new ≡ old ++ [ 49, 46, 53, 32, 75, 66 ]
+one_and_a_half old new (tenths, unit, whole, measures, number, is) =
+  go unit tenths whole measures number is
+  where
+    go : (unit tenths : ℕ) (whole : List ℕ) → Rattle.words.specs.Measures 1536 tenths unit → IsNumber (tenths / 10) whole
+      → new ≡ ((old ++ whole) ++ std.Bool.cond (native.Bool.eqb unit 0) [] [ 46, 48 + tenths % 10 ]) ++ Rattle.words.specs.unit_name unit
+      → new ≡ old ++ [ 49, 46, 53, 32, 75, 66 ]
+    go zero tenths _ (_, tenths_are, few, _) _ _ =
+      let large : tenths ≡ 15360 = tenths_are in
+      absurd (omega only (few omega, large))
+    go (suc zero) tenths whole (_, tenths_are, _, _) number is =
+      let fifteen : tenths ≡ 15 = tenths_are in
+      let one : whole ≡ [ 49 ] = one_digit 1 whole omega (subst (λ t. IsNumber (t / 10) whole) fifteen number) in
+      let shape : new ≡ ((old ++ whole) ++ [ 46, 48 + tenths % 10 ]) ++ [ 32, 75, 66 ] = is in
+      let filled : new ≡ ((old ++ [ 49 ]) ++ [ 46, 53 ]) ++ [ 32, 75, 66 ] =
+        shape ∙ ap (λ t. ((old ++ whole) ++ [ 46, 48 + t % 10 ]) ++ [ 32, 75, 66 ]) fifteen
+          ∙ ap (λ w. ((old ++ w) ++ [ 46, 53 ]) ++ [ 32, 75, 66 ]) one in
+      grind (std.List.append_assoc, filled)
+    go (suc (suc zero)) tenths _ (_, tenths_are, _, enough) _ _ =
+      let none_of_it : tenths ≡ 0 = tenths_are in
+      absurd (omega only (enough omega, none_of_it))
+    go (suc (suc (suc zero))) tenths _ (_, tenths_are, _, enough) _ _ =
+      let none_of_it : tenths ≡ 0 = tenths_are in
+      absurd (omega only (enough omega, none_of_it))
+    go (suc (suc (suc (suc zero)))) tenths _ (_, tenths_are, _, enough) _ _ =
+      let none_of_it : tenths ≡ 0 = tenths_are in
+      absurd (omega only (enough omega, none_of_it))
+    go (suc (suc (suc (suc (suc _))))) _ _ (most, _, _, _) _ _ = absurd (omega only most)
+
+one_of_two : (c x y : ℕ) → Mem c (x ∷ y ∷ []) → (c ≡ x → ⊥) → (c ≡ y → ⊥) → ⊥
+one_of_two c x y found not_first not_second =
+  std.Logic.Or.elim (λ a _. absurd a) ((mem-cons {a = c} {b = x}).0 found) not_first
+    (λ later. std.Logic.Or.elim (λ a _. absurd a) ((mem-cons {a = c} {b = y}).0 later) not_second
+      (λ nothing. not-mem-nil nothing))
+
+pub five_and_seven : (sorted : List ℕ) (summary : Summary) → Perm [ 7, 5 ] sorted → Ordered sorted → Picked sorted summary
+  → (summary.least ≡ 5) × (summary.middle ≡ 7) × (summary.most ≡ 7)
+five_and_seven [] _ same _ _ = absurd (grind only (std.List.Perm.length-eq same))
+five_and_seven (_ ∷ []) _ same _ _ = absurd (grind only (std.List.Perm.length-eq same))
+five_and_seven (x ∷ y ∷ []) summary same ordered (least, middle, most) =
+  let in_order : x ≤ y = ordered 0 1 x y omega refl refl in
+  let has_five : Mem 5 (x ∷ y ∷ []) = (std.List.Perm.mem_iff same).0 ((mem-cons {a = 5} {b = 7}).1 (std.Logic.Or.inr ((mem-cons {a = 5} {b = 5}).1 (std.Logic.Or.inl refl)))) in
+  let has_seven : Mem 7 (x ∷ y ∷ []) = (std.List.Perm.mem_iff same).0 ((mem-cons {a = 7} {b = 7}).1 (std.Logic.Or.inl refl)) in
+  let first : x ≡ 5 =
+    let cases : (x ≡ 5) ⊎ (x ≢ 5) = omega in
+    elim cases [
+      | inl is ↦ is
+      | inr not_five ↦
+        let five : y ≡ 5 =
+          let second_cases : (y ≡ 5) ⊎ (y ≢ 5) = omega in
+          elim second_cases [
+            | inl is ↦ is
+            | inr also_not ↦ absurd (one_of_two 5 x y has_five (λ e. not_five (sym e)) (λ e. also_not (sym e)))
+          ] in
+        let seven : x ≡ 7 =
+          let third_cases : (x ≡ 7) ⊎ (x ≢ 7) = omega in
+          elim third_cases [
+            | inl is ↦ is
+            | inr not_seven ↦ absurd (one_of_two 7 x y has_seven (λ e. not_seven (sym e)) (λ e. absurd (omega only (e, five))))
+          ] in
+        absurd (omega only (seven, five, in_order))
+    ] in
+  let second : y ≡ 7 =
+    let cases : (y ≡ 7) ⊎ (y ≢ 7) = omega in
+    elim cases [
+      | inl is ↦ is
+      | inr not_seven ↦ absurd (one_of_two 7 x y has_seven (λ e. absurd (omega only (e, first))) (λ e. not_seven (sym e)))
+    ] in
+  let is_least : x ≡ summary.least = grind only (least) in
+  let is_middle : y ≡ summary.middle = grind (middle) in
+  let is_most : y ≡ summary.most = grind (most) in
+  (sym is_least ∙ first, sym is_middle ∙ second, sym is_most ∙ second)
+five_and_seven (_ ∷ _ ∷ _ ∷ _) _ same _ _ = absurd (grind only (std.List.Perm.length-eq same))
+
+-- A list that has 1 and 2, has nothing else, and has nothing twice, has two items.
+pub two_colours : (count : ℕ) → CountsColours [ 1, 2 ] 2 count → count ≡ 2
+two_colours count (items, length_is, once, occur, listed) =
+  let has_one : Listed items 1 = listed 1 (0, 1, omega, refl, refl) in
+  let has_two : Listed items 2 = listed 2 (1, 2, omega, refl, refl) in
+  sym length_is ∙ go items once occur has_one has_two
+  where
+    one_or_two : (c : ℕ) → Occurs [ 1, 2 ] 2 c → (c ≡ 1) ⊎ (c ≡ 2)
+    one_or_two c (zero, p, _, found, colour) =
+      let one : p ≡ 1 = grind (found) in
+      inl (sym colour ∙ ap (λ q. q % 2 ^ 24) one)
+    one_or_two c (suc zero, p, _, found, colour) =
+      let two : p ≡ 2 = grind (found) in
+      inr (sym colour ∙ ap (λ q. q % 2 ^ 24) two)
+    one_or_two c (suc (suc i), _, below, _, _) = absurd (omega only below)
+    go : (items : List ℕ) → Once items → ((c : ℕ) → Listed items c → Occurs [ 1, 2 ] 2 c) → Listed items 1 → Listed items 2
+      → length items ≡ 2
+    go [] _ _ (i, found) _ = absurd (grind only (get_elem?, found))
+    go (a ∷ []) _ _ (i, one) (j, two) =
+      let first : a ≡ 1 = grind (one) in
+      let second : a ≡ 2 = grind (two) in
+      absurd (omega only (first, second))
+    go (_ ∷ _ ∷ []) _ _ _ _ = refl
+    go (a ∷ b ∷ c ∷ rest) once occur _ _ =
+      let first = one_or_two a (occur a (0, refl)) in
+      let second = one_or_two b (occur b (1, refl)) in
+      let third = one_or_two c (occur c (2, refl)) in
+      let ab : a ≡ b → ⊥ = λ same. absurd (omega only (once 0 1 a refl (ap some (sym same)))) in
+      let ac : a ≡ c → ⊥ = λ same. absurd (omega only (once 0 2 a refl (ap some (sym same)))) in
+      let bc : b ≡ c → ⊥ = λ same. absurd (omega only (once 1 2 b refl (ap some (sym same)))) in
+      elim first [
+        | inl a_one ↦ elim second [
+            | inl b_one ↦ absurd (ab (a_one ∙ sym b_one))
+            | inr b_two ↦ elim third [
+                | inl c_one ↦ absurd (ac (a_one ∙ sym c_one))
+                | inr c_two ↦ absurd (bc (b_two ∙ sym c_two))
+              ]
+          ]
+        | inr a_two ↦ elim second [
+            | inr b_two ↦ absurd (ab (a_two ∙ sym b_two))
+            | inl b_one ↦ elim third [
+                | inl c_one ↦ absurd (bc (b_one ∙ sym c_one))
+                | inr c_two ↦ absurd (ac (a_two ∙ sym c_two))
+              ]
+          ]
+      ]
+
+abbrev pub first_picture : Picture
+first_picture = record { width = 2; height = 1; pixels = [ 1, 2 ]; }
+
+abbrev pub second_picture : Picture
+second_picture = record { width = 2; height = 1; pixels = [ 1, 3 ]; }
+
+abbrev pub second_pixel : Area
+second_pixel = record { left = 1; top = 0; right = 2; bottom = 1; }
+
+-- Only the pixel at 1 differs.
+only_the_second : (i : ℕ) → Differs [ 1, 2 ] [ 1, 3 ] i → i ≡ 1
+only_the_second zero (p, q, one, other, differs) =
+  let first : p ≡ 1 = grind (one) in
+  let second : q ≡ 1 = grind (other) in
+  absurd (differs (ap (λ c. c % 2 ^ 24) (first ∙ sym second)))
+only_the_second (suc zero) _ = refl
+only_the_second (suc (suc i)) (_, _, one, _, _) = absurd (grind only (get_elem?, one))
+
+pub second_pixel_differs : (result : Difference)
+  → (result ≡ SameResult → Same first_picture second_picture)
+  → (result ≡ Size → SameSize first_picture second_picture → ⊥)
+  → ((area : Area) → result ≡ Inside area → (i : ℕ) × Differs [ 1, 2 ] [ 1, 3 ] i)
+  → ((area : Area) → result ≡ Inside area → HoldsAll 2 [ 1, 2 ] [ 1, 3 ] 2 area)
+  → ((area any : Area) → result ≡ Inside area → HoldsAll 2 [ 1, 2 ] [ 1, 3 ] 2 any → Within area any)
+  → result ≡ Inside second_pixel
+second_pixel_differs SameResult same _ _ _ _ =
+  let (_, colours) = same refl in
+  absurd (omega only (colours 1 2 3 refl refl))
+second_pixel_differs Size _ size _ _ _ = absurd (size refl (refl, refl))
+second_pixel_differs (Inside area) _ _ differs holds smallest =
+  let (i, at_i) = differs area refl in
+  let is_one = only_the_second i at_i in
+  let second : Differs [ 1, 2 ] [ 1, 3 ] 1 = subst (Differs [ 1, 2 ] [ 1, 3 ]) is_one at_i in
+  let (left, right, top, bottom) = holds area refl 1 omega second in
+  let fits : HoldsAll 2 [ 1, 2 ] [ 1, 3 ] 2 second_pixel = λ k _ at_k.
+    let one : k ≡ 1 = only_the_second k at_k in
+    subst (λ m. Holds second_pixel (m % 2) (m / 2)) (sym one) (omega, omega, omega, omega) in
+  let (w_left, w_right, w_top, w_bottom) = smallest area second_pixel refl fits in
+  let left_is : area.left ≡ 1 =
+    let low : area.left ≤ 1 = left in
+    let high : 1 ≤ area.left = w_left in
+    omega only (low, high) in
+  let right_is : area.right ≡ 2 =
+    let low : 1 < area.right = right in
+    let high : area.right ≤ 2 = w_right in
+    omega only (low, high) in
+  let top_is : area.top ≡ 0 =
+    let low : area.top ≤ 0 = top in
+    omega only (low) in
+  let bottom_is : area.bottom ≡ 1 =
+    let low : 0 < area.bottom = bottom in
+    let high : area.bottom ≤ 1 = w_bottom in
+    omega only (low, high) in
+  ap Inside (grind (second_pixel, left_is, right_is, top_is, bottom_is))

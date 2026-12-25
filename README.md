@@ -37,9 +37,9 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | Crate | What is proved | Deliberate bugs that are refused |
 |---|---|---|
 | `rattle/layout` | the rectangles fill the window with no gap and no overlap, in the items' order and by their weight. It takes no memory, and each cut takes about log2 of the items in steps. The item under the mouse is found by going down the cuts, and no input makes them deep | 25 of 25 |
-| `rattle/tree` | the store of a window's elements: an old handle never finds another element, and a freed place is used again | 11 of 11 |
-| `rattle/scene` | where Tab goes, which element one sees at a point, and that the picture has exactly the elements that one sees, in order | 19 of 19 |
-| `rattle/window` | what a click, Tab and Enter do. The focus is always on something that one can press. With nothing changed there is nothing to draw | 13 of 13 |
+| `rattle/tree` | the store of a window's elements: an old handle never finds another element, and a freed place is used again. `add` refuses only with no free place, and `remove` gives back the element of the handle | 14 of 14 |
+| `rattle/scene` | where Tab goes, which element one sees at a point, and that the picture has exactly the elements that one sees, in order. `add` refuses only a node that no element could hold | 20 of 20 |
+| `rattle/window` | what a click, Tab and Enter do. The focus is always on something that one can press. With nothing changed there is nothing to draw. A drawing fits its buffer and has each element once | 14 of 14 |
 | `rattle/layers` | no click and no key reaches a window beneath a modal one | 10 of 10 |
 | `rattle/field` | what is drawn for a password depends only on its length. Editing at a caret, with a limit, can be undone exactly | 20 of 20 |
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
@@ -51,6 +51,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/measure` | the least, the middle and the largest of several measurements | 7 of 7 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
+| `rattle/whole` | a whole program over the libraries: `main` is total, and its exit status is the number of bytes of a made-up disk that it reads with `scan` and sums with `disk`. Then it shows the tree with `map`. The status grows with the number of arguments | 17 of 17 |
 | `rattle/patterns` | one small example for each kind of promise: undo, saving and loading, a list with a limit, a pure state and its view | 12 of 12 |
 
 In a Bazel workspace with the Rattle rules, `bazel run //CRATE:NAME.dev` lists the open goals, and `bazel build //CRATE:NAME` gives the verdict. A crate's `bugs.toml` has its deliberate bugs. The verdicts come from the official compiler, built from its sources. They are about the Linux build, so they don't cover `diskmap-rattle.exe`, which the port's compiler makes.

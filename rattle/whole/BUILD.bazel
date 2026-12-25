@@ -1,0 +1,27 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "whole",
+    deps = [
+        "//crates/animation",
+        "//crates/app",
+        "//crates/buffer",
+        "//crates/disk",
+        "//crates/field",
+        "//crates/flow",
+        "//crates/layers",
+        "//crates/layout",
+        "//crates/list",
+        "//crates/map",
+        "//crates/measure",
+        "//crates/pictures",
+        "//crates/scan",
+        "//crates/scene",
+        "//crates/text",
+        "//crates/translate",
+        "//crates/tree",
+        "//crates/window",
+        "//crates/words",
+        "@rattle//library/std",
+    ],
+)

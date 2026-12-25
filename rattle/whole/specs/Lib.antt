@@ -1,0 +1,111 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.disk.types use Entry, File, Folder
+from Rattle.scan.types use Listing
+from Rattle.whole.types use elements-Joined, elements-Laid, elements-Stored, elements-Typed, elements-Used, reading-Report, small-Cut, small-Measured, small-Moved, small-Pictured, small-Reached, small-Scrolled, small-Spelled, small-Written, view-Shown
+from native.Bool use eqb
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌
+from Rattle.pictures.types use Inside
+from Rattle.scene.types use Node
+from Rattle.tree.types use Element
+from RattleIntegers.Integer use pos
+from std.Option use none, some
+from RattleGenerated.Prelude use None, Option, Some
+
+-- The entry of a folder or a file, whose name is the unit `at` of the names.
+abbrev pub entry_folder : ℕ → Entry
+entry_folder at = record { name_at = at; name_length = 1; kind = Folder; size = 0; }
+
+abbrev pub entry_file : ℕ → ℕ → Entry
+entry_file at size = record { name_at = at; name_length = 1; kind = File; size = size; }
+
+-- `R` holds the folder `d` and the file `a`.
+abbrev pub root_listing : ℕ → Listing
+root_listing size = record { is_read = true; entries = entry_folder 0 ∷ entry_file 1 size ∷ []; names = 100 ∷ 97 ∷ []; }
+
+-- `R\d` holds the file `b` of 2 bytes.
+abbrev pub sub_listing : Listing
+sub_listing = record { is_read = true; entries = entry_file 0 2 ∷ []; names = 98 ∷ []; }
+
+-- Any other path is not read.
+abbrev pub unread : Listing
+unread = record { is_read = false; entries = []; names = []; }
+
+-- What the made-up disk answers: the listing of `R`, that of `R\d`, or none.
+abbrev pub answer : ℕ → List ℕ → Listing
+answer size (a ∷ []) = cond (eqb a 82) (root_listing size) unread
+answer size (a ∷ b ∷ c ∷ []) = cond (eqb a 82) (cond (eqb b 92) (cond (eqb c 100) sub_listing unread) unread) unread
+answer size _ = unread
+
+-- The whole disk has `a`, `b` and two folders, `R` and `R\d`.
+abbrev pub report : ℕ → reading-Report
+report size = record { bytes = size + 2; files = 2; nodes = 4; unreadable = 0; }
+
+-- A window 600 high that was given this width, and the line for a disk that is being read: a background, a text, and in the text
+-- the number of files as one digit.
+abbrev pub shown : (width files : ℕ) → view-Shown
+shown width files = record { width = width; height = 600; commands = 2; background = 0x1e1a18; digit = 48 + files; }
+
+abbrev pub moved : small-Moved
+moved = record { ticked = 100; finished = 1000; }
+
+-- The lower window gets nothing under a modal one. That one gets its click and the keys.
+abbrev pub reached : small-Reached
+reached = record { beneath = None; above = Some 1; keys = 1; }
+
+abbrev pub scrolled : small-Scrolled
+scrolled = record { end = 27; rows = 3; back = 0; }
+
+-- The digit, then `1.5 KB` and `!`.
+abbrev pub written : ℕ → small-Written
+written number = record { digit = 48 + number; length = 8; whole = 49; tenth = 53; unit = 75; }
+
+abbrev pub measured : small-Measured
+measured = record { least = 5; middle = 7; most = 7; }
+
+-- `A` and a surrogate pair. Then `A` and an ellipsis.
+abbrev pub spelled : small-Spelled
+spelled = record { units = 3; high = 0xD800; low = 0xDC00; kept = 2; last = 0x2026; truncated = true; }
+
+abbrev pub cut : ℕ → small-Cut
+cut width = record { tiles = 1; width = width; found = Some 0; }
+
+abbrev pub pictured : small-Pictured
+pictured = record {
+  difference = Inside (record { left = 1; top = 0; right = 2; bottom = 1; }); colours = 2; file = 62;
+}
+
+abbrev pub kind_of : Option Element → Option ℕ
+kind_of None = None
+kind_of (Some element) = Some element.kind
+
+abbrev pub stored : ℕ → elements-Stored
+stored kind = record { found = Some kind; removed = Some kind; after = None; }
+
+-- A panel that can't be pressed, and on it a button that can.
+abbrev pub back : Node
+back = record {
+  depth = 0; id = 1; area = record { left = pos 0; top = pos 0; right = pos 20; bottom = pos 10; }; visible = true; enabled = false;
+}
+
+abbrev pub button : Node
+button = record {
+  depth = 1; id = 0; area = record { left = pos 2; top = pos 2; right = pos 8; bottom = pos 6; }; visible = true; enabled = true;
+}
+
+abbrev pub panel : List Node
+panel = back ∷ button ∷ []
+
+abbrev pub used : elements-Used
+used = record { tabbed = Some 1; entered = Some 1; clicked = Some 1; drawn = 2; }
+
+-- One letter is left, and a password is drawn as a dot.
+abbrev pub typed : ℕ → elements-Typed
+typed letter = record { length = 1; drawn = 0x2022; first = letter; }
+
+-- Nothing is pressed before the focus is anywhere, no click names another element, and the only window can be closed.
+abbrev pub joined : elements-Joined
+joined = record { entered = None; redraw = false; elsewhere = false; left = 0; }
+
+abbrev pub laid : elements-Laid
+laid = record { first_x = 0; first_width = 5; second_x = 5; second_width = 5; }

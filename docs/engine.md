@@ -39,20 +39,23 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Long lists | visible rows are limited by the window | proved for `visible_rows` in `rattle/list` |
 | Long lists | wheel, keys, the bar and focus keep the position valid and show the focused row | proved for `wheel`, `key`, `bar` and `focus_into_view` in `rattle/list` |
 | Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/map` |
-| A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/map` |
+| A disk-map frame takes no new memory after its buffers are allocated | `Picture` uses fixed-capacity lists, and the frame functions have `no_effects` and room preconditions | proved in `rattle/map`. No proved caller can meet the room that `draw` asks for |
 | Tree | a handle to a removed element gives "gone", never another element | proved in `rattle/tree` |
+| Tree | it stores: `add` refuses only with no free place and `grow` only when all numbers of places are used | proved in `rattle/tree`. Until 2026-12-25 a store that kept nothing met the contract |
 | Focus | it is only on an element that exists, is enabled, and is visible with all that is around it | proved in `rattle/scene` |
 | Focus | Tab goes to the nearest active element after this one, or to the first one after the last | proved in `rattle/scene` |
 | Window | a click presses the active element on top at the point, Tab moves on, Enter presses what has the focus | proved in `rattle/window` |
 | Window | an event says "draw again" exactly when something changed | proved in `rattle/window` |
+| Window | a drawing fits the buffer, keeps the order of the elements, and leaves the rest of the buffer | proved in `rattle/window`. Until 2026-12-25 `draw` of a window could return any count |
 | Animation | a user event finishes the current animation, and reduced motion finishes it at once | proved for `update` in `rattle/animation`, and measured for the Windows hover fade in `rattle/diskmap` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `rattle/scene` |
+| Window as a list | `add` takes every node that an element can hold | proved in `rattle/scene`. Until 2026-12-25 a list that refused every node below the first met the contract |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `rattle/layers` |
-| Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app` |
-| Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app` |
-| Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
+| Joined app | a click places the caret in the field under the mouse, and keys go to the field with the focus | proved in `rattle/app`, only for an answer that names a target: a click that does nothing meets it too |
+| Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `rattle/app`. A key that reaches nothing meets it too |
+| Joined app | an event goes to exactly one element, or to none | proved in `rattle/app`. \"None\" is allowed for every click and character |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
-| Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map` |
+| Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds | proved in `rattle/map`. Extra empty tiles are not excluded |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `rattle/map` |
 | Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | measured in the Windows edge, not proved |
 | Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names. Nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `rattle/map` |
@@ -64,6 +67,57 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
 | Texts | the digits of a number read as that number, and a size is rounded down and has the right unit | proved in `rattle/words` |
 | Password field | what is drawn depends only on the length of the text | proved in `rattle/field` |
+
+## What a whole program proves
+
+A library that builds can still have a false contract, so only the verdict of a whole program that uses it can be relied on. `rattle/whole` is that program. It reads no real disk and prints nothing: `main` is total, and its exit status is the number of bytes of a made-up disk, which grows with the number of arguments. `check build rattle/whole` says `the whole crate is proved` (2026-12-25).
+
+| Library | What the program's proof relies on | State |
+|---|---|---|
+| `rattle/disk` | `Tree::new`, `roll_up`, `node`, `len`, and through `scan` `add_children` and `take_folder` | in the program's verdict |
+| `rattle/scan` | `scan`: each folder listed once, by its own path, with what that listing has | in the program's verdict |
+| `rattle/map` | `Map::new`, `update` for `Sized`, `Back` at the root and a click outside of the window, and `draw_reading` | in the program's verdict, without `Map::draw` |
+| `rattle/buffer`, `rattle/words` | through `draw_reading` and directly: the room of the lists, a number of one digit, and a size of 1536 bytes | in the program's verdict |
+| `rattle/animation` | `new`, `update` for a tick and a user event, `view` | in the program's verdict |
+| `rattle/layers` | `clicked` and `typed` with a modal window on top | in the program's verdict |
+| `rattle/list` | `new`, `key`, `visible_rows`, `focus_into_view` | in the program's verdict |
+| `rattle/measure` | `summary` of two measurements | in the program's verdict |
+| `rattle/text` | `encode` and `fit` | in the program's verdict, without wrapping, selection and IME |
+| `rattle/layout` | `tile` of one item, and `find` | in the program's verdict. `tile` says nothing of whether two items stand side by side or on top of each other |
+| `rattle/pictures` | `new`, `compare`, `colours`, `bmp` | in the program's verdict |
+| `rattle/tree` | `new`, `grow`, `add`, `get`, `remove` | in the program's verdict, after `add`, `grow` and `remove` got stronger contracts |
+| `rattle/scene`, `rattle/window` | `add` of a panel and a button, Tab, Enter, a click, `draw` | in the program's verdict, after `add` and `draw` got stronger contracts |
+| `rattle/field` | `new`, `insert`, `erase`, `draw` of a password, `take_text` | in the program's verdict |
+| `rattle/app` | `new`, `add_window`, `add_field`, Enter, a click, `close_top` | in the program's verdict. It can't say that a click reaches anything |
+| `rattle/flow` | `arrange_into` of a row of two | in the program's verdict |
+| `rattle/translate` | `dpi_of` | in the program's verdict, without events, themes and entries |
+
+`map` is weaker for a caller than it reads:
+
+- No proved program can call `Map::draw`. It asks for room for `3 * length self.tiles + 4` commands, and no proved function says how many tiles there are. The invariants don't bound it either: `Standing` and `Full` allow any number of extra empty tiles, since two empty rectangles count as apart. The disk map takes the number from `frame_capacity`, in the unproved `edge`.
+- `Does (Moved x y)` says nothing of the width, the height and the DPI. A body that changes them on a move of the mouse meets it.
+
+- `App::update` accepts a body that does nothing for a click, a character and Backspace: `Clicked`, `Keyed` and `Erased` speak only of an answer that names a target. A copy of `app` with such bodies was proved (2026-12-25).
+- `tile` of `layout` says nothing of whether two items stand side by side or on top of each other.
+
+`rattle/lent` and the programs that call Windows have no part in the verdict. The program covers only the contracts that it needs, on the one disk that it makes up. A contract can't say that `main` calls a library: the verdict says that each use in the crate meets its contract. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
+
+## The contracts against the known traps
+
+The contracts and `specs/` of all libraries were read on 2026-12-25 against "Contracts that mislead" and "Known holes" in Rattle's `docs/THREAT_MODEL_DETAILS.md`. No pattern binds a constant or a literal, no `requires` names `.new` or contradicts itself, no clause is cut by `--`, and no file of `specs/` runs a tactic.
+
+| Place | Trap | Harmful here | Why |
+|---|---|---|---|
+| `Standing` and `Full` in `map` | says less than it reads | yes, open | extra empty tiles are allowed, so no caller can draw |
+| `Does (Moved ..)` in `map` | says less than it reads | yes, open | the size and the DPI may change |
+| `Clicked`, `Keyed`, `Erased` in `app` | says less than it reads | yes, open | a body that does nothing meets them |
+| `add`, `grow`, `remove` in `tree`, `add` in `scene`, `draw` in `window` | says less than it reads | yes, repaired | see the promises above |
+| `Folders::tell` in `scan` | `ensures { ⊤ }` | no | it only tells, and what it is told is in its `requires` |
+| `Draws` in `map` | an existential over `Picture` ignores its invariant | no | the clauses fix the commands and the texts of both pictures that it names |
+| `total_if` of `scan` | a quantifier reuses the parameter's name `tree` | no | every tree is meant |
+| `field`, `types.DOT` | a constant is whatever the code defines | no | the promise is that only the length shows, which holds for any dot |
+| `-` and `/` in clauses | `-` stops at 0, a division by 0 gives 0 | no | a `requires`, a condition or an invariant keeps each one in range, or the code saturates too |
+| `edge` of `map` and of `translate` | an unproved module | no | it has no contract, so no proof assumes one |
 
 ## Speed
 

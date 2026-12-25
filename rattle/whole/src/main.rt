@@ -1,0 +1,53 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Does on a made-up disk what the disk map does on a real one: `whole [ARGUMENT...]`.
+//! The exit status is the number of bytes on that disk, which grows with the number of arguments. A status from 200 on says which
+//! check failed, and the verdict proves that none does.
+
+mod checks;
+mod elements;
+mod reading;
+mod small;
+mod view;
+
+/// Steps: those of `reading::read_disk`, `view::show` and `checks::libraries`.
+/// Memory: the arguments, and what `reading::read_disk`, `view::show` and `checks::libraries` take.
+fn main() -> u8
+    ensures { result ≡ length this-call.inputs.arguments % 100 + 42 }
+{
+    let file_size = (std::env::args().len() % 100) as u64 + 40;
+    let read = reading::read_disk(file_size);
+    let report = read.report;
+    if report.unreadable != 0 {
+        return 200;
+    }
+    if report.nodes != 4 {
+        return 201;
+    }
+    if report.files != 2 {
+        return 202;
+    }
+    let width = 800 + report.bytes as u32;
+    let shown = view::show(read.tree, report.files as u64, 2, report.bytes, width);
+    if shown.width != width {
+        return 210;
+    }
+    if shown.height != 600 {
+        return 211;
+    }
+    if shown.commands != 2 {
+        return 212;
+    }
+    if shown.background != 0x1e1a18 {
+        return 213;
+    }
+    if shown.digit != 50 {
+        return 214;
+    }
+    let failed = checks::libraries();
+    if failed != 0 {
+        return failed;
+    }
+    report.bytes as u8
+}

@@ -1,0 +1,269 @@
+-- What the finished tree of the made-up disk is, from what `scan` says: which folders it took, what each was answered, and what
+-- adding the answers one after the other made of the tree.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use alone, counted, path, FolderAt, NoFolder
+from Rattle.disk.types use File, Folder, Node
+from Rattle.scan.specs use Added, Adds, Answered, Taken
+from Rattle.scan.types use Listing
+from Rattle.whole.specs use answer, entry_file, root_listing, sub_listing
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_set_other, at_set_same
+from native.List use get_elem?, length, length-set, set
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A node keeps its place in the tree, whatever is added.
+abbrev pub Stays : Node → Node → Type 0
+Stays old new = (new.parent ≡ old.parent) × (new.name_at ≡ old.name_at) × (new.name_length ≡ old.name_length)
+  × (new.kind ≡ old.kind)
+
+abbrev pub Keeps : List Node → List Node → Type 0
+Keeps old new = (i : ℕ) (node : Node) → get_elem? old i ≡ some node
+  → (now : Node) × (get_elem? new i ≡ some now) × Stays node now
+
+-- One listing keeps every node where it is, and only adds names.
+one_keeps : (folder : ℕ) (listing : Listing) (nodes : List Node) (names : List ℕ) (bad : ℕ) (nodes' : List Node)
+    (names' : List ℕ) (bad' : ℕ) → Adds folder listing nodes names bad nodes' names' bad'
+  → Keeps nodes nodes' × ((more : List ℕ) × (names' ≡ names ++ more))
+one_keeps folder listing nodes names bad nodes' names' bad' adds = elim adds [
+    | inl (_, fits, grown, more_names, _) ↦
+      let (_, _, _, (above, is_above, _, _)) = fits in
+      let shape = grown above is_above in
+      ( (λ i node at_i.
+          let inside : i < length nodes = at_bound nodes i at_i in
+          let cases : (i ≡ folder) ⊎ (i ≢ folder) = omega in
+          elim cases [
+            | inl here ↦
+              let same : above ≡ node = grind_qf only (is_above, at_i, here) in
+              let now : Node = record {
+                size = above.size; files = above.files; parent = above.parent; first_child = length nodes;
+                children = length listing.entries; name_at = above.name_at; name_length = above.name_length; kind = above.kind;
+              } in
+              ( now
+              , subst (λ all. get_elem? all i ≡ some now) (sym shape)
+                  (at_front (set nodes folder now) _ i (omega (inside, length-set nodes folder now))
+                    ∙ subst (λ at. get_elem? (set nodes at now) i ≡ some now) here
+                        (at_set_same nodes i now inside))
+              , (ap (λ n. n.parent) same, ap (λ n. n.name_at) same, ap (λ n. n.name_length) same, ap (λ n. n.kind) same) )
+            | inr there ↦
+              let now : Node = record {
+                size = above.size; files = above.files; parent = above.parent; first_child = length nodes;
+                children = length listing.entries; name_at = above.name_at; name_length = above.name_length; kind = above.kind;
+              } in
+              ( node
+              , subst (λ all. get_elem? all i ≡ some node) (sym shape)
+                  (at_front (set nodes folder now) _ i (omega (inside, length-set nodes folder now))
+                    ∙ at_set_other nodes folder i now there ∙ at_i)
+              , (refl, refl, refl, refl) )
+          ])
+      , (listing.names, more_names) )
+    | inr (_, same_nodes, same_names, _) ↦
+      ( (λ i node at_i. (node, subst (λ all. get_elem? all i ≡ some node) (sym same_nodes) at_i, (refl, refl, refl, refl)))
+      , ([], same_names ∙ sym (append-nil names)) )
+  ]
+
+keeps : (folders : List ℕ) (listings : List Listing) (nodes : List Node) (names : List ℕ) (bad : ℕ) (nodes' : List Node)
+    (names' : List ℕ) (bad' : ℕ) → Added folders listings nodes names bad nodes' names' bad'
+  → Keeps nodes nodes' × ((more : List ℕ) × (names' ≡ names ++ more))
+keeps [] [] nodes names _ nodes' names' _ added =
+  ( (λ i node at_i. (node, subst (λ all. get_elem? all i ≡ some node) (sym added.0) at_i, (refl, refl, refl, refl)))
+  , ([], added.1 ∙ sym (append-nil names)) )
+keeps [] (_ ∷ _) _ _ _ _ _ _ added = absurd added
+keeps (_ ∷ _) [] _ _ _ _ _ _ added = absurd added
+keeps (folder ∷ folders) (listing ∷ listings) nodes names bad nodes' names' bad' added =
+  let (middle, some_names, some_bad, adds, rest) = added in
+  let first = one_keeps folder listing nodes names bad middle some_names some_bad adds in
+  let after = keeps folders listings middle some_names some_bad nodes' names' bad' rest in
+  ( (λ i node at_i.
+      let (one, at_one, (parent_one, at_name_one, length_one, kind_one)) = first.0 i node at_i in
+      let (two, at_two, (parent_two, at_name_two, length_two, kind_two)) = after.0 i one at_one in
+      (two, at_two, (parent_two ∙ parent_one, at_name_two ∙ at_name_one, length_two ∙ length_one, kind_two ∙ kind_one)))
+  , ( first.1.0 ++ after.1.0
+    , after.1.1 ∙ ap (λ all. all ++ after.1.0) first.1.1 ∙ append_assoc names first.1.0 after.1.0 ) )
+
+-- The root alone, then with what `R` holds, then with what `R\d` holds.
+abbrev pub before : List Node
+before = [ alone 1 ]
+
+abbrev pub after_root : ℕ → List Node
+after_root size = record {
+    size = 0; files = 0; parent = 0; first_child = 1; children = 2; name_at = 0; name_length = 1; kind = Folder;
+  } ∷ record { size = 0; files = 0; parent = 0; first_child = 0; children = 0; name_at = 1; name_length = 1; kind = Folder; }
+  ∷ record { size = size; files = 1; parent = 0; first_child = 0; children = 0; name_at = 2; name_length = 1; kind = File; }
+  ∷ []
+
+abbrev pub finished : ℕ → List Node
+finished size = record {
+    size = 0; files = 0; parent = 0; first_child = 1; children = 2; name_at = 0; name_length = 1; kind = Folder;
+  } ∷ record { size = 0; files = 0; parent = 0; first_child = 3; children = 1; name_at = 1; name_length = 1; kind = Folder; }
+  ∷ record { size = size; files = 1; parent = 0; first_child = 0; children = 0; name_at = 2; name_length = 1; kind = File; }
+  ∷ record { size = 2; files = 1; parent = 1; first_child = 0; children = 0; name_at = 3; name_length = 1; kind = File; }
+  ∷ []
+
+-- From node 2 on the finished tree has only files.
+no_more_folders : (size : ℕ) (i : ℕ) (node : Node) → 2 ≤ i → get_elem? (finished size) i ≡ some node → counted node.kind ≡ 0 → ⊥
+no_more_folders _ zero _ high _ _ = absurd (omega only high)
+no_more_folders _ (suc zero) _ high _ _ = absurd (omega only high)
+no_more_folders size (suc (suc zero)) node _ found none = absurd (grind (counted, finished, found, none))
+no_more_folders size (suc (suc (suc zero))) node _ found none = absurd (grind (counted, finished, found, none))
+no_more_folders size (suc (suc (suc (suc _)))) _ _ found _ = absurd (grind only found)
+
+-- So no listing of a later folder is added.
+unchanged : (size : ℕ) (checked : List Node) (folders : List ℕ) (listings : List Listing) (low high : ℕ) (names : List ℕ) (bad : ℕ)
+    (nodes' : List Node) (names' : List ℕ) (bad' : ℕ) → Taken checked low folders high → 2 ≤ low
+  → Added folders listings (finished size) names bad nodes' names' bad' → nodes' ≡ finished size
+unchanged _ _ [] [] _ _ _ _ _ _ _ _ _ added = added.0
+unchanged _ _ [] (_ ∷ _) _ _ _ _ _ _ _ _ _ added = absurd added
+unchanged _ _ (_ ∷ _) [] _ _ _ _ _ _ _ _ _ added = absurd added
+unchanged size checked (folder ∷ folders) (listing ∷ listings) low high names bad nodes' names' bad' taken far added =
+  let (from_low, _, _, later) = taken in
+  let (middle, some_names, some_bad, adds, rest) = added in
+  elim adds [
+    | inl (_, fits, _, _, _) ↦
+      let (_, _, _, (node, found, is_folder, _)) = fits in
+      absurd (no_more_folders size folder node (omega only (far, from_low)) found is_folder)
+    | inr (_, same_nodes, _, _) ↦
+      let from_finished : Added folders listings (finished size) some_names some_bad nodes' names' bad' =
+        subst (λ all. Added folders listings all some_names some_bad nodes' names' bad') same_nodes rest in
+      unchanged size checked folders listings (folder + 1) high some_names some_bad nodes' names' bad' later
+        (omega only (far, from_low)) from_finished
+  ]
+
+-- After `R` and `R\d` there is no folder left to take.
+rest_is_empty : (size : ℕ) (nodes : List Node) (folders : List ℕ) (listings : List Listing) (high : ℕ) (names : List ℕ)
+    (nodes' : List Node) (names' : List ℕ) (bad' : ℕ) → Taken nodes 2 folders high → nodes ≡ nodes'
+  → Added folders listings (finished size) names 0 nodes' names' bad' → (nodes' ≡ finished size) × (bad' ≡ 0)
+rest_is_empty _ _ [] [] _ _ _ _ _ _ _ added = (added.0, added.2)
+rest_is_empty _ _ [] (_ ∷ _) _ _ _ _ _ _ _ added = absurd added
+rest_is_empty _ _ (_ ∷ _) [] _ _ _ _ _ _ _ added = absurd added
+rest_is_empty size nodes (folder ∷ folders) (listing ∷ listings) high names nodes' names' bad' taken same added =
+  let is_finished = unchanged size nodes (folder ∷ folders) (listing ∷ listings) 2 high names 0 nodes' names' bad' taken
+    (omega) added in
+  let (far, at_folder, _, _) = taken in
+  let (node, found, is_folder) = at_folder in
+  let there : get_elem? (finished size) folder ≡ some node = subst (λ all. get_elem? all folder ≡ some node) (same ∙ is_finished) found in
+  absurd (no_more_folders size folder node far there is_folder)
+
+-- The second round: `R\d` is listed, and then nothing is left.
+second : {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from : Disk) (size : ℕ)
+    (answers : (p : List ℕ) (l : Listing) → lists from p l → l ≡ answer size p)
+    (nodes : List Node) (names : List ℕ) (bad : ℕ) (folders : List ℕ) (listings : List Listing)
+  → Taken nodes 1 folders (length nodes) → Answered lists from nodes names folders listings
+  → Added folders listings (after_root size) [ 82, 100, 97 ] 0 nodes names bad
+  → (root : Node) → path nodes names 0 ≡ [ 82 ] → get_elem? nodes 0 ≡ some root
+  → (nodes ≡ finished size) × (bad ≡ 0)
+second lists from size answers nodes names bad [] [] taken _ added _ _ _ =
+  let same : nodes ≡ after_root size = added.0 in
+  let there : get_elem? nodes 1 ≡ get_elem? (after_root size) 1 = ap (λ all. get_elem? all 1) same in
+  let is_file : 0 < counted Folder =
+    taken.1 1 _ omega (omega (at_bound nodes 1 there)) there in
+  absurd (grind (counted, is_file))
+second _ _ _ _ _ _ _ [] (_ ∷ _) _ _ added _ _ _ = absurd added
+second _ _ _ _ _ _ _ (_ ∷ _) [] _ _ added _ _ _ = absurd added
+second lists from size answers nodes names bad (folder ∷ folders) (listing ∷ listings) taken answered added root root_path
+  at_root =
+  let (from_one, _, none_before, later) = taken in
+  let (answer_one, _) = answered in
+  let whole = keeps (folder ∷ folders) (listing ∷ listings) (after_root size) [ 82, 100, 97 ] 0 nodes names bad added in
+  let (middle, some_names, some_bad, adds, rest) = added in
+  let (d, at_d, (d_parent, d_name_at, d_length, d_kind)) = whole.0 1 _ refl in
+  let first : folder ≡ 1 =
+    let cases : (folder ≡ 1) ⊎ (1 < folder) = omega in
+    elim cases [
+      | inl is ↦ is
+      | inr after ↦
+        let is_file : 0 < counted d.kind = none_before 1 d omega after at_d in
+        absurd (grind (counted, is_file, d_kind))
+    ] in
+  let d_path : path nodes names 1 ≡ [ 82, 92, 100 ] =
+    let (top, at_top, (_, top_name_at, top_length, _)) = whole.0 0 _ refl in
+    let name_at : top.name_at ≡ 0 = grind only (top_name_at) in
+    let name_length : top.name_length ≡ 1 = grind only (top_length) in
+    grind (path, at_d, at_top, d_parent, d_name_at, d_length, name_at, name_length, whole.1.1) in
+  let is_path : path nodes names folder ≡ [ 82, 92, 100 ] = ap (path nodes names) first ∙ d_path in
+  let given : lists from [ 82, 92, 100 ] listing =
+    subst (λ p. lists from p listing) is_path (answer_one.0 (omega (ap length is_path))) in
+  let is_sub : listing ≡ sub_listing = answers [ 82, 92, 100 ] listing given in
+  let adds_sub : Adds 1 sub_listing (after_root size) [ 82, 100, 97 ] 0 middle some_names some_bad =
+    subst (λ l. Adds 1 l (after_root size) [ 82, 100, 97 ] 0 middle some_names some_bad) is_sub
+      (subst (λ f. Adds f listing (after_root size) [ 82, 100, 97 ] 0 middle some_names some_bad) first adds) in
+  let fits : Rattle.disk.specs.Fits (after_root size) [ 82, 100, 97 ] 1 sub_listing.entries sub_listing.names =
+    ( omega, omega
+    , (λ i entry at_i. grind (entry_file, sub_listing, at_i))
+    , (_, refl, refl, refl) ) in
+  elim adds_sub [
+    | inl (_, _, grown, more_names, none_bad) ↦
+      let shape : middle ≡ finished size = grown _ refl in
+      let rest_sub : Added folders listings (finished size) [ 82, 100, 97, 98 ] 0 nodes names bad =
+        subst (λ all. Added folders listings all [ 82, 100, 97, 98 ] 0 nodes names bad) shape
+          (subst (λ all. Added folders listings middle all 0 nodes names bad) more_names
+            (subst (λ b. Added folders listings middle some_names b nodes names bad) none_bad rest)) in
+      let later_from_two : Taken nodes 2 folders (length nodes) =
+        subst (λ f. Taken nodes (f + 1) folders (length nodes)) first later in
+      rest_is_empty size nodes folders listings (length nodes) [ 82, 100, 97, 98 ] nodes names bad later_from_two refl rest_sub
+    | inr (why, _, _, _) ↦ elim why [
+        | inl unread ↦ absurd (grind (sub_listing, unread))
+        | inr no_room ↦ absurd (no_room fits)
+      ]
+  ]
+
+pub scanned : {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from : Disk) (size : ℕ)
+    (answers : (p : List ℕ) (l : Listing) → lists from p l → l ≡ answer size p)
+    (nodes : List Node) (names : List ℕ) (bad : ℕ) (folders : List ℕ) (listings : List Listing)
+  → Taken nodes 0 folders (length nodes) → Answered lists from nodes names folders listings
+  → Added folders listings before [ 82 ] 0 nodes names bad → (nodes ≡ finished size) × (bad ≡ 0)
+scanned lists from size answers nodes names bad [] [] taken _ added =
+  let same : nodes ≡ before = added.0 in
+  let there : get_elem? nodes 0 ≡ some (alone 1) = ap (λ all. get_elem? all 0) same in
+  let is_file : 0 < counted (alone 1).kind = taken.1 0 (alone 1) omega (omega (at_bound nodes 0 there)) there in
+  absurd (grind (counted, alone, is_file))
+scanned _ _ _ _ _ _ _ [] (_ ∷ _) _ _ added = absurd added
+scanned _ _ _ _ _ _ _ (_ ∷ _) [] _ _ added = absurd added
+scanned lists from size answers nodes names bad (folder ∷ folders) (listing ∷ listings) taken answered added =
+  let (_, _, none_before, later) = taken in
+  let (answer_one, answered_later) = answered in
+  let whole = keeps (folder ∷ folders) (listing ∷ listings) before [ 82 ] 0 nodes names bad added in
+  let (middle, some_names, some_bad, adds, rest) = added in
+  let (root, at_root, (_, root_name_at, root_length, root_kind)) = whole.0 0 (alone 1) refl in
+  let first : folder ≡ 0 =
+    let cases : (folder ≡ 0) ⊎ (0 < folder) = omega in
+    elim cases [
+      | inl is ↦ is
+      | inr after ↦
+        let is_file : 0 < counted root.kind = none_before 0 root omega after at_root in
+        absurd (grind (counted, alone, is_file, root_kind))
+    ] in
+  let root_path : path nodes names 0 ≡ [ 82 ] =
+    let name_at : root.name_at ≡ 0 = grind (alone, root_name_at) in
+    let name_length : root.name_length ≡ 1 = grind (alone, root_length) in
+    grind (path, at_root, name_at, name_length, whole.1.1) in
+  let is_path : path nodes names folder ≡ [ 82 ] = ap (path nodes names) first ∙ root_path in
+  let given : lists from [ 82 ] listing =
+    subst (λ p. lists from p listing) is_path (answer_one.0 (omega (ap length is_path))) in
+  let is_root : listing ≡ root_listing size = answers [ 82 ] listing given in
+  let adds_root : Adds 0 (root_listing size) before [ 82 ] 0 middle some_names some_bad =
+    subst (λ l. Adds 0 l before [ 82 ] 0 middle some_names some_bad) is_root
+      (subst (λ f. Adds f listing before [ 82 ] 0 middle some_names some_bad) first adds) in
+  let fits : Rattle.disk.specs.Fits before [ 82 ] 0 (root_listing size).entries (root_listing size).names =
+    ( omega, omega
+    , (λ i entry at_i. grind (entry_file, root_listing, at_i))
+    , (alone 1, refl, refl, refl) ) in
+  elim adds_root [
+    | inl (_, _, grown, more_names, none_bad) ↦
+      let shape : middle ≡ after_root size = grown (alone 1) refl in
+      let rest_root : Added folders listings (after_root size) [ 82, 100, 97 ] 0 nodes names bad =
+        subst (λ all. Added folders listings all [ 82, 100, 97 ] 0 nodes names bad) shape
+          (subst (λ all. Added folders listings middle all 0 nodes names bad) more_names
+            (subst (λ b. Added folders listings middle some_names b nodes names bad) none_bad rest)) in
+      let later_from_one : Taken nodes 1 folders (length nodes) =
+        subst (λ f. Taken nodes (f + 1) folders (length nodes)) first later in
+      second lists from size answers nodes names bad folders listings later_from_one answered_later rest_root root root_path
+        at_root
+    | inr (why, _, _, _) ↦ elim why [
+        | inl unread ↦ absurd (grind (root_listing, unread))
+        | inr no_room ↦ absurd (no_room fits)
+      ]
+  ]

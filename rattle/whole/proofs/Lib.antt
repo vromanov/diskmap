@@ -1,0 +1,174 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Scanned
+pub mod Rolled
+pub mod Line
+pub mod Small
+pub mod Elements
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.disk.specs use alone
+from Rattle.scan.types use Listing
+from Rattle.whole.specs use answer
+use Rattle.whole.types as types
+from Rattle.whole.crate.needs use elements-type_password-returns-goal, elements-use_window-returns-goal, reading-read_disk-returns-goal, small-measure_two-returns-goal, small-picture-returns-goal, small-reach-returns-goal, small-write_numbers-returns-goal, view-show-returns-goal
+from Rattle.whole.crate.proofs.Line use one_digit
+from Rattle.whole.crate.proofs.Elements use click_presses_the_button, focus_is_the_button, seen_back, seen_button
+from Rattle.whole.specs use panel
+from Rattle.scene.specs use Seen
+from Rattle.whole.crate.proofs.Rolled use rolled
+from Rattle.whole.crate.proofs.Scanned use finished, scanned
+from Rattle.whole.crate.proofs.Small use first_picture, second_picture, above_gets_its_click, beneath_gets_nothing, five_and_seven, keys_go_up, one_and_a_half, second_pixel_differs, two_colours
+from native.List use length
+from std.List use List, [], ◌∷◌
+from native.List use get_elem?
+from std.Option use some
+from RattleGenerated.Prelude use Some, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- The scan leaves the four nodes of the made-up disk, and `roll_up` gives `R` the bytes and the files of all.
+pub reading-read_disk-returns {𝓁} : reading-read_disk-returns-goal {𝓁}
+reading-read_disk-returns known =
+  let size = known.args.file_size in
+  let first = known.in-Some.field-0 in
+  let (names_are, next_is, nodes_are) = known.new-tree.ensures.made first known.in-Some.is in
+  let root_is : known.deref.result.now ≡ [ 82 ] =
+    grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
+  let (folders, listings, taken, answered, added) = known.scan-tree.ensures.read in
+  let start : first.names ≡ [ 82 ] = names_are ∙ root_is in
+  let one : first.nodes ≡ [ alone 1 ] = nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is in
+  let lists : types.reading-MadeUp → List ℕ → Listing → Type 0 = λ disk p l. l ≡ answer disk.file_size p in
+  let disk : types.reading-MadeUp = record { file_size = size; } in
+  let is_finished = scanned lists disk size (λ p l found. found) known.scan-tree.result.tree.nodes known.scan-tree.result.tree.names
+    known.scan-tree.result.unreadable folders listings
+    (subst (λ low. Rattle.scan.specs.Taken known.scan-tree.result.tree.nodes low folders (length known.scan-tree.result.tree.nodes))
+      next_is taken)
+    answered
+    (subst (λ names. Rattle.scan.specs.Added folders listings [ alone 1 ] names 0 known.scan-tree.result.tree.nodes
+        known.scan-tree.result.tree.names known.scan-tree.result.unreadable)
+      start
+      (subst (λ nodes. Rattle.scan.specs.Added folders listings nodes first.names 0 known.scan-tree.result.tree.nodes
+          known.scan-tree.result.tree.names known.scan-tree.result.unreadable) one added)) in
+  let summed = rolled size known.borrow-roll_up.new.nodes known.requires
+    (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up.ensures.sizes)
+    _ known.node-top.ensures.value in
+  grind (Rattle.whole.specs.report, summed.0, summed.1, summed.2, is_finished.1, known.len.ensures.value)
+
+-- The window has its new size, and the reading line has a background, a text, and the number of files as one digit.
+pub view-show-returns {𝓁} : view-show-returns-goal {𝓁}
+view-show-returns known =
+  let files = known.args.files in
+  let (_, _, files_added, folders_added, size_added) = known.draw_reading.ensures.texts in
+  let (text, one_is, number) = files_added in
+  let digit_is : text ≡ [ 48 + files ] = one_digit files text known.requires.1 number in
+  grind (Rattle.whole.specs.shown)
+
+-- Nothing reaches the window beneath a modal one.
+pub small-reach-returns {𝓁} : small-reach-returns-goal {𝓁}
+small-reach-returns known =
+  let beneath = beneath_gets_nothing known.clicked-beneath.result known.clicked-beneath.ensures.there
+    known.clicked-beneath.ensures.not_beneath in
+  let above = above_gets_its_click known.clicked-above.result known.clicked-above.ensures.there known.clicked-above.ensures.none in
+  let keys = keys_go_up known.typed.result known.typed.ensures.not_beneath known.typed.ensures.never_lower.1 in
+  grind (Rattle.whole.specs.reached, beneath, above, keys)
+
+-- The digit, then the size with its unit, then the mark.
+pub small-write_numbers-returns {𝓁} : small-write_numbers-returns-goal {𝓁}
+small-write_numbers-returns known =
+  let number = known.args.number in
+  let (first, first_is, is_number) = known.push_number.ensures.value in
+  let digit_is = one_digit number first known.requires is_number in
+  let sized = one_and_a_half _ _ known.push_size.ensures.value in
+  grind (Rattle.whole.specs.written, first_is, digit_is, sized, known.new-text.ensures.value, known.push_ascii.ensures.value)
+
+pub small-measure_two-returns {𝓁} : small-measure_two-returns-goal {𝓁}
+small-measure_two-returns known =
+  let (least, middle, most) = five_and_seven _ _ known.summary-summary.ensures.same known.summary-summary.ensures.ordered
+    known.summary-summary.ensures.picked in
+  grind (Rattle.whole.specs.measured, least, middle, most)
+
+-- The two pictures differ in their second pixel, the first one has two colours, and its file has a header and two pixels.
+pub small-picture-returns {𝓁} : small-picture-returns-goal {𝓁}
+small-picture-returns known =
+  let one = known.in-Some.field-0 in
+  let other = known.in-Some-new.field-0 in
+  let (one_width, one_height, one_pixels) = known.new-one.ensures.made one known.in-Some.is in
+  let (other_width, other_height, other_pixels) = known.new-other.ensures.made other known.in-Some-new.is in
+  let one_is : one ≡ first_picture =
+    grind (first_picture, one_width, one_height, one_pixels, known.vec!from_array.ensures.value) in
+  let other_is : other ≡ second_picture =
+    grind (second_picture, other_width, other_height, other_pixels, known.vec!from_array-2.ensures.value) in
+  let difference = second_pixel_differs known.compare.result
+    (λ same. subst (λ a. Rattle.pictures.specs.Same a second_picture) one_is
+      (subst (Rattle.pictures.specs.Same one) other_is (known.compare.ensures.same same)))
+    (λ size equal. known.compare.ensures.size size
+      (subst (λ a. Rattle.pictures.specs.SameSize a other) (sym one_is)
+        (subst (Rattle.pictures.specs.SameSize first_picture) (sym other_is) equal)))
+    (λ area inside. subst (λ b. (i : ℕ) × Rattle.pictures.specs.Differs [ 1, 2 ] b i) (ap (λ p. p.pixels) other_is)
+      (subst (λ a. (i : ℕ) × Rattle.pictures.specs.Differs a other.pixels i) (ap (λ p. p.pixels) one_is)
+        (known.compare.ensures.differs area inside)))
+    (λ area inside. subst (λ b. Rattle.pictures.specs.HoldsAll 2 [ 1, 2 ] b 2 area) (ap (λ p. p.pixels) other_is)
+      (subst (λ a. Rattle.pictures.specs.HoldsAll a.width a.pixels other.pixels (length a.pixels) area) one_is
+        (known.compare.ensures.holds area inside)))
+    (λ area any inside fits. known.compare.ensures.smallest area any inside
+      (subst (λ a. Rattle.pictures.specs.HoldsAll a.width a.pixels other.pixels (length a.pixels) any) (sym one_is)
+        (subst (λ b. Rattle.pictures.specs.HoldsAll 2 [ 1, 2 ] b 2 any) (sym (ap (λ p. p.pixels) other_is)) fits))) in
+  let colours = two_colours known.colours.result
+    (subst (λ a. Rattle.pictures.specs.CountsColours a.pixels (length a.pixels) known.colours.result) one_is known.colours.ensures.value) in
+  grind (Rattle.whole.specs.pictured, difference, colours, known.len.ensures.value, known.bmp-file.ensures.size,
+    one_width, one_height)
+
+-- Tab goes to the button, Enter and a click press it, and both elements are drawn, each once.
+pub elements-use_window-returns {𝓁} : elements-use_window-returns-goal {𝓁}
+elements-use_window-returns known =
+  let start = known.new-window.result in
+  let one = known.borrow-update.new in
+  let two = known.borrow-update-2.new in
+  let three = known.borrow-update-3.new in
+  let at_start : start.elements.nodes ≡ panel =
+    ap (λ s. s.nodes) known.new-window.ensures.value.0 ∙ known.panel.ensures.value in
+  let at_one : one.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update.ensures.same_elements ∙ at_start in
+  let at_two : two.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-entered.ensures.same_elements ∙ at_one in
+  let at_three : three.elements.nodes ≡ panel = ap (λ s. s.nodes) known.update-clicked.ensures.same_elements ∙ at_two in
+  let (_, _, _, _, some_focus) = known.update.ensures.does in
+  let tabbed : one.focus ≡ Some 1 = focus_is_the_button one.focus
+    (λ i is. subst (λ nodes. Rattle.scene.specs.Active nodes i) at_one
+      (known.ranges-returned-window.window-invariant.focused i is))
+    (λ j is active. some_focus j is (subst (λ nodes. Rattle.scene.specs.Active nodes j) (sym at_start) active)) in
+  let entered = known.update-entered.ensures.does in
+  let clicked_does = known.update-clicked.ensures.does in
+  let clicked : known.update-clicked.result.pressed ≡ Some 1 =
+    click_presses_the_button known.update-clicked.result.pressed
+      (λ i is. subst (λ nodes. Rattle.scene.specs.Active nodes i) at_two (clicked_does.0 i is).0)
+      (λ i is active there.
+        let (j, high, seen, at) = clicked_does.1 i is
+          (subst (λ nodes. Rattle.scene.specs.Active nodes i) (sym at_two) active)
+          (subst (λ nodes. Rattle.scene.specs.IsAt nodes i _ _) (sym at_two) there) in
+        ( j, high, subst (λ nodes. Seen nodes j) at_two seen
+        , subst (λ nodes. Rattle.scene.specs.IsAt nodes j _ _) at_two at )) in
+  let count = known.draw-drawn.result in
+  let (k, one_drawn, k_in, k_at, k_index) = known.draw-drawn.ensures.none_missing 0
+    (subst (λ nodes. Seen nodes 0) (sym at_three) seen_back) in
+  let (l, other_drawn, l_in, l_at, l_index) = known.draw-drawn.ensures.none_missing 1
+    (subst (λ nodes. Seen nodes 1) (sym at_three) seen_button) in
+  let apart : k ≡ l → ⊥ = λ same.
+    let both : some one_drawn ≡ some other_drawn =
+      sym k_at ∙ ap (get_elem? known.borrow-draw.new) same ∙ l_at in
+    absurd (grind (both, k_index, l_index)) in
+  let most : count ≤ 2 = omega (known.draw-drawn.ensures.fits.0, ap length at_three) in
+  let drawn : count ≡ 2 = omega (most, k_in, l_in, apart) in
+  grind (Rattle.whole.specs.used, known.focus-tabbed.ensures.value, tabbed, entered.0, clicked, drawn)
+
+-- The field holds the first letter alone, and as a password it is drawn as a dot.
+pub elements-type_password-returns {𝓁} : elements-type_password-returns-goal {𝓁}
+unfolding native.List.replicate
+elements-type_password-returns known =
+  let password : known.borrow-erase.new.password ≡ true =
+    known.erase.ensures.same_kind.0 ∙ known.insert-2.ensures.same_kind.0 ∙ known.insert.ensures.same_kind.0
+      ∙ known.new-field.ensures.as_asked.0 in
+  let dots = known.draw.ensures.only_dots password in
+  grind (Rattle.whole.specs.typed, Rattle.field.types.DOT, dots, known.new-field.ensures.empty.0,
+    known.new-field.ensures.empty.1)

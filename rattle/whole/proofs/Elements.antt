@@ -1,0 +1,58 @@
+-- What the panel of `elements` is like: only its button can be pressed, and nothing lies over it.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use ℤ, pos
+from Rattle.scene.specs use Active, Around, IsAt, On, Seen
+from Rattle.scene.types use Node
+from Rattle.whole.specs use back, button, panel
+from native.List use get_elem?, length
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+nothing_after : (j : ℕ) (node : Node) → 1 < j → get_elem? panel j ≡ some node → ⊥
+unfolding panel
+nothing_after zero _ high _ = absurd (omega only high)
+nothing_after (suc zero) _ high _ = absurd (omega only high)
+nothing_after (suc (suc _)) _ _ found = absurd (grind (get_elem?, found))
+
+pub seen_back : Seen panel 0
+seen_back = (back, refl, refl, (λ i outer around _. absurd (omega only (around.0))))
+
+pub seen_button : Seen panel 1
+seen_button = (button, refl, refl, (λ i outer around at_i.
+  let first : i ≡ 0 = omega (around.0) in
+  let there : get_elem? panel 0 ≡ some outer = subst (λ k. get_elem? panel k ≡ some outer) first at_i in
+  let is_back : outer ≡ back = grind (panel, there) in
+  ap (λ n. n.visible) is_back))
+
+pub active_button : Active panel 1
+active_button = (seen_button, (button, refl, refl))
+
+pub only_the_button : (i : ℕ) → Active panel i → i ≡ 1
+only_the_button zero (_, (node, found, enabled)) =
+  let is_back : node ≡ back = grind (panel, found) in
+  absurd (grind (back, subst (λ n. n.enabled ≡ true) is_back enabled))
+only_the_button (suc zero) _ = refl
+only_the_button (suc (suc i)) (_, (node, found, _)) = absurd (nothing_after (suc (suc i)) node (omega) found)
+
+pub nothing_over_the_button : (j : ℕ) → 1 < j → Seen panel j → ⊥
+nothing_over_the_button j high (node, found, _, _) = nothing_after j node high found
+
+-- A focus that stands on an active element stands on the button, and after Tab it does stand somewhere.
+pub focus_is_the_button : (focus : Option ℕ) → ((i : ℕ) → focus ≡ some i → Active panel i)
+  → ((j : ℕ) → focus ≡ none → Active panel j → ⊥) → focus ≡ some 1
+focus_is_the_button none _ some_focus = absurd (some_focus 1 refl active_button)
+focus_is_the_button (some i) is_active _ = ap some (only_the_button i (is_active i refl))
+
+pub click_presses_the_button : (pressed : Option ℕ) → ((i : ℕ) → pressed ≡ some i → Active panel i)
+  → ((i : ℕ) → pressed ≡ none → Active panel i → IsAt panel i (pos 3) (pos 3)
+     → (j : ℕ) × (i < j) × Seen panel j × IsAt panel j (pos 3) (pos 3))
+  → pressed ≡ some 1
+click_presses_the_button none _ lost =
+  let there : IsAt panel 1 (pos 3) (pos 3) = (button, refl, (omega, omega, omega, omega)) in
+  let (j, high, seen, _) = lost 1 refl active_button there in
+  absurd (nothing_over_the_button j high seen)
+click_presses_the_button (some i) is_active _ = ap some (only_the_button i (is_active i refl))

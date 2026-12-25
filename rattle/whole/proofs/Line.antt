@@ -1,0 +1,35 @@
+-- A number below 10 is written as one digit.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.words.specs use reads_from, AreDigits, IsNumber, IsShort
+from native.List use get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Digits that follow never make a number smaller.
+no_smaller : (text : List ℕ) (front : ℕ) → front ≤ reads_from front text
+no_smaller [] front = omega
+no_smaller (digit ∷ rest) front =
+  let step = no_smaller rest (front * 10 + (digit - 48)) in
+  omega only (step)
+
+pub one_digit : (number : ℕ) (text : List ℕ) → number < 10 → IsNumber number text → text ≡ [ 48 + number ]
+one_digit number [] _ (_, _, some_digit, _) = absurd (grind only some_digit)
+one_digit number (digit ∷ []) _ (reads, digits, _, _) =
+  let (low, _) = digits 0 digit refl in
+  let value : 0 * 10 + (digit - 48) ≡ number = reads in
+  ap (λ d. [ d ]) (omega only (low, value))
+one_digit number (first ∷ second ∷ rest) small (reads, digits, _, short) = elim short [
+    | inl one ↦
+      let impossible : suc (suc (length rest)) ≡ 1 = one in
+      absurd (omega only impossible)
+    | inr not_zero ↦
+      let (low, _) = digits 0 first refl in
+      let nonzero : first ≡ 48 → ⊥ = not_zero first refl in
+      let large : 49 ≤ first = omega (low, nonzero) in
+      let more = no_smaller rest ((0 * 10 + (first - 48)) * 10 + (second - 48)) in
+      let value : reads_from ((0 * 10 + (first - 48)) * 10 + (second - 48)) rest ≡ number = reads in
+      absurd (omega only (large, more, value, small))
+  ]

@@ -1,0 +1,76 @@
+//! A made-up disk, read by the scan and summed up by the tree.
+//!
+//! `R` holds the folder `d` and the file `a`. The folder `R\d` holds the file `b` of 2 bytes.
+
+use disk::{Entry, Kind, Tree};
+use scan::{scan, Folders, Listing, Progress, Scan};
+
+/// The disk. Only the size of the file `a` changes from run to run.
+#[derive(Clone, Copy)]
+pub struct MadeUp {
+    pub file_size: u64,
+}
+
+impl Folders for MadeUp {
+    ghost lists = { λ disk path listing. listing ≡ specs.answer disk.file_size path };
+
+    /// Steps: constant.
+    /// Memory: that of the listing.
+    fn list(&self, path: &[u16]) -> Listing {
+        let mut entries = Vec::new();
+        let mut names = Vec::new();
+        if path.len() == 1 && path[0] == 82 {
+            entries.push(Entry { name_at: 0, name_length: 1, kind: Kind::Folder, size: 0 });
+            entries.push(Entry { name_at: 1, name_length: 1, kind: Kind::File, size: self.file_size });
+            names.push(100);
+            names.push(97);
+            return Listing { is_read: true, entries, names };
+        }
+        if path.len() == 3 && path[0] == 82 && path[1] == 92 && path[2] == 100 {
+            entries.push(Entry { name_at: 0, name_length: 1, kind: Kind::File, size: 2 });
+            names.push(98);
+            return Listing { is_read: true, entries, names };
+        }
+        Listing { is_read: false, entries, names }
+    }
+
+    /// Steps: none. There is no window to tell.
+    /// Memory: none.
+    fn tell(&self, tree: &Tree, progress: Progress) {}
+}
+
+/// What the finished tree says about the whole disk.
+#[derive(Clone, Copy)]
+pub struct Report {
+    pub bytes: u64,
+    pub files: u32,
+    pub nodes: usize,
+    pub unreadable: u64,
+}
+
+/// The tree of the made-up disk, and what it says.
+#[derive(Drop)]
+pub struct Read {
+    pub tree: Tree,
+    pub report: Report,
+}
+
+/// Reads the whole made-up disk on 8 threads and adds up its folders, as the program does.
+/// Steps: those of `scan` and `roll_up`.
+/// Memory: the tree, and the listings.
+pub fn read_disk(file_size: u64) -> Read
+    requires { file_size < 2 ^ 32 }
+    ensures { result.report ≡ specs.report file_size }
+    total_if { 5 < this-call.lock_limit }
+{
+    let mut root = Vec::new();
+    root.push(82);
+    let Some(tree) = Tree::new(&root) else {
+        return Read { tree: Tree::new(&[]).unwrap(), report: Report { bytes: 0, files: 0, nodes: 0, unreadable: 0 } };
+    };
+    let Scan { mut tree, unreadable } = scan(&MadeUp { file_size }, tree, 8, 3);
+    tree.roll_up();
+    let top = tree.node(0);
+    let report = Report { bytes: top.size, files: top.files, nodes: tree.len(), unreadable };
+    Read { tree, report }
+}
