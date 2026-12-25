@@ -41,9 +41,13 @@ u64_at bytes at = cond (ltb (length bytes) (at + 8)) none (some (little bytes at
 abbrev pub NtfsName : List ℕ → Bool
 NtfsName bytes = eqb (little bytes 3 4) 1397118030
 
+-- A byte of 225 or more is a negative power of two, up to 2^31. A larger power fits no volume, and counts as 0.
+abbrev pub power_byte : ℕ → ℕ
+power_byte code = cond (leb 225 code) (2 ^ (256 - code)) 0
+
 -- Sectors per cluster, byte 13: the number itself up to 128, and above that a negative power of two.
 abbrev pub sectors_per_cluster : ℕ → ℕ
-sectors_per_cluster code = cond (leb code 128) code (2 ^ (256 - code))
+sectors_per_cluster code = cond (leb code 128) code (power_byte code)
 
 -- Bytes per cluster.
 abbrev pub cluster_bytes : List ℕ → ℕ
@@ -51,7 +55,7 @@ cluster_bytes bytes = little bytes 11 2 * sectors_per_cluster (get_or bytes 13 0
 
 -- Bytes per file record, byte 64: a number of clusters below 128, and above that a negative power of two.
 abbrev pub record_bytes : ℕ → ℕ → ℕ
-record_bytes code cluster = cond (ltb code 128) (code * cluster) (2 ^ (256 - code))
+record_bytes code cluster = cond (ltb code 128) (code * cluster) (power_byte code)
 
 -- A boot sector that describes an NTFS volume that can be read: the name, clusters of some size, records of 512 to 65,536 bytes,
 -- and a table whose first byte has a 64-bit number.
@@ -59,10 +63,9 @@ abbrev pub ReadableBoot : List ℕ → Bool
 ReadableBoot bytes = leb 65 (length bytes)
   && (NtfsName bytes
   && (ltb 0 (cluster_bytes bytes)
-  && (ltb (cluster_bytes bytes) (2 ^ 64)
   && (leb 512 (record_bytes (get_or bytes 64 0) (cluster_bytes bytes))
   && (leb (record_bytes (get_or bytes 64 0) (cluster_bytes bytes)) 65536
-  && ltb (little bytes 48 8 * cluster_bytes bytes) (2 ^ 64))))))
+  && ltb (little bytes 48 8 * cluster_bytes bytes) (2 ^ 64)))))
 
 -- What a boot sector says.
 abbrev pub boot : List ℕ → Option Boot

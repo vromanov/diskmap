@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget, Result, Ok, Err
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Boot
 pub mod Lists
 pub mod Names
 pub mod Numbers
@@ -16,10 +17,13 @@ from Rattle.ntfs.crate.needs use u16_at-returns-goal, u32_at-returns-goal, u64_a
   runs-loop-at-init-goal, runs-returns-else-run-goal, runs-loop-at-preserved-goal, runs-returns-goal,
   name_of-returns-then-length-len-goal, name_of-returns-then-value-eq2-goal, name_of-returns-then-parent-goal,
   name_of-returns-goal, push_units-loop-i-preserved-goal, push_units-returns-clause-units-goal,
-  resident_value-returns-goal,
+  sectors_per_cluster-returns-goal, sectors_per_cluster-returns-clause-bound-goal, record_bytes-returns-goal,
+  boot_sector-returns-then-cluster-eq0-goal, boot_sector-returns-then-record-gt65536-goal,
+  boot_sector-returns-in_err-mft-goal, boot_sector-returns-goal, resident_value-returns-goal,
   all_zero-loop-i-preserved-goal, all_zero-returns-goal, all_zero-returns-then-bytes-ne0-goal,
   root_drive-loop-length-preserved-goal,
   repair_record-loop-i-preserved-goal, repair_record-loop-j-preserved-goal
+from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
 from Rattle.ntfs.crate.proofs.Lists use at_value, drop_end
@@ -30,14 +34,14 @@ from Rattle.ntfs.crate.proofs.Repair use marked_false, restored_low, unmarked, l
   second_differs, both_match, marked_next, restored_step
 from Rattle.ntfs.crate.proofs.Numbers use two-pow-byte, little_snoc, bit_or-high
 from native.Bits use two-pow-pos, two-pow-le-two-pow
-from Rattle.ntfs.specs use resident_value, all_zero, path_length, root_drive, name_head, units, little, u16_at, u32_at, u64_at, used, runs as specs-runs, run_head, run_list, then_runs, RunHead, with_run, usa_at, usa_count, ends_with_mark, marked, restored, repaired, sealed
+from Rattle.ntfs.specs use sectors_per_cluster, record_bytes, power_byte, cluster_bytes, boot, NtfsName, resident_value, all_zero, path_length, root_drive, name_head, units, little, u16_at, u32_at, u64_at, used, runs as specs-runs, run_head, run_list, then_runs, RunHead, with_run, usa_at, usa_count, ends_with_mark, marked, restored, repaired, sealed
 from Rattle.core.specs.Numbers.Bits use of_little_endian
 from Rattle.core.contracts use option-Option-make-Some
 from Rattle.core.crate.declarations use option-Option-Value
 from RattleTyping.Proofs.Citations use Equal
 from native.List use get_elem?, get_or, length, get_elem?-eq-get_or, set
 from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
-from native.Bool use eqb, ltb
+from native.Bool use eqb, ltb, leb
 from Rattle.ntfs.types use Run
 from std.Option use Option, none, some
 from std.Path use ◌≡◌, ap, sym, ◌∙◌
@@ -576,8 +580,142 @@ mod _ where
       grind (default_tactic, known.length.is, dropped, nonzero, relation) in
     (next_bound, next_relation, omega (counted, known.one.ensures.value, known.length.is))
 
+
 mod _ where
-  unfolding little u16_at u32_at
+  unfolding little u16_at u32_at u64_at
+
+  pub sectors_per_cluster-returns {𝓁} : sectors_per_cluster-returns-goal {𝓁}
+  sectors_per_cluster-returns known = elim known.if-code-le128.branch [
+    | inl low ↦ grind (low.value-is, low.if-code-le128.is)
+    | inr high ↦
+      let past : leb known.args.code 128 ≡ false = grind (high.if-code-le128.is) in
+      elim high.if-code-ge225.branch [
+        | inl large ↦
+          let narrow : 256 - known.args.code ≤ 31 = omega (large.if-code-ge225.is) in
+          let test : leb 225 known.args.code ≡ true = grind (large.if-code-ge225.is) in
+          high.value-is ∙ large.value-is ∙ shift_small (256 - known.args.code) narrow ∙ grind (past, test)
+        | inr none_fits ↦
+          let test : leb 225 known.args.code ≡ false = grind (none_fits.if-code-ge225.is) in
+          high.value-is ∙ none_fits.value-is ∙ grind (past, test)
+      ]
+  ]
+
+  pub sectors_per_cluster-returns-clause-bound {𝓁} : sectors_per_cluster-returns-clause-bound-goal {𝓁}
+  sectors_per_cluster-returns-clause-bound known = elim known.if-code-le128.branch [
+    | inl low ↦ omega (low.value-is, low.if-code-le128.is)
+    | inr high ↦ elim high.if-code-ge225.branch [
+        | inl large ↦
+          let narrow : 256 - known.args.code ≤ 31 = omega (large.if-code-ge225.is) in
+          let value : known.if-code-le128.value ≡ 2 ^ (256 - known.args.code) =
+            high.value-is ∙ large.value-is ∙ shift_small (256 - known.args.code) narrow in
+          omega (value, shift_bound (256 - known.args.code) narrow)
+        | inr none_fits ↦ omega (high.value-is, none_fits.value-is)
+      ]
+  ]
+
+  pub record_bytes-returns {𝓁} : record_bytes-returns-goal {𝓁}
+  record_bytes-returns known = elim known.if-code-lt128.branch [
+    | inl low ↦
+      let test : ltb known.args.code 128 ≡ true = grind (low.if-code-lt128.is) in
+      grind (low.value-is, test)
+    | inr high ↦
+      let past : ltb known.args.code 128 ≡ false = grind (high.if-code-lt128.is) in
+      elim high.if-code-ge225.branch [
+        | inl large ↦
+          let narrow : 256 - known.args.code ≤ 31 = omega (large.if-code-ge225.is) in
+          let test : leb 225 known.args.code ≡ true = grind (large.if-code-ge225.is) in
+          high.value-is ∙ large.value-is ∙ shift_small (256 - known.args.code) narrow ∙ grind (past, test)
+        | inr none_fits ↦
+          let test : leb 225 known.args.code ≡ false = grind (none_fits.if-code-ge225.is) in
+          high.value-is ∙ none_fits.value-is ∙ grind (past, test)
+      ]
+  ]
+
+  cluster_is : (bytes : List ℕ) (sector per code cluster : ℕ) → 65 ≤ length bytes → sector ≡ little bytes 11 2 →
+    get_elem? bytes 13 ≡ some code → per ≡ sectors_per_cluster code → cluster ≡ sector * per → cluster ≡ cluster_bytes bytes
+  cluster_is bytes sector per code cluster long sector_is element per_is product =
+    let code_is : get_or bytes 13 0 ≡ code = at_value bytes 13 code element in
+    product ∙ ap (λ x. x * per) sector_is
+      ∙ ap (λ x. little bytes 11 2 * x) (per_is ∙ ap sectors_per_cluster (sym code_is))
+
+  record_is : (bytes : List ℕ) (code cluster size : ℕ) → get_elem? bytes 64 ≡ some code → cluster ≡ cluster_bytes bytes →
+    size ≡ record_bytes code cluster → size ≡ record_bytes (get_or bytes 64 0) (cluster_bytes bytes)
+  record_is bytes code cluster size element cluster_value value =
+    let code_is : get_or bytes 64 0 ≡ code = at_value bytes 64 code element in
+    value ∙ ap (λ x. record_bytes x cluster) (sym code_is) ∙ ap (record_bytes (get_or bytes 64 0)) cluster_value
+
+  pub boot_sector-returns-then-cluster-eq0 {𝓁} : boot_sector-returns-then-cluster-eq0-goal {𝓁}
+  boot_sector-returns-then-cluster-eq0 known =
+    let bytes = known.args.bytes.now in
+    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
+    let sector_is : known.sector.result ≡ little bytes 11 2 =
+      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
+    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
+          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
+          known.sectors_per_cluster.ensures.value known.cluster.is in
+    sym (no_cluster bytes (sym cluster ∙ known.if-cluster-eq0.is))
+
+  pub boot_sector-returns-then-record-gt65536 {𝓁} : boot_sector-returns-then-record-gt65536-goal {𝓁}
+  boot_sector-returns-then-record-gt65536 known =
+    let bytes = known.args.bytes.now in
+    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
+    let sector_is : known.sector.result ≡ little bytes 11 2 =
+      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
+    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
+          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
+          known.sectors_per_cluster.ensures.value known.cluster.is in
+    let size : known.record_bytes-record.result ≡ record_bytes (get_or bytes 64 0) (cluster_bytes bytes) =
+      record_is bytes known.element-bytes-2.value known.cluster.result known.record_bytes-record.result
+        known.element-bytes-2.is cluster known.record_bytes-record.ensures.value in
+    let refused : boot bytes ≡ none = elim known.after-if-record-lt512-2.branch [
+      | inl way ↦ small_record bytes (omega (size, way.if-record-lt512.is))
+      | inr way ↦ large_record bytes (omega (size, way.if-record-gt65536.is))
+    ] in
+    sym refused
+
+  pub boot_sector-returns-in_err-mft {𝓁} : boot_sector-returns-in_err-mft-goal {𝓁}
+  boot_sector-returns-in_err-mft known =
+    let bytes = known.args.bytes.now in
+    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
+    let sector_is : known.sector.result ≡ little bytes 11 2 =
+      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
+    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
+          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
+          known.sectors_per_cluster.ensures.value known.cluster.is in
+    let lcn : known.in_ok-u64_at.field-0 ≡ little bytes 48 8 =
+      grind (known.u64_at.ensures.value, known.in_ok-u64_at.is, long) in
+    let too_far : 2 ^ 64 ≤ known.in_ok-u64_at.field-0 * known.cluster.result =
+      grind (known.checked_mul-mft.ensures.value, known.in_err-mft.is) in
+    let product : known.in_ok-u64_at.field-0 * known.cluster.result ≡ little bytes 48 8 * cluster_bytes bytes =
+      ap (λ x. x * known.cluster.result) lcn ∙ ap (λ x. little bytes 48 8 * x) cluster in
+    sym (far_table bytes (omega (too_far, product)))
+
+  pub boot_sector-returns {𝓁} : boot_sector-returns-goal {𝓁}
+  boot_sector-returns known =
+    let bytes = known.args.bytes.now in
+    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
+    let sector_is : known.sector.result ≡ little bytes 11 2 =
+      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
+    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
+          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
+          known.sectors_per_cluster.ensures.value known.cluster.is in
+    let size : known.record_bytes-record.result ≡ record_bytes (get_or bytes 64 0) (cluster_bytes bytes) =
+      record_is bytes known.element-bytes-2.value known.cluster.result known.record_bytes-record.result
+        known.element-bytes-2.is cluster known.record_bytes-record.ensures.value in
+    let lcn : known.in_ok-u64_at.field-0 ≡ little bytes 48 8 =
+      grind (known.u64_at.ensures.value, known.in_ok-u64_at.is, long) in
+    let near : known.in_ok-mft.field-0 ≡ known.in_ok-u64_at.field-0 * known.cluster.result
+        × known.in_ok-u64_at.field-0 * known.cluster.result < 2 ^ 64 =
+      (grind (known.checked_mul-mft.ensures.value, known.in_ok-mft.is),
+        grind (known.checked_mul-mft.ensures.value, known.in_ok-mft.is)) in
+    let product : known.in_ok-u64_at.field-0 * known.cluster.result ≡ little bytes 48 8 * cluster_bytes bytes =
+      ap (λ x. x * known.cluster.result) lcn ∙ ap (λ x. little bytes 48 8 * x) cluster in
+    let named : NtfsName bytes ≡ true =
+      grind (known.u32_at.ensures.value, known.in_ok-u32_at.is, known.if-u32_at-eq1397118030.is, long) in
+    let answer = readable bytes long named (omega (cluster, known.if-cluster-eq0.is))
+          (omega (size, known.if-record-lt512.is)) (omega (size, known.if-record-gt65536.is))
+          (omega (near.1, product)) in
+    sym (answer ∙ grind (cluster, size, near.0, product))
 
   pub resident_value-returns {𝓁} : resident_value-returns-goal {𝓁}
   resident_value-returns known =

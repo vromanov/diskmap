@@ -210,34 +210,55 @@ fn uint(bytes: &[u8], at: usize, count: usize) -> (Option<u64>, Steps)
     (Some(value), steps)
 }
 
+/// Sectors per cluster: the byte itself up to 128, and above that a negative power of two. 0 if the power is too large for any
+/// volume.
+/// Steps: constant.
+/// Memory: none.
+fn sectors_per_cluster(code: u8) -> u64
+    ensures value { result ≡ specs.sectors_per_cluster code }
+    ensures bound { result ≤ 2147483648 }
+{
+    if code <= 128 {
+        code as u64
+    } else if code >= 225 {
+        1u64 << (256 - code as u32)
+    } else {
+        0
+    }
+}
+
+/// Bytes per file record: a number of clusters below 128, and above that a negative power of two, again 0 if it is too large.
+/// Steps: constant.
+/// Memory: none.
+fn record_bytes(code: u8, cluster: u64) -> u64
+    requires { cluster < 2 ^ 48 }
+    ensures value { result ≡ specs.record_bytes code cluster }
+{
+    if code < 128 {
+        code as u64 * cluster
+    } else if code >= 225 {
+        1u64 << (256 - code as u32)
+    } else {
+        0
+    }
+}
+
 /// The cluster size, record size and first MFT byte of an NTFS boot sector.
 /// Steps: constant.
 /// Memory: none.
 pub fn boot_sector(bytes: &[u8]) -> Option<Boot>
-    ensures { ⊤ }
+    ensures value { result ≡ specs.boot bytes.now }
 {
     if bytes.len() < 65 {
         return None;
     }
     let NTFS_NAME = u32_at(bytes, 3)? else { return None };
     let sector = u16_at(bytes, 11)? as u64;
-    // Above 128 the byte is a negative power of two.
-    let sectors_code = bytes[13];
-    let per_cluster = if sectors_code <= 128 {
-        sectors_code as u64
-    } else {
-        1u64.checked_shl(256 - sectors_code as u32)?
-    };
-    let cluster = sector.checked_mul(per_cluster)?;
+    let cluster = sector * sectors_per_cluster(bytes[13]);
     if cluster == 0 {
         return None;
     }
-    let record_code = bytes[64];
-    let record = if record_code < 128 {
-        (record_code as u64).checked_mul(cluster)?
-    } else {
-        1u64.checked_shl(256 - record_code as u32)?
-    };
+    let record = record_bytes(bytes[64], cluster);
     if record < 512 || record > RECORD_LIMIT {
         return None;
     }
