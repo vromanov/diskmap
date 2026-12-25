@@ -11,6 +11,7 @@ pub mod Numbers
 pub mod Repair
 pub mod RunList
 pub mod Scan
+pub mod Walking
 pub mod examples
 
 from Prim.Native.Nat use ℕ, zero, suc, bit_and, bit_or, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
@@ -71,6 +72,16 @@ from Rattle.ntfs.crate.proofs.Facts use units_length, or_false, or_true, part_is
   fact_name, fact_data, fact_link, fact_other, name_no_value, name_damaged, name_found, data_here, data_later_fact,
   data_first_fact, data_short_fact, link_no_value, link_short, link_found
 from Rattle.ntfs.specs use Name, Fact, takes, first_of, fact, no_fact, name_fact, data_fact, link_fact, name_head, name_fits, with_found, seen_after, units
+from Rattle.ntfs.crate.needs use parse_attributes-returns-else-u16_at-goal,
+  parse_attributes-returns-then-at-len-goal,
+  parse_attributes-loop-at-init-goal,
+  parse_attributes-returns-else-attribute_at-goal,
+  parse_attributes-returns-then-not-taken-goal,
+  parse_attributes-loop-at-preserved-goal,
+  parse_attributes-returns-goal
+from Rattle.ntfs.crate.proofs.Walking use names_step, seen_step, walk_snoc, facts_damaged, facts_end, facts_bad, facts_next,
+  kept, no_attributes, with_attributes, after_names, refused_takes, accepted_takes, no_room_for
+from Rattle.ntfs.specs use record_facts, facts, names_of, with_names, seen_of, Kept, Room
 from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
@@ -92,7 +103,7 @@ from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
 from native.Bool use eqb, ltb, leb
 from Rattle.ntfs.types use Run
 from std.Option use Option, none, some
-from std.Path use ◌≡◌, ap, sym, refl, ◌∙◌
+from std.Path use ◌≡◌, ap, sym, refl, ◌∙◌, subst
 from std.Bool use false, true, cond, ◌||◌, ◌&&◌
 from std.Logic use ◌⊎◌, ◌≢◌, inl, inr
 from native.Nat use mod-eq_of_lt, mul-le-mul_right
@@ -1724,3 +1735,204 @@ mod _ where
             ]
         ]
     ]
+
+-- All attributes of a record
+mod _ where
+  unfolding little u16_at
+
+  pub parse_attributes-returns-else-u16_at {𝓁} : parse_attributes-returns-else-u16_at-goal {𝓁}
+  parse_attributes-returns-else-u16_at known =
+    let bytes = known.args.bytes.now in
+    let owner = known.args.owner in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let missing : has_attributes bytes ≡ false =
+      grind (known.u16_at-start.ensures.value, known.in-None.is) in
+    let same : new ≡ old = known.end-part in
+    let (stays, error) = after_names owner [] old new same in
+    (stays, inl (error, ap (λ walk. walk.1) (no_attributes bytes missing)))
+
+  pub parse_attributes-returns-then-at-len {𝓁} : parse_attributes-returns-then-at-len-goal {𝓁}
+  parse_attributes-returns-then-at-len known =
+    let bytes = known.args.bytes.now in
+    let owner = known.args.owner in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let missing : has_attributes bytes ≡ false =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
+    let (stays, error) = after_names owner [] old new known.end-part in
+    (stays, inl (error, ap (λ walk. walk.1) (no_attributes bytes missing)))
+
+  pub parse_attributes-loop-at-init {𝓁} : parse_attributes-loop-at-init-goal {𝓁}
+  parse_attributes-loop-at-init known =
+    let bytes = known.args.bytes.now in
+    let owner = known.args.owner in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let start : known.at.result ≡ little bytes 20 2 =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is) in
+    (omega (known.if-at-len.is, known.len.ensures.value), omega (known.none-steps.ensures.value),
+      (suc (length bytes), omega,
+        ([], ap (λ n. facts (suc (length bytes)) (drop n bytes)) (sym start), refl, refl)))
+
+  pub parse_attributes-returns-else-attribute_at {𝓁} : parse_attributes-returns-else-attribute_at-goal {𝓁}
+  parse_attributes-returns-else-attribute_at known =
+    let bytes = known.args.bytes.now in
+    let owner = known.args.owner in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let at = known.loop-at.at in
+    let now = known.loop-at.part in
+    let (inside, counted, rest_of) = known.loop-at.invariant in
+    let (fuel, enough, more) = rest_of in
+    let (done, same, part_is, seen_is) = more in
+    let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+    let enough_here : length (drop at bytes) < fuel = grind (size, enough) in
+    let started : has_attributes bytes ≡ true =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
+    let whole : record_facts bytes ≡ found_first done (facts fuel (drop at bytes)) =
+      with_attributes bytes started ∙ same in
+    let slice : known.index.result.now ≡ drop at bytes = grind (known.index.ensures.value) in
+    let damaged : attribute_at (drop at bytes) ≡ none =
+      sym (ap attribute_at slice) ∙ known.attribute_at-attribute.ensures.value
+        ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) known.in-None-attribute_at.is in
+    let walk : record_facts bytes ≡ (done ++ [], false) =
+      whole ∙ ap (found_first done) (facts_damaged fuel (drop at bytes) enough_here damaged) in
+    let (stays, error) = after_names owner (names_of done) old new (known.end-part ∙ part_is) in
+    (stays, inl (error, ap (λ w. w.1) walk))
+
+  pub parse_attributes-returns-then-not-taken {𝓁} : parse_attributes-returns-then-not-taken-goal {𝓁}
+  parse_attributes-returns-then-not-taken known =
+    let bytes = known.args.bytes.now in
+    let owner = known.args.owner in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let at = known.loop-at.at in
+    let now = known.loop-at.part in
+    let (inside, counted, rest_of) = known.loop-at.invariant in
+    let (fuel, enough, more) = rest_of in
+    let (done, same, part_is, seen_is) = more in
+    let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+    let enough_here : length (drop at bytes) < fuel = grind (size, enough) in
+    let started : has_attributes bytes ≡ true =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
+    let whole : record_facts bytes ≡ found_first done (facts fuel (drop at bytes)) =
+      with_attributes bytes started ∙ same in
+    let a = known.in-Some-attribute_at.field-0.now in
+    let slice : known.index.result.now ≡ drop at bytes = grind (known.index.ensures.value) in
+    let found : attribute_at (drop at bytes) ≡ some a =
+      sym (ap attribute_at slice) ∙ known.attribute_at-attribute.ensures.value
+        ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) known.in-Some-attribute_at.is in
+    let not_empty : length a ≢ 0 = grind (known.len-3.ensures.value, known.if-len-eq0.is) in
+    let (long, fits) = attribute_size (drop at bytes) a found not_empty in
+    let part_now : now ≡ with_names owner (names_of done) old = part_is in
+    let after = known.borrow-take_attribute-2.new in
+    let ends : new ≡ after = known.end-part in
+    let answer = refused_takes (fact a) owner known.loop-at.seen known.borrow-take_attribute.new now after
+      known.take_attribute-taken.result.0 known.take_attribute-taken.ensures.value known.if-not-taken.is in
+    elim answer [
+      | inl damaged ↦
+        let walk : record_facts bytes ≡ (done ++ [], false) =
+          whole ∙ ap (found_first done) (facts_bad fuel (drop at bytes) a enough_here found not_empty damaged.0) in
+        let (stays, error) = after_names owner (names_of done) old new (ends ∙ damaged.1 ∙ part_now) in
+        (stays, inl (error, ap (λ w. w.1) walk))
+      | inr full ↦
+        let (one, said, no_fit, set, only_error) = full in
+        let (less, below, next) = facts_next fuel (drop at bytes) a one enough_here found long fits said in
+        let further = facts less (drop (length a) (drop at bytes)) in
+        let walk : record_facts bytes ≡ found_first done (found_first [ one ] further) =
+          whole ∙ ap (found_first done) next in
+        let (stays, error) = after_names owner (names_of done) old now part_now in
+        let same_links : new.links ≡ now.links = ap (λ p. p.links) (ends ∙ only_error) in
+        let same_names : new.names ≡ now.names = ap (λ p. p.names) (ends ∙ only_error) in
+        let same_records : new.records ≡ now.records = ap (λ p. p.records) (ends ∙ only_error) in
+        let same_bad : new.bad ≡ now.bad = ap (λ p. p.bad) (ends ∙ only_error) in
+        let still : Kept old new =
+          (ap (take (length old.links)) same_links ∙ stays.0, ap (take (length old.names)) same_names ∙ stays.1,
+            same_records ∙ stays.2, same_bad ∙ stays.3) in
+        let set_still : new.error ≢ none = λ gone. set (sym (ap (λ p. p.error) ends) ∙ gone) in
+        let names_all : names_of (record_facts bytes).0 ≡ names_of (done ++ one ∷ further.0) =
+          ap (λ w. names_of w.0) walk in
+        (still, inr (set_still, λ room.
+          no_room_for owner done further.0 one old now part_now no_fit
+            (subst (λ names. Room names old) names_all room)))
+    ]
+
+  pub parse_attributes-loop-at-preserved {𝓁} : parse_attributes-loop-at-preserved-goal {𝓁}
+  parse_attributes-loop-at-preserved known =
+    let bytes = known.args.bytes.now in
+    let owner = known.args.owner in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let at = known.loop-at.at in
+    let now = known.loop-at.part in
+    let (inside, counted, rest_of) = known.loop-at.invariant in
+    let (fuel, enough, more) = rest_of in
+    let (done, same, part_is, seen_is) = more in
+    let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+    let enough_here : length (drop at bytes) < fuel = grind (size, enough) in
+    let started : has_attributes bytes ≡ true =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
+    let whole : record_facts bytes ≡ found_first done (facts fuel (drop at bytes)) =
+      with_attributes bytes started ∙ same in
+    let a = known.in-Some-attribute_at.field-0.now in
+    let slice : known.index.result.now ≡ drop at bytes = grind (known.index.ensures.value) in
+    let found : attribute_at (drop at bytes) ≡ some a =
+      sym (ap attribute_at slice) ∙ known.attribute_at-attribute.ensures.value
+        ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) known.in-Some-attribute_at.is in
+    let not_empty : length a ≢ 0 = grind (known.len-3.ensures.value, known.if-len-eq0.is) in
+    let (long, fits) = attribute_size (drop at bytes) a found not_empty in
+    let after = known.borrow-take_attribute-2.new in
+    let seen_next = known.borrow-take_attribute.new in
+    let (one, said, grown, seen_grown) = accepted_takes (fact a) owner known.loop-at.seen seen_next now after
+      known.take_attribute-taken.result.0 known.take_attribute-taken.ensures.value known.if-not-taken.is in
+    let (less, below, next) = facts_next fuel (drop at bytes) a one enough_here found long fits said in
+    let length_is : known.len-4.result ≡ length a = known.len-4.ensures.value in
+    let moved : known.at-2.result ≡ at + length a = known.at-2.is ∙ ap (λ n. at + n) length_is in
+    let further : drop (length a) (drop at bytes) ≡ drop known.at-2.result bytes =
+      drop-drop (length a) at bytes ∙ ap (λ n. drop n bytes) (sym moved) in
+    let walk : facts (suc (length bytes)) (attributes_from bytes)
+        ≡ found_first (done ++ [ one ]) (facts less (drop known.at-2.result bytes)) =
+      same ∙ ap (found_first done) next ∙ walk_snoc done one (facts less (drop (length a) (drop at bytes)))
+        ∙ ap (λ part. found_first (done ++ [ one ]) (facts less part)) further in
+    (omega (moved, fits, size, known.loop-at-test.is, known.len-2.ensures.value),
+      omega (known.one.ensures.value, known.add.ensures.value, known.take_attribute-taken.ensures.fast, counted, moved, long),
+      (less, omega (below, size, moved, long),
+        (done ++ [ one ], walk,
+          grown ∙ ap (with_found owner one.name) part_is ∙ names_step owner done one old,
+          seen_grown ∙ seen_step done one known.loop-at.seen seen_is)))
+
+  pub parse_attributes-returns {𝓁} : parse_attributes-returns-goal {𝓁}
+  parse_attributes-returns known =
+    let bytes = known.args.bytes.now in
+    let owner = known.args.owner in
+    let old = known.args.part.old in
+    let new = known.args.part.new in
+    let at = known.loop-at.at in
+    let now = known.loop-at.part in
+    let (inside, counted, rest_of) = known.loop-at.invariant in
+    let (fuel, enough, more) = rest_of in
+    let (done, same, part_is, seen_is) = more in
+    let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+    let enough_here : length (drop at bytes) < fuel = grind (size, enough) in
+    let started : has_attributes bytes ≡ true =
+      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
+    let whole : record_facts bytes ≡ found_first done (facts fuel (drop at bytes)) =
+      with_attributes bytes started ∙ same in
+    let over : facts fuel (drop at bytes) ≡ ([], true) = elim known.after-loop-at.branch [
+      | inl broke ↦
+        let a = broke.in-Some-attribute_at.field-0.now in
+        let slice : broke.index.result.now ≡ drop at bytes = grind (broke.index.ensures.value) in
+        let found : attribute_at (drop at bytes) ≡ some a =
+          sym (ap attribute_at slice) ∙ broke.attribute_at-attribute.ensures.value
+            ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) broke.in-Some-attribute_at.is in
+        facts_end fuel (drop at bytes) a enough_here found (grind (broke.len-3.ensures.value, broke.if-len-eq0.is))
+      | inr ended ↦
+        let nothing : drop at bytes ≡ [] = drop_end bytes at (grind (ended.loop-at-test.is, known.len-2.ensures.value)) in
+        facts_end fuel (drop at bytes) [] enough_here (ap attribute_at nothing) refl
+    ] in
+    let walk : record_facts bytes ≡ (done ++ [], true) = whole ∙ ap (found_first done) over in
+    let all : (record_facts bytes).0 ≡ done = ap (λ w. w.0) walk ∙ append-nil done in
+    (ap (λ w. w.1) walk,
+      known.end-part ∙ part_is ∙ ap (λ found. with_names owner (names_of found) old) (sym all),
+      seen_is ∙ ap seen_of (sym all))

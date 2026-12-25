@@ -7,11 +7,11 @@ from Rattle.ntfs.crate.given use
   runs-given, tree_from_parts-given, uint-given, validate_parts-given
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take
-from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view
+from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact
 from std.Bool use true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
-from std.List use ◌++◌
+from std.List use List, ◌++◌
 
 abbrev pub uint {𝓁} : uint-given {𝓁, _}
 uint = record {
@@ -98,7 +98,13 @@ push_units = record {
 
 abbrev pub parse_attributes {𝓁} : parse_attributes-given {𝓁, _}
 parse_attributes = record {
-  loop-at = λ now. now.at ≤ length now.bytes.now;
+  loop-at = λ now. (now.at ≤ length now.bytes.now) × (now.steps ≤ 2 * now.at)
+    × ((fuel : ℕ) × (length now.bytes.now - now.at < fuel)
+      × ((done : List Fact)
+        × (facts (suc (length now.bytes.now)) (attributes_from now.bytes.now)
+          ≡ found_first done (facts fuel (drop now.at now.bytes.now)))
+        × (now.part.old ≡ with_names now.owner (names_of done) now.args.part.old)
+        × (now.seen ≡ seen_of done)));
   loop-at-measure = λ now. length now.bytes - now.at;
 }
 

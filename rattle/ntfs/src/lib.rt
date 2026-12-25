@@ -821,7 +821,8 @@ fn take_attribute(attribute: &[u8], owner: u32, seen: &mut Seen, part: &mut Part
 /// Reads the attributes of a repaired record. `None` if they are damaged or there is no room.
 /// Memory: the links and the names of the record.
 fn parse_attributes(bytes: &[u8], owner: u32, part: &mut Part) -> (Option<Seen>, Steps)
-    ensures { ⊤ }
+    ensures value { specs.parsed (specs.record_facts bytes.now) owner part.old part.new result.0 }
+    ensures fast { result.1 ≤ 2 * length bytes.now }
 {
     let mut steps = Steps::none();
     let mut seen = Seen { size: None, link: false };
