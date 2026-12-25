@@ -4,11 +4,14 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.ntfs.crate.given use
   add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
   parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
-  runs-given, tree_from_parts-given, uint-given, validate_parts-given
+  runs-given, count_links-given, add_up-given, place_links-given, children_table-given, tree_from_parts-given, uint-given, validate_parts-given
 from Prim.Native.Nat use ℕ, min, ◌%◌, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
-from native.List use length, drop, take
-from Rattle.ntfs.specs use little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
-from Rattle.ntfs.types use Run
+from native.List use length, drop, take, get_or, get_elem?
+from native.Bool use ltb, leb
+from std.Bool use cond, ◌||◌
+from Rattle.ntfs.specs use counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
+from Rattle.ntfs.types use Run, Link, Part
+from Rattle.ntfs.crate.proofs.Table use before
 from std.Bool use true
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -130,18 +133,59 @@ validate_parts = record {
     × (now.steps + length now.part-iterator ≡ length now.parts.now);
 }
 
+abbrev pub count_links {𝓁} : count_links-given {𝓁, _}
+count_links = record {
+  loop-link = λ now. (done : List Link) × (now.args.links.now ≡ done ++ now.link-iterator)
+    × (length now.start.old ≡ now.args.count + 2)
+    × ((i : ℕ) → get_or now.start.old i 0 ≡ counted_at now.args.count done i (get_or now.args.start.old i 0))
+    × (now.total.old ≡ min 18446744073709551615 (now.args.total.old + used_in now.args.count done))
+    × (now.steps ≡ length done);
+}
+
+abbrev pub add_up {𝓁} : add_up-given {𝓁, _}
+add_up = record {
+  loop-i = λ now. (2 ≤ now.i) × (now.steps + 2 ≡ now.i) × (length now.start.old ≡ length now.args.start.old)
+    × ((now.i ≤ length now.args.start.old) ⊎ (now.i ≡ 2))
+    × ((k : ℕ) → k < 2 → get_or now.start.old k 0 ≡ get_or now.args.start.old k 0)
+    × ((k : ℕ) → 2 ≤ k → k < now.i → get_or now.start.old k 0
+        ≡ min 4294967295 (get_or now.start.old (k - 1) 0 + get_or now.args.start.old k 0))
+    × ((k : ℕ) → now.i ≤ k → get_or now.start.old k 0 ≡ get_or now.args.start.old k 0);
+  loop-i-measure = λ now. length now.start - now.i;
+}
+
+abbrev pub place_links {𝓁} : place_links-given {𝓁, _}
+place_links = record {
+  loop-current = λ now. (now.current ≤ length now.args.links.now) × (now.steps ≡ now.current)
+    × Placed now.args.count now.args.part (take now.current now.args.links.now) now.args.start.old now.start.old
+        now.args.kids.old now.kids.old;
+  loop-current-measure = λ now. length now.links - now.current;
+}
+
+abbrev pub children_table {𝓁} : children_table-given {𝓁, _}
+children_table = record {
+  loop-part = λ now. (done : List Part) × (now.args.parts.now ≡ done ++ now.part-iterator)
+    × (length now.start ≡ now.args.count + 2)
+    × ((i : ℕ) → get_or now.start i 0 ≡ cond (ltb i 2 || leb (now.args.count + 2) i) 0
+        (min 4294967295 (length (named now.args.count (i - 2) 0 done))))
+    × (now.total ≡ min 18446744073709551615 (used_by now.args.count done))
+    × (now.steps ≤ length done + links_of done);
+  loop-place_part = λ now. (now.place_part ≤ length now.args.parts.now)
+    × (now.steps ≤ length now.args.parts.now + links_of now.args.parts.now + (now.args.count + 2) + now.place_part
+        + links_of (take now.place_part now.args.parts.now))
+    × (used_by now.args.count now.args.parts.now ≤ 4294967295)
+    × (length now.start ≡ now.args.count + 2) × (length now.kids ≡ used_by now.args.count now.args.parts.now)
+    × (get_or now.start 0 0 ≡ 0)
+    × ((r : ℕ) → r < now.args.count → get_or now.start (r + 1) 0
+        ≡ before now.args.count now.args.parts.now r
+          + length (named now.args.count r 0 (take now.place_part now.args.parts.now)))
+    × ((r j : ℕ) → r < now.args.count → j < length (named now.args.count r 0 (take now.place_part now.args.parts.now))
+        → get_elem? now.kids (before now.args.count now.args.parts.now r + j)
+          ≡ get_elem? (named now.args.count r 0 (take now.place_part now.args.parts.now)) j);
+  loop-place_part-measure = λ now. length now.parts - now.place_part;
+}
+
 abbrev pub tree_from_parts {𝓁} : tree_from_parts-given {𝓁, _}
 tree_from_parts = record {
-  loop-count_part = λ now. ⊤;
-  loop-count_part-measure = λ now. length now.parts - now.count_part;
-  loop-count_link = λ now. ⊤;
-  loop-count_link-measure = λ now. 18446744073709551615 - now.count_link;
-  loop-i = λ now. 2 ≤ now.i;
-  loop-i-measure = λ now. now.count + 2 - now.i;
-  loop-place_part = λ now. ⊤;
-  loop-place_part-measure = λ now. length now.parts - now.place_part;
-  loop-place_link = λ now. ⊤;
-  loop-place_link-measure = λ now. 18446744073709551615 - now.place_link;
   loop-remaining = λ now. ⊤;
   loop-remaining-measure = λ now. now.remaining;
   loop-child = λ now. ⊤;

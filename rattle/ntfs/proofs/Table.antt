@@ -1,0 +1,785 @@
+-- The table of names, built as a counting sort: each folder's names stand behind those of the folders before it.
+from Prim.Native.Nat use ℕ, zero, suc, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, min
+from native.Bool use eqb, ltb, leb
+from native.List use get_elem?, get_or, length, take, drop, set, replicate, take-append-drop, length-append
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from std.Bool use Bool, true, false, cond, ◌||◌, ◌&&◌
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from Rattle.ntfs.crate.proofs.Reads use get_left, get_right
+from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
+from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
+from std.Option use Option, none, some
+from RattleGenerated.Prelude use Result, Ok, Err
+from Rattle.ntfs.types use Link, Part, PartError, TooManyParts, NamesTooLong, LinkIndexTooLarge
+from Rattle.ntfs.specs use named, named_in, tally, used_in, used_by, links_of, in_folder, counted_at, usable, FreePlaces, Placed, NameTable, validate_parts, validate_parts_loop
+
+-- How many names stand in the folders before `r`.
+pub before : ℕ → List Part → ℕ → ℕ
+before count parts zero = 0
+before count parts (suc r) = before count parts r + length (named count r 0 parts)
+
+-- One number of a list after a change.
+pub set_same : (xs : List ℕ) (i v d : ℕ) → i < length xs → get_or (set xs i v) i d ≡ v
+set_same [] i v d inside = absurd (omega (inside))
+set_same (x ∷ rest) zero v d inside = grind
+set_same (x ∷ rest) (suc i) v d inside = grind (set_same rest i v d (omega (inside)))
+
+pub set_other : (xs : List ℕ) (i j v d : ℕ) → i ≢ j → get_or (set xs i v) j d ≡ get_or xs j d
+set_other [] i j v d apart = grind
+set_other (x ∷ rest) zero zero v d apart = absurd (apart refl)
+set_other (x ∷ rest) zero (suc j) v d apart = grind
+set_other (x ∷ rest) (suc i) zero v d apart = grind
+set_other (x ∷ rest) (suc i) (suc j) v d apart = grind (set_other rest i j v d (λ same. apart (ap suc same)))
+
+pub length_set_of : {A : Type 0} (xs : List A) (i : ℕ) (v : A) → length (set xs i v) ≡ length xs
+length_set_of [] i v = grind
+length_set_of (x ∷ rest) zero v = grind
+length_set_of (x ∷ rest) (suc i) v = grind (length_set_of rest i v)
+
+-- The names of one part, one link more.
+pub tally_snoc : (count r : ℕ) (done : List Link) (link : Link)
+  → tally count r (done ++ [ link ]) ≡ tally count r done + cond (in_folder link count r) 1 0
+tally_snoc count r [] link = grind
+tally_snoc count r (first ∷ rest) link = grind (tally_snoc count r rest link)
+
+pub used_snoc : (count : ℕ) (done : List Link) (link : Link)
+  → used_in count (done ++ [ link ]) ≡ used_in count done + cond (usable link count) 1 0
+used_snoc count [] link = grind
+used_snoc count (first ∷ rest) link = grind (used_snoc count rest link)
+
+pub cap_low : (m a : ℕ) → a ≤ m → min m a ≡ a
+cap_low m a low = omega (low)
+
+min_next : (a b : ℕ) → (min a b ≡ a) × (a ≤ b) ⊎ (min a b ≡ b) × (b ≤ a)
+  → (min (suc a) (suc b) ≡ suc a) × (suc a ≤ suc b) ⊎ (min (suc a) (suc b) ≡ suc b) × (suc b ≤ suc a)
+min_next a b (inl x) = inl (grind (x.0), omega (x.1))
+min_next a b (inr y) = inr (grind (y.0), omega (y.1))
+
+min_side : (a b : ℕ) → (min a b ≡ a) × (a ≤ b) ⊎ (min a b ≡ b) × (b ≤ a)
+min_side zero b = inl (grind, omega)
+min_side (suc a) zero = inr (grind, omega)
+min_side (suc a) (suc b) = min_next a b (min_side a b)
+
+cap_sides : (m a : ℕ) → (min m a ≡ m) × (m ≤ a) ⊎ (min m a ≡ a) × (a ≤ m) → min m (min m a + 1) ≡ min m (a + 1)
+cap_sides m a (inl high) = omega (high.0, high.1)
+cap_sides m a (inr low) = ap (λ x. min m (x + 1)) low.0
+
+pub cap_step : (m a : ℕ) → min m (min m a + 1) ≡ min m (a + 1)
+cap_step m a = cap_sides m a (min_side m a)
+
+
+next_same : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b) → (suc a ≡ suc b) ⊎ (suc a ≢ suc b)
+next_same a b (inl same) = inl (ap suc same)
+next_same a b (inr apart) = inr (λ same. apart (grind (same)))
+
+pub same_or_not : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same_or_not zero zero = inl refl
+same_or_not zero (suc b) = inr (λ same. absurd (grind (same)))
+same_or_not (suc a) zero = inr (λ same. absurd (grind (same)))
+same_or_not (suc a) (suc b) = next_same a b (same_or_not a b)
+
+-- Counting one link more.
+pub counted_other : (count i b : ℕ) (done : List Link) (link : Link) → in_folder link count (i - 2) ≡ false
+  → counted_at count (done ++ [ link ]) i b ≡ counted_at count done i b
+counted_other count i b done link other =
+  let same : tally count (i - 2) (done ++ [ link ]) ≡ tally count (i - 2) done =
+    tally_snoc count (i - 2) done link ∙ grind (other) in
+  ap (λ x. cond (ltb i 2 || leb (count + 2) i || eqb x 0) b (min 4294967295 (b + x))) same
+
+pub counted_outside : (count i b : ℕ) (done : List Link) (link : Link) → (i < 2) ⊎ (count + 2 ≤ i)
+  → counted_at count (done ++ [ link ]) i b ≡ counted_at count done i b
+counted_outside count i b done link (inl low) =
+  let outside : ltb i 2 ≡ true = grind (low) in grind only (counted_at, outside)
+counted_outside count i b done link (inr high) =
+  let outside : leb (count + 2) i ≡ true = grind (high) in grind only (counted_at, outside)
+
+pub counted_more : (count i b : ℕ) (done : List Link) (link : Link) → 2 ≤ i → i < count + 2
+  → in_folder link count (i - 2) ≡ true
+  → counted_at count (done ++ [ link ]) i b ≡ min 4294967295 (counted_at count done i b + 1)
+counted_more count i b done link low high mine =
+  let above : ltb i 2 ≡ false = grind (low) in
+  let below : leb (count + 2) i ≡ false = grind (high) in
+  let more : tally count (i - 2) (done ++ [ link ]) ≡ tally count (i - 2) done + 1 =
+    tally_snoc count (i - 2) done link ∙ grind (mine) in
+  let new_value : counted_at count (done ++ [ link ]) i b ≡ min 4294967295 (b + (tally count (i - 2) done + 1)) =
+    ap (λ x. cond (ltb i 2 || leb (count + 2) i || eqb x 0) b (min 4294967295 (b + x))) more ∙ grind (above, below) in
+  new_value ∙ by_tally (tally count (i - 2) done) refl
+  where
+    outside : (n : ℕ) → ltb i 2 ≡ false → leb (count + 2) i ≡ false
+      → cond (ltb i 2 || leb (count + 2) i || eqb (suc n) 0) b (min 4294967295 (b + suc n)) ≡ min 4294967295 (b + suc n)
+    outside n above below = grind (above, below)
+    by_tally : (n : ℕ) → tally count (i - 2) done ≡ n
+      → min 4294967295 (b + (tally count (i - 2) done + 1)) ≡ min 4294967295 (counted_at count done i b + 1)
+    by_tally zero empty =
+      let old : counted_at count done i b ≡ b =
+        ap (λ x. cond (ltb i 2 || leb (count + 2) i || eqb x 0) b (min 4294967295 (b + x))) empty ∙ grind in
+      omega (old, empty)
+    by_tally (suc n) more_of =
+      let old : counted_at count done i b ≡ min 4294967295 (b + suc n) =
+        ap (λ x. cond (ltb i 2 || leb (count + 2) i || eqb x 0) b (min 4294967295 (b + x))) more_of
+          ∙ outside n (grind (low)) (grind (high)) in
+      omega (old, more_of)
+
+named_length : (mine : Bool) (spot : ℕ × ℕ) (rest : List (ℕ × ℕ))
+  → length (cond mine [ spot ] [] ++ rest) ≡ cond mine 1 0 + length rest
+named_length true spot rest = grind
+named_length false spot rest = grind
+
+pub left_entry : {A : Type 0} (a b : List A) (j : ℕ) → j < length a → get_elem? (a ++ b) j ≡ get_elem? a j
+left_entry [] b j inside = absurd (grind (inside))
+left_entry (x ∷ rest) b zero inside = grind
+left_entry (x ∷ rest) b (suc j) inside = grind (left_entry rest b j (grind (inside)))
+
+differing : (a b : ℕ) (found : Bool) → eqb a b ≡ found → a ≢ b → eqb a b ≡ false
+differing a b false same apart = same
+differing a b true same apart = absurd (apart (grind (same)))
+
+not_equal : (a b : ℕ) → a ≢ b → eqb a b ≡ false
+not_equal a b apart = differing a b (eqb a b) refl apart
+
+another : (link : Link) (count q r : ℕ) → in_folder link count q ≡ true → r ≢ q → in_folder link count r ≡ false
+another link count q r mine apart =
+  let parent : link.parent ≡ q = grind (mine) in
+  let different : eqb link.parent r ≡ false = not_equal link.parent r (λ same. apart (grind (same, parent))) in
+  grind (different)
+
+slot_counted : (count q i : ℕ) → q < count → i ≡ q + 1 → (ltb 0 i && leb i count) ≡ true
+slot_counted count q i q_in slot = grind (q_in, slot)
+
+same_formula : (count q i : ℕ) (start0 : List ℕ) (old new : ℕ) → (0 < i → old ≡ new)
+  → cond (ltb 0 i && leb i count) (get_or start0 i 0 + old) (get_or start0 i 0)
+    ≡ cond (ltb 0 i && leb i count) (get_or start0 i 0 + new) (get_or start0 i 0)
+same_formula count q zero start0 old new same = grind
+same_formula count q (suc i) start0 old new same = ap (λ x. cond (ltb 0 (suc i) && leb (suc i) count) (get_or start0 (suc i) 0 + x)
+  (get_or start0 (suc i) 0)) (same omega)
+
+sides_up : (a b : ℕ) → (a < b) ⊎ (b < a) → (suc a < suc b) ⊎ (suc b < suc a)
+sides_up a b (inl less) = inl (omega (less))
+sides_up a b (inr more) = inr (omega (more))
+
+apart_below : (a b : ℕ) → a ≢ b → (a < b) ⊎ (b < a)
+apart_below zero zero apart = absurd (apart refl)
+apart_below zero (suc b) apart = inl omega
+apart_below (suc a) zero apart = inr omega
+apart_below (suc a) (suc b) apart = sides_up a b (apart_below a b (λ same. apart (ap suc same)))
+
+-- A place is the new one, or one that was there.
+new_or_old : (r q j last : ℕ) → ((r ≡ q) × (j ≡ last)) ⊎ ((r ≢ q) ⊎ (j ≢ last))
+new_or_old r q j last = which (same_or_not r q) (same_or_not j last)
+  where
+    which : (r ≡ q) ⊎ (r ≢ q) → (j ≡ last) ⊎ (j ≢ last) → ((r ≡ q) × (j ≡ last)) ⊎ ((r ≢ q) ⊎ (j ≢ last))
+    which (inl a) (inl b) = inl (a, b)
+    which (inr a) b = inr (inl a)
+    which (inl a) (inr b) = inr (inr b)
+
+older : (count q r j : ℕ) (done : List Link) (link : Link) → tally count q (done ++ [ link ]) ≡ tally count q done + 1
+  → ((x : ℕ) → x ≢ q → tally count x (done ++ [ link ]) ≡ tally count x done)
+  → j < tally count r (done ++ [ link ]) → (r ≢ q) ⊎ (j ≢ tally count q done) → j < tally count r done
+older count q r j done link more others inside which = by_folder (same_or_not r q)
+  where
+    by_folder : (r ≡ q) ⊎ (r ≢ q) → j < tally count r done
+    by_folder (inr apart) = omega (inside, others r apart)
+    by_folder (inl is_q) = elim which [
+      | inl apart ↦ absurd (apart is_q)
+      | inr not_last ↦
+        let under : j < tally count q done + 1 = omega (inside, ap (λ x. tally count x (done ++ [ link ])) is_q, more) in
+        let below : j < tally count q done = grind (apart_below j (tally count q done) not_last, under) in
+        omega (below, ap (λ x. tally count x done) is_q)
+    ]
+
+one_name : (count r part k n : ℕ) (link : Link) → in_folder link count r ≡ true → k ≡ n
+  → named_in count r part k [ link ] ≡ [ (part, n) ]
+one_name count r part k n link mine same = grind (mine, same)
+
+-- Placing one name more.
+pub tally_append : (count r : ℕ) (a b : List Link) → tally count r (a ++ b) ≡ tally count r a + tally count r b
+tally_append count r [] b = omega
+tally_append count r (first ∷ rest) b = grind (tally_append count r rest b)
+
+pub length_named_in : (count r part k : ℕ) (links : List Link) → length (named_in count r part k links) ≡ tally count r links
+length_named_in count r part k [] = grind
+length_named_in count r part k (first ∷ rest) =
+  grind (named_length (in_folder first count r) (part, k) (named_in count r part (k + 1) rest),
+    length_named_in count r part (k + 1) rest)
+
+pub named_in_append : (count r part k : ℕ) (a b : List Link)
+  → named_in count r part k (a ++ b) ≡ named_in count r part k a ++ named_in count r part (k + length a) b
+named_in_append count r part k [] b = ap (λ x. named_in count r part x b) (omega)
+named_in_append count r part k (first ∷ rest) b =
+  let further : named_in count r part (k + 1) (rest ++ b)
+      ≡ named_in count r part (k + 1) rest ++ named_in count r part (k + length (first ∷ rest)) b =
+    named_in_append count r part (k + 1) rest b
+      ∙ ap (λ x. named_in count r part (k + 1) rest ++ named_in count r part x b) (grind) in
+  ap (λ tail. cond (in_folder first count r) [ (part, k) ] [] ++ tail) further
+    ∙ sym (append_assoc (cond (in_folder first count r) [ (part, k) ] []) (named_in count r part (k + 1) rest)
+        (named_in count r part (k + length (first ∷ rest)) b))
+
+pub entry_same : {A : Type 0} (xs : List A) (i : ℕ) (v : A) → i < length xs → get_elem? (set xs i v) i ≡ some v
+entry_same [] i v inside = absurd (grind (inside))
+entry_same (x ∷ rest) zero v inside = grind
+entry_same (x ∷ rest) (suc i) v inside = grind (entry_same rest i v (grind (inside)))
+
+pub entry_other : {A : Type 0} (xs : List A) (i j : ℕ) (v : A) → i ≢ j → get_elem? (set xs i v) j ≡ get_elem? xs j
+entry_other [] i j v apart = grind
+entry_other (x ∷ rest) zero zero v apart = absurd (apart refl)
+entry_other (x ∷ rest) zero (suc j) v apart = grind
+entry_other (x ∷ rest) (suc i) zero v apart = grind
+entry_other (x ∷ rest) (suc i) (suc j) v apart = grind (entry_other rest i j v (λ same. apart (ap suc same)))
+
+-- The places of one folder and those of another don't meet.
+pub places_apart : (count q r j tq : ℕ) (links : List Link) (start : List ℕ) (size : ℕ) → FreePlaces count links start size
+  → q < count → r < count → r ≢ q → j < tally count r links → tq < tally count q links
+  → get_or start (r + 1) 0 + j ≢ get_or start (q + 1) 0 + tq
+places_apart count q r j tq links start size free q_in r_in apart j_in tq_in = λ same.
+  absurd (elim (apart_below r q apart) [
+    | inl first ↦ omega (same, j_in, (free r r_in).1 q first q_in)
+    | inr second ↦ omega (same, tq_in, (free q q_in).1 r second r_in)
+  ])
+
+pub put : (count part q at n : ℕ) (done : List Link) (link : Link) (links : List Link) (start0 start : List ℕ)
+  (kids0 kids : List (ℕ × ℕ))
+  → in_folder link count q ≡ true → q < count → q ≡ link.parent → length done ≡ n
+  → ((r : ℕ) → tally count r (done ++ [ link ]) ≤ tally count r links)
+  → FreePlaces count links start0 (length kids0) → length start0 ≡ count + 2
+  → at ≡ get_or start0 (q + 1) 0 + tally count q done
+  → Placed count part done start0 start kids0 kids
+  → Placed count part (done ++ [ link ]) start0 (set start (q + 1) (at + 1)) kids0 (set kids at (part, n))
+put count part q at n done link links start0 start kids0 kids mine q_in q_is length_done fewer free sized at_is placed =
+  let (start_size, kids_size, numbers, names, untouched) = placed in
+  let mine_more : tally count q (done ++ [ link ]) ≡ tally count q done + 1 =
+    tally_snoc count q done link ∙ grind (mine) in
+  let other_same : (r : ℕ) → r ≢ q → tally count r (done ++ [ link ]) ≡ tally count r done =
+    λ r. λ apart. tally_snoc count r done link ∙ grind (another link count q r mine apart) in
+  let at_free : tally count q done < tally count q links = omega (mine_more, fewer q) in
+  let at_inside : at < length kids = omega (at_is, at_free, (free q q_in).0, kids_size) in
+  let slot_inside : q + 1 < length start = omega (q_in, sized, start_size) in
+  let grows : (r : ℕ) → tally count r done ≤ tally count r (done ++ [ link ]) =
+    λ r. omega (tally_snoc count r done link) in
+  let new_numbers : (i : ℕ) → get_or (set start (q + 1) (at + 1)) i 0
+      ≡ cond (ltb 0 i && leb i count) (get_or start0 i 0 + tally count (i - 1) (done ++ [ link ])) (get_or start0 i 0) =
+    λ i. elim (same_or_not i (q + 1)) [
+      | inl slot ↦
+        let inside : (ltb 0 i && leb i count) ≡ true = slot_counted count q i q_in slot in
+        let value : get_or start0 i 0 + tally count (i - 1) (done ++ [ link ]) ≡ at + 1 =
+          let which : i - 1 ≡ q = omega (slot) in
+          ap (λ x. get_or start0 x 0 + tally count (i - 1) (done ++ [ link ])) slot
+            ∙ ap (λ r. get_or start0 (q + 1) 0 + tally count r (done ++ [ link ])) which
+            ∙ omega (mine_more, at_is) in
+        ap (λ x. get_or (set start (q + 1) (at + 1)) x 0) slot ∙ set_same start (q + 1) (at + 1) 0 slot_inside
+          ∙ sym value ∙ sym (ap (λ flag. cond flag (get_or start0 i 0 + tally count (i - 1) (done ++ [ link ]))
+                (get_or start0 i 0)) inside)
+      | inr elsewhere ↦
+        set_other start (q + 1) i (at + 1) 0 (λ same. elsewhere (sym same)) ∙ numbers i
+          ∙ same_formula count q i start0 (tally count (i - 1) done) (tally count (i - 1) (done ++ [ link ]))
+              (λ counted. sym (other_same (i - 1) (λ same. elsewhere (omega (same, counted)))))
+    ] in
+  let new_names : (r j : ℕ) → r < count → j < tally count r (done ++ [ link ])
+      → get_elem? (set kids at (part, n)) (get_or start0 (r + 1) 0 + j)
+        ≡ get_elem? (named_in count r part 0 (done ++ [ link ])) j =
+    λ r. λ j. λ r_in. λ j_in.
+      let split : named_in count r part 0 (done ++ [ link ])
+          ≡ named_in count r part 0 done ++ named_in count r part (length done) [ link ] =
+        named_in_append count r part 0 done [ link ] ∙ ap (λ x. named_in count r part 0 done ++ named_in count r part x [ link ])
+          (omega) in
+      let old_size : length (named_in count r part 0 done) ≡ tally count r done = length_named_in count r part 0 done in
+      elim (new_or_old r q j (tally count q done)) [
+        | inl here ↦
+          let (is_q, is_last) = here in
+          let position : get_or start0 (r + 1) 0 + j ≡ at =
+            ap (λ x. get_or start0 (x + 1) 0 + j) is_q ∙ omega (is_last, at_is) in
+          let added : named_in count r part (length done) [ link ] ≡ [ (part, n) ] =
+            one_name count r part (length done) n link (ap (λ x. in_folder link count x) is_q ∙ mine) length_done in
+          let place : j ≡ length (named_in count r part 0 done) + 0 =
+            omega (is_last, old_size, ap (λ x. tally count x done) is_q) in
+          ap (get_elem? (set kids at (part, n))) position ∙ entry_same kids at (part, n) at_inside
+            ∙ sym (ap (λ items. get_elem? items j) (split ∙ ap (λ x. named_in count r part 0 done ++ x) added)
+                ∙ ap (get_elem? (named_in count r part 0 done ++ [ (part, n) ])) place
+                ∙ get_right (named_in count r part 0 done) [ (part, n) ] 0)
+        | inr there ↦
+          let earlier : j < tally count r done = older count q r j done link mine_more other_same j_in there in
+          let apart : at ≢ get_or start0 (r + 1) 0 + j = λ same.
+            elim (same_or_not r q) [
+              | inl is_q ↦ absurd (omega (same, at_is, ap (λ x. get_or start0 (x + 1) 0) is_q,
+                  ap (λ x. tally count x done) is_q, earlier))
+              | inr not_q ↦ places_apart count q r j (tally count q done) links start0 (length kids0) free q_in r_in not_q
+                  (omega (earlier, grows r, fewer r)) at_free (sym same ∙ at_is)
+            ] in
+          let inside : j < length (named_in count r part 0 done) = omega (earlier, old_size) in
+          entry_other kids at (get_or start0 (r + 1) 0 + j) (part, n) apart ∙ names r j r_in earlier
+            ∙ sym (ap (λ items. get_elem? items j) split ∙ left_entry (named_in count r part 0 done)
+                (named_in count r part (length done) [ link ]) j inside)
+      ] in
+  let still : (c : ℕ) → ((r : ℕ) → r < count → (c < get_or start0 (r + 1) 0)
+        ⊎ (get_or start0 (r + 1) 0 + tally count r (done ++ [ link ]) ≤ c))
+      → get_elem? (set kids at (part, n)) c ≡ get_elem? kids0 c =
+    λ c. λ outside.
+      let not_at : at ≢ c = λ same.
+        elim (outside q q_in) [
+          | inl below ↦ absurd (omega (below, same, at_is))
+          | inr above ↦ absurd (omega (above, same, at_is, mine_more))
+        ] in
+      entry_other kids at c (part, n) not_at ∙ untouched c (λ r. λ r_in. elim (outside r r_in) [
+        | inl below ↦ inl below
+        | inr above ↦ inr (omega (above, grows r))
+      ]) in
+  (length_set_of start (q + 1) (at + 1) ∙ start_size, length_set_of kids at (part, n) ∙ kids_size,
+    new_numbers, new_names, still)
+
+-- The next free place of the folder of a usable name is inside of the table.
+pub place_inside : (count part n q at size : ℕ) (link : Link) (links : List Link) (start0 start : List ℕ)
+  (kids0 kids : List (ℕ × ℕ))
+  → in_folder link count q ≡ true → q < count → get_elem? links n ≡ some link → n < length links
+  → Placed count part (take n links) start0 start kids0 kids → FreePlaces count links start0 size
+  → at ≡ get_or start (q + 1) 0 → at < size
+place_inside count part n q at size link links start0 start kids0 kids mine q_in element inside placed free read =
+  let done = take n links in
+  let (start_size, kids_size, numbers, names, untouched) = placed in
+  let next : take (n + 1) links ≡ done ++ [ link ] = take_next links n element in
+  let whole : links ≡ (done ++ [ link ]) ++ drop (n + 1) links =
+    sym (take-append-drop (n + 1) links) ∙ ap (λ front. front ++ drop (n + 1) links) next in
+  let split : tally count q links ≡ tally count q (done ++ [ link ]) + tally count q (drop (n + 1) links) =
+    ap (tally count q) whole ∙ tally_append count q (done ++ [ link ]) (drop (n + 1) links) in
+  let one_more : tally count q (done ++ [ link ]) ≡ tally count q done + 1 =
+    tally_snoc count q done link ∙ grind (mine) in
+  let back : q + 1 - 1 ≡ q = omega in
+  let counted : get_or start (q + 1) 0 ≡ get_or start0 (q + 1) 0 + tally count q done =
+    numbers (q + 1) ∙ ap (λ flag. cond flag (get_or start0 (q + 1) 0 + tally count (q + 1 - 1) done)
+          (get_or start0 (q + 1) 0)) (slot_counted count q (q + 1) q_in refl)
+      ∙ ap (λ r. get_or start0 (q + 1) 0 + tally count r done) back in
+  omega (read, counted, split, one_more, (free q q_in).0)
+
+-- The names of all parts, one part more.
+pub named_snoc : (count r first : ℕ) (done : List Part) (one : Part)
+  → named count r first (done ++ [ one ]) ≡ named count r first done ++ named_in count r (first + length done) 0 one.links
+named_snoc count r first [] one =
+  append-nil (named_in count r first 0 one.links) ∙ ap (λ x. named_in count r x 0 one.links) (omega)
+named_snoc count r first (head ∷ rest) one =
+  ap (λ tail. named_in count r first 0 head.links ++ tail)
+      (named_snoc count r (first + 1) rest one
+        ∙ ap (λ x. named count r (first + 1) rest ++ named_in count r x 0 one.links) (grind))
+    ∙ sym (append_assoc (named_in count r first 0 head.links) (named count r (first + 1) rest)
+        (named_in count r (first + length (head ∷ rest)) 0 one.links))
+
+pub size_snoc : (count r : ℕ) (done : List Part) (one : Part)
+  → length (named count r 0 (done ++ [ one ])) ≡ length (named count r 0 done) + tally count r one.links
+size_snoc count r done one =
+  ap length (named_snoc count r 0 done one)
+    ∙ length-append (named count r 0 done) (named_in count r (0 + length done) 0 one.links)
+    ∙ ap (λ x. length (named count r 0 done) + x) (length_named_in count r (0 + length done) 0 one.links)
+
+pub used_by_snoc : (count : ℕ) (done : List Part) (one : Part)
+  → used_by count (done ++ [ one ]) ≡ used_by count done + used_in count one.links
+used_by_snoc count [] one = omega
+used_by_snoc count (head ∷ rest) one = grind (used_by_snoc count rest one)
+
+pub links_snoc : (done : List Part) (one : Part) → links_of (done ++ [ one ]) ≡ links_of done + length one.links
+links_snoc [] one = omega
+links_snoc (head ∷ rest) one = grind (links_snoc rest one)
+
+-- How many names a folder has does not depend on the number of the first part.
+pub size_any : (count r first other : ℕ) (parts : List Part)
+  → length (named count r first parts) ≡ length (named count r other parts)
+size_any count r first other [] = grind
+size_any count r first other (head ∷ rest) =
+  length-append (named_in count r first 0 head.links) (named count r (first + 1) rest)
+    ∙ ap (λ x. x + length (named count r (first + 1) rest))
+        (length_named_in count r first 0 head.links ∙ sym (length_named_in count r other 0 head.links))
+    ∙ ap (λ x. length (named_in count r other 0 head.links) + x) (size_any count r (first + 1) (other + 1) rest)
+    ∙ sym (length-append (named_in count r other 0 head.links) (named count r (other + 1) rest))
+
+pub size_cons : (count r : ℕ) (head : Part) (rest : List Part)
+  → length (named count r 0 (head ∷ rest)) ≡ tally count r head.links + length (named count r 0 rest)
+size_cons count r head rest =
+  length-append (named_in count r 0 0 head.links) (named count r (0 + 1) rest)
+    ∙ ap (λ x. x + length (named count r (0 + 1) rest)) (length_named_in count r 0 0 head.links)
+    ∙ ap (λ x. tally count r head.links + x) (size_any count r (0 + 1) 0 rest)
+
+pub size_taken : (count r n : ℕ) (parts : List Part)
+  → length (named count r 0 (take n parts)) ≤ length (named count r 0 parts)
+size_taken count r zero parts = grind
+size_taken count r (suc n) [] = grind
+size_taken count r (suc n) (head ∷ rest) =
+  omega (size_cons count r head (take n rest), size_cons count r head rest, size_taken count r n rest)
+
+-- Each usable name is in at most one folder.
+pub folders_sum : (count n : ℕ) (links : List Link) → ℕ
+folders_sum count zero links = 0
+folders_sum count (suc n) links = folders_sum count n links + tally count n links
+
+one_folder : (link : Link) (count n : ℕ) → ℕ
+one_folder link count zero = 0
+one_folder link count (suc n) = one_folder link count n + cond (in_folder link count n) 1 0
+
+one_more_folder : (link : Link) (count n : ℕ) (fits : Bool) → usable link count ≡ fits
+  → (link.parent ≡ n) ⊎ (link.parent ≢ n)
+  → one_folder link count n ≤ cond (usable link count && ltb link.parent n) 1 0
+  → one_folder link count (suc n) ≤ cond (usable link count && ltb link.parent (suc n)) 1 0
+unfolding one_folder
+one_more_folder link count n false unfit which further = grind (unfit, further)
+one_more_folder link count n true fits (inl here) further = grind (fits, here, further)
+one_more_folder link count n true fits (inr elsewhere) further =
+  let different : eqb link.parent n ≡ false = not_equal link.parent n elsewhere in
+  grind (fits, different, further, elsewhere)
+
+one_or_none : (link : Link) (count n : ℕ)
+  → one_folder link count n ≤ cond (usable link count && ltb link.parent n) 1 0
+unfolding one_folder
+one_or_none link count zero = grind
+one_or_none link count (suc n) = one_more_folder link count n (usable link count) refl (same_or_not link.parent n)
+  (one_or_none link count n)
+
+sum_cons : (count n : ℕ) (link : Link) (rest : List Link)
+  → folders_sum count n (link ∷ rest) ≡ one_folder link count n + folders_sum count n rest
+unfolding one_folder folders_sum
+sum_cons count zero link rest = grind
+sum_cons count (suc n) link rest = grind (sum_cons count n link rest)
+
+sum_none : (count n : ℕ) → folders_sum count n [] ≡ 0
+unfolding folders_sum
+sum_none count zero = grind
+sum_none count (suc n) = grind (sum_none count n)
+
+no_more : (x : ℕ) → x ≤ 0 → x ≤ 1
+no_more x none_of = omega (none_of)
+
+bounded : (x : ℕ) (fits below : Bool) → x ≤ cond (fits && below) 1 0 → x ≤ cond fits 1 0
+bounded x false below found = grind (found)
+bounded x true true found = grind (found)
+bounded x true false found = no_more x (grind (found))
+
+one_at_most : (link : Link) (count n : ℕ) → one_folder link count n ≤ cond (usable link count) 1 0
+one_at_most link count n = bounded (one_folder link count n) (usable link count) (ltb link.parent n) (one_or_none link count n)
+
+pub sum_used : (count n : ℕ) (links : List Link) → folders_sum count n links ≤ used_in count links
+sum_used count n [] = omega (sum_none count n)
+sum_used count n (link ∷ rest) =
+  omega (sum_cons count n link rest, one_at_most link count n, sum_used count n rest)
+
+pub before_cons : (count : ℕ) (head : Part) (rest : List Part) (n : ℕ)
+  → before count (head ∷ rest) n ≡ folders_sum count n head.links + before count rest n
+unfolding folders_sum before
+before_cons count head rest zero = grind
+before_cons count head rest (suc n) =
+  omega (before_cons count head rest n, size_cons count n head rest)
+
+pub before_none : (count n : ℕ) → before count [] n ≡ 0
+unfolding before
+before_none count zero = grind
+before_none count (suc n) = grind (before_none count n)
+
+pub before_used : (count n : ℕ) (parts : List Part) → before count parts n ≤ used_by count parts
+before_used count n [] = omega (before_none count n)
+before_used count n (head ∷ rest) =
+  omega (before_cons count head rest n, sum_used count n head.links, before_used count n rest)
+
+same_successor : (r more : ℕ) → suc more + r ≡ suc (more + r)
+same_successor r more = omega
+
+pub before_more : (count : ℕ) (parts : List Part) (r more : ℕ) → before count parts r ≤ before count parts (more + r)
+unfolding before
+before_more count parts r zero = grind
+before_more count parts r (suc more) =
+  let step : before count parts (suc (more + r)) ≡ before count parts (more + r) + length (named count (more + r) 0 parts)
+    = refl in
+  let further = before_more count parts r more in
+  let moved : before count parts (suc more + r) ≡ before count parts (suc (more + r))
+    = ap (before count parts) (same_successor r more) in
+  omega (step, further, moved)
+
+sub_add : (r later : ℕ) → r ≤ later → later - r + r ≡ later
+sub_add r later below = omega (below)
+
+pub before_mono : (count : ℕ) (parts : List Part) (r later : ℕ) → r ≤ later
+  → before count parts r ≤ before count parts later
+before_mono count parts r later below =
+  subst (λ n. before count parts r ≤ before count parts n) (sub_add r later below)
+    (before_more count parts r (later - r))
+
+
+one_up : (r : ℕ) → r + 1 ≡ suc r
+one_up r = omega
+
+one_more : (r : ℕ) → suc r + 1 ≡ suc (suc r)
+one_more r = omega
+
+one_back : (r : ℕ) → suc (suc r) - 1 ≡ r + 1
+one_back r = omega
+
+nothing_before : (j : ℕ) → 0 + j ≡ j
+nothing_before j = omega
+
+shifted : (n j : ℕ) → suc n + j ≡ suc (n + j)
+shifted n j = omega
+
+-- The counts before any part is read.
+pub zeros_get : (n i : ℕ) → get_or (replicate n zero) i zero ≡ zero
+unfolding replicate
+zeros_get zero i = grind
+zeros_get (suc n) zero = grind
+zeros_get (suc n) (suc i) = zeros_get n i
+
+pub cond_zero : (outside : Bool) → cond outside 0 (min 4294967295 0) ≡ 0
+cond_zero true = grind
+cond_zero false = grind
+
+-- One part more: the capped count of a folder grows by the part's names in it.
+cap_more : (a t b : ℕ) → b ≡ min 4294967295 a
+  → min 4294967295 (b + suc t) ≡ min 4294967295 (a + suc t)
+cap_more a t b is = omega (is)
+
+capped : (low high : Bool) (a t b : ℕ) → b ≡ cond (low || high) 0 (min 4294967295 a)
+  → cond (low || high || eqb t 0) b (min 4294967295 (b + t)) ≡ cond (low || high) 0 (min 4294967295 (a + t))
+capped true high a t b is = grind (is)
+capped false true a t b is = grind (is)
+capped false false a zero b is = grind (is)
+capped false false a (suc t) b is =
+  let some_of : eqb (suc t) 0 ≡ false = grind in
+  ap (λ x. cond (false || false || x) b (min 4294967295 (b + suc t))) some_of ∙ cap_more a t b is
+
+pub counted_part : (count i b : ℕ) (done : List Part) (one : Part)
+  → b ≡ cond (ltb i 2 || leb (count + 2) i) 0 (min 4294967295 (length (named count (i - 2) 0 done)))
+  → counted_at count one.links i b
+    ≡ cond (ltb i 2 || leb (count + 2) i) 0 (min 4294967295 (length (named count (i - 2) 0 (done ++ [ one ]))))
+unfolding counted_at
+counted_part count i b done one is =
+  capped (ltb i 2) (leb (count + 2) i) (length (named count (i - 2) 0 done)) (tally count (i - 2) one.links) b is
+    ∙ ap (λ x. cond (ltb i 2 || leb (count + 2) i) 0 (min 4294967295 x))
+        (sym (size_snoc count (i - 2) done one))
+
+-- The start of a folder's names once the counts are added up.
+inner : (count r : ℕ) (parts : List Part) → r < count
+  → cond (ltb (suc (suc r)) 2 || leb (count + 2) (suc (suc r))) 0
+      (min 4294967295 (length (named count (suc (suc r) - 2) 0 parts)))
+    ≡ min 4294967295 (length (named count r 0 parts))
+inner count r parts below =
+  let low : ltb (suc (suc r)) 2 ≡ false = grind in
+  let high : leb (count + 2) (suc (suc r)) ≡ false = grind (below) in
+  let back : suc (suc r) - 2 ≡ r = omega in
+  ap (λ x. cond (x || leb (count + 2) (suc (suc r))) 0
+        (min 4294967295 (length (named count (suc (suc r) - 2) 0 parts)))) low
+    ∙ ap (λ x. cond x 0 (min 4294967295 (length (named count (suc (suc r) - 2) 0 parts)))) high
+    ∙ ap (λ x. min 4294967295 (length (named count x 0 parts))) back
+
+pub before_next : (count : ℕ) (parts : List Part) (r : ℕ)
+  → before count parts (r + 1) ≡ before count parts r + length (named count r 0 parts)
+unfolding before
+before_next count parts r =
+  ap (before count parts) (one_up r) ∙ refl
+
+pub summed_up : (count : ℕ) (parts : List Part) (counts sums : List ℕ)
+  → used_by count parts ≤ 4294967295
+  → ((i : ℕ) → get_or counts i 0 ≡ cond (ltb i 2 || leb (count + 2) i) 0
+      (min 4294967295 (length (named count (i - 2) 0 parts))))
+  → ((i : ℕ) → i < 2 → get_or sums i 0 ≡ get_or counts i 0)
+  → ((i : ℕ) → 2 ≤ i → i < length counts → get_or sums i 0
+      ≡ min 4294967295 (get_or sums (i - 1) 0 + get_or counts i 0))
+  → length counts ≡ count + 2
+  → (r : ℕ) → r ≤ count → get_or sums (r + 1) 0 ≡ before count parts r
+unfolding before
+summed_up count parts counts sums fits counted kept summed sized zero below =
+  let low : ltb 1 2 ≡ true = grind in
+  let none_yet : get_or counts 1 0 ≡ 0 =
+    counted 1 ∙ ap (λ x. cond (x || leb (count + 2) 1) 0 (min 4294967295 (length (named count (1 - 2) 0 parts)))) low
+      ∙ grind in
+  omega (kept 1 (omega), none_yet)
+summed_up count parts counts sums fits counted kept summed sized (suc r) below =
+  let earlier = summed_up count parts counts sums fits counted kept summed sized r (omega (below)) in
+  let step : get_or sums (suc (suc r)) 0
+      ≡ min 4294967295 (get_or sums (suc (suc r) - 1) 0 + get_or counts (suc (suc r)) 0)
+    = summed (suc (suc r)) (omega) (omega (below, sized)) in
+  let back : get_or sums (suc (suc r) - 1) 0 ≡ before count parts r =
+    ap (λ k. get_or sums k 0) (one_back r) ∙ earlier in
+  let mine : get_or counts (suc (suc r)) 0 ≡ min 4294967295 (length (named count r 0 parts)) =
+    counted (suc (suc r)) ∙ inner count r parts (omega (below)) in
+  let grown = before_next count parts r in
+  let held : before count parts (r + 1) ≤ used_by count parts =
+    omega (before_mono count parts (r + 1) count (omega (below)), before_used count count parts) in
+  let here : get_or sums (suc r + 1) 0 ≡ get_or sums (suc (suc r)) 0 = ap (λ k. get_or sums k 0) (one_more r) in
+  let there : before count parts (suc r) ≡ before count parts (r + 1) = ap (before count parts) (sym (one_up r)) in
+  omega (here, there, step, back, mine, grown, held, fits)
+
+-- The names of the first parts and one more are some of all names, and grow by that part's.
+upto : (count p r : ℕ) (parts : List Part) (one : Part) (start : List ℕ)
+  → take (p + 1) parts ≡ take p parts ++ [ one ] → r < count
+  → get_or start (r + 1) 0 ≡ before count parts r + length (named count r 0 (take p parts))
+  → (get_or start (r + 1) 0 + tally count r one.links ≤ before count parts (r + 1))
+upto count p r parts one start grown below here =
+  let size : length (named count r 0 (take (p + 1) parts))
+      ≡ length (named count r 0 (take p parts)) + tally count r one.links =
+    ap (λ l. length (named count r 0 l)) grown ∙ size_snoc count r (take p parts) one in
+  omega (here, size, size_taken count r (p + 1) parts, before_next count parts r)
+
+pub free_places : (count p : ℕ) (parts : List Part) (one : Part) (start : List ℕ) (size : ℕ)
+  → take (p + 1) parts ≡ take p parts ++ [ one ]
+  → ((r : ℕ) → r < count → get_or start (r + 1) 0
+      ≡ before count parts r + length (named count r 0 (take p parts)))
+  → used_by count parts ≤ size
+  → FreePlaces count one.links start size
+free_places count p parts one start size grown starts fits = λ r. λ below.
+  let held = upto count p r parts one start grown below (starts r below) in
+  (omega (held, before_mono count parts (r + 1) count (omega (below)), before_used count count parts, fits),
+    λ later. λ after. λ inside.
+      omega (held, before_mono count parts (r + 1) later (omega (after)), starts later inside))
+
+three_next : (q r : ℕ) → (q < r) ⊎ ((q ≡ r) ⊎ (r < q)) → (suc q < suc r) ⊎ ((suc q ≡ suc r) ⊎ (suc r < suc q))
+three_next q r (inl low) = inl (omega (low))
+three_next q r (inr (inl same)) = inr (inl (ap suc same))
+three_next q r (inr (inr high)) = inr (inr (omega (high)))
+
+three : (q r : ℕ) → (q < r) ⊎ ((q ≡ r) ⊎ (r < q))
+three zero zero = inr (inl refl)
+three zero (suc r) = inl omega
+three (suc q) zero = inr (inr omega)
+three (suc q) (suc r) = three_next q r (three q r)
+
+either_next : (a j : ℕ) → (j < a) ⊎ (a ≤ j) → (suc j < suc a) ⊎ (suc a ≤ suc j)
+either_next a j (inl low) = inl (omega (low))
+either_next a j (inr high) = inr (omega (high))
+
+either_side : (a j : ℕ) → (j < a) ⊎ (a ≤ j)
+either_side zero j = inr omega
+either_side (suc a) zero = inl omega
+either_side (suc a) (suc j) = either_next a j (either_side a j)
+
+right_entry : {A : Type 0} (a b : List A) (j : ℕ) → get_elem? (a ++ b) (length a + j) ≡ get_elem? b j
+right_entry [] b j = ap (get_elem? b) (nothing_before j)
+right_entry (x ∷ rest) b j =
+  ap (get_elem? (x ∷ rest ++ b)) (shifted (length rest) j) ∙ right_entry rest b j
+
+-- A place of one folder's earlier names is none of the places that the part fills.
+clear : (count p r j q : ℕ) (parts : List Part) (one : Part) (start : List ℕ)
+  → take (p + 1) parts ≡ take p parts ++ [ one ] → r < count → q < count
+  → j < length (named count r 0 (take p parts))
+  → ((s : ℕ) → s < count → get_or start (s + 1) 0
+      ≡ before count parts s + length (named count s 0 (take p parts)))
+  → (q < r) ⊎ ((q ≡ r) ⊎ (r < q))
+  → (before count parts r + j < get_or start (q + 1) 0)
+    ⊎ (get_or start (q + 1) 0 + tally count q one.links ≤ before count parts r + j)
+clear count p r j q parts one start grown r_in q_in old starts (inl low) =
+  inr (omega (upto count p q parts one start grown q_in (starts q q_in),
+    before_mono count parts (q + 1) r (omega (low))))
+clear count p r j q parts one start grown r_in q_in old starts (inr (inl same)) =
+  let moved : get_or start (q + 1) 0 ≡ get_or start (r + 1) 0 = ap (λ k. get_or start (k + 1) 0) same in
+  inl (omega (moved, starts r r_in, old))
+clear count p r j q parts one start grown r_in q_in old starts (inr (inr high)) =
+  inl (omega (old, size_taken count r p parts, before_next count parts r,
+    before_mono count parts (r + 1) q (omega (high)), starts q q_in))
+
+-- After the names of one part, the places of each folder hold the names of the parts so far.
+pub names_more : (count p : ℕ) (parts : List Part) (one : Part) (start start_new : List ℕ)
+  (kids kids_new : List (ℕ × ℕ))
+  → take (p + 1) parts ≡ take p parts ++ [ one ] → length (take p parts) ≡ p
+  → ((r : ℕ) → r < count → get_or start (r + 1) 0
+      ≡ before count parts r + length (named count r 0 (take p parts)))
+  → Placed count p one.links start start_new kids kids_new
+  → ((r j : ℕ) → r < count → j < length (named count r 0 (take p parts))
+      → get_elem? kids (before count parts r + j) ≡ get_elem? (named count r 0 (take p parts)) j)
+  → (r j : ℕ) → r < count → j < length (named count r 0 (take (p + 1) parts))
+  → get_elem? kids_new (before count parts r + j) ≡ get_elem? (named count r 0 (take (p + 1) parts)) j
+names_more count p parts one start start_new kids kids_new grown sized starts placed named_old r j r_in j_in =
+  let (start_size, kids_size, numbers, fresh, untouched) = placed in
+  let earlier = named count r 0 (take p parts) in
+  let extra = named_in count r p 0 one.links in
+  let split : named count r 0 (take (p + 1) parts) ≡ earlier ++ extra =
+    ap (named count r 0) grown ∙ named_snoc count r 0 (take p parts) one
+      ∙ ap (λ x. earlier ++ named_in count r x 0 one.links) (nothing_before (length (take p parts)) ∙ sized) in
+  elim (either_side (length earlier) j) [
+    | inl old ↦
+      let kept : get_elem? kids_new (before count parts r + j) ≡ get_elem? kids (before count parts r + j) =
+        untouched (before count parts r + j) (λ q. λ q_in.
+          clear count p r j q parts one start grown r_in q_in old starts (three q r)) in
+      kept ∙ named_old r j r_in old ∙ sym (ap (λ l. get_elem? l j) split ∙ left_entry earlier extra j old)
+    | inr new ↦
+      let k = j - length earlier in
+      let back : j ≡ length earlier + k = omega (new) in
+      let size : length (named count r 0 (take (p + 1) parts)) ≡ length earlier + tally count r one.links =
+        ap (λ l. length (named count r 0 l)) grown ∙ size_snoc count r (take p parts) one in
+      let k_in : k < tally count r one.links = omega (j_in, size, back) in
+      let position : before count parts r + j ≡ get_or start (r + 1) 0 + k = omega (starts r r_in, back) in
+      ap (get_elem? kids_new) position ∙ fresh r k r_in k_in
+        ∙ sym (ap (λ l. get_elem? l j) split ∙ ap (get_elem? (earlier ++ extra)) back ∙ right_entry earlier extra k)
+  ]
+
+start_at : (count : ℕ) (parts : List Part) (start : List ℕ) → get_or start 0 0 ≡ 0
+  → ((r : ℕ) → r < count → get_or start (r + 1) 0 ≡ before count parts r + length (named count r 0 parts))
+  → (r : ℕ) → r < count → get_or start r 0 ≡ before count parts r
+unfolding before
+start_at count parts start first starts zero below = first
+start_at count parts start first starts (suc r) below =
+  let found = starts r (omega (below)) in
+  let here : get_or start (suc r) 0 ≡ get_or start (r + 1) 0 = ap (λ k. get_or start k 0) (sym (one_up r)) in
+  let there : before count parts (suc r) ≡ before count parts (r + 1) = ap (before count parts) (sym (one_up r)) in
+  omega (here, there, found, before_next count parts r)
+
+-- When all parts are placed, this is the table.
+pub finished : (count : ℕ) (parts : List Part) (start : List ℕ) (kids : List (ℕ × ℕ))
+  → get_or start 0 0 ≡ 0
+  → ((r : ℕ) → r < count → get_or start (r + 1) 0 ≡ before count parts r + length (named count r 0 parts))
+  → length kids ≡ used_by count parts
+  → ((r j : ℕ) → r < count → j < length (named count r 0 parts)
+      → get_elem? kids (before count parts r + j) ≡ get_elem? (named count r 0 parts) j)
+  → NameTable parts count start kids
+finished count parts start kids first starts sized names = λ r. λ below.
+  let at : get_or start r 0 ≡ before count parts r = start_at count parts start first starts r below in
+  (omega (at, starts r below),
+    omega (at, sized, before_next count parts r, before_mono count parts (r + 1) count (omega (below)),
+      before_used count count parts),
+    λ j. λ inside. ap (λ x. get_elem? kids (x + j)) at ∙ names r j below inside)
+
+-- A placement moves the place of each folder on by the part's names in it, and keeps the first one.
+pub moved_start : (count r : ℕ) (start start_new : List ℕ) (links : List Link)
+  → ((i : ℕ) → get_or start_new i 0
+      ≡ cond (ltb 0 i && leb i count) (get_or start i 0 + tally count (i - 1) links) (get_or start i 0))
+  → r < count → get_or start_new (r + 1) 0 ≡ get_or start (r + 1) 0 + tally count r links
+moved_start count r start start_new links numbers below =
+  let above : ltb 0 (r + 1) ≡ true = grind in
+  let inside : leb (r + 1) count ≡ true = grind (below) in
+  let back : r + 1 - 1 ≡ r = omega in
+  numbers (r + 1)
+    ∙ ap (λ x. cond (x && leb (r + 1) count) (get_or start (r + 1) 0 + tally count (r + 1 - 1) links)
+        (get_or start (r + 1) 0)) above
+    ∙ ap (λ x. cond x (get_or start (r + 1) 0 + tally count (r + 1 - 1) links) (get_or start (r + 1) 0)) inside
+    ∙ ap (λ x. get_or start (r + 1) 0 + tally count x links) back
+
+pub kept_first : (count : ℕ) (start start_new : List ℕ) (links : List Link)
+  → ((i : ℕ) → get_or start_new i 0
+      ≡ cond (ltb 0 i && leb i count) (get_or start i 0 + tally count (i - 1) links) (get_or start i 0))
+  → get_or start_new 0 0 ≡ get_or start 0 0
+kept_first count start start_new links numbers = numbers 0 ∙ grind
+
+-- Parts that pass the check are few, and their link lists are short.
+abbrev pub failed : Result (Unit {0}) PartError → Bool
+failed result = elim result [ Ok _ ↦ false | Err _ ↦ true ]
+
+passed_one : (error : Option PartError) (long_names long_links : Bool) (further : Result (Unit {0}) PartError)
+  → failed (elim error [ some found ↦ Err found
+      | none ↦ cond long_names (Err NamesTooLong) (cond long_links (Err LinkIndexTooLarge) further) ]) ≡ false
+  → (long_links ≡ false) × (failed further ≡ false)
+passed_one (some found) long_names long_links further fine = absurd (grind (fine))
+passed_one none true long_links further fine = absurd (grind (fine))
+passed_one none false true further fine = absurd (grind (fine))
+passed_one none false false further fine = (refl, fine)
+
+short_links : (parts : List Part) → failed (validate_parts_loop parts) ≡ false
+  → (p : ℕ) (one : Part) → get_elem? parts p ≡ some one → length one.links ≤ 4294967295
+short_links [] fine p one found = absurd (grind (found))
+short_links (head ∷ rest) fine zero one found =
+  let checked = passed_one head.error (ltb 4294967295 (length head.names)) (ltb 4294967295 (length head.links))
+    (validate_parts_loop rest) fine in
+  let same : head ≡ one = grind (found) in
+  subst (λ part. length part.links ≤ 4294967295) same (grind (checked.0))
+short_links (head ∷ rest) fine (suc p) one found =
+  let checked = passed_one head.error (ltb 4294967295 (length head.names)) (ltb 4294967295 (length head.links))
+    (validate_parts_loop rest) fine in
+  short_links rest checked.1 p one found
+
+few_parts : (parts : List Part) (many : Bool) → ltb 65535 (length parts) ≡ many
+  → failed (cond many (Err TooManyParts) (validate_parts_loop parts)) ≡ false
+  → (length parts ≤ 65535) × ((p : ℕ) (one : Part) → get_elem? parts p ≡ some one → length one.links ≤ 4294967295)
+few_parts parts true is fine = absurd (grind (fine))
+few_parts parts false is fine = (grind (is), short_links parts fine)
+
+pub fitting : (parts : List Part) → failed (validate_parts parts) ≡ false
+  → (length parts ≤ 65535) × ((p : ℕ) (one : Part) → get_elem? parts p ≡ some one → length one.links ≤ 4294967295)
+unfolding validate_parts
+fitting parts fine = few_parts parts (ltb 65535 (length parts)) refl fine

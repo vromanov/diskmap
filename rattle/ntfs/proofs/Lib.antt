@@ -12,6 +12,7 @@ pub mod Reads
 pub mod Repair
 pub mod RunList
 pub mod Scan
+pub mod Table
 pub mod Walking
 pub mod examples
 
@@ -105,7 +106,36 @@ from Rattle.ntfs.crate.proofs.Reads use clusters_snoc, position_inside, position
 from Rattle.ntfs.specs use PlannedSoFar, AllGood, AllRead, GoodJob, ReadableRuns, clusters_of, position
 from Rattle.ntfs.types use Run
 from RattleIntegers.Integer use positive_part, pos
-from native.List use length-append
+from native.List use length-append, get_or, set
+from Rattle.ntfs.crate.needs use children_table-loop-part-init-goal, children_table-loop-part-preserved-goal,
+  children_table-returns-then-total-gt4294967295-goal,
+  children_table-returns-then-total-gt4294967295-clause-fast-goal, children_table-loop-place_part-init-goal,
+  children_table-place_links-placed-requires-goal, children_table-loop-place_part-preserved-goal,
+  children_table-returns-goal, children_table-returns-clause-fast-goal,
+  tree_from_parts-children_table-table-requires-goal
+from Rattle.ntfs.crate.proofs.Table use used_by_snoc, links_snoc, size_snoc, counted_part, zeros_get, cond_zero,
+  summed_up, free_places, names_more, finished, moved_start, kept_first, before, fitting, failed
+from Rattle.ntfs.specs use validate_parts as validate_parts_of
+from Rattle.ntfs.specs use named, used_by, links_of
+from Rattle.ntfs.crate.needs use count_links-loop-link-init-goal,
+  count_links-loop-link-preserved-goal,
+  count_links-returns-clause-counted-goal,
+  count_links-returns-clause-all-goal
+from Rattle.ntfs.crate.proofs.Table use set_same, set_other, length_set_of, used_snoc, cap_step, counted_other,
+  counted_outside, counted_more, same_or_not
+from Rattle.ntfs.specs use counted_at, used_in, in_folder, tally, usable
+from Rattle.ntfs.types use Link
+from Rattle.ntfs.crate.needs use add_up-loop-i-preserved-goal
+from Rattle.ntfs.crate.needs use place_links-loop-current-preserved-goal,
+  place_links-returns-clause-placed-goal,
+  place_links-returns-then-current-gt4294967295-clause-done-goal,
+  place_links-returns-then-current-gt4294967295-clause-placed-goal,
+  place_links-returns-then-current-gt4294967295-clause-fast-goal
+from Rattle.ntfs.crate.proofs.Table use put, tally_append, place_inside
+from Rattle.ntfs.specs use Placed, FreePlaces, named_in
+from Rattle.ntfs.crate.proofs.Table use tally_snoc, named_in_append
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.List use take, length-take, take-append-drop
 from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
@@ -2352,3 +2382,571 @@ make_jobs-loop-run-preserved known =
   (before ++ [ run ], next_split, end_whole, still,
     grind (next_steps, more_runs),
     (next_good, next_order, next_ends, next_read, next_bytes))
+
+-- The names of each folder
+apart_below : (k at : ℕ) → k ≢ at → (k < at) ⊎ (at < k)
+apart_below zero zero apart = absurd (apart refl)
+apart_below zero (suc at) apart = inl omega
+apart_below (suc k) zero apart = inr omega
+apart_below (suc k) (suc at) apart = sides_up k at (apart_below k at (λ same. apart (ap suc same)))
+  where
+    sides_up : (k at : ℕ) → (k < at) ⊎ (at < k) → (suc k < suc at) ⊎ (suc at < suc k)
+    sides_up k at (inl less) = inl (omega (less))
+    sides_up k at (inr more) = inr (omega (more))
+
+usable_parent : (link : Link) (count : ℕ) → usable link count ≡ true → link.parent < count
+usable_parent link count fits = grind (fits)
+
+slot_mine : (link : Link) (count : ℕ) → usable link count ≡ true → in_folder link count (link.parent + 2 - 2) ≡ true
+slot_mine link count fits = grind (fits)
+
+not_eq : (a b : ℕ) → a ≢ b → eqb a b ≡ false
+not_eq a b apart = differ a b (eqb a b) refl apart
+  where
+    differ : (a b : ℕ) (found : Bool) → eqb a b ≡ found → a ≢ b → eqb a b ≡ false
+    differ a b false same apart = same
+    differ a b true same apart = absurd (apart (grind (same)))
+
+slot_other : (link : Link) (count i : ℕ) → 2 ≤ i → i ≢ link.parent + 2 → in_folder link count (i - 2) ≡ false
+slot_other link count i high elsewhere =
+  let apart : eqb link.parent (i - 2) ≡ false = not_eq link.parent (i - 2) (λ same. elsewhere (omega (same, high))) in
+  grind (apart)
+
+below_two : (i : ℕ) → (i < 2) ⊎ (2 ≤ i)
+below_two zero = inl omega
+below_two (suc zero) = inl omega
+below_two (suc (suc i)) = inr omega
+
+pub count_links-loop-link-init {𝓁} : count_links-loop-link-init-goal {𝓁}
+count_links-loop-link-init known =
+  ([], grind (known.into_iter.ensures.value), known.requires,
+    λ i. grind,
+    omega (known.ranges.total),
+    grind (known.none-steps.ensures.value))
+
+pub count_links-returns-clause-counted {𝓁} : count_links-returns-clause-counted-goal {𝓁}
+count_links-returns-clause-counted known =
+  let (done, parts, sized, counts, total, steps) = known.loop-link.invariant in
+  let ended : known.loop-link.link-iterator ≡ [] = grind (known.next.ensures.value, known.in-None.is) in
+  let all : known.args.links.now ≡ done = parts ∙ ap (λ rest. done ++ rest) ended ∙ append-nil done in
+  λ i. ap (λ s. get_or s i 0) known.end-start ∙ counts i
+    ∙ ap (λ links. counted_at known.args.count links i (get_or known.args.start.old i 0)) (sym all)
+
+pub count_links-returns-clause-all {𝓁} : count_links-returns-clause-all-goal {𝓁}
+count_links-returns-clause-all known =
+  let (done, parts, sized, counts, total, steps) = known.loop-link.invariant in
+  let ended : known.loop-link.link-iterator ≡ [] = grind (known.next.ensures.value, known.in-None.is) in
+  let all : known.args.links.now ≡ done = parts ∙ ap (λ rest. done ++ rest) ended ∙ append-nil done in
+  known.end-total ∙ total
+    ∙ ap (λ links. min 18446744073709551615 (known.args.total.old + used_in known.args.count links)) (sym all)
+
+pub count_links-loop-link-preserved {𝓁} : count_links-loop-link-preserved-goal {𝓁}
+count_links-loop-link-preserved known =
+  let (done, parts, sized, counts, total, steps) = known.loop-link.invariant in
+  let count = known.args.count in
+  let link = known.in-Some.field-0.now in
+  let original = known.args.start.old in
+  let now = known.loop-link.start in
+  let after = known.if-usable.start in
+  let here : known.loop-link.link-iterator ≡ link ∷ known.borrow-next.new =
+    grind (known.next.ensures.value, known.in-Some.is) in
+  let split : known.args.links.now ≡ (done ++ [ link ]) ++ known.borrow-next.new =
+    parts ∙ ap (λ rest. done ++ rest) here ∙ sym (append_assoc done [ link ] known.borrow-next.new) in
+  let longer : length (done ++ [ link ]) ≡ length done + 1 = grind (length-append done [ link ]) in
+  let next : (length after ≡ count + 2)
+      × ((i : ℕ) → get_or after i 0 ≡ counted_at count (done ++ [ link ]) i (get_or original i 0))
+      × (known.if-usable.total ≡ min 18446744073709551615 (known.args.total.old + used_in count (done ++ [ link ]))) =
+    elim known.if-usable.branch [
+      | inl yes_link ↦
+        let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ yes_link.if-usable.is in
+        let below : link.parent < count = usable_parent link count fits in
+        let place : yes_link.parent.result ≡ link.parent = yes_link.parent.is in
+        elim yes_link.after-if-parent-len.branch [
+          | inl taken ↦
+            let slot = link.parent + 2 in
+            let inside : slot < length now = omega (below, sized) in
+            let slot_is : yes_link.parent.result + 2 ≡ slot = ap (λ x. x + 2) place in
+            let read : taken.element-value.value ≡ get_or now slot 0 =
+              grind (at_any now slot taken.element-value.value 0, taken.element-value.is, taken.deref.ensures.value,
+                slot_is) in
+            let value = taken.saturating_add-deref_mut.result in
+            let value_is : value ≡ min 4294967295 (get_or now slot 0 + 1) =
+              grind (taken.saturating_add-deref_mut.ensures.value, read) in
+            let written : after ≡ set now slot value =
+              grind (taken.start-is, taken.end-value, taken.deref_mut.ensures.before, taken.deref_mut.ensures.after,
+                slot_is, yes_link.start-is) in
+            let pointwise : (i : ℕ) → (i ≡ slot) ⊎ (i ≢ slot)
+                → get_or after i 0 ≡ counted_at count (done ++ [ link ]) i (get_or original i 0) =
+              λ i. λ which. elim which [
+                | inl at_slot ↦
+                  let mine : in_folder link count (slot - 2) ≡ true = slot_mine link count fits in
+                  let moved : counted_at count (done ++ [ link ]) slot (get_or original slot 0)
+                      ≡ min 4294967295 (counted_at count done slot (get_or original slot 0) + 1) =
+                    counted_more count slot (get_or original slot 0) done link (omega) (omega (below)) mine in
+                  ap (λ x. get_or x i 0) written ∙ ap (λ k. get_or (set now slot value) k 0) at_slot
+                    ∙ set_same now slot value 0 inside ∙ value_is
+                    ∙ ap (λ x. min 4294967295 (x + 1)) (counts slot) ∙ sym moved
+                    ∙ ap (λ k. counted_at count (done ++ [ link ]) k (get_or original k 0)) (sym at_slot)
+                | inr elsewhere ↦
+                  let kept : get_or after i 0 ≡ get_or now i 0 =
+                    ap (λ x. get_or x i 0) written
+                      ∙ set_other now slot i value 0 (λ same. elsewhere (sym same)) in
+                  let same_count : counted_at count (done ++ [ link ]) i (get_or original i 0)
+                      ≡ counted_at count done i (get_or original i 0) =
+                    elim (below_two i) [
+                      | inl low ↦ counted_outside count i (get_or original i 0) done link (inl low)
+                      | inr high ↦ counted_other count i (get_or original i 0) done link
+                          (slot_other link count i high elsewhere)
+                    ] in
+                  kept ∙ counts i ∙ sym same_count
+              ] in
+            let total_now : known.if-usable.total
+                ≡ min 18446744073709551615 (known.args.total.old + used_in count (done ++ [ link ])) =
+              let grown : used_in count (done ++ [ link ]) ≡ used_in count done + 1 =
+                used_snoc count done link ∙ grind (fits) in
+              let added : taken.saturating_add-total.result ≡ min 18446744073709551615 (known.loop-link.total + 1) =
+                grind (taken.saturating_add-total.ensures.value) in
+              yes_link.total-is ∙ taken.total-is ∙ added ∙ omega (total, grown) in
+            (grind (ap length written, length_set_of now slot value, sized),
+              λ i. pointwise i (same_or_not i slot), total_now)
+          | inr not_taken ↦
+            let never : ⊥ = elim not_taken.not-then-parent-len.branch [
+              | inl far ↦ absurd (grind (far.if-parent-len.is, yes_link.len.ensures.value, sized, below, place))
+              | inr near ↦
+                absurd (grind (near.if-len-gt2.is, near.len-then-parent-len.ensures.value, sized, below, place))
+            ] in
+            absurd never
+        ]
+      | inr no_link ↦
+        let unfit : usable link count ≡ false = sym known.usable.ensures.value ∙ no_link.if-usable.is in
+        let same_start : after ≡ now = no_link.start-is in
+        (ap length same_start ∙ sized,
+          λ i. ap (λ x. get_or x i 0) same_start ∙ counts i ∙ sym (elim (below_two i) [
+            | inl low ↦ counted_outside count i (get_or original i 0) done link (inl low)
+            | inr high ↦ counted_other count i (get_or original i 0) done link (grind (unfit))
+          ]),
+          no_link.total-is ∙ total
+            ∙ ap (λ x. min 18446744073709551615 (known.args.total.old + x))
+                (sym (used_snoc count done link ∙ grind (unfit))))
+    ] in
+  let (sized_next, counts_next, total_next) = next in
+  (done ++ [ link ], split, sized_next, counts_next, total_next,
+    grind (known.one.ensures.value, steps, longer))
+
+pub add_up-loop-i-preserved {𝓁} : add_up-loop-i-preserved-goal {𝓁}
+add_up-loop-i-preserved known =
+  let (low, steps, sized, bound, fixed, summed, rest) = known.loop-i.invariant in
+  let original = known.args.start.old in
+  let now = known.loop-i.start in
+  let at = known.loop-i.i in
+  let after = known.borrow-deref_mut.new in
+  let inside : at < length now = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let left : known.element-value.value ≡ get_or now (at - 1) 0 =
+    grind (at_any now (at - 1) known.element-value.value 0, known.element-value.is, known.deref-left.ensures.value) in
+  let right : known.element-value-2.value ≡ get_or now at 0 =
+    grind (at_any now at known.element-value-2.value 0, known.element-value-2.is, known.deref-right.ensures.value) in
+  let value = known.saturating_add-deref_mut.result in
+  let value_is : value ≡ min 4294967295 (get_or now (at - 1) 0 + get_or original at 0) =
+    grind (known.saturating_add-deref_mut.ensures.value, left, right, rest at (omega)) in
+  let written : after ≡ set now at value =
+    grind (known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after) in
+  let here : get_or after at 0 ≡ value = ap (λ x. get_or x at 0) written ∙ set_same now at value 0 inside in
+  let other : (k : ℕ) → k ≢ at → get_or after k 0 ≡ get_or now k 0 =
+    λ k. λ apart. ap (λ x. get_or x k 0) written ∙ set_other now at k value 0 (λ same. apart (sym same)) in
+  let next : known.i.result ≡ at + 1 = known.i.is in
+  let fixed_now : (k : ℕ) → k < 2 → get_or after k 0 ≡ get_or original k 0 =
+    λ k. λ small. other k (λ same. absurd (omega (same, small, low))) ∙ fixed k small in
+  let summed_now : (k : ℕ) → 2 ≤ k → k < known.i.result
+      → get_or after k 0 ≡ min 4294967295 (get_or after (k - 1) 0 + get_or original k 0) =
+    λ k. λ from_two. λ below. elim (same_or_not k at) [
+      | inl at_here ↦
+        let before : get_or after (k - 1) 0 ≡ get_or now (at - 1) 0 =
+          ap (λ j. get_or after (j - 1) 0) at_here ∙ other (at - 1) (λ same. absurd (omega (same, low))) in
+        ap (λ j. get_or after j 0) at_here ∙ here ∙ value_is
+          ∙ ap (λ x. min 4294967295 (x + get_or original at 0)) (sym before)
+          ∙ ap (λ j. min 4294967295 (get_or after (k - 1) 0 + get_or original j 0)) (sym at_here)
+      | inr earlier ↦
+        let under : k < at = grind (apart_below k at earlier, below, next) in
+        let same_k : get_or after k 0 ≡ get_or now k 0 = other k earlier in
+        let same_before : get_or after (k - 1) 0 ≡ get_or now (k - 1) 0 =
+          other (k - 1) (λ same. absurd (omega (same, under, from_two))) in
+        same_k ∙ summed k from_two under ∙ ap (λ x. min 4294967295 (x + get_or original k 0)) (sym same_before)
+    ] in
+  let rest_now : (k : ℕ) → known.i.result ≤ k → get_or after k 0 ≡ get_or original k 0 =
+    λ k. λ past. other k (λ same. absurd (omega (same, past, next))) ∙ rest k (omega (past, next)) in
+  (omega (next, low), grind (known.one.ensures.value, steps, next),
+    ap length written ∙ length_set_of now at value ∙ sized,
+    inl (omega (next, inside, sized)), fixed_now, summed_now, rest_now)
+
+counted_slot : (count q : ℕ) → q < count → (ltb 0 (q + 1) && leb (q + 1) count) ≡ true
+counted_slot count q q_in = grind (q_in)
+
+no_name : (count r part k : ℕ) (link : Link) → in_folder link count r ≡ false → named_in count r part k [ link ] ≡ []
+no_name count r part k link other = grind (other)
+
+take_every : {A : Type 0} (xs : List A) (n : ℕ) → length xs ≤ n → take n xs ≡ xs
+take_every [] n past = grind
+take_every (x ∷ rest) zero past = absurd (grind (past))
+take_every (x ∷ rest) (suc n) past = ap (λ items. x ∷ items) (take_every rest n (grind (past)))
+
+not_usable : (link : Link) (count r : ℕ) → usable link count ≡ false → in_folder link count r ≡ false
+not_usable link count r unfit = grind (unfit)
+
+folder_of : (link : Link) (count : ℕ) → usable link count ≡ true → in_folder link count link.parent ≡ true
+folder_of link count fits = grind (fits)
+
+pub place_links-returns-then-current-gt4294967295-clause-done {𝓁} :
+  place_links-returns-then-current-gt4294967295-clause-done-goal {𝓁}
+place_links-returns-then-current-gt4294967295-clause-done known =
+  let (sized, small, links_small, free) = known.requires in
+  let (bound, steps, placed) = known.loop-current.invariant in
+  let (start_size, kids_size, numbers, names, untouched) = placed in
+  let count = known.args.count in
+  let links = known.args.links.now in
+  let n = known.loop-current.current in
+  let link = known.element-links.value in
+  let q = link.parent in
+  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
+  let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ known.if-usable.is in
+  let q_in : q < count = usable_parent link count fits in
+  let at = known.at.result in
+  let read : at ≡ get_or known.loop-current.start (q + 1) 0 =
+    grind (known.at.is, known.element-value.is, known.deref-next.ensures.value,
+      at_any known.loop-current.start (q + 1) known.element-value.value 0, known.parent.is) in
+  let room : at < length known.args.kids.old =
+    place_inside count known.args.part n q at (length known.args.kids.old) link links known.args.start.old
+      known.loop-current.start known.args.kids.old known.loop-current.kids (folder_of link count fits) q_in
+      known.element-links.is inside placed free read in
+  absurd (elim known.after-if-at-len-then-usable.branch [
+    | inl past ↦ omega (past.if-at-len.is, known.len-then-usable-2.ensures.value, kids_size, room)
+    | inr far ↦ omega (far.if-current-gt4294967295.is, inside, links_small)
+  ])
+
+pub place_links-returns-then-current-gt4294967295-clause-placed {𝓁} :
+  place_links-returns-then-current-gt4294967295-clause-placed-goal {𝓁}
+place_links-returns-then-current-gt4294967295-clause-placed known =
+  let (sized, small, links_small, free) = known.requires in
+  let (bound, steps, placed) = known.loop-current.invariant in
+  let (start_size, kids_size, numbers, names, untouched) = placed in
+  let count = known.args.count in
+  let links = known.args.links.now in
+  let n = known.loop-current.current in
+  let link = known.element-links.value in
+  let q = link.parent in
+  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
+  let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ known.if-usable.is in
+  let q_in : q < count = usable_parent link count fits in
+  let at = known.at.result in
+  let read : at ≡ get_or known.loop-current.start (q + 1) 0 =
+    grind (known.at.is, known.element-value.is, known.deref-next.ensures.value,
+      at_any known.loop-current.start (q + 1) known.element-value.value 0, known.parent.is) in
+  let room : at < length known.args.kids.old =
+    place_inside count known.args.part n q at (length known.args.kids.old) link links known.args.start.old
+      known.loop-current.start known.args.kids.old known.loop-current.kids (folder_of link count fits) q_in
+      known.element-links.is inside placed free read in
+  absurd (elim known.after-if-at-len-then-usable.branch [
+    | inl past ↦ omega (past.if-at-len.is, known.len-then-usable-2.ensures.value, kids_size, room)
+    | inr far ↦ omega (far.if-current-gt4294967295.is, inside, links_small)
+  ])
+
+pub place_links-returns-then-current-gt4294967295-clause-fast {𝓁} :
+  place_links-returns-then-current-gt4294967295-clause-fast-goal {𝓁}
+place_links-returns-then-current-gt4294967295-clause-fast known =
+  let (sized, small, links_small, free) = known.requires in
+  let (bound, steps, placed) = known.loop-current.invariant in
+  let (start_size, kids_size, numbers, names, untouched) = placed in
+  let count = known.args.count in
+  let links = known.args.links.now in
+  let n = known.loop-current.current in
+  let link = known.element-links.value in
+  let q = link.parent in
+  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
+  let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ known.if-usable.is in
+  let q_in : q < count = usable_parent link count fits in
+  let at = known.at.result in
+  let read : at ≡ get_or known.loop-current.start (q + 1) 0 =
+    grind (known.at.is, known.element-value.is, known.deref-next.ensures.value,
+      at_any known.loop-current.start (q + 1) known.element-value.value 0, known.parent.is) in
+  let room : at < length known.args.kids.old =
+    place_inside count known.args.part n q at (length known.args.kids.old) link links known.args.start.old
+      known.loop-current.start known.args.kids.old known.loop-current.kids (folder_of link count fits) q_in
+      known.element-links.is inside placed free read in
+  absurd (elim known.after-if-at-len-then-usable.branch [
+    | inl past ↦ omega (past.if-at-len.is, known.len-then-usable-2.ensures.value, kids_size, room)
+    | inr far ↦ omega (far.if-current-gt4294967295.is, inside, links_small)
+  ])
+
+pub place_links-returns-clause-placed {𝓁} : place_links-returns-clause-placed-goal {𝓁}
+place_links-returns-clause-placed known =
+  let (bound, steps, placed) = known.loop-current.invariant in
+  let links = known.args.links.now in
+  let whole : take known.loop-current.current links ≡ links =
+    take_every links known.loop-current.current (grind (known.loop-current-test.is, known.len.ensures.value)) in
+  let start_is : known.args.start.new ≡ known.loop-current.start = known.end-start in
+  let kids_is : known.args.kids.new ≡ known.loop-current.kids = known.end-kids in
+  subst (λ done. Placed known.args.count known.args.part done known.args.start.old known.args.start.new
+      known.args.kids.old known.args.kids.new) whole
+    (subst (λ s. Placed known.args.count known.args.part (take known.loop-current.current links) known.args.start.old s
+        known.args.kids.old known.args.kids.new) (sym start_is)
+      (subst (λ k. Placed known.args.count known.args.part (take known.loop-current.current links) known.args.start.old
+          known.loop-current.start known.args.kids.old k) (sym kids_is) placed))
+
+pub place_links-loop-current-preserved {𝓁} : place_links-loop-current-preserved-goal {𝓁}
+place_links-loop-current-preserved known =
+  let (bound, steps, placed) = known.loop-current.invariant in
+  let (sized, small, links_small, free) = known.requires in
+  let count = known.args.count in
+  let part = known.args.part in
+  let links = known.args.links.now in
+  let n = known.loop-current.current in
+  let link = known.element-links.value in
+  let done = take n links in
+  let start0 = known.args.start.old in
+  let start = known.loop-current.start in
+  let kids0 = known.args.kids.old in
+  let kids = known.loop-current.kids in
+  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
+  let next : take (n + 1) links ≡ done ++ [ link ] = take_next links n known.element-links.is in
+  let next_n : known.current.result ≡ n + 1 = known.current.is in
+  let done_size : length done ≡ n = grind (length-take n links, inside) in
+  let after : Placed count part (done ++ [ link ]) start0 known.if-usable.start kids0 known.if-usable.kids =
+    elim known.if-usable.branch [
+      | inl yes_link ↦
+        let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ yes_link.if-usable.is in
+        let q = link.parent in
+        let q_in : q < count = usable_parent link count fits in
+        let mine : in_folder link count q ≡ true = folder_of link count fits in
+        let fewer : (r : ℕ) → tally count r (done ++ [ link ]) ≤ tally count r links = λ r.
+          let whole : links ≡ (done ++ [ link ]) ++ drop (n + 1) links =
+            sym (take-append-drop (n + 1) links) ∙ ap (λ front. front ++ drop (n + 1) links) next in
+          let both = ap (tally count r) whole ∙ tally_append count r (done ++ [ link ]) (drop (n + 1) links) in
+          omega (both) in
+        let (start_size, kids_size, numbers, names, untouched) = placed in
+        let place : yes_link.parent.result ≡ q = yes_link.parent.is in
+        let at = yes_link.at.result in
+        let read : at ≡ get_or start (q + 1) 0 =
+          grind (yes_link.at.is, yes_link.element-value.is, yes_link.deref-next.ensures.value,
+            at_any start (q + 1) yes_link.element-value.value 0, place) in
+        let back : q + 1 - 1 ≡ q = omega in
+        let counted : get_or start (q + 1) 0 ≡ get_or start0 (q + 1) 0 + tally count q done =
+          numbers (q + 1) ∙ ap (λ flag. cond flag (get_or start0 (q + 1) 0 + tally count (q + 1 - 1) done)
+                (get_or start0 (q + 1) 0)) (counted_slot count q q_in)
+            ∙ ap (λ r. get_or start0 (q + 1) 0 + tally count r done) back in
+        let at_is : at ≡ get_or start0 (q + 1) 0 + tally count q done = read ∙ counted in
+        let at_small : at < length kids =
+          omega (yes_link.if-at-len.is, yes_link.len-then-usable-2.ensures.value) in
+        let value = yes_link.saturating_add-deref_mut.result in
+        let value_is : value ≡ at + 1 =
+          grind (yes_link.saturating_add-deref_mut.ensures.value, read, at_small, kids_size, small) in
+        let start_new : known.if-usable.start ≡ set start (q + 1) (at + 1) =
+          yes_link.start-is
+            ∙ grind (yes_link.end-value-2, yes_link.deref_mut-then-usable.ensures.before,
+                yes_link.deref_mut-then-usable.ensures.after, place, value_is) in
+        let kids_new : known.if-usable.kids ≡ set kids at (part, n) =
+          yes_link.kids-is
+            ∙ grind (yes_link.end-value, yes_link.deref_mut.ensures.before, yes_link.deref_mut.ensures.after) in
+        let moved = put count part q at n done link links start0 start kids0 kids mine q_in refl done_size fewer free
+          sized at_is placed in
+        subst (λ s. Placed count part (done ++ [ link ]) start0 s kids0 known.if-usable.kids) (sym start_new)
+          (subst (λ k. Placed count part (done ++ [ link ]) start0 (set start (q + 1) (at + 1)) kids0 k) (sym kids_new)
+            moved)
+      | inr no_link ↦
+        let unfit : usable link count ≡ false = sym known.usable.ensures.value ∙ no_link.if-usable.is in
+        let (start_size, kids_size, numbers, names, untouched) = placed in
+        let same_tally : (r : ℕ) → tally count r (done ++ [ link ]) ≡ tally count r done = λ r.
+          tally_snoc count r done link ∙ grind (not_usable link count r unfit) in
+        let same_names : (r : ℕ) → named_in count r part 0 (done ++ [ link ]) ≡ named_in count r part 0 done = λ r.
+          named_in_append count r part 0 done [ link ]
+            ∙ ap (λ tail. named_in count r part 0 done ++ tail) (no_name count r part (0 + length done) link
+                (not_usable link count r unfit))
+            ∙ append-nil (named_in count r part 0 done) in
+        let kept : Placed count part (done ++ [ link ]) start0 start kids0 kids =
+          (start_size, kids_size,
+            λ i. numbers i ∙ ap (λ x. cond (ltb 0 i && leb i count) (get_or start0 i 0 + x) (get_or start0 i 0))
+              (sym (same_tally (i - 1))),
+            λ r. λ j. λ r_in. λ j_in. names r j r_in (grind (j_in, same_tally r))
+              ∙ ap (λ items. get_elem? items j) (sym (same_names r)),
+            λ c. λ outside. untouched c (λ r. λ r_in. elim (outside r r_in) [
+              | inl below ↦ inl below
+              | inr above ↦ inr (grind (above, same_tally r))
+            ])) in
+        subst (λ s. Placed count part (done ++ [ link ]) start0 s kids0 known.if-usable.kids) (sym no_link.start-is)
+          (subst (λ k. Placed count part (done ++ [ link ]) start0 start kids0 k) (sym no_link.kids-is) kept)
+    ] in
+  (omega (next_n, inside), grind (known.one.ensures.value, steps, next_n),
+    subst (λ items. Placed count part items start0 known.if-usable.start kids0 known.if-usable.kids)
+      (sym (ap (λ x. take x links) next_n ∙ next)) after)
+
+pub children_table-loop-part-init {𝓁} : children_table-loop-part-init-goal {𝓁}
+children_table-loop-part-init known =
+  let zeroed = known.vec!from_zero-start.ensures.elements in
+  ([], grind (known.into_iter.ensures.value), known.vec!from_zero-start.ensures.len,
+    λ i. ap (λ s. get_or s i 0) zeroed ∙ zeros_get (known.args.count + 2) i
+      ∙ sym (cond_zero (ltb i 2 || leb (known.args.count + 2) i)),
+    grind,
+    grind (known.none-steps.ensures.value))
+
+pub children_table-loop-part-preserved {𝓁} : children_table-loop-part-preserved-goal {𝓁}
+children_table-loop-part-preserved known =
+  let (done, parts, sized, counts, total, steps) = known.loop-part.invariant in
+  let count = known.args.count in
+  let one = known.in-Some.field-0.now in
+  let here : known.loop-part.part-iterator ≡ one ∷ known.borrow-next.new =
+    grind (known.next.ensures.value, known.in-Some.is) in
+  let split : known.args.parts.now ≡ (done ++ [ one ]) ++ known.borrow-next.new =
+    parts ∙ ap (λ rest. done ++ rest) here ∙ sym (append_assoc done [ one ] known.borrow-next.new) in
+  let links_is : known.deref.result.now ≡ one.links = grind (known.deref.ensures.value) in
+  let longer : length (done ++ [ one ]) ≡ length done + 1 = grind (length-append done [ one ]) in
+  let summed : min 18446744073709551615 (known.loop-part.total + used_in count one.links)
+      ≡ min 18446744073709551615 (used_by count (done ++ [ one ])) =
+    omega (total, used_by_snoc count done one) in
+  (done ++ [ one ], split,
+    known.count_links-more.ensures.same ∙ sized,
+    λ i. known.count_links-more.ensures.counted i
+      ∙ ap (λ links. counted_at count links i (get_or known.loop-part.start i 0)) links_is
+      ∙ counted_part count i (get_or known.loop-part.start i 0) done one (counts i),
+    known.count_links-more.ensures.all
+      ∙ ap (λ links. min 18446744073709551615 (known.loop-part.total + used_in count links)) links_is
+      ∙ summed,
+    omega (steps, known.one.ensures.value, known.add.ensures.value, known.count_links-more.ensures.fast,
+      ap length links_is, longer, links_snoc done one))
+
+pub children_table-returns-then-total-gt4294967295 {𝓁} :
+  children_table-returns-then-total-gt4294967295-goal {𝓁}
+children_table-returns-then-total-gt4294967295 known =
+  let (done, parts, sized, counts, total, steps) = known.loop-part.invariant in
+  let ended : known.loop-part.part-iterator ≡ [] = grind (known.next.ensures.value, known.in-None.is) in
+  let all : known.args.parts.now ≡ done = parts ∙ ap (λ rest. done ++ rest) ended ∙ append-nil done in
+  omega (total, ap (used_by known.args.count) all, known.if-total-gt4294967295.is)
+
+pub children_table-returns-then-total-gt4294967295-clause-fast {𝓁} :
+  children_table-returns-then-total-gt4294967295-clause-fast-goal {𝓁}
+children_table-returns-then-total-gt4294967295-clause-fast known =
+  let (done, parts, sized, counts, total, steps) = known.loop-part.invariant in
+  let ended : known.loop-part.part-iterator ≡ [] = grind (known.next.ensures.value, known.in-None.is) in
+  let all : known.args.parts.now ≡ done = parts ∙ ap (λ rest. done ++ rest) ended ∙ append-nil done in
+  omega (steps, ap length all, ap links_of all)
+
+pub children_table-loop-place_part-init {𝓁} : children_table-loop-place_part-init-goal {𝓁}
+children_table-loop-place_part-init known =
+  let (done, parts, sized, counts, total, steps) = known.loop-part.invariant in
+  let count = known.args.count in
+  let all_parts = known.args.parts.now in
+  let ended : known.loop-part.part-iterator ≡ [] = grind (known.next.ensures.value, known.in-None.is) in
+  let all : all_parts ≡ done = parts ∙ ap (λ rest. done ++ rest) ended ∙ append-nil done in
+  let whole : used_by count all_parts ≡ used_by count done = ap (used_by count) all in
+  let fits : used_by count all_parts ≤ 4294967295 = omega (total, whole, known.if-total-gt4294967295.is) in
+  let all_used : known.loop-part.total ≡ used_by count all_parts =
+    omega (total, whole, known.if-total-gt4294967295.is) in
+  let counted : (i : ℕ) → get_or known.loop-part.start i 0 ≡ cond (ltb i 2 || leb (count + 2) i) 0
+      (min 4294967295 (length (named count (i - 2) 0 all_parts))) =
+    λ i. counts i ∙ ap (λ l. cond (ltb i 2 || leb (count + 2) i) 0
+      (min 4294967295 (length (named count (i - 2) 0 l)))) (sym all) in
+  let after = known.borrow-add_up.new in
+  let sums = summed_up count all_parts known.loop-part.start after fits counted known.add_up-more.ensures.kept
+    known.add_up-more.ensures.summed sized in
+  let low : ltb 0 2 ≡ true = grind in
+  let first : get_or after 0 0 ≡ 0 =
+    known.add_up-more.ensures.kept 0 (omega) ∙ counted 0
+      ∙ ap (λ x. cond (x || leb (count + 2) 0) 0 (min 4294967295 (length (named count (0 - 2) 0 all_parts)))) low
+      ∙ grind in
+  (omega,
+    omega (steps, known.add-2.ensures.value, known.add_up-more.ensures.fast, ap length all, ap links_of all,
+      known.add_up-more.ensures.same, sized),
+    fits,
+    known.add_up-more.ensures.same ∙ sized,
+    known.vec!from_elem-kids.ensures.len ∙ all_used,
+    first,
+    λ r. λ below. grind (sums r (omega (below))),
+    λ r j. λ below inside. absurd (grind (inside)))
+
+pub children_table-place_links-placed-requires {𝓁} : children_table-place_links-placed-requires-goal {𝓁}
+children_table-place_links-placed-requires known =
+  let (below, steps, fits, sized, kids_size, first, starts, names) = known.loop-place_part.invariant in
+  let count = known.args.count in
+  let all_parts = known.args.parts.now in
+  let p = known.loop-place_part.place_part in
+  let one = known.element-parts.value in
+  let links_is : known.deref-2.result.now ≡ one.links = grind (known.deref-2.ensures.value) in
+  let (small, few, each) = known.requires in
+  let short : length one.links ≤ 4294967295 = each p one known.element-parts.is in
+  let grown : take (p + 1) all_parts ≡ take p all_parts ++ [ one ] =
+    take_next all_parts p known.element-parts.is in
+  let free = free_places count p all_parts one known.loop-place_part.start (length known.loop-place_part.kids)
+    grown starts (omega (kids_size)) in
+  (sized, omega (kids_size, fits), omega (short, ap length links_is),
+    subst (λ l. FreePlaces count l known.loop-place_part.start (length known.loop-place_part.kids))
+      (sym links_is) free)
+
+pub children_table-loop-place_part-preserved {𝓁} : children_table-loop-place_part-preserved-goal {𝓁}
+children_table-loop-place_part-preserved known =
+  let (below, steps, fits, sized, kids_size, first, starts, names) = known.loop-place_part.invariant in
+  let count = known.args.count in
+  let all_parts = known.args.parts.now in
+  let p = known.loop-place_part.place_part in
+  let one = known.element-parts.value in
+  let original = known.loop-place_part.start in
+  let after = known.borrow-place_links.new in
+  let old_kids = known.loop-place_part.kids in
+  let new_kids = known.borrow-place_links-2.new in
+  let links_is : known.deref-2.result.now ≡ one.links = grind (known.deref-2.ensures.value) in
+  let inside : p < length all_parts = omega (known.loop-place_part-test.is, known.len.ensures.value) in
+  let next_is : known.place_part.result ≡ p + 1 = known.place_part.is in
+  let grown : take (p + 1) all_parts ≡ take p all_parts ++ [ one ] =
+    take_next all_parts p known.element-parts.is in
+  let taken : length (take p all_parts) ≡ p = omega (length-take p all_parts, inside) in
+  let placed : Placed count p one.links original after old_kids new_kids =
+    subst (λ l. Placed count p l original after old_kids new_kids) links_is
+      known.place_links-placed.ensures.placed in
+  let more = names_more count p all_parts one original after old_kids new_kids grown taken starts placed names in
+  let (after_size, new_size, numbers, fresh, untouched) = placed in
+  (omega (inside, next_is),
+    omega (steps, known.one-2.ensures.value, known.add-3.ensures.value, known.place_links-placed.ensures.fast,
+      ap length links_is, links_snoc (take p all_parts) one, ap links_of grown,
+      ap (λ q. links_of (take q all_parts)) next_is, next_is),
+    fits,
+    after_size ∙ sized,
+    new_size ∙ kids_size,
+    kept_first count original after one.links numbers ∙ first,
+    λ r. λ r_in.
+      let size : length (named count r 0 (take known.place_part.result all_parts))
+          ≡ length (named count r 0 (take p all_parts)) + tally count r one.links =
+        ap (λ q. length (named count r 0 (take q all_parts))) next_is
+          ∙ ap (λ l. length (named count r 0 l)) grown ∙ size_snoc count r (take p all_parts) one in
+      omega (moved_start count r original after one.links numbers r_in, starts r r_in, size),
+    subst (λ q. (r j : ℕ) → r < count → j < length (named count r 0 (take q all_parts))
+          → get_elem? new_kids (before count all_parts r + j) ≡ get_elem? (named count r 0 (take q all_parts)) j)
+      (sym next_is) more)
+
+pub children_table-returns {𝓁} : children_table-returns-goal {𝓁}
+children_table-returns known =
+  let (below, steps, fits, sized, kids_size, first, starts, names) = known.loop-place_part.invariant in
+  let count = known.args.count in
+  let all_parts = known.args.parts.now in
+  let p = known.loop-place_part.place_part in
+  let at_end : p ≡ length all_parts = omega (below, known.loop-place_part-test.is, known.len.ensures.value) in
+  let all : take p all_parts ≡ all_parts = ap (λ q. take q all_parts) at_end ∙ take-length all_parts in
+  let whole : (r : ℕ) → r < count → get_or known.loop-place_part.start (r + 1) 0
+      ≡ before count all_parts r + length (named count r 0 all_parts) =
+    λ r. λ r_in. starts r r_in ∙ ap (λ l. before count all_parts r + length (named count r 0 l)) all in
+  let named_all = subst (λ l. (r j : ℕ) → r < count → j < length (named count r 0 l)
+        → get_elem? known.loop-place_part.kids (before count all_parts r + j) ≡ get_elem? (named count r 0 l) j)
+    all names in
+  (fits, sized,
+    finished count all_parts known.loop-place_part.start known.loop-place_part.kids first whole kids_size named_all)
+
+pub children_table-returns-clause-fast {𝓁} : children_table-returns-clause-fast-goal {𝓁}
+children_table-returns-clause-fast known =
+  let (below, steps, fits, sized, kids_size, first, starts, names) = known.loop-place_part.invariant in
+  let all_parts = known.args.parts.now in
+  let p = known.loop-place_part.place_part in
+  let at_end : p ≡ length all_parts = omega (below, known.loop-place_part-test.is, known.len.ensures.value) in
+  let all : take p all_parts ≡ all_parts = ap (λ q. take q all_parts) at_end ∙ take-length all_parts in
+  omega (steps, at_end, ap links_of all)
+
+pub tree_from_parts-children_table-table-requires {𝓁} : tree_from_parts-children_table-table-requires-goal {𝓁}
+tree_from_parts-children_table-table-requires known =
+  let fine : failed (validate_parts_of known.args.parts.now) ≡ false =
+    grind (known.validate_parts-valid.ensures.value, known.is_err.ensures.value, known.if-is_err.is) in
+  let fit = fitting known.args.parts.now fine in
+  (grind (known.if-count-gt4294967295.is), fit.0, fit.1)

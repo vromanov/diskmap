@@ -1000,6 +1000,127 @@ fn usable(link: &Link, count: usize) -> bool
     (link.parent as usize) < count && link.rec >= 16 && (link.rec as usize) < count
 }
 
+/// Counts the names of one part: for each usable one `start[parent + 2]` and `total` grow by one.
+/// Memory: none.
+fn count_links(links: &[Link], count: usize, start: &mut Vec<u32>, total: &mut usize) -> Steps
+    requires { length start.old ≡ count + 2 }
+    ensures same { length start.new ≡ length start.old }
+    ensures counted { (i : ℕ) → get_or start.new i 0 ≡ specs.counted_at count links.now i (get_or start.old i 0) }
+    ensures all { total.new ≡ min 18446744073709551615 (total.old + specs.used_in count links.now) }
+    ensures fast { result ≡ length links.now }
+{
+    let mut steps = Steps::none();
+    for &link in links {
+        steps.one();
+        if usable(&link, count) {
+            let parent = link.parent as usize;
+            if parent < start.len() && start.len() - parent > 2 {
+                start[parent + 2] = start[parent + 2].saturating_add(1);
+                *total = total.saturating_add(1);
+            }
+        }
+    }
+    steps
+}
+
+/// Turns counts into places: from the third number on each one is its sum with all before it.
+/// Memory: none.
+fn add_up(start: &mut Vec<u32>) -> Steps
+    ensures same { length start.new ≡ length start.old }
+    ensures kept { (i : ℕ) → i < 2 → get_or start.new i 0 ≡ get_or start.old i 0 }
+    ensures summed {
+        (i : ℕ) → 2 ≤ i → i < length start.old
+            → get_or start.new i 0 ≡ min 4294967295 (get_or start.new (i - 1) 0 + get_or start.old i 0)
+    }
+    ensures fast { result ≤ length start.old }
+{
+    let mut steps = Steps::none();
+    let mut i = 2;
+    while i < start.len() {
+        steps.one();
+        let left = start[i - 1];
+        let right = start[i];
+        start[i] = left.saturating_add(right);
+        i += 1;
+    }
+    steps
+}
+
+/// Puts each usable name of the part `part` at the next free place of its folder. `false` if there is no such place.
+/// Memory: none.
+fn place_links(links: &[Link], part: u16, count: usize, start: &mut Vec<u32>, kids: &mut Vec<(u16, u32)>) -> (bool, Steps)
+    requires {
+        (length start.old ≡ count + 2) × (length kids.old ≤ 4294967295) × (length links.now ≤ 4294967295)
+            × specs.FreePlaces count links.now start.old (length kids.old)
+    }
+    ensures done { result.0 ≡ true }
+    ensures placed { specs.Placed count part links.now start.old start.new kids.old kids.new }
+    ensures fast { result.1 ≤ length links.now }
+{
+    let mut steps = Steps::none();
+    let mut current = 0;
+    while current < links.len() {
+        steps.one();
+        let link = links[current];
+        if usable(&link, count) {
+            let parent = link.parent as usize;
+            if parent >= start.len() || start.len() - parent <= 1 {
+                return (false, steps);
+            }
+            let next = start[parent + 1];
+            let at = next as usize;
+            if at >= kids.len() || current > LIMIT {
+                return (false, steps);
+            }
+            kids[at] = (part, current as u32);
+            start[parent + 1] = next.saturating_add(1);
+        }
+        current += 1;
+    }
+    (true, steps)
+}
+
+/// The names of each folder as one table. The names whose parent is the record `r` stand in `kids[start[r]..start[r + 1]]`,
+/// each as its part and its place there, in the order of the parts. `None` if there are more than LIMIT of them.
+/// Memory: 4 bytes for each record and 8 for each name.
+fn children_table(parts: &[Part], count: usize) -> (Option<(Vec<u32>, Vec<(u16, u32)>)>, Steps)
+    requires {
+        (count ≤ 4294967295) × (length parts.now ≤ 65535)
+            × ((p : ℕ) (one : types.Part) → item_at parts.now p ≡ some one → length one.links ≤ 4294967295)
+    }
+    ensures value { specs.tabled parts.now count result.0 }
+    ensures fast { result.1 ≤ count + 2 + 2 * (length parts.now + specs.links_of parts.now) }
+{
+    let mut steps = Steps::none();
+    let mut start = vec![0u32; count + 2];
+    let mut total = 0usize;
+    for part in parts {
+        steps.one();
+        let more = count_links(&part.links, count, &mut start, &mut total);
+        steps.add(more);
+    }
+    if total > LIMIT {
+        return (None, steps);
+    }
+    let more = add_up(&mut start);
+    steps.add(more);
+    let mut kids = vec![(0u16, 0u32); total];
+    let mut place_part = 0;
+    while place_part < parts.len() {
+        steps.one();
+        if place_part > u16::MAX as usize {
+            return (None, steps);
+        }
+        let (placed, more) = place_links(&parts[place_part].links, place_part as u16, count, &mut start, &mut kids);
+        steps.add(more);
+        if !placed {
+            return (None, steps);
+        }
+        place_part += 1;
+    }
+    (Some((start, kids)), steps)
+}
+
 /// Builds a disk tree from flat thread parts and the volume arrays.
 /// A folder occurs once, so a circle in a damaged table ends.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
@@ -1016,73 +1137,9 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
     if count <= 5 || count > LIMIT || kinds.len() != count || count > usize::MAX - 2 {
         return (None, steps);
     }
-    let mut start = vec![0u32; count + 2];
-    let mut total = 0usize;
-    let mut count_part = 0;
-    while count_part < parts.len() {
-        steps.one();
-        let mut count_link = 0;
-        while count_link < parts[count_part].links.len() {
-            steps.one();
-            let current = count_link;
-            if count_link == usize::MAX {
-                return (None, steps);
-            }
-            count_link += 1;
-            let link = parts[count_part].links[current];
-            if usable(&link, count) {
-                let parent = link.parent as usize;
-                if parent + 2 >= start.len() {
-                    return (None, steps);
-                }
-                start[parent + 2] = start[parent + 2].saturating_add(1);
-                total = total.saturating_add(1);
-            }
-        }
-        count_part += 1;
-    }
-    if total > LIMIT {
-        return (None, steps);
-    }
-    let mut i = 2;
-    while i < count + 2 {
-        steps.one();
-        if i == 0 || i >= start.len() {
-            return (None, steps);
-        }
-        let left = start[i - 1];
-        let right = start[i];
-        start[i] = left.saturating_add(right);
-        i += 1;
-    }
-    let mut kids = vec![(0u16, 0u32); total];
-    let mut place_part = 0;
-    while place_part < parts.len() {
-        steps.one();
-        let mut place_link = 0;
-        while place_link < parts[place_part].links.len() {
-            steps.one();
-            let current = place_link;
-            if place_link == usize::MAX {
-                return (None, steps);
-            }
-            place_link += 1;
-            let link = parts[place_part].links[current];
-            if usable(&link, count) {
-                let parent = link.parent as usize;
-                if parent + 1 >= start.len() {
-                    return (None, steps);
-                }
-                let at = start[parent + 1] as usize;
-                if at >= kids.len() || place_part > u16::MAX as usize || current > LIMIT {
-                    return (None, steps);
-                }
-                kids[at] = (place_part as u16, current as u32);
-                start[parent + 1] = start[parent + 1].saturating_add(1);
-            }
-        }
-        place_part += 1;
-    }
+    let (table, more) = children_table(parts, count);
+    steps.add(more);
+    let Some((start, kids)) = table else { return (None, steps) };
     let Some(mut tree) = Tree::new(root_name) else { return (None, steps) };
     let mut seen = vec![false; count];
     seen[5] = true;

@@ -813,3 +813,74 @@ validate_parts parts = cond (ltb 65535 (length parts)) (Err TooManyParts) (valid
 abbrev pub usable : Link → ℕ → Bool
 usable link count = cond (ltb count (link.parent + 1)) false
   (cond (ltb link.rec 16 || ltb count (link.rec + 1)) false true)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The names of each folder
+
+-- Where a name stands: its part, and its place there.
+abbrev pub Spot : Type 0
+Spot = ℕ × ℕ
+
+abbrev pub in_folder : Link → ℕ → ℕ → Bool
+in_folder link count r = usable link count && eqb link.parent r
+
+-- The usable names of one part whose parent is `r`, in their order. `k` is the place of the first link of the list.
+abbrev pub named_in : ℕ → ℕ → ℕ → ℕ → List Link → List Spot
+named_in count r part k [] = []
+named_in count r part k (link ∷ rest) = cond (in_folder link count r) [ (part, k) ] [] ++ named_in count r part (k + 1) rest
+
+-- The names of the folder `r`: those of all parts, in their order. `part` is the number of the first part of the list.
+abbrev pub named : ℕ → ℕ → ℕ → List Part → List Spot
+named count r part [] = []
+named count r part (one ∷ rest) = named_in count r part 0 one.links ++ named count r (part + 1) rest
+
+abbrev pub tally : ℕ → ℕ → List Link → ℕ
+tally count r [] = 0
+tally count r (link ∷ rest) = cond (in_folder link count r) 1 0 + tally count r rest
+
+-- The number of usable names.
+abbrev pub used_in : ℕ → List Link → ℕ
+used_in count [] = 0
+used_in count (link ∷ rest) = cond (usable link count) 1 0 + used_in count rest
+
+abbrev pub used_by : ℕ → List Part → ℕ
+used_by count [] = 0
+used_by count (one ∷ rest) = used_in count one.links + used_by count rest
+
+abbrev pub links_of : List Part → ℕ
+links_of [] = 0
+links_of (one ∷ rest) = length one.links + links_of rest
+
+-- What counting the names of a part does to the number `i` of the array of places.
+abbrev pub counted_at : ℕ → List Link → ℕ → ℕ → ℕ
+counted_at count links i before = cond (ltb i 2 || leb (count + 2) i || eqb (tally count (i - 2) links) 0) before
+  (min 4294967295 (before + tally count (i - 2) links))
+
+-- There is a free place for each name of the part, and the places of a folder end before those of a later one.
+abbrev pub FreePlaces : ℕ → List Link → List ℕ → ℕ → Type 0
+FreePlaces count links start size = (r : ℕ) → r < count → (get_or start (r + 1) 0 + tally count r links ≤ size)
+  × ((later : ℕ) → r < later → later < count → get_or start (r + 1) 0 + tally count r links ≤ get_or start (later + 1) 0)
+
+-- Each name of the part stands at the next free places of its folder, the places moved on, and nothing else changed.
+abbrev pub Placed : ℕ → ℕ → List Link → (start start_new : List ℕ) → (kids kids_new : List Spot) → Type 0
+Placed count part links start start_new kids kids_new = (length start_new ≡ length start) × (length kids_new ≡ length kids)
+  × ((i : ℕ) → get_or start_new i 0
+      ≡ cond (ltb 0 i && leb i count) (get_or start i 0 + tally count (i - 1) links) (get_or start i 0))
+  × ((r j : ℕ) → r < count → j < tally count r links
+      → get_elem? kids_new (get_or start (r + 1) 0 + j) ≡ get_elem? (named_in count r part 0 links) j)
+  × ((c : ℕ) → ((r : ℕ) → r < count → (c < get_or start (r + 1) 0) ⊎ (get_or start (r + 1) 0 + tally count r links ≤ c))
+      → get_elem? kids_new c ≡ get_elem? kids c)
+
+-- The table: the names of the folder `r` are the ones from `start[r]` to before `start[r + 1]`.
+abbrev pub NameTable : List Part → ℕ → List ℕ → List Spot → Type 0
+NameTable parts count start kids = (r : ℕ) → r < count →
+    (get_or start (r + 1) 0 ≡ get_or start r 0 + length (named count r 0 parts))
+  × (get_or start r 0 + length (named count r 0 parts) ≤ length kids)
+  × ((j : ℕ) → j < length (named count r 0 parts)
+      → get_elem? kids (get_or start r 0 + j) ≡ get_elem? (named count r 0 parts) j)
+
+abbrev pub tabled : List Part → ℕ → Option (List ℕ × List Spot) → Type 0
+tabled parts count result = elim result [
+  | none ↦ 4294967295 < used_by count parts
+  | some table ↦ (used_by count parts ≤ 4294967295) × (length table.0 ≡ count + 2) × NameTable parts count table.0 table.1
+]
