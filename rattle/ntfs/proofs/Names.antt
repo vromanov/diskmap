@@ -1,0 +1,64 @@
+-- The units of a name, two bytes each, and the head of a $FILE_NAME value.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from native.Bool use eqb, ltb
+from Rattle.ntfs.specs use little, units, name_head
+from native.List use get_or, length, drop, drop-drop, get_or-drop
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌
+
+pub two_dropped : (bytes : List ℕ) (k : ℕ) → little (drop k bytes) 0 2 ≡ get_or bytes k 0 + 256 * get_or bytes (k + 1) 0
+two_dropped bytes k = grind (get_or-drop)
+
+pub units_next : (value : List ℕ) (i count : ℕ) → i < count →
+  units (drop (66 + i * 2) value) (count - i)
+    ≡ (get_or value (66 + i * 2) 0 + 256 * get_or value (67 + i * 2) 0) ∷ units (drop (66 + (i + 1) * 2) value) (count - (i + 1))
+units_next value i count inside =
+  let left : count - i ≡ suc (count - (i + 1)) = omega inside in
+  let second : 66 + i * 2 + 1 ≡ 67 + i * 2 = omega in
+  let after : drop 2 (drop (66 + i * 2) value) ≡ drop (66 + (i + 1) * 2) value =
+    drop-drop 2 (66 + i * 2) value ∙ ap (λ n. drop n value) omega in
+  let head : little (drop (66 + i * 2) value) 0 2
+      ≡ get_or value (66 + i * 2) 0 + 256 * get_or value (67 + i * 2) 0 =
+    two_dropped value (66 + i * 2)
+      ∙ ap (λ n. get_or value (66 + i * 2) 0 + 256 * get_or value n 0) second in
+  ap (units (drop (66 + i * 2) value)) left
+    ∙ ap (λ x. x ∷ units (drop 2 (drop (66 + i * 2) value)) (count - (i + 1))) head
+    ∙ ap (λ rest. (get_or value (66 + i * 2) 0 + 256 * get_or value (67 + i * 2) 0) ∷ units rest (count - (i + 1))) after
+
+pub head_short : (value : List ℕ) → length value < 66 → name_head value ≡ none
+head_short value short =
+  let test : ltb (length value) 66 ≡ true = grind (short) in
+  grind (test)
+
+pub head_long : (value : List ℕ) → 66 ≤ length value → (length value - 66) / 2 < get_or value 64 0 → name_head value ≡ none
+head_long value enough past =
+  let first : ltb (length value) 66 ≡ false = grind (enough) in
+  let second : ltb ((length value - 66) / 2) (get_or value 64 0) ≡ true = grind (past) in
+  grind (first, second)
+
+pub head_dos : (value : List ℕ) → 66 ≤ length value → get_or value 64 0 ≤ (length value - 66) / 2 → get_or value 65 0 ≡ 2 →
+  name_head value ≡ some none
+head_dos value enough fits dos =
+  let first : ltb (length value) 66 ≡ false = grind (enough) in
+  let second : ltb ((length value - 66) / 2) (get_or value 64 0) ≡ false = grind (fits) in
+  let third : eqb (get_or value 65 0) 2 ≡ true = grind (dos) in
+  grind (first, second, third)
+
+pub head_far : (value : List ℕ) → 66 ≤ length value → get_or value 64 0 ≤ (length value - 66) / 2 → eqb (get_or value 65 0) 2 ≡ false →
+  4294967295 < little value 0 8 % 281474976710656 → name_head value ≡ none
+head_far value enough fits long_name far =
+  let first : ltb (length value) 66 ≡ false = grind (enough) in
+  let second : ltb ((length value - 66) / 2) (get_or value 64 0) ≡ false = grind (fits) in
+  let fourth : ltb 4294967295 (little value 0 8 % 281474976710656) ≡ true = grind (far) in
+  grind (first, second, long_name, fourth)
+
+pub head_found : (value : List ℕ) → 66 ≤ length value → get_or value 64 0 ≤ (length value - 66) / 2 → eqb (get_or value 65 0) 2 ≡ false →
+  little value 0 8 % 281474976710656 ≤ 4294967295 →
+  name_head value ≡ some (some (little value 0 8 % 281474976710656, get_or value 64 0))
+head_found value enough fits long_name near =
+  let first : ltb (length value) 66 ≡ false = grind (enough) in
+  let second : ltb ((length value - 66) / 2) (get_or value 64 0) ≡ false = grind (fits) in
+  let fourth : ltb 4294967295 (little value 0 8 % 281474976710656) ≡ false = grind (near) in
+  grind (first, second, long_name, fourth)

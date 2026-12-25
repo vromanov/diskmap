@@ -1,0 +1,67 @@
+-- The mark of each sector, and the bytes that the repair puts back.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb, leb
+from Rattle.ntfs.specs use little, usa_at, usa_count, ends_with_mark, marked, restored, repaired, sealed, after_repair
+from native.List use get_or, length, set, get_or-set-ne
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List
+from std.Logic use ◌⊎◌, inl, inr, ◌≢◌
+from std.Path use ◌≡◌, refl, ap, sym, ◌∙◌
+
+pub marked_false : (bytes : List ℕ) (i n : ℕ) → 1 ≤ i → i ≤ n → ends_with_mark bytes i ≡ false → marked bytes n ≡ false
+marked_false bytes i zero low high differs = absurd omega
+marked_false bytes i (suc n) low high differs =
+  let cases : (i ≡ suc n) ⊎ (i ≤ n) = omega high in
+  elim cases [
+    | inl same ↦ grind (same, differs)
+    | inr earlier ↦ grind (marked_false bytes i n low earlier differs)
+  ]
+
+-- The writes stand behind the first 510 bytes, so the array stays as it was.
+pub restored_low : (bytes : List ℕ) (n at : ℕ) → at < 510 → get_or (restored bytes n) at 0 ≡ get_or bytes at 0
+restored_low bytes zero at low = refl
+restored_low bytes (suc n) at low =
+  let first : suc n * 512 - 2 ≢ at = λ same. absurd (omega (same, low)) in
+  let second : suc n * 512 - 1 ≢ at = λ same. absurd (omega (same, low)) in
+  let outer = get_or-set-ne (set (restored bytes n) (suc n * 512 - 2) (get_or bytes (usa_at bytes + suc n * 2) 0))
+        (suc n * 512 - 1) at (get_or bytes (usa_at bytes + suc n * 2 + 1) 0) 0 second in
+  let inner = get_or-set-ne (restored bytes n) (suc n * 512 - 2) at (get_or bytes (usa_at bytes + suc n * 2) 0) 0 first in
+  grind only (outer, inner, restored_low bytes n at low)
+
+pub unmarked : (bytes : List ℕ) → marked bytes (usa_count bytes - 1) ≡ false → sealed bytes ≡ false
+unmarked bytes wrong = grind (wrong)
+
+pub left_alone : (bytes : List ℕ) → sealed bytes ≡ false → after_repair bytes ≡ bytes
+left_alone bytes wrong = grind (wrong)
+
+pub put_back : (bytes : List ℕ) → sealed bytes ≡ true → after_repair bytes ≡ repaired bytes
+put_back bytes right = grind (right)
+
+pub first_differs : (bytes : List ℕ) (i : ℕ) → get_or bytes (i * 512 - 2) 0 ≢ get_or bytes (usa_at bytes) 0 →
+  ends_with_mark bytes i ≡ false
+first_differs bytes i differs = grind (differs)
+
+pub second_differs : (bytes : List ℕ) (i : ℕ) → get_or bytes (i * 512 - 1) 0 ≢ get_or bytes (usa_at bytes + 1) 0 →
+  ends_with_mark bytes i ≡ false
+second_differs bytes i differs = grind (differs)
+
+pub both_match : (bytes : List ℕ) (i : ℕ) →
+  get_or bytes (i * 512 - 2) 0 ≡ get_or bytes (usa_at bytes) 0 → get_or bytes (i * 512 - 1) 0 ≡ get_or bytes (usa_at bytes + 1) 0 →
+  ends_with_mark bytes i ≡ true
+both_match bytes i first second = grind (first, second)
+
+pub marked_next : (bytes : List ℕ) (i : ℕ) → 1 ≤ i → marked bytes (i - 1) ≡ true → ends_with_mark bytes i ≡ true →
+  marked bytes i ≡ true
+marked_next bytes zero low before here = absurd omega
+marked_next bytes (suc n) low before here =
+  let same : suc n - 1 ≡ n = omega in
+  let earlier : marked bytes n ≡ true = sym (ap (marked bytes) same) ∙ before in
+  grind (earlier, here)
+
+pub restored_step : (bytes : List ℕ) (j low high : ℕ) → 1 ≤ j →
+  low ≡ get_or bytes (usa_at bytes + j * 2) 0 → high ≡ get_or bytes (usa_at bytes + j * 2 + 1) 0 →
+  set (set (restored bytes (j - 1)) (j * 512 - 2) low) (j * 512 - 1) high ≡ restored bytes j
+restored_step bytes zero low high some_j first second = absurd omega
+restored_step bytes (suc n) low high some_j first second =
+  let same : suc n - 1 ≡ n = omega in
+  grind (same, first, second)

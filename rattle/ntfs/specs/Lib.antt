@@ -1,36 +1,29 @@
-from Prim.Native.Nat use ℕ, zero, suc, bit_or, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, min
+-- What the bytes of an NTFS volume mean, and what the functions of the library give for them.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, min
 from RattleGenerated.Prelude use ⊤, Result, Ok, Err
-from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, NamesTooLong, LinkIndexTooLarge, ParentTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
-from Rattle.disk.types use Tree, Node, Entry, Kind, File, Folder, Link as DiskLink
-from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
+from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, NamesTooLong, LinkIndexTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
+from RattleIntegers.Integer use ℤ, pos, negsuc
 from native.Bool use eqb, ltb, leb
 from native.List use get_elem?, get_or, length, take, drop, set
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌≢◌, ◌⊎◌
+from std.Logic use ◌≢◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Numbers
 
 -- A little-endian unsigned number of `count` bytes, with zeroes beyond the input.
 abbrev pub little : List ℕ → ℕ → ℕ → ℕ
 little _ _ zero = 0
 little bytes at (suc count) = get_or bytes at 0 + 256 * little bytes (at + 1) count
 
--- The bytes needed for one unsigned number are present, or the number is too wide.
-abbrev pub UintValid : List ℕ → ℕ → ℕ → Type 0
-UintValid bytes at count = count ≤ 8 × at + count ≤ length bytes
-
--- The accumulator after `count` bytes, using the same 64-bit operations as the code.
-abbrev pub uint_prefix : List ℕ → ℕ → ℕ → ℕ
-uint_prefix _ _ zero = 0
-uint_prefix bytes at (suc count) =
-  bit_or (uint_prefix bytes at count) ((get_or bytes (at + count) 0 * 2 ^ (count * 8)) % 2 ^ 64)
-
--- The exact answer of the unsigned reader. `none` means malformed or missing input.
+-- The number of `count` bytes at `at`, or `none` if it is wider than eight bytes or some of its bytes are missing.
 abbrev pub uint : List ℕ → ℕ → ℕ → Option ℕ
 uint bytes at count = cond (ltb 8 count) none
   (cond (eqb count 0) (some 0)
-    (cond (ltb (length bytes) (at + count)) none (some (uint_prefix bytes at count))))
+    (cond (ltb (length bytes) (at + count)) none (some (little bytes at count))))
 
 abbrev pub u16_at : List ℕ → ℕ → Option ℕ
 u16_at bytes at = cond (ltb (length bytes) (at + 2)) none (some (little bytes at 2))
@@ -41,38 +34,595 @@ u32_at bytes at = cond (ltb (length bytes) (at + 4)) none (some (little bytes at
 abbrev pub u64_at : List ℕ → ℕ → Option ℕ
 u64_at bytes at = cond (ltb (length bytes) (at + 8)) none (some (little bytes at 8))
 
--- Every byte in the list is zero.
-abbrev pub AllZero : List ℕ → Type 0
-AllZero [] = ⊤
-AllZero (byte ∷ rest) = byte ≡ 0 × AllZero rest
+----------------------------------------------------------------------------------------------------------------------------------
+-- The boot sector
 
--- The Boolean answer of the zero test.
-abbrev pub all_zero : List ℕ → Bool
-all_zero [] = true
-all_zero (byte ∷ rest) = cond (eqb byte 0) (all_zero rest) false
+-- A boot sector names its file system in the four bytes from byte 3: "NTFS".
+abbrev pub NtfsName : List ℕ → Bool
+NtfsName bytes = eqb (little bytes 3 4) 1397118030
 
--- One bit of the volume bitmap.
-abbrev pub Used : List ℕ → ℕ → Type 0
-Used bitmap rec = rec / 8 < length bitmap × (get_or bitmap (rec / 8) 0 / 2 ^ (rec % 8)) % 2 ≡ 1
+-- Sectors per cluster, byte 13: the number itself up to 128, and above that a negative power of two.
+abbrev pub sectors_per_cluster : ℕ → ℕ
+sectors_per_cluster code = cond (leb code 128) code (2 ^ (256 - code))
+
+-- Bytes per cluster.
+abbrev pub cluster_bytes : List ℕ → ℕ
+cluster_bytes bytes = little bytes 11 2 * sectors_per_cluster (get_or bytes 13 0)
+
+-- Bytes per file record, byte 64: a number of clusters below 128, and above that a negative power of two.
+abbrev pub record_bytes : ℕ → ℕ → ℕ
+record_bytes code cluster = cond (ltb code 128) (code * cluster) (2 ^ (256 - code))
+
+-- A boot sector that describes an NTFS volume that can be read: the name, clusters of some size, records of 512 to 65,536 bytes,
+-- and a table whose first byte has a 64-bit number.
+abbrev pub ReadableBoot : List ℕ → Bool
+ReadableBoot bytes = leb 65 (length bytes)
+  && (NtfsName bytes
+  && (ltb 0 (cluster_bytes bytes)
+  && (ltb (cluster_bytes bytes) (2 ^ 64)
+  && (leb 512 (record_bytes (get_or bytes 64 0) (cluster_bytes bytes))
+  && (leb (record_bytes (get_or bytes 64 0) (cluster_bytes bytes)) 65536
+  && ltb (little bytes 48 8 * cluster_bytes bytes) (2 ^ 64))))))
+
+-- What a boot sector says.
+abbrev pub boot : List ℕ → Option Boot
+boot bytes = cond (ReadableBoot bytes)
+  (some (record {
+    cluster_size = cluster_bytes bytes;
+    record_size = record_bytes (get_or bytes 64 0) (cluster_bytes bytes);
+    mft_offset = little bytes 48 8 * cluster_bytes bytes;
+  }))
+  none
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The repair of a record. On disk the last two bytes of each 512 hold a mark, and their own bytes wait in an array.
+
+-- A file record starts with the four bytes "FILE".
+abbrev pub FileName : List ℕ → Bool
+FileName bytes = eqb (little bytes 0 4) 1162627398
+
+-- Where the array starts, and how many numbers it has: the mark, then one number for each 512.
+abbrev pub usa_at : List ℕ → ℕ
+usa_at bytes = little bytes 4 2
+
+abbrev pub usa_count : List ℕ → ℕ
+usa_count bytes = little bytes 6 2
+
+-- The sector `i`, counted from 1, ends with the mark.
+abbrev pub ends_with_mark : List ℕ → ℕ → Bool
+ends_with_mark bytes i = eqb (get_or bytes (i * 512 - 2) 0) (get_or bytes (usa_at bytes) 0)
+  && eqb (get_or bytes (i * 512 - 1) 0) (get_or bytes (usa_at bytes + 1) 0)
+
+-- The first `n` sectors end with the mark.
+abbrev pub marked : List ℕ → ℕ → Bool
+marked bytes zero = true
+marked bytes (suc n) = marked bytes n && ends_with_mark bytes (suc n)
+
+-- A record as it stands on disk: the header, an array that lies in the first sector and has one number for each sector of
+-- the record, and every sector ends with the mark.
+abbrev pub sealed : List ℕ → Bool
+sealed bytes = leb 8 (length bytes)
+  && (FileName bytes
+  && (ltb 0 (usa_count bytes)
+  && (leb (usa_at bytes + usa_count bytes * 2) 510
+  && (eqb ((usa_count bytes - 1) * 512) (length bytes)
+  && marked bytes (usa_count bytes - 1)))))
+
+-- The record with the ends of its first `n` sectors put back from the array.
+abbrev pub restored : List ℕ → ℕ → List ℕ
+restored bytes zero = bytes
+restored bytes (suc n) = set (set (restored bytes n) (suc n * 512 - 2) (get_or bytes (usa_at bytes + suc n * 2) 0))
+  (suc n * 512 - 1) (get_or bytes (usa_at bytes + suc n * 2 + 1) 0)
+
+abbrev pub repaired : List ℕ → List ℕ
+repaired bytes = restored bytes (usa_count bytes - 1)
+
+-- A record that is sealed is repaired, and any other stays as it was.
+abbrev pub after_repair : List ℕ → List ℕ
+after_repair bytes = cond (sealed bytes) (repaired bytes) bytes
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Run lists. An attribute that doesn't fit its record says where its value stands: a list of runs of clusters.
+
+-- A hole has no cluster.
+abbrev pub hole : ℤ
+hole = negsuc 0
+
+-- The cluster that is `raw` away from `lcn`, where `raw` is a signed number of `width` bytes. No cluster stands before the
+-- volume, and a cluster number is a signed number of 64 bits.
+abbrev pub stepped : ℕ → ℕ → ℕ → Option ℕ
+stepped lcn raw width = cond (ltb raw (2 ^ (width * 8 - 1)))
+  (cond (ltb (lcn + raw) (2 ^ 63)) (some (lcn + raw)) none)
+  (cond (ltb (lcn + raw) (2 ^ (width * 8))) none
+    (cond (ltb (lcn + raw - 2 ^ (width * 8)) (2 ^ 63)) (some (lcn + raw - 2 ^ (width * 8))) none))
+
+-- One run at the start of a run list: the run, the cluster from which the next one steps, and the bytes that it takes. The
+-- low half of its first byte is the width of the number of clusters, the high half the width of the step. A step of no
+-- bytes is a hole.
+abbrev pub RunHead : Type 0
+RunHead = Run × ℕ × ℕ
+
+abbrev pub run_head : List ℕ → ℕ → Option RunHead
+run_head rest lcn = cond (eqb (get_or rest 0 0 % 16) 0 || (ltb 8 (get_or rest 0 0 % 16) || (ltb 8 (get_or rest 0 0 / 16)
+    || ltb (length rest) (1 + get_or rest 0 0 % 16 + get_or rest 0 0 / 16))))
+  none
+  (cond (eqb (little rest 1 (get_or rest 0 0 % 16)) 0) none
+    (cond (eqb (get_or rest 0 0 / 16) 0)
+      (some (record { lcn = hole; clusters = little rest 1 (get_or rest 0 0 % 16); }, lcn, 1 + get_or rest 0 0 % 16))
+      (elim (stepped lcn (little rest (1 + get_or rest 0 0 % 16) (get_or rest 0 0 / 16)) (get_or rest 0 0 / 16)) [
+        | none ↦ none
+        | some next ↦ some (record { lcn = pos next; clusters = little rest 1 (get_or rest 0 0 % 16); }, next,
+            1 + get_or rest 0 0 % 16 + get_or rest 0 0 / 16)
+      ])))
+
+abbrev pub with_run : Run → Option (List Run) → Option (List Run)
+with_run run found = elim found [ | none ↦ none | some more ↦ some (run ∷ more) ]
+
+-- The runs that were read, and then those that the rest gives.
+abbrev pub then_runs : List Run → Option (List Run) → Option (List Run)
+then_runs done found = elim found [ | none ↦ none | some more ↦ some (done ++ more) ]
+
+-- The runs of a list, which ends at a byte of zero or at its last byte. `fuel` bounds the number of runs.
+abbrev pub run_list : ℕ → List ℕ → ℕ → Option (List Run)
+run_list zero _ _ = none
+run_list (suc fuel) [] _ = some []
+run_list (suc fuel) (header ∷ rest) lcn = cond (eqb header 0) (some [])
+  (elim (run_head (header ∷ rest) lcn) [
+    | none ↦ none
+    | some head ↦ with_run head.0 (run_list fuel (drop head.2 (header ∷ rest)) head.1)
+  ])
+
+-- The runs of a nonresident attribute. Its run list starts where its bytes 32 and 33 say.
+abbrev pub runs : List ℕ → Option (List Run)
+runs attribute = cond (ltb (length attribute) 34 || ltb (length attribute) (little attribute 32 2)) none
+  (run_list (suc (length attribute)) (drop (little attribute 32 2) attribute) 0)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Attributes. A record is a header and then attributes, one after another, up to an end mark.
+
+-- The value of a resident attribute: its length stands at byte 16, and where it starts at byte 20.
+abbrev pub resident_value : List ℕ → Option (List ℕ)
+resident_value attribute = cond (ltb (length attribute) 22
+    || ltb (length attribute) (little attribute 20 2 + little attribute 16 4)) none
+  (some (take (little attribute 16 4) (drop (little attribute 20 2) attribute)))
+
+-- What `rest` starts with: an attribute of at least 24 bytes that says its own length at byte 4, or the end of the
+-- attributes, which is an empty one. Anything else is damage.
+abbrev pub attribute_at : List ℕ → Option (List ℕ)
+attribute_at rest = cond (eqb (length rest) 0) (some [])
+  (cond (ltb (length rest) 4) none
+    (cond (eqb (little rest 0 4) 4294967295) (some [])
+      (cond (ltb (length rest) 8 || (ltb (little rest 4 4) 24 || ltb (length rest) (little rest 4 4))) none
+        (some (take (little rest 4 4) rest)))))
+
+-- The first attribute starts where the bytes 20 and 21 of the record say.
+abbrev pub has_attributes : List ℕ → Bool
+has_attributes record_bytes = leb 22 (length record_bytes) && leb (little record_bytes 20 2) (length record_bytes)
+
+abbrev pub attributes_from : List ℕ → List ℕ
+attributes_from record_bytes = drop (little record_bytes 20 2) record_bytes
+
+-- An attribute with a name is another stream of the file, and says nothing here.
+abbrev pub unnamed : List ℕ → Bool
+unnamed attribute = eqb (get_or attribute 9 1) 0
+
+-- The type of an attribute: 0x20 lists the other records of a file, 0x30 is a name, 0x80 the data, 0xb0 the bitmap of the
+-- table, and 0xc0 says that the file stands for another place.
+abbrev pub attribute_type : List ℕ → ℕ
+attribute_type attribute = little attribute 0 4
+
+abbrev pub resident : List ℕ → Bool
+resident attribute = eqb (get_or attribute 8 1) 0
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The layout of the table, which record 0 and its extension records say
+
+abbrev pub first_of : {A : Type 0} → Option A → Option A → Option A
+first_of one other = elim one [ | none ↦ other | some x ↦ some x ]
+
+-- What some attributes say about the table. Runs and lists stand in the order of the attributes, and of each size the first
+-- one counts.
+pub record Pieces : Type 0 where
+  pub table : List Run
+  pub bitmap : List Run
+  pub list : List Run
+  pub resident : List ℕ
+  pub size : Option ℕ
+  pub bitmap_size : Option ℕ
+  pub list_size : Option ℕ
+
+abbrev pub no_pieces : Pieces
+no_pieces = record { table = []; bitmap = []; list = []; resident = []; size = none; bitmap_size = none; list_size = none; }
+
+abbrev pub joined : Pieces → Pieces → Pieces
+joined one other = record {
+  table = one.table ++ other.table;
+  bitmap = one.bitmap ++ other.bitmap;
+  list = one.list ++ other.list;
+  resident = one.resident ++ other.resident;
+  size = first_of one.size other.size;
+  bitmap_size = first_of one.bitmap_size other.bitmap_size;
+  list_size = first_of one.list_size other.list_size;
+}
+
+-- Data that doesn't fit the record says its size only in its first piece, whose byte 16 is 0.
+abbrev pub data_piece : List ℕ → Option Pieces
+data_piece attribute = cond (resident attribute)
+  (cond (ltb (length attribute) 20) none
+    (some (record no_pieces { size = some (little attribute 16 4); })))
+  (cond (ltb (length attribute) 24 || (eqb (little attribute 16 8) 0 && ltb (length attribute) 56)) none
+    (elim (runs attribute) [
+      | none ↦ none
+      | some found ↦ some (record no_pieces {
+          table = found;
+          size = cond (eqb (little attribute 16 8) 0) (some (little attribute 48 8)) none;
+        })
+    ]))
+
+abbrev pub bitmap_piece : List ℕ → Option Pieces
+bitmap_piece attribute = cond (resident attribute) (some no_pieces)
+  (cond (ltb (length attribute) 56) none
+    (elim (runs attribute) [
+      | none ↦ none
+      | some found ↦ some (record no_pieces { bitmap = found; bitmap_size = some (little attribute 48 8); })
+    ]))
+
+abbrev pub list_piece : List ℕ → Option Pieces
+list_piece attribute = cond (resident attribute)
+  (elim (resident_value attribute) [
+    | none ↦ none
+    | some value ↦ some (record no_pieces { resident = value; })
+  ])
+  (cond (ltb (length attribute) 56) none
+    (elim (runs attribute) [
+      | none ↦ none
+      | some found ↦ some (record no_pieces { list = found; list_size = some (little attribute 48 8); })
+    ]))
+
+-- What one attribute says about the table, or `none` if it is damaged.
+abbrev pub piece : List ℕ → Option Pieces
+piece attribute = cond (unnamed attribute)
+  (cond (eqb (attribute_type attribute) 128) (data_piece attribute)
+    (cond (eqb (attribute_type attribute) 176) (bitmap_piece attribute)
+      (cond (eqb (attribute_type attribute) 32) (list_piece attribute) (some no_pieces))))
+  (some no_pieces)
+
+abbrev pub joined_maybe : Pieces → Option Pieces → Option Pieces
+joined_maybe one found = elim found [ | none ↦ none | some other ↦ some (joined one other) ]
+
+-- What all attributes from the start of `rest` say, or `none` if one of them is damaged. `fuel` bounds their number.
+abbrev pub pieces : ℕ → List ℕ → Option Pieces
+pieces zero _ = none
+pieces (suc fuel) rest = elim (attribute_at rest) [
+  | none ↦ none
+  | some attribute ↦ cond (eqb (length attribute) 0) (some no_pieces)
+      (elim (piece attribute) [
+        | none ↦ none
+        | some one ↦ joined_maybe one (pieces fuel (drop (length attribute) rest))
+      ])
+]
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero one = elim one [ | none ↦ 0 | some x ↦ x ]
+
+-- The layout that the pieces make. A list that stands in the record itself has the length of what was read.
+abbrev pub layout_of : Pieces → MftLayout
+layout_of found = record {
+  «data» = found.table;
+  bitmap = found.bitmap;
+  bitmap_size = or_zero found.bitmap_size;
+  list = found.list;
+  list_size = elim found.list_size [ | none ↦ length found.resident | some size ↦ size ];
+  resident_list = found.resident;
+  size = or_zero found.size;
+}
+
+abbrev pub mft_layout : List ℕ → Option MftLayout
+mft_layout record_bytes = cond (has_attributes record_bytes)
+  (elim (pieces (suc (length record_bytes)) (attributes_from record_bytes)) [
+    | none ↦ none
+    | some found ↦ some (layout_of found)
+  ])
+  none
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The attribute list: entries that say which record holds which attribute
+
+-- A walk gives what stood before the first damage, and whether there was none.
+abbrev pub Walk : Type 0 → Type 0
+Walk A = List A × Bool
+
+abbrev pub found_first : {A : Type 0} → List A → Walk A → Walk A
+found_first items rest = (items ++ rest.0, rest.1)
+
+-- The record that an entry names, if it is one of DATA or BITMAP and names a record that has a 32-bit number. An entry holds
+-- its type at byte 0 and the reference of the record at byte 16.
+abbrev pub named_record : List ℕ → List ℕ
+named_record entry = cond ((eqb (little entry 0 4) 128 || eqb (little entry 0 4) 176)
+    && (ltb 0 (little entry 16 8 % 2 ^ 48) && leb (little entry 16 8 % 2 ^ 48) 4294967295))
+  [ little entry 16 8 % 2 ^ 48 ] []
+
+-- The records that the entries name. An entry says its own length at byte 4 and has at least 26 bytes, and a length of 0 ends
+-- the list.
+abbrev pub listed : ℕ → List ℕ → Walk ℕ
+listed zero _ = ([], false)
+listed (suc fuel) rest = cond (eqb (length rest) 0) ([], true)
+  (cond (ltb (length rest) 26) ([], false)
+    (cond (eqb (little rest 4 2) 0) ([], true)
+      (cond (ltb (little rest 4 2) 26 || ltb (length rest) (little rest 4 2)) ([], false)
+        (found_first (named_record rest) (listed fuel (drop (little rest 4 2) rest))))))
+
+abbrev pub has : ℕ → List ℕ → Bool
+has _ [] = false
+has x (y ∷ rest) = cond (eqb y x) true (has x rest)
+
+-- Each number that is new goes to the end.
+abbrev pub added : List ℕ → List ℕ → List ℕ
+added into [] = into
+added into (x ∷ rest) = added (cond (has x into) into (into ++ [ x ])) rest
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Where a byte of the table stands on the volume
+
+-- The volume cluster that holds the cluster `k` of a file with these runs.
+abbrev pub physical : List Run → ℕ → Option ℕ
+physical [] _ = none
+physical (run ∷ rest) k = cond (ltb k run.clusters)
+  (elim run.lcn [ | pos lcn ↦ some (lcn + k) | negsuc _ ↦ none ])
+  (physical rest (k - run.clusters))
+
+abbrev pub position : List Run → ℕ → ℕ → Option ℕ
+position runs offset cluster = cond (eqb cluster 0) none
+  (elim (physical runs (offset / cluster)) [
+    | none ↦ none
+    | some k ↦ cond (ltb (k * cluster + offset % cluster) (2 ^ 64)) (some (k * cluster + offset % cluster)) none
+  ])
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The bitmap of the table
 
 -- The exact answer of the bitmap test.
 abbrev pub used : List ℕ → ℕ → Bool
 used bitmap rec = cond (ltb (length bitmap) (rec / 8 + 1))
   false (cond (eqb ((get_or bitmap (rec / 8) 0 / 2 ^ (rec % 8)) % 2) 1) true false)
 
+-- One of the `n` records from `first` on is used.
+abbrev pub some_used : List ℕ → ℕ → ℕ → Bool
+some_used bitmap first zero = false
+some_used bitmap first (suc n) = used bitmap first || some_used bitmap (suc first) n
+
+-- Without a bitmap each record counts as used.
+abbrev pub any_used : List ℕ → ℕ → ℕ → Bool
+any_used bitmap first last = eqb (length bitmap) 0 || some_used bitmap first (last - first)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The reads of the table
+
+-- A read that a thread makes: some whole records from the record `first` on, which all stand one after another on the volume
+-- from `offset`. It takes at most a block of 1 MiB.
+abbrev pub GoodJob : List Run → ℕ → ℕ → ℕ → Job → Type 0
+GoodJob runs cluster size count job = (0 < job.length) × (job.length ≤ 1048576) × (job.length % size ≡ 0)
+  × (job.first * size + job.length ≤ count * size)
+  × ((k : ℕ) → k < job.length → position runs (job.first * size + k) cluster ≡ some (job.offset + k))
+
+abbrev pub AllGood : List Run → ℕ → ℕ → ℕ → List Job → Type 0
+AllGood runs cluster size count jobs = (i : ℕ) (job : Job) → get_elem? jobs i ≡ some job → GoodJob runs cluster size count job
+
+-- Each read starts where the ones before it have ended, so no record is read twice.
+abbrev pub InOrder : ℕ → List Job → Type 0
+InOrder size jobs = (i j : ℕ) (one other : Job) → i < j → get_elem? jobs i ≡ some one → get_elem? jobs j ≡ some other
+  → one.first * size + one.length ≤ other.first * size
+
+-- The record `r` is in one of the reads.
+abbrev pub InSome : ℕ → ℕ → List Job → Type 0
+InSome size r jobs = (i : ℕ) × (job : Job) × (get_elem? jobs i ≡ some job) × (job.first ≤ r) × ((r - job.first) * size < job.length)
+
+-- Each used record below `limit` that stands somewhere on the volume is read.
+abbrev pub AllRead : List Run → ℕ → ℕ → List ℕ → ℕ → List Job → Type 0
+AllRead runs cluster size bitmap limit jobs = (r : ℕ) → r < limit → (used bitmap r || eqb (length bitmap) 0) ≡ true
+  → position runs (r * size) cluster ≢ none → InSome size r jobs
+
+-- A table whose runs, from the byte `at` on, end at the ends of records, and whose bytes have 64-bit numbers.
+abbrev pub ReadableRuns : ℕ → ℕ → ℕ → List Run → Type 0
+ReadableRuns cluster size at [] = ⊤
+ReadableRuns cluster size at (run ∷ rest) = (at + run.clusters * cluster < 2 ^ 64)
+  × ((at + run.clusters * cluster) % size ≡ 0)
+  × ((lcn : ℕ) → run.lcn ≡ pos lcn → lcn * cluster + run.clusters * cluster < 2 ^ 64)
+  × ReadableRuns cluster size (at + run.clusters * cluster) rest
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- What a record says about a file
+
+-- Every byte in the list is zero.
+abbrev pub all_zero : List ℕ → Bool
+all_zero [] = true
+all_zero (byte ∷ rest) = cond (eqb byte 0) (all_zero rest) false
+
+-- The units of a name of `n` units of 16 bits, at the start of `rest`.
+abbrev pub units : List ℕ → ℕ → List ℕ
+units rest zero = []
+units rest (suc n) = little rest 0 2 ∷ units (drop 2 rest) n
+
+-- A name in a folder: the record of the folder, and the units.
+abbrev pub Name : Type 0
+Name = ℕ × List ℕ
+
+-- The head of a name: the folder's record and the number of units.
+abbrev pub NameHead : Type 0
+NameHead = ℕ × ℕ
+
+-- The value of $FILE_NAME has the folder's reference at byte 0, the length of the name at byte 64, its kind at byte 65 and
+-- the name from byte 66. The kind 2 is a DOS name, which stands beside the long one and is left out: `some none`.
+abbrev pub name_head : List ℕ → Option (Option NameHead)
+name_head value = cond (ltb (length value) 66 || ltb ((length value - 66) / 2) (get_or value 64 0)) none
+  (cond (eqb (get_or value 65 0) 2) (some none)
+    (cond (ltb 4294967295 (little value 0 8 % 2 ^ 48)) none
+      (some (some (little value 0 8 % 2 ^ 48, get_or value 64 0)))))
+
+abbrev pub with_units : List ℕ → NameHead → Name
+with_units value head = (head.0, units (drop 66 value) head.1)
+
+abbrev pub name_of : List ℕ → Option (Option Name)
+name_of value = elim (name_head value) [
+  | none ↦ none
+  | some found ↦ elim found [ | none ↦ some none | some head ↦ some (some (with_units value head)) ]
+]
+
+-- What one attribute says about a record: a name, the size of the data, or that the file stands for another place.
+pub record Fact : Type 0 where
+  pub name : Option Name
+  pub size : Option ℕ
+  pub link : Bool
+
+abbrev pub no_fact : Fact
+no_fact = record { name = none; size = none; link = false; }
+
+abbrev pub name_fact : List ℕ → Option Fact
+name_fact attribute = elim (resident_value attribute) [
+  | none ↦ none
+  | some value ↦ elim (name_of value) [
+    | none ↦ none
+    | some name ↦ some (record no_fact { name = name; })
+  ]
+]
+
+abbrev pub data_fact : List ℕ → Option Fact
+data_fact attribute = cond (resident attribute)
+  (cond (ltb (length attribute) 20) none (some (record no_fact { size = some (little attribute 16 4); })))
+  (cond (ltb (length attribute) 24) none
+    (cond (eqb (little attribute 16 8) 0)
+      (cond (ltb (length attribute) 56) none (some (record no_fact { size = some (little attribute 48 8); })))
+      (some no_fact)))
+
+-- The bit 0x20000000 of a reparse tag says that the file stands for another place.
+abbrev pub link_fact : List ℕ → Option Fact
+link_fact attribute = elim (resident_value attribute) [
+  | none ↦ none
+  | some value ↦ cond (ltb (length value) 4) none
+      (some (record no_fact { link = eqb (little value 0 4 / 536870912 % 2) 1; }))
+]
+
+-- What one attribute says about its record, or `none` if it is damaged.
+abbrev pub fact : List ℕ → Option Fact
+fact attribute = cond (unnamed attribute)
+  (cond (eqb (attribute_type attribute) 48 && resident attribute) (name_fact attribute)
+    (cond (eqb (attribute_type attribute) 128) (data_fact attribute)
+      (cond (eqb (attribute_type attribute) 192 && resident attribute) (link_fact attribute) (some no_fact))))
+  (some no_fact)
+
+-- The facts of the attributes of a record, up to the first damage. `fuel` bounds their number.
+abbrev pub facts : ℕ → List ℕ → Walk Fact
+facts zero _ = ([], false)
+facts (suc fuel) rest = elim (attribute_at rest) [
+  | none ↦ ([], false)
+  | some attribute ↦ cond (eqb (length attribute) 0) ([], true)
+      (elim (fact attribute) [
+        | none ↦ ([], false)
+        | some one ↦ found_first [ one ] (facts fuel (drop (length attribute) rest))
+      ])
+]
+
+abbrev pub record_facts : List ℕ → Walk Fact
+record_facts record_bytes = cond (has_attributes record_bytes)
+  (facts (suc (length record_bytes)) (attributes_from record_bytes))
+  ([], false)
+
+abbrev pub names_of : List Fact → List Name
+names_of [] = []
+names_of (one ∷ rest) = elim one.name [ | none ↦ names_of rest | some name ↦ name ∷ names_of rest ]
+
+-- The size is the last one that an attribute says.
+abbrev pub size_from : Option ℕ → List Fact → Option ℕ
+size_from size [] = size
+size_from size (one ∷ rest) = size_from (first_of one.size size) rest
+
+abbrev pub link_in : List Fact → Bool
+link_in [] = false
+link_in (one ∷ rest) = one.link || link_in rest
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The flat output of a thread
+
+-- The part with one more name, which belongs to the record `owner`.
+abbrev pub with_name : ℕ → Name → Part → Part
+with_name owner name part = record part {
+  links = part.links ++ [ record { parent = name.0; rec = owner; at = length part.names; len = length name.1; } ];
+  names = part.names ++ name.1;
+}
+
+abbrev pub with_names : ℕ → List Name → Part → Part
+with_names owner [] part = part
+with_names owner (name ∷ rest) part = with_names owner rest (with_name owner name part)
+
+-- The names fit: positions in the names and numbers of links stay below 2^32.
+abbrev pub Room : List Name → Part → Type 0
+Room [] part = ⊤
+Room (name ∷ rest) part = (length part.names + length name.1 ≤ 4294967295) × (length part.links < 4294967295)
+  × Room rest (with_name 0 name part)
+
+-- A part keeps what it had: its links and names still start it, and its counts are the same.
+abbrev pub Kept : Part → Part → Type 0
+Kept old new = (take (length old.links) new.links ≡ old.links) × (take (length old.names) new.names ≡ old.names)
+  × (new.records ≡ old.records) × (new.bad ≡ old.bad)
+
+abbrev pub one_more : ℕ → ℕ
+one_more n = min (2 ^ 64 - 1) (n + 1)
+
+abbrev pub counted_bad : Part → Part
+counted_bad part = record part { bad = one_more part.bad; }
+
+abbrev pub counted_record : Part → Part
+counted_record part = record part { records = one_more part.records; }
+
+-- Bit 0 says that the record is a base record in use, bit 1 that it is a folder, and bit 2 that it is a link.
+abbrev pub kind_of : Bool → Bool → Bool → ℕ
+kind_of base folder link = cond base (cond folder 3 1) 0 + cond link 4 0
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- One record
+
+-- What a record of the table is: nothing to read, damaged, or a record in use. A record in use names its owner, the base
+-- record that its names and size belong to, and whether it is a base record and a folder.
+pub data Meaning : Type 0 where
+  unused : Meaning
+  damaged : Meaning
+  found : ℕ → Bool → Bool → List Fact → Meaning
+
+-- The record `number` of a table of `count` records, after its repair. Byte 22 has the flags, 1 for in use and 2 for a folder,
+-- and byte 32 the reference of the base record, which is 0 in a base record.
+abbrev pub meaning_repaired : List ℕ → ℕ → ℕ → Meaning
+meaning_repaired bytes number count = cond (leb count number) damaged
+  (cond (eqb (little bytes 22 2 % 2) 0) unused
+    (cond (ltb 0 (little bytes 32 8) && leb count (little bytes 32 8 % 2 ^ 48)) damaged
+      (cond (record_facts bytes).1
+        (found (cond (eqb (little bytes 32 8) 0) number (little bytes 32 8 % 2 ^ 48))
+          (eqb (little bytes 32 8) 0)
+          (eqb (little bytes 22 2 / 2 % 2) 1)
+          (record_facts bytes).0)
+        damaged)))
+
+abbrev pub meaning : List ℕ → ℕ → ℕ → Meaning
+meaning bytes number count = cond (all_zero bytes) unused
+  (cond (sealed bytes) (meaning_repaired (repaired bytes) number count) damaged)
+
+-- What a record in use gives to the volume arrays.
+abbrev pub update_of : ℕ → Bool → Bool → List Fact → Update
+update_of owner base folder found_facts = record {
+  owner = owner;
+  size = size_from none found_facts;
+  kind = kind_of base folder (link_in found_facts);
+}
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The path and the way
+
 -- The number of units before the first zero.
 abbrev pub path_length : List ℕ → ℕ
 path_length [] = 0
 path_length (unit ∷ rest) = cond (eqb unit 0) 0 (1 + path_length rest)
 
--- A root path is a letter, a colon, and an optional slash or backslash before the first zero.
-abbrev pub RootPath : List ℕ → Type 0
-RootPath path = (path_length path ≡ 2 ⊎ path_length path ≡ 3)
-  × get_or path 1 0 ≡ 58
-  × ((65 ≤ get_or path 0 0 × get_or path 0 0 ≤ 90) ⊎ (97 ≤ get_or path 0 0 × get_or path 0 0 ≤ 122))
-  × (path_length path ≡ 2 ⊎ get_or path 2 0 ≡ 92 ⊎ get_or path 2 0 ≡ 47)
-
--- The drive letter of a valid root path, or `none`.
+-- The drive letter of a path that names a volume's root: a letter, a colon, and an optional slash or backslash before the
+-- first zero.
 abbrev pub root_drive : List ℕ → Option ℕ
 root_drive path = cond (eqb (path_length path) 2 || eqb (path_length path) 3)
   (cond (eqb (get_or path 1 0) 58 && ((leb 65 (get_or path 0 0) && leb (get_or path 0 0) 90) || (leb 97 (get_or path 0 0) && leb (get_or path 0 0) 122)))
@@ -95,7 +645,6 @@ choose path Volume = elim (root_drive path) [ none ↦ Scan | some _ ↦ Table ]
 abbrev pub reason : PartError → List ℕ
 reason NamesTooLong = [ 110, 97, 109, 101, 115, 32, 101, 120, 99, 101, 101, 100, 32, 117, 51, 50 ]
 reason LinkIndexTooLarge = [ 108, 105, 110, 107, 32, 105, 110, 100, 101, 120, 32, 101, 120, 99, 101, 101, 100, 115, 32, 117, 51, 50 ]
-reason ParentTooLarge = [ 112, 97, 114, 101, 110, 116, 32, 101, 120, 99, 101, 101, 100, 115, 32, 117, 51, 50 ]
 reason TooManyParts = [ 116, 111, 111, 32, 109, 97, 110, 121, 32, 116, 104, 114, 101, 97, 100, 115 ]
 
 -- A new part has no links, names, records, errors, or bad records.
@@ -104,23 +653,17 @@ empty_part = record { links = []; names = []; records = 0; bad = 0; error = none
 
 -- A layout has a positive size, a record size, and at least one data run.
 abbrev pub Countable : MftLayout → ℕ → Type 0
-Countable layout record_size = 0 < record_size × 0 < layout.size × 0 < length layout.data
+Countable layout record_size = 0 < record_size × 0 < layout.size × 0 < length layout.«data»
   × 0 < layout.size / record_size × layout.size / record_size ≤ 4294967295
 
 -- The exact number of records, or `none` when the layout cannot be counted.
 abbrev pub record_count : MftLayout → ℕ → Option ℕ
-record_count layout record_size = cond (ltb record_size 1 || ltb layout.size 1 || ltb (length layout.data) 1)
+record_count layout record_size = cond (ltb record_size 1 || ltb layout.size 1 || ltb (length layout.«data») 1)
   none (cond (ltb (layout.size / record_size) 1 || ltb 4294967295 (layout.size / record_size))
     none (some (layout.size / record_size)))
 
--- A usable link names two records inside the volume and is not below record 16.
-abbrev pub Usable : Link → ℕ → Type 0
-Usable link count = link.parent < count × 16 ≤ link.rec × link.rec < count
-
--- The exact answer of the usability test.
-abbrev pub usable : Link → ℕ → Bool
-usable link count = cond (ltb count (link.parent + 1)) false
-  (cond (ltb link.rec 16 || ltb count (link.rec + 1)) false true)
+----------------------------------------------------------------------------------------------------------------------------------
+-- The parts and the links that can stand in the tree
 
 -- The first validation error, or the successful result.
 abbrev pub validate_parts_loop : List Part → Result (Unit {0}) PartError
@@ -134,8 +677,8 @@ validate_parts_loop (part ∷ rest) = elim part.error [
 abbrev pub validate_parts : List Part → Result (Unit {0}) PartError
 validate_parts parts = cond (ltb 65535 (length parts)) (Err TooManyParts) (validate_parts_loop parts)
 
--- Every part before `iterator` has already validated.
-abbrev pub ValidPrefix : List Part → List Part → Type 0
-ValidPrefix parts iterator = (iterator ≡ drop (length parts - length iterator) parts)
-  × validate_parts_loop (take (length parts - length iterator) parts) ≡ Ok tt
-  × length iterator ≤ length parts
+-- The exact answer of the usability test: both records are inside of the table, and the named one is not one of the first 16,
+-- which belong to NTFS itself.
+abbrev pub usable : Link → ℕ → Bool
+usable link count = cond (ltb count (link.parent + 1)) false
+  (cond (ltb link.rec 16 || ltb count (link.rec + 1)) false true)

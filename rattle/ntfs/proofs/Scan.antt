@@ -1,0 +1,31 @@
+-- A test for zero, one byte after another.
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from Rattle.ntfs.specs use all_zero
+from native.List use get_elem?, take, drop, take-append-drop
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, drop_next
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+from std.Logic use ◌≢◌
+
+pub all_zero_append : (xs ys : List ℕ) → all_zero (xs ++ ys) ≡ cond (all_zero xs) (all_zero ys) false
+unfolding all_zero
+all_zero_append [] ys = grind
+all_zero_append (unit ∷ rest) ys = grind (all_zero_append rest ys)
+
+pub all_zero_take_next : (bytes : List ℕ) (i byte : ℕ) →
+  get_elem? bytes i ≡ some byte → byte ≡ 0 → all_zero (take i bytes) ≡ true → all_zero (take (i + 1) bytes) ≡ true
+unfolding all_zero
+all_zero_take_next bytes i byte element is_zero prefix =
+  let next : take (i + 1) bytes ≡ take i bytes ++ [ byte ] = take_next bytes i element in
+  grind (all_zero_append, next, is_zero, prefix)
+
+pub all_zero_nonzero : (bytes : List ℕ) (i byte : ℕ) →
+  get_elem? bytes i ≡ some byte → byte ≢ 0 → all_zero (take i bytes) ≡ true → all_zero bytes ≡ false
+unfolding all_zero
+all_zero_nonzero bytes i byte element nonzero prefix =
+  let whole : take i bytes ++ drop i bytes ≡ bytes = take-append-drop i bytes in
+  let next : drop i bytes ≡ byte ∷ drop (i + 1) bytes = drop_next bytes i element in
+  grind (all_zero_append, whole, next, nonzero, prefix)

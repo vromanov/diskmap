@@ -5,6 +5,7 @@
 use lent::volume::{Volume, VolumeHandle};
 use ntfs::{self, Boot, Job, MftLayout, OpenAnswer, Part, Run, Way};
 use scan::Scan;
+use steps::Steps;
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::thread;
 use std::time::Instant;
@@ -17,6 +18,13 @@ pub struct TableScan {
     pub head_us: u128,
     pub read_us: u128,
     pub tree_us: u128,
+}
+
+/// The edge promises nothing about time, so it forgets what a library counted.
+fn forget<T>(counted: (T, Steps)) -> T {
+    let (value, steps) = counted;
+    steps.forget();
+    value
 }
 
 fn at_step<T>(step: &str, value: Option<T>) -> Result<T, String> {
@@ -75,9 +83,9 @@ fn parse_open(
                 break;
             }
             if ntfs::used(bitmap, number as u32) {
-                if let Some(update) = ntfs::parse_record(
+                if let Some(update) = forget(ntfs::parse_record(
                     &mut bytes[at..at + boot.record_size], number as u32, count, &mut part,
-                ) {
+                )) {
                     if let Some(size) = update.size {
                         sizes[update.owner as usize].store(size, Ordering::Relaxed);
                     }
@@ -133,26 +141,26 @@ fn read_open(
     let header = at_step("head read", handle.read_at(0, 512))?;
     let boot = at_step("head parse", ntfs::boot_sector(&header))?;
     let mut first = at_step("record 0 read", handle.read_at(boot.mft_offset, boot.record_size))?;
-    if !ntfs::repair_record(&mut first) {
+    if !forget(ntfs::repair_record(&mut first)) {
         return Err("record 0 repair: bad update sequence".into());
     }
-    let mut layout = at_step("record 0 layout", ntfs::mft_layout(&first))?;
+    let mut layout = at_step("record 0 layout", forget(ntfs::mft_layout(&first)))?;
     let list = at_step("attribute list", extension_list(handle, &layout, boot.cluster_size))?;
     let mut extensions = Vec::new();
-    at_step("attribute list parse", ntfs::add_extensions(&mut extensions, &list))?;
+    at_step("attribute list parse", forget(ntfs::add_extensions(&mut extensions, &list)))?;
     let mut index = 0;
     while index < extensions.len() {
         let number = extensions[index] as u64;
         let logical = number.checked_mul(boot.record_size as u64)
             .ok_or_else(|| "MFT extension: offset overflow".to_string())?;
-        let offset = at_step("MFT extension position", ntfs::position(&layout.data, logical, boot.cluster_size))?;
+        let offset = at_step("MFT extension position", forget(ntfs::position(&layout.data, logical, boot.cluster_size)))?;
         let mut raw = at_step("MFT extension read", handle.read_at(offset, boot.record_size))?;
-        if !ntfs::repair_record(&mut raw) {
+        if !forget(ntfs::repair_record(&mut raw)) {
             return Err("MFT extension repair: bad update sequence".into());
         }
-        let extra = at_step("MFT extension layout", ntfs::mft_layout(&raw))?;
+        let extra = at_step("MFT extension layout", forget(ntfs::mft_layout(&raw)))?;
         let extra_list = at_step("MFT extension attribute list", extension_list(handle, &extra, boot.cluster_size))?;
-        at_step("MFT extension attribute parse", ntfs::add_extensions(&mut extensions, &extra_list))?;
+        at_step("MFT extension attribute parse", forget(ntfs::add_extensions(&mut extensions, &extra_list)))?;
         layout.data.extend_from_slice(&extra.data);
         layout.bitmap.extend_from_slice(&extra.bitmap);
         index += 1;
@@ -164,7 +172,7 @@ fn read_open(
     if bitmap.is_empty() {
         bitmap = vec![255; count as usize / 8 + 1];
     }
-    let jobs = at_step("job list", ntfs::make_jobs(&layout.data, boot, &bitmap, count))?;
+    let jobs = at_step("job list", forget(ntfs::make_jobs(&layout.data, boot, &bitmap, count)))?;
     let sizes: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
     let kinds: Vec<AtomicU8> = (0..count as usize).map(|_| AtomicU8::new(0)).collect();
     let head_us = head_start.elapsed().as_micros();
@@ -184,10 +192,10 @@ fn read_open(
         }
         unreadable = unreadable.saturating_add(part.bad);
     }
-    if let Err(error) = ntfs::validate_parts(&parts) {
+    if let Err(error) = forget(ntfs::validate_parts(&parts)) {
         return Err(format!("tree: {}", error.reason()));
     }
-    let tree = at_step("tree", ntfs::tree_from_parts(&parts, &sizes, &kinds, root))?;
+    let tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &kinds, root)))?;
     let tree_us = tree_start.elapsed().as_micros();
     drop(parts);
     drop(sizes);
@@ -203,10 +211,10 @@ pub fn read_table(path: &str) -> Result<TableScan, String> {
     let units = wide(path);
     let mut root = units.clone();
     root.pop();
-    let device = ntfs::volume_path(&root);
+    let device = forget(ntfs::volume_path(&root));
     let no_buffering = device.is_some();
     let answer = if no_buffering { OpenAnswer::Volume } else { OpenAnswer::Image };
-    match ntfs::choose(&root, answer) {
+    match forget(ntfs::choose(&root, answer)) {
         Way::Scan => return Err("choose: ordinary scan required".into()),
         Way::Table => {}
     }
