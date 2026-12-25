@@ -35,6 +35,7 @@ impl Folders for MadeUp {
     }
 
     /// Steps: none. There is no window to tell.
+    /// Memory: none.
     fn tell(&self, tree: &Tree, progress: Progress) {}
 }
 

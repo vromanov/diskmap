@@ -17,6 +17,7 @@ pub struct Stored {
     pub after: Option<u32>,
 }
 
+/// Memory: none.
 fn kind_of(element: Option<Element>) -> Option<u32>
     ensures { result ≡ specs.kind_of element }
 {
@@ -26,6 +27,7 @@ fn kind_of(element: Option<Element>) -> Option<u32>
     }
 }
 
+/// Memory: the store, with room for one element.
 pub fn store(kind: u32) -> Stored
     ensures { result ≡ specs.stored kind }
 {
@@ -45,6 +47,7 @@ pub fn store(kind: u32) -> Stored
 }
 
 /// A panel with a button on it, whose text is that of field 0. Only the button can be pressed.
+/// Memory: a list of two elements.
 pub fn panel() -> Scene
     ensures { result.nodes ≡ specs.panel }
 {
@@ -69,6 +72,7 @@ pub struct Used {
     pub drawn: usize,
 }
 
+/// Memory: the window with its two elements, and two commands on the stack.
 pub fn use_window() -> Used
     ensures { result ≡ specs.used }
 {
@@ -95,6 +99,7 @@ pub struct Typed {
     pub first: u32,
 }
 
+/// Memory: the text of the field, two letters at most. `app` and `field` promise no bound on an insert.
 pub fn type_password(letter: u32) -> Typed
     ensures { result ≡ specs.typed letter }
 {
@@ -120,6 +125,7 @@ pub struct Joined {
 }
 
 /// `update` of `app` does not promise that a click on an element names it, so only a wrong name can be refused.
+/// Memory: the app, with one window and one field.
 pub fn join() -> Joined
     ensures { result ≡ specs.joined }
 {
@@ -145,6 +151,7 @@ pub struct Laid {
     pub second_width: u32,
 }
 
+/// Memory: none. The nodes and the answer are arrays on the stack.
 pub fn arrange() -> Laid
     ensures { result ≡ specs.laid }
 {
@@ -160,6 +167,7 @@ pub fn arrange() -> Laid
 }
 
 /// The DPI that a message about a new screen gives, from its two halves.
+/// Memory: none.
 pub fn new_dpi() -> u32
     ensures { result ≡ 144 }
 {

@@ -12,6 +12,7 @@ mod small;
 mod view;
 
 /// Steps: those of `reading::read_disk`, `view::show` and `checks::libraries`.
+/// Memory: the arguments, and what `reading::read_disk`, `view::show` and `checks::libraries` take.
 fn main() -> u8
     ensures { result ≡ length this-call.inputs.arguments % 100 + 42 }
 {

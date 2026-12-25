@@ -13,6 +13,7 @@ pub struct Moved {
     pub finished: u32,
 }
 
+/// Memory: none.
 pub fn animate() -> Moved
     ensures { result ≡ specs.moved }
 {
@@ -30,6 +31,7 @@ pub struct Reached {
     pub keys: usize,
 }
 
+/// Memory: none. The windows are an array on the stack.
 pub fn reach() -> Reached
     ensures { result ≡ specs.reached }
 {
@@ -50,6 +52,7 @@ pub struct Scrolled {
     pub back: usize,
 }
 
+/// Memory: a list of the rows that show, 3 at most.
 pub fn scroll() -> Scrolled
     ensures { result ≡ specs.scrolled }
 {
@@ -69,6 +72,7 @@ pub struct Written {
     pub unit: u16,
 }
 
+/// Memory: a list of 64 units.
 pub fn write_numbers(number: u64) -> Written
     requires { number < 10 }
     ensures { result ≡ specs.written number }
@@ -90,6 +94,7 @@ pub struct Measured {
     pub most: u64,
 }
 
+/// Memory: none.
 pub fn measure_two() -> Measured
     ensures { result ≡ specs.measured }
 {
@@ -109,6 +114,7 @@ pub struct Spelled {
     pub truncated: bool,
 }
 
+/// Memory: the encoded text and the fitted text, a few units each.
 pub fn spell() -> Spelled
     ensures { result ≡ specs.spelled }
 {
@@ -132,6 +138,7 @@ pub struct Cut {
     pub found: Option<usize>,
 }
 
+/// Memory: a sum and a rectangle for one size.
 pub fn cut(width: u32) -> Cut
     requires { 2 ≤ width }
     ensures { result ≡ specs.cut width }
@@ -149,6 +156,7 @@ pub struct Pictured {
     pub file: usize,
 }
 
+/// Memory: two pictures of two pixels, one BMP file, and the table of colours, 2 MB.
 pub fn picture() -> Pictured
     ensures { result ≡ specs.pictured }
 {
