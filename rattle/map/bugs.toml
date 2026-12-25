@@ -402,3 +402,36 @@ meaning = "a lazy answer: no picture can hold the map"
 file = "src/program.rt"
 old = "Stage::Shown(map) => map.make_room(out),"
 new = "Stage::Shown(_) => false,"
+
+[[bug]]
+name = "extra_empty_tile"
+meaning = "a map without any tile gets one with no pixels, and nothing that a folder holds"
+old = """
+        level += 1;
+    }
+}
+"""
+new = """
+        level += 1;
+    }
+    if tiles.len() == 0 {
+        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };
+        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0 });
+    }
+}
+"""
+
+[[bug]]
+name = "move_changes_the_dpi"
+meaning = "a move of the mouse sets the scale back"
+old = """
+                self.hovered = under;
+                self.changed_area()
+"""
+new = """
+                self.hovered = under;
+                if self.dpi == 96 {
+                    self.dpi = 0;
+                }
+                self.changed_area()
+"""

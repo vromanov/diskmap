@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use Descending, IsChild, counted, large_of, name, others_of, path, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, sum_to, window
@@ -167,12 +167,25 @@ Standing nodes folder area label i tiles =
 abbrev pub outermost : ℕ → Rect → Place
 outermost folder area = record { folder = folder; area = area; depth = 0; holder = 0; base = 0; }
 
+-- What one tile adds to the list: nothing if it stays closed, or else what its folder holds.
+abbrev pub Step : List Node → List Tile → List Tile → Option Place → Type 0
+Step nodes before now none = now ≡ before
+Step nodes before now (some place) = Filled nodes place before now
+
+-- The list is the outermost tiles and then what each of the first `i` tiles adds, in that order. There is no other tile.
+abbrev pub Made : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
+Made nodes folder area label zero tiles = Filled nodes (outermost folder area) [] tiles
+Made nodes folder area label (suc i) tiles = (before : List Tile) × (tile : Tile) × (get_elem? before i ≡ some tile)
+  × Made nodes folder area label i before × Step nodes before tiles (opened nodes label tile i)
+
 -- The outermost tiles are all that the folder holds. Of the first `i` tiles, each that can be opened has all that its folder holds.
+-- And no tile stands in the list that none of these added.
 abbrev pub Full : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
 Full nodes folder area label i tiles =
   ((top rest : List Tile) × (tiles ≡ top ++ rest) × Filled nodes (outermost folder area) [] top)
   × ((k : ℕ) (tile : Tile) (place : Place) → k < i → get_elem? tiles k ≡ some tile → opened nodes label tile k ≡ some place
      → (front new rest : List Tile) × (tiles ≡ new ++ rest) × Filled nodes place front new)
+  × Made nodes folder area label i tiles
 
 -- The tiles from `from` on and before `end` are those of the level above, and behind them stand those of this level.
 abbrev pub Levels : (from end level : ℕ) → List Tile → Type 0

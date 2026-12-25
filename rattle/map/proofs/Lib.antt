@@ -11,7 +11,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use name, path, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.types use Rect
-from Rattle.map.crate.needs use arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
+from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
   fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
   fill-returns-clause-filled-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal,
@@ -36,7 +36,7 @@ from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.List use drop, get_elem?, get_elem?-eq-none, length, length-append
 from std.Bool use cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.Logic use ◌⊎◌, inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -214,6 +214,33 @@ arrange-loop-level-preserved known =
       , (λ behind. absurd (omega (behind, at_bound tiles k at_k)))
       , omega (most, next)))
   )
+
+-- The tiles that are left when the loop ends lie on the deepest level, so none of them is opened.
+pub arrange-returns-clause-full {𝓁} : arrange-returns-clause-full-goal {𝓁}
+arrange-returns-clause-full known =
+  let args = known.args in
+  let nodes = args.tree.now.nodes in
+  let tiles = known.loop-level.tiles in
+  let i = known.loop-level.i in
+  let (few, _, most, _, full, levels) = known.loop-level.invariant in
+  let same : known.args.tiles.new ≡ tiles = known.end-tiles in
+  let deepest : known.loop-level.level ≡ 3 = omega (most, known.loop-level-test.is) in
+  let closed : (k : ℕ) (tile : Tile) → i ≤ k → get_elem? tiles k ≡ some tile → opened nodes args.label tile k ≡ none =
+    λ k tile late at_k.
+      let deep = (levels k tile at_k).0 late (at_bound tiles k at_k) in
+      opening.deep_closed nodes args.label tile k (omega (deep, deepest)) in
+  let done : Full nodes args.folder args.area args.label (length tiles) tiles =
+    ( full.0
+    , (λ k tile place _ at_k opens.
+      let side : (k < i) ⊎ (i ≤ k) = omega in
+      elim side [
+        | inl early ↦ full.1 k tile place early at_k opens
+        | inr late ↦
+          let never : none ≡ some place = sym (closed k tile late at_k) ∙ opens in
+          absurd (grind only never)
+      ])
+    , opening.made_all nodes args.folder args.area args.label tiles (length tiles - i) i (omega few) full.2 closed) in
+  subst (λ list. Full nodes args.folder args.area args.label (length list) list) (sym same) done
 
 pub impl-Map-tile_at-loop-i-init {𝓁} : impl-Map-tile_at-loop-i-init-goal {𝓁}
 impl-Map-tile_at-loop-i-init known =
