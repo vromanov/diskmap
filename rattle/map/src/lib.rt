@@ -282,9 +282,9 @@ fn say_path(out: &mut Picture, tree: &Tree, node: u32)
     match found {
         Some(start) => {
             let shown = if LONGEST_PATH - start > 4 { start + 4 } else { start };
-            out.say_room(shown);
+            out.say_room(shown).forget();
         }
-        None => out.say_units(tree.name(node)),
+        None => out.say_units(tree.name(node)).forget(),
     }
 }
 
@@ -348,14 +348,14 @@ fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture)
     spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
     let Some(node) = tile.node else {
-        out.say(b"+");
-        out.say_number(tile.items as u64);
+        out.say(b"+").forget();
+        out.say_number(tile.items as u64).forget();
         return;
     };
-    out.say_units(tree.name(node));
+    out.say_units(tree.name(node)).forget();
     if wide {
-        out.say(b"   ");
-        out.say_size(tree.node(node).size);
+        out.say(b"   ").forget();
+        out.say_size(tree.node(node).size).forget();
     }
 }
 
@@ -662,10 +662,10 @@ impl Map {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let whole = self.tree.node(self.folder);
-        out.say_size(whole.size);
-        out.say(b" in ");
-        out.say_number(whole.files as u64);
-        out.say(b" files");
+        out.say_size(whole.size).forget();
+        out.say(b" in ").forget();
+        out.say_number(whole.files as u64).forget();
+        out.say(b" files").forget();
     }
 
     /// Adds what is known of the tile under the mouse to the texts, or else what the mouse can do here.
@@ -682,24 +682,24 @@ impl Map {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let Some(i) = self.hovered else {
-            out.say(b"Left click opens a folder, right click goes back");
+            out.say(b"Left click opens a folder, right click goes back").forget();
             if self.unreadable > 0 {
-                out.say(b".   ");
-                out.say_number(self.unreadable);
-                out.say(b" folders could not be read");
+                out.say(b".   ").forget();
+                out.say_number(self.unreadable).forget();
+                out.say(b" folders could not be read").forget();
             }
             return;
         };
         let tile = self.tiles[i];
         match tile.node {
             Some(node) => {
-                out.say_size(self.tree.node(node).size);
-                out.say(b"   ");
+                out.say_size(self.tree.node(node).size).forget();
+                out.say(b"   ").forget();
                 say_path(out, &self.tree, node);
             }
             None => {
-                out.say_number(tile.items as u64);
-                out.say(b" small items in ");
+                out.say_number(tile.items as u64).forget();
+                out.say(b" small items in ").forget();
                 say_path(out, &self.tree, tile.inside);
             }
         }
@@ -793,11 +793,11 @@ pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u6
     out.clear();
     let whole = Rect { x: 0, y: 0, width, height };
     out.fill(whole, BACKGROUND, false);
-    out.say(b"Reading: ");
-    out.say_number(files);
-    out.say(b" files in ");
-    out.say_number(folders);
-    out.say(b" folders, ");
-    out.say_size(bytes);
+    out.say(b"Reading: ").forget();
+    out.say_number(files).forget();
+    out.say(b" files in ").forget();
+    out.say_number(folders).forget();
+    out.say(b" folders, ").forget();
+    out.say_size(bytes).forget();
     out.write(whole, Style::Centre, 0);
 }

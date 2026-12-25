@@ -155,6 +155,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Tree of folders | adding a listing takes two steps for each entry. All calls of `take_folder` together take one for each node. `roll_up` takes one for each node but the first, a path one for the node and one for each folder above, and the large children one for each child | proved in `rattle/disk`. The sort of the large children is a call of `std`, which no bound counts |
 | Frame lists | adding a slice takes one step for each item | proved in `rattle/buffer` |
 | Words and numbers | a text takes one step for each byte, a number two for each of its digits, and a size at most 23 | proved in `rattle/words`. A size has at most 13 units, as `16777215.9 TB` |
+| Text of a frame | `say` and `say_units` take one step for each byte or unit, `say_room` one for each unit from its mark, `say_number` two for each digit, `say_size` at most 23 | proved in `rattle/draw` |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `rattle/scan`, the rest is measured with `rattle/extremes`, on Linux |
 | Frame | it handles only elements that changed, and with no change it does nothing | event area and fixed frame buffers proved in `rattle/map`; a 1,000-element frame measured at 5.6 ms |
 
