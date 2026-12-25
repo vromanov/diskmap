@@ -99,3 +99,127 @@ name = "digits_above_f"
 meaning = "a digit of the number can be a letter that the process refuses"
 old = "87 + value as u16"
 new = "93 + value as u16"
+
+[[bug]]
+name = "a_no_throws_away_the_walk"
+meaning = "after a no or a failure the ordinary scan starts from the beginning, not from where it waits"
+old = """                self.chosen = Way::ByFolders;
+                let walk = match self.walk {
+                    Walk::Paused => {
+                        self.walk = Walk::Walking;
+                        Order::Resume
+                    }"""
+new = """                self.chosen = Way::ByFolders;
+                let walk = match self.walk {
+                    Walk::Paused => {
+                        self.walk = Walk::Walking;
+                        self.walk_turn = next_turn(self.walk_turn);
+                        Order::Begin(self.walk_turn)
+                    }"""
+
+[[bug]]
+name = "both_scans_run_to_the_end"
+meaning = "the ordinary scan goes on while the table is read"
+old = """                        self.walk = Walk::Paused;
+                        Orders { walk: Order::Pause, table: Order::Keep, remember: None }"""
+new = """                        Orders { walk: Order::Keep, table: Order::Keep, remember: None }"""
+
+[[bug]]
+name = "walk_not_stopped_when_the_tree_is_there"
+meaning = "the ordinary scan is never told to end"
+old = "Walk::Walking | Walk::Paused => Order::Stop,"
+new = "Walk::Walking | Walk::Paused => Order::Keep,"
+
+[[bug]]
+name = "old_tree_replaces_the_map"
+meaning = "a tree of a fast run that was stopped is taken"
+old = """            Happened::Arrived(turn) => {
+                if turn != self.table_turn || !is_at_work(self.table) {"""
+new = """            Happened::Arrived(turn) => {
+                if turn > self.table_turn || !is_at_work(self.table) {"""
+
+[[bug]]
+name = "old_walk_ends_the_new_one"
+meaning = "the end of a stopped ordinary run shows its half map as the whole one"
+old = "if turn != self.walk_turn || !is_at_it {"
+new = "if turn > self.walk_turn || !is_at_it {"
+
+[[bug]]
+name = "switch_shows_for_a_folder"
+meaning = "there is a switch where only the folders can be read"
+old = "if self.both { Some(self.chosen) } else { None }"
+new = "Some(self.chosen)"
+
+[[bug]]
+name = "folder_gets_the_table"
+meaning = "the rights are asked for where the table can't be read"
+old = "Way::ByTable => both,"
+new = "Way::ByTable => true,"
+
+[[bug]]
+name = "choice_not_remembered"
+meaning = "the next start forgets what the switch said"
+old = "Orders { walk, table, remember: Some(Way::ByFolders) }"
+new = "Orders { walk, table, remember: None }"
+
+[[bug]]
+name = "a_no_is_forgotten"
+meaning = "the program asks again at each start after a no"
+old = "Why::Declined => Some(Way::ByFolders),"
+new = "Why::Declined => None,"
+
+[[bug]]
+name = "every_failure_turns_the_fast_way_off"
+meaning = "a damaged table is remembered as the person's no"
+old = """                    Why::Declined => Some(Way::ByFolders),
+                    _ => None,"""
+new = """                    Why::Declined => Some(Way::ByFolders),
+                    _ => Some(Way::ByFolders),"""
+
+[[bug]]
+name = "broken_value_turns_the_fast_way_off"
+meaning = "any number but 0 in the settings means the ordinary scan for ever"
+old = "if status == 0 && value == 1 { Way::ByFolders }"
+new = "if status == 0 && value != 0 { Way::ByFolders }"
+
+[[bug]]
+name = "missing_value_turns_the_fast_way_off"
+meaning = "a first start, with no value, takes the ordinary scan"
+old = "if status == 0 && value == 1 { Way::ByFolders }"
+new = "if status != 0 || value == 1 { Way::ByFolders }"
+
+[[bug]]
+name = "switch_ends_the_walk"
+meaning = "turning to the table stops the ordinary scan before anybody answered"
+old = "Orders { walk: Order::Keep, table: Order::Begin(self.table_turn), remember: Some(Way::ByTable) }"
+new = "self.walk = Walk::NotWalking;\n                Orders { walk: Order::Stop, table: Order::Begin(self.table_turn), remember: Some(Way::ByTable) }"
+
+[[bug]]
+name = "map_of_the_other_way"
+meaning = "while the table is read, the folders' map is shown as if it were its own"
+old = "Table::Reading => return View::ProgressOf(Way::ByTable),"
+new = "Table::Reading => {}"
+
+[[bug]]
+name = "turning_back_reads_again"
+meaning = "a map that is done is thrown away when the switch goes back"
+old = """                    Walk::Walking | Walk::Walked => Order::Keep,
+                };
+                self.chosen = Way::ByFolders;
+                self.table = Table::Unasked;"""
+new = """                    Walk::Walking => Order::Keep,
+                    Walk::Walked => {
+                        self.walk = Walk::Walking;
+                        self.walk_turn = next_turn(self.walk_turn);
+                        Order::Begin(self.walk_turn)
+                    }
+                };
+                self.chosen = Way::ByFolders;
+                self.table = Table::Unasked;"""
+
+[[bug]]
+name = "stopped_run_keeps_its_number"
+meaning = "a new run has the number of the old one, so the old one's news count"
+old = """                self.table_turn = next_turn(self.table_turn);
+                Orders"""
+new = """                Orders"""

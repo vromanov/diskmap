@@ -333,3 +333,344 @@ impl Watch {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The two ways to read the root of a volume: its table, by a process with the rights, or its folders, one by one.
+
+/// A way to read a volume.
+#[derive(Clone, Copy)]
+pub enum Way {
+    /// The fast scan: the volume's table.
+    ByTable,
+    /// The ordinary scan: folder by folder.
+    ByFolders,
+}
+
+/// The ordinary scan of this window.
+#[derive(Clone, Copy)]
+pub enum Walk {
+    /// There is none, and no map of one is kept.
+    NotWalking,
+    Walking,
+    /// It waits, with all that it has found.
+    Paused,
+    /// It is done, and its map is kept.
+    Walked,
+}
+
+/// The fast one.
+#[derive(Clone, Copy)]
+pub enum Table {
+    Unasked,
+    /// The process with the rights was asked for, and isn't there yet.
+    Asking,
+    /// It is there, and reads.
+    Reading,
+    /// Its tree is there.
+    Tabled,
+    /// No tree came of it, for this reason.
+    Lost(Why),
+}
+
+/// What happened. `turn` names the run that the news is about.
+#[derive(Clone, Copy)]
+pub enum Happened {
+    /// The person turned the switch.
+    Turned,
+    /// The process with the rights of this run is there.
+    Accepted(u32),
+    /// The tree of the fast run is there.
+    Arrived(u32),
+    /// The fast run gave no tree.
+    Failed { turn: u32, why: Why },
+    /// The ordinary run is done.
+    Finished(u32),
+}
+
+/// What the edge does with one of the two runs.
+#[derive(Clone, Copy)]
+pub enum Order {
+    Keep,
+    /// Start a new run with this number.
+    Begin(u32),
+    Pause,
+    Resume,
+    /// End the run. Its news count no more.
+    Stop,
+}
+
+/// What the edge does after an event.
+#[derive(Clone, Copy)]
+pub struct Orders {
+    pub walk: Order,
+    pub table: Order,
+    /// The way to write down for the next start.
+    pub remember: Option<Way>,
+}
+
+/// What the window shows.
+#[derive(Clone, Copy)]
+pub enum View {
+    /// The map that this way made.
+    MapOf(Way),
+    /// How far this way is.
+    ProgressOf(Way),
+}
+
+/// Which way reads, which one is chosen, and what each of the two is doing.
+#[derive(Drop)]
+pub struct Ways {
+    /// Whether both ways can read this place. Else there is no switch.
+    both: bool,
+    /// What the switch says.
+    chosen: Way,
+    walk: Walk,
+    table: Table,
+    walk_turn: u32,
+    table_turn: u32,
+    ghost consistent: { specs.consistent both chosen walk table ≡ true },
+}
+
+/// Whether both ways can read a place: only the root of a volume whose file system is NTFS.
+/// Steps: constant.
+/// Memory: none.
+pub fn both_ways(is_root_of_volume: bool, is_ntfs: bool) -> bool
+    ensures { result ≡ true → (is_root_of_volume ≡ true) × (is_ntfs ≡ true) }
+    ensures { is_root_of_volume ≡ true → is_ntfs ≡ true → result ≡ true }
+{
+    is_root_of_volume && is_ntfs
+}
+
+/// The number that stands for a way in the person's settings.
+/// Steps: constant.
+/// Memory: none.
+pub fn written(way: Way) -> u32
+    ensures { specs.remembered 0 result ≡ way }
+{
+    match way {
+        Way::ByTable => 0,
+        Way::ByFolders => 1,
+    }
+}
+
+/// The way that the settings remember. `status` is 0 if Windows read the number. Only the two known numbers count: all
+/// else, such as no number or a broken one, means the fast way, which is the default.
+/// Steps: constant.
+/// Memory: none.
+pub fn remembered(status: u32, value: u32) -> Way
+    ensures { result ≡ specs.remembered status value }
+{
+    if status == 0 && value == 1 { Way::ByFolders } else { Way::ByTable }
+}
+
+/// The number of the next run.
+/// Steps: constant.
+/// Memory: none.
+fn next_turn(turn: u32) -> u32
+    ensures { result ≢ turn }
+    ensures { result ≡ specs.next_turn turn }
+{
+    if turn == u32::MAX { 0 } else { turn + 1 }
+}
+
+/// Whether the fast run is under way.
+/// Steps: constant.
+/// Memory: none.
+fn is_at_work(table: Table) -> bool
+    ensures { result ≡ specs.at_work table }
+{
+    match table {
+        Table::Asking | Table::Reading => true,
+        Table::Unasked | Table::Tabled | Table::Lost(_) => false,
+    }
+}
+
+impl Ways {
+    /// The window starts. The fast way is asked for only where both can read and it is remembered, and the ordinary scan
+    /// runs from the first moment either way, so nobody waits for an answer.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn new(both: bool, remembered: Way) -> (Ways, Orders)
+        ensures value { specs.state result.0 ≡ specs.started both remembered }
+        ensures orders { result.1 ≡ specs.first_orders both remembered }
+    {
+        let is_fast = match remembered {
+            Way::ByTable => both,
+            Way::ByFolders => false,
+        };
+        let (chosen, table, order) = if is_fast {
+            (Way::ByTable, Table::Asking, Order::Begin(0))
+        } else {
+            (Way::ByFolders, Table::Unasked, Order::Keep)
+        };
+        let ways = Ways { both, chosen, walk: Walk::Walking, table, walk_turn: 0, table_turn: 0 };
+        (ways, Orders { walk: Order::Begin(0), table: order, remember: None })
+    }
+
+    /// The person turns the switch. The other way reads the disk, and it is remembered.
+    /// Steps: constant.
+    /// Memory: none.
+    fn turn(&mut self) -> Orders
+        ensures value { specs.state self.new ≡ specs.turned (specs.state self.old) }
+        ensures orders { result ≡ specs.orders (specs.state self.old) types.Turned (specs.state self.new) }
+    {
+        if !self.both {
+            return Orders { walk: Order::Keep, table: Order::Keep, remember: None };
+        }
+        match self.chosen {
+            Way::ByFolders => {
+                self.chosen = Way::ByTable;
+                self.table = Table::Asking;
+                self.table_turn = next_turn(self.table_turn);
+                Orders { walk: Order::Keep, table: Order::Begin(self.table_turn), remember: Some(Way::ByTable) }
+            }
+            Way::ByTable => {
+                let table = if is_at_work(self.table) { Order::Stop } else { Order::Keep };
+                let walk = match self.walk {
+                    Walk::Paused => {
+                        self.walk = Walk::Walking;
+                        Order::Resume
+                    }
+                    Walk::NotWalking => {
+                        self.walk = Walk::Walking;
+                        self.walk_turn = next_turn(self.walk_turn);
+                        Order::Begin(self.walk_turn)
+                    }
+                    Walk::Walking | Walk::Walked => Order::Keep,
+                };
+                self.chosen = Way::ByFolders;
+                self.table = Table::Unasked;
+                Orders { walk, table, remember: Some(Way::ByFolders) }
+            }
+        }
+    }
+
+    /// Takes what happened and says what the edge does. News of a run that was stopped or replaced changes nothing. An
+    /// ordinary scan that walks, waits or is done is never started again, so no end of the fast way loses any of it.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn on(&mut self, event: Happened) -> Orders
+        ensures value { specs.state self.new ≡ specs.after (specs.state self.old) event }
+        ensures orders { result ≡ specs.orders (specs.state self.old) event (specs.state self.new) }
+        ensures stale {
+            specs.stale (specs.state self.old) event ≡ true
+            → (specs.state self.new ≡ specs.state self.old) × (result ≡ specs.idle)
+        }
+        ensures never_again {
+            specs.walk_turn_of self.new ≢ specs.walk_turn_of self.old → specs.walk_of self.old ≡ types.NotWalking
+        }
+        ensures one_reads { specs.walk_of self.new ≡ types.Walking → specs.table_of self.new ≡ types.Reading → ⊥ }
+    {
+        let idle = Orders { walk: Order::Keep, table: Order::Keep, remember: None };
+        match event {
+            Happened::Turned => self.turn(),
+            Happened::Accepted(turn) => {
+                let is_asking = match self.table {
+                    Table::Asking => true,
+                    _ => false,
+                };
+                if turn != self.table_turn || !is_asking {
+                    return idle;
+                }
+                self.table = Table::Reading;
+                match self.walk {
+                    Walk::Walking => {
+                        self.walk = Walk::Paused;
+                        Orders { walk: Order::Pause, table: Order::Keep, remember: None }
+                    }
+                    _ => idle,
+                }
+            }
+            Happened::Arrived(turn) => {
+                if turn != self.table_turn || !is_at_work(self.table) {
+                    return idle;
+                }
+                self.table = Table::Tabled;
+                let walk = match self.walk {
+                    Walk::Walking | Walk::Paused => Order::Stop,
+                    Walk::NotWalking | Walk::Walked => Order::Keep,
+                };
+                self.walk = Walk::NotWalking;
+                Orders { walk, table: Order::Keep, remember: None }
+            }
+            Happened::Failed { turn, why } => {
+                if turn != self.table_turn || !is_at_work(self.table) {
+                    return idle;
+                }
+                self.table = Table::Lost(why);
+                self.chosen = Way::ByFolders;
+                let walk = match self.walk {
+                    Walk::Paused => {
+                        self.walk = Walk::Walking;
+                        Order::Resume
+                    }
+                    Walk::NotWalking => {
+                        self.walk = Walk::Walking;
+                        self.walk_turn = next_turn(self.walk_turn);
+                        Order::Begin(self.walk_turn)
+                    }
+                    Walk::Walking | Walk::Walked => Order::Keep,
+                };
+                let remember = match why {
+                    Why::Declined => Some(Way::ByFolders),
+                    _ => None,
+                };
+                Orders { walk, table: Order::Keep, remember }
+            }
+            Happened::Finished(turn) => {
+                let is_at_it = match self.walk {
+                    Walk::Walking | Walk::Paused => true,
+                    Walk::NotWalking | Walk::Walked => false,
+                };
+                if turn != self.walk_turn || !is_at_it {
+                    return idle;
+                }
+                self.walk = Walk::Walked;
+                idle
+            }
+        }
+    }
+
+    /// What the window shows. A map is the chosen way's, or the ordinary one while the fast way has no answer yet. Progress
+    /// is only that of a run that reads.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn view(&self) -> View
+        ensures value { result ≡ specs.shown (specs.state self.now) }
+        ensures runs { (way : types.Way) → result ≡ types.ProgressOf way → specs.runs (specs.state self.now) way ≡ true }
+        ensures chosen { (way : types.Way) → result ≡ types.MapOf way → specs.may_show (specs.state self.now) way ≡ true }
+    {
+        if let Way::ByTable = self.chosen {
+            match self.table {
+                Table::Tabled => return View::MapOf(Way::ByTable),
+                Table::Reading => return View::ProgressOf(Way::ByTable),
+                _ => {}
+            }
+        }
+        match self.walk {
+            Walk::Walked => View::MapOf(Way::ByFolders),
+            _ => View::ProgressOf(Way::ByFolders),
+        }
+    }
+
+    /// The position of the switch, or `None` where there is no switch.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn switch(&self) -> Option<Way>
+        ensures { result ≡ specs.switch (specs.state self.now) }
+    {
+        if self.both { Some(self.chosen) } else { None }
+    }
+
+    /// Why the fast way gave no tree, to say beside the switch.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn lost(&self) -> Option<Why>
+        ensures { result ≡ specs.lost (specs.state self.now) }
+    {
+        match self.table {
+            Table::Lost(why) => Some(why),
+            _ => None,
+        }
+    }
+}
