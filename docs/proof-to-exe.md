@@ -109,3 +109,5 @@ executable of the verdict. We built that compiler: `~/lab/port-main/kit/rattle`,
 - Since the same day one compiler does both steps, the lab `~/lab/lab`. Its verdict of `rattle/whole` is byte for byte the executable of the official compiler.
 - The script needs `capstone`, `pefile` and `pyelftools`: `uv run --no-project --with capstone --with pefile --with pyelftools python -I same_code.py PROVED EXE`.
 - The disk map itself can't go this way: `compile` refuses a program that calls foreign code.
+- After the engine's loop was merged, `check exe` of the skill `rattle` made the same chain in one command: 720 functions are the same, 19 more are the same
+  and call the system layer, none is different, and 310 routines of the system layer are not compared. The `.exe` ended with 43, and with 46 for three arguments.
