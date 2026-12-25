@@ -854,6 +854,10 @@ abbrev pub used_by : ℕ → List Part → ℕ
 used_by count [] = 0
 used_by count (one ∷ rest) = used_in count one.links + used_by count rest
 
+abbrev pub units_of : List Part → ℕ
+units_of [] = 0
+units_of (one ∷ rest) = length one.names + units_of rest
+
 abbrev pub links_of : List Part → ℕ
 links_of [] = 0
 links_of (one ∷ rest) = length one.links + links_of rest

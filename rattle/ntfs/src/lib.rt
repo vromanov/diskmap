@@ -1222,9 +1222,25 @@ fn take_names(
     (true, steps)
 }
 
+/// The units of the names of all parts, at most LIMIT: the tree's names can't need more, and can't be more.
+/// Steps: one for each part.
+/// Memory: none.
+fn name_units(parts: &[Part]) -> (usize, Steps)
+    ensures value { result.0 ≡ min 4294967295 (specs.units_of parts.now) }
+    ensures fast { result.1 ≤ length parts.now }
+{
+    let mut steps = Steps::none();
+    let mut units = 0usize;
+    for part in parts {
+        steps.one();
+        units = units.saturating_add(part.names.len()).min(LIMIT);
+    }
+    (units, steps)
+}
+
 /// Builds a disk tree from flat thread parts and the volume arrays.
 /// A folder occurs once, so a circle in a damaged table ends.
-/// Steps: three for each part, two for each link, four for each usable name, one for each record and one for
+/// Steps: four for each part, two for each link, four for each usable name, one for each record and one for
 /// each folder that is read. The bound is reached where each usable name is a folder of its own.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
 pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &[u16]) -> (Option<Tree>, Steps)
@@ -1235,7 +1251,7 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
     }
     ensures refused { result.0 ≡ none → specs.Listable parts.now sizes.now kinds.now root_name.now → ⊥ }
     ensures fast {
-        result.1 ≤ 3 * length parts.now + 2 * specs.links_of parts.now
+        result.1 ≤ 4 * length parts.now + 2 * specs.links_of parts.now
             + 4 * specs.used_by (length sizes.now) parts.now + length sizes.now
             + min (length sizes.now) (specs.used_by (length sizes.now) parts.now + 2) + 1
     }
@@ -1256,7 +1272,12 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
     let Some(mut tree) = Tree::new(root_name) else { return (None, steps) };
     let mut seen = vec![false; count];
     seen[5] = true;
+    // The lists are made once: no more nodes and no more units of names can come than the parts have.
+    let (units, more) = name_units(parts);
+    steps.add(more);
+    tree.reserve(kids.len(), units);
     let mut owners = vec![5u32];
+    owners.reserve(kids.len());
     let mut remaining = count;
     while remaining > 0 {
         steps.one();

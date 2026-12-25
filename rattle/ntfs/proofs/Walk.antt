@@ -1232,9 +1232,9 @@ start_work parts count name big =
 
 -- What the steps of the walk can reach. `done` counts the folders that were asked for.
 pub in_budget : (total parts links count used done examined : ℕ)
-  → total ≤ parts + (count + 2 * (parts + links)) + done + 4 * examined + 1
+  → total ≤ 2 * parts + (count + 2 * (parts + links)) + done + 4 * examined + 1
   → done ≤ count → done ≤ used + 2 → examined ≤ used
-  → total ≤ 3 * parts + 2 * links + 4 * used + count + min count (used + 2) + 1
+  → total ≤ 4 * parts + 2 * links + 4 * used + count + min count (used + 2) + 1
 in_budget total parts links count used done examined spent most few seen =
   let fits : done ≤ min count (used + 2) = le-min most few in
   omega (spent, fits, seen)

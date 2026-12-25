@@ -140,6 +140,19 @@ impl Tree {
         Some(Tree { nodes, names, next: 0 })
     }
 
+    /// Makes room at once for this many more nodes and units of names, so that neither list grows by copying while they come.
+    /// A list that grows holds its old and its new copy at once. Nothing else changes.
+    /// Steps: constant, but for the copy of what the lists have, a call of `std`.
+    /// Memory: the room.
+    pub fn reserve(&mut self, nodes: usize, units: usize)
+        ensures { self.new ≡ self.old }
+    {
+        let nodes = if nodes < LIMIT { nodes } else { LIMIT };
+        let units = if units < LIMIT { units } else { LIMIT };
+        self.nodes.reserve(nodes);
+        self.names.reserve(units);
+    }
+
     /// Adds what a folder holds, and gives the number of the first of them. Nothing changes and the answer is `None` if there is no
     /// room, if a name is outside of `names`, or if `folder` is no folder or has children already.
     /// The names are copied by a call of `std`, which counts as no step.
