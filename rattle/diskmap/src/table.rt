@@ -1,4 +1,4 @@
-//! Reads an NTFS table through the Windows edge, on at most eight threads.
+//! Reads an NTFS table through the Windows edge, on at most sixteen threads.
 
 #![dialect(Rust)]
 
@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Instant;
 
-const THREAD_CUTS: u32 = 3;
+/// 2^4 threads read through one handle. With a handle for each, more threads only waited longer: see `lent::volume`.
+const THREAD_CUTS: u32 = 4;
 /// The table is read in at most this many pieces. A thread that is done takes the next one, so none waits for a slow one.
 const PIECES: usize = 1024;
 
