@@ -2,28 +2,96 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
-from RattleGenerated.Prelude use refl, inl, inr, ◌∷◌
-from std.Path use ◌∙◌
-from Rattle.listing.crate.needs use list-calls-preserved-goal,
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_same
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleGenerated.Prelude use refl, inl, inr, List, [], ◌∷◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use ◌++◌
+from std.Option use some
+from native.List use get_elem?, length, set, take
+from Rattle.listing.specs use Named, Opened
+from Rattle.listing.crate.needs use kernel-has_zero-returns-clause-none-goal, list-calls-preserved-goal,
     list-create-folder-allowed-goal, list-information-answer-allowed-goal, list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-add_listing-allowed-goal,
-    kernel-open_long-create_long-requires-clause-ends-goal, kernel-open_short-create_short-requires-clause-ends-goal
+    kernel-open_short-create_short-requires-clause-ends-goal, kernel-open_short-returns-clause-given-goal, kernel-open_short-returns-clause-refused-goal, kernel-open_long-create_long-requires-clause-ends-goal, kernel-open_long-returns-clause-given-goal, kernel-open_long-returns-clause-refused-goal
 
 pub ruleset default_tactic = (auto)
+
+-- Writing a zero directly after the path leaves the path in front of it.
+kept : (path rest : List ℕ) → take (length path) (set (path ++ rest) (length path) 0) ≡ path
+kept [] _ = refl
+kept (first ∷ path) rest = ap (λ tail. first ∷ tail) (kept path rest)
+
+named : (path rest buffer : List ℕ) (at : ℕ) → buffer ≡ path ++ rest → at ≡ length path → at < length buffer
+  → Named path (set buffer at 0)
+named path rest buffer at whole here inside =
+  ( ap (λ units. take (length path) (set units at 0)) whole
+      ∙ ap (λ n. take (length path) (set (path ++ rest) n 0)) here
+      ∙ kept path rest
+  , subst (λ n. get_elem? (set buffer at 0) n ≡ some 0) here (at_set_same buffer at 0 inside) )
+
+-- The same from the facts of the copy: `front` took the path, and `rest` of the array stayed.
+copied : (path front rest kept-rest buffer : List ℕ) (at : ℕ) → buffer ≡ front ++ rest → front ≡ path → rest ≡ kept-rest
+  → at ≡ length path → at < length buffer → Named path (set buffer at 0)
+copied path front rest kept-rest buffer at split front-is rest-is here inside =
+  named path kept-rest buffer at (split ∙ ap (λ f. f ++ rest) front-is ∙ ap (λ r. path ++ r) rest-is) here inside
 
 -- The zero is the unit that was written directly after the path.
 pub kernel-open_short-create_short-requires-clause-ends {𝓁} : kernel-open_short-create_short-requires-clause-ends-goal {𝓁}
 kernel-open_short-create_short-requires-clause-ends known =
   ( known.len-2.result
-  , at_set_same known.borrow-index.new known.len-2.result 0
-      (grind (known.len-2.ensures.value, known.requires, known.ranges-returned-name-units.name-units-length)))
+  , at_set_same known.borrow-split_at_mut.new known.len-2.result 0
+      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length)))
+
+pub kernel-open_short-returns-clause-given {𝓁} : kernel-open_short-returns-clause-given-goal {𝓁}
+kernel-open_short-returns-clause-given known folder found =
+  let name = set known.borrow-split_at_mut.new known.len-2.result 0 in
+  ( name
+  , copied known.args.path.now known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.new
+      known.split_at_mut-front.result.1.old known.borrow-split_at_mut.new known.len-2.result
+      known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+      known.end-value-field-1 known.len-2.ensures.value
+      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length))
+  , subst (λ handle. Opened name handle) (sym (known.opened.ensures.given folder found)) known.create_short.ensures.asked )
+
+pub kernel-open_short-returns-clause-refused {𝓁} : kernel-open_short-returns-clause-refused-goal {𝓁}
+kernel-open_short-returns-clause-refused known found =
+  let name = set known.borrow-split_at_mut.new known.len-2.result 0 in
+  ( name
+  , copied known.args.path.now known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.new
+      known.split_at_mut-front.result.1.old known.borrow-split_at_mut.new known.len-2.result
+      known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+      known.end-value-field-1 known.len-2.ensures.value
+      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length))
+  , subst (λ handle. Opened name handle) (known.opened.ensures.refused found) known.create_short.ensures.asked )
 
 -- The zero is the unit that was written directly after the path.
 pub kernel-open_long-create_long-requires-clause-ends {𝓁} : kernel-open_long-create_long-requires-clause-ends-goal {𝓁}
 kernel-open_long-create_long-requires-clause-ends known =
   ( known.len-2.result
-  , at_set_same known.borrow-index.new known.len-2.result 0
-      (grind (known.len-2.ensures.value, known.requires, known.ranges-returned-name-units.name-units-length)))
+  , at_set_same known.borrow-split_at_mut.new known.len-2.result 0
+      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length)))
+
+pub kernel-open_long-returns-clause-given {𝓁} : kernel-open_long-returns-clause-given-goal {𝓁}
+kernel-open_long-returns-clause-given known folder found =
+  let name = set known.borrow-split_at_mut.new known.len-2.result 0 in
+  ( name
+  , copied known.args.path.now known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.new
+      known.split_at_mut-front.result.1.old known.borrow-split_at_mut.new known.len-2.result
+      known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+      known.end-value-field-1 known.len-2.ensures.value
+      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length))
+  , subst (λ handle. Opened name handle) (sym (known.opened.ensures.given folder found)) known.create_long.ensures.asked )
+
+pub kernel-open_long-returns-clause-refused {𝓁} : kernel-open_long-returns-clause-refused-goal {𝓁}
+kernel-open_long-returns-clause-refused known found =
+  let name = set known.borrow-split_at_mut.new known.len-2.result 0 in
+  ( name
+  , copied known.args.path.now known.split_at_mut-front.result.0.new known.split_at_mut-front.result.1.new
+      known.split_at_mut-front.result.1.old known.borrow-split_at_mut.new known.len-2.result
+      known.split_at_mut-front.ensures.writes_back (known.end-front ∙ known.copy_from_slice.ensures.value)
+      known.end-value-field-1 known.len-2.ensures.value
+      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length))
+  , subst (λ handle. Opened name handle) (known.opened.ensures.refused found) known.create_long.ensures.asked )
 
 -- The call that gave this buffer joins the calls, and its chain is in the listing.
 pub list-calls-preserved {𝓁} : list-calls-preserved-goal {𝓁}
@@ -57,3 +125,9 @@ list-close-allowed generics known allows = inr (inr (inr (known.this-call, _, _,
 
 pub list-close-then-not-add_listing-allowed {𝓁} : list-close-then-not-add_listing-allowed-goal {𝓁}
 list-close-then-not-add_listing-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
+
+-- A unit that is found stands before the end, which the loop has passed.
+pub kernel-has_zero-returns-clause-none {𝓁} : kernel-has_zero-returns-clause-none-goal {𝓁}
+kernel-has_zero-returns-clause-none known _ at found =
+  let inside : at < length known.args.path.now = at_bound known.args.path.now at found in
+  known.loop-at.invariant at (grind (inside, known.len.ensures.value, known.loop-at-test.is)) found

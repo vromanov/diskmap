@@ -1,9 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.listing.crate.given use list-calls-bound-given, list-given
+from Rattle.listing.crate.given use kernel-has_zero-given, list-calls-bound-given, list-given
 from Rattle.listing.specs use Calls, is_first
-from RattleGenerated.Prelude use false, ◌≡◌, ◌≤◌, List, ℕ
+from native.List use get_elem?
+from std.Logic use ◌≢◌
+from std.Option use some
+from RattleGenerated.Prelude use false, ◌≡◌, ◌≤◌, ◌<◌, List, ℕ
 
 abbrev pub list {𝓁} : (generics : _) → list-given {𝓁, _} generics
 list generics = record {
@@ -15,6 +18,12 @@ list generics = record {
             → generics.K-Kernel.Ends now.kernel.now folder × (generics.K-Kernel.left now.kernel.now folder ≤ generics.K-Kernel.most))
           → generics.K-Kernel.Ends now.kernel.now now.folder × (generics.K-Kernel.left now.kernel.now now.folder ≤ generics.K-Kernel.most));
   calls-measure = λ now. generics.K-Kernel.left now.kernel now.folder;
+}
+
+-- No unit before this one is a zero.
+abbrev pub kernel-has_zero {𝓁} : kernel-has_zero-given {𝓁, _}
+kernel-has_zero = record {
+  loop-at = λ now. (j : ℕ) → j < now.at → get_elem? now.path.now j ≢ some 0;
 }
 
 abbrev pub list-calls-bound {𝓁} : (generics : _) → list-calls-bound-given {𝓁} generics

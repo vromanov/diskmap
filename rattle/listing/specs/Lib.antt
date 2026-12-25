@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌≤◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.scan.types use Listing
 from std.Bool use Bool, false, true
@@ -6,7 +6,12 @@ from std.List use List, [], ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none
 from std.Path use ◌≡◌
+from native.List use get_elem?, length, take
+from std.Option use some
 
+pub mod Sealed
+
+pub from Rattle.listing.specs.Sealed use Answered, Closed, LastError, Opened
 pub from Rattle.translate.specs use Chain
 pub from Rattle.translate.specs use AddsChain, RoomChain, listing_error
 
@@ -41,3 +46,19 @@ Unreadable {H} gave said opened =
     × Calls gave opened buffers last listing × gave last answer buffer after
     × ((answer ≡ 0 × (error : ℕ) × said after error × listing_error error (is_first buffers) ≡ none)
         ⊎ (answer ≢ 0 × (RoomChain buffer listing → ⊥)))
+
+-- `INVALID_HANDLE_VALUE`.
+abbrev pub invalid : ℕ
+invalid = 18446744073709551615
+
+-- The name that Windows gets starts with the path, and a zero follows.
+abbrev pub Named : (path name : List ℕ) → Type 0
+Named path name = (take (length path) name ≡ path) × (get_elem? name (length path) ≡ some 0)
+
+-- Windows was asked to open this path, and gave this handle.
+abbrev pub Asked : (path : List ℕ) → (handle : ℕ) → Type 0
+Asked path handle = (name : List ℕ) × Named path name × Opened name handle
+
+-- Why a path gives no folder: a zero inside, too long, or Windows gave no handle.
+abbrev pub Refusal : List ℕ → Type 0
+Refusal path = ((at : ℕ) × get_elem? path at ≡ some 0) ⊎ (32768 ≤ length path) ⊎ Asked path invalid

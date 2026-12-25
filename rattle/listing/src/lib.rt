@@ -38,6 +38,8 @@ pub trait Kernel<H> {
     ghost Gave: { Self → H → ℕ → List ℕ → H → Type 0 };
     /// This was the error of the call that left the folder in this state.
     ghost Said: { Self → H → ℕ → Type 0 };
+    /// This folder was given back.
+    ghost Closed: { Self → H → Type 0 };
     /// A folder in this state has an end.
     ghost Ends: { Self → H → Type 0 };
     /// For such a folder: how many more buffers it can give, at most.
@@ -66,7 +68,8 @@ pub trait Kernel<H> {
         ensures { Said self.now folder.now result };
 
     /// Gives the folder back. Steps: its own.
-    fn close(&self, folder: H, thread: &mut Thread);
+    fn close(&self, folder: H, thread: &mut Thread)
+        ensures closed { Closed self.now folder };
 }
 
 #[total]

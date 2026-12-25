@@ -98,6 +98,7 @@ impl Kernel<Search> for Checking {
     ghost Created = { λ _ _ _. ⊤ };
     ghost Gave = { λ _ _ _ _ _. ⊤ };
     ghost Said = { λ _ _ _. ⊤ };
+    ghost Closed = { λ _ _. ⊤ };
     ghost Ends = { λ _ _. ⊥ };
     ghost left = { λ _ _. 0 };
     ghost most = { 0 };

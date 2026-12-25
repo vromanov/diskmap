@@ -17,6 +17,7 @@ impl Kernel<Folder> for Disk {
     ghost Created = { λ _ _ folder. folder.left ≤ 2 };
     ghost Gave = { λ _ _ _ _ _. ⊤ };
     ghost Said = { λ _ _ _. ⊤ };
+    ghost Closed = { λ _ _. ⊤ };
     ghost Ends = { λ _ _. ⊤ };
     ghost left = { λ _ folder. folder.left };
     ghost most = { 2 };

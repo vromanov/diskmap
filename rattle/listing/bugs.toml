@@ -1,5 +1,5 @@
 # Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
-# The last one is a known hole: a function that only passes a call on to Windows can answer by itself instead.
+# The last ones are answers that are made up where Windows is to be asked.
 
 [[bug]]
 name = "forgets_close_on_error"
@@ -12,8 +12,8 @@ new = """if !add_listing(&mut listing, &buffer.units) {"""
 name = "twice_the_bytes"
 meaning = "Windows may write past the buffer"
 file = "src/kernel.rt"
-old = "buffer, 16384, thread);"
-new = "buffer, 32768, thread);"
+old = "buffer, 16384, thread,"
+new = "buffer, 32768, thread,"
 
 [[bug]]
 name = "wrong_class"
@@ -102,5 +102,41 @@ new = "thread.failed = 0;"
 name = "adapter_never_asks"
 meaning = "each folder ends at once, and Windows is not asked"
 file = "src/kernel.rt"
-old = "let answer = GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread);"
+old = "let answer = GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);"
 new = "let answer = 0u32;"
+
+[[bug]]
+name = "opens_nothing"
+meaning = "no short path is opened, and Windows is not asked"
+file = "src/kernel.rt"
+old = "opened(create_short(&name, 1, 7, 0, 3, 0x0200_0000, 0, thread))"
+new = "None"
+
+[[bug]]
+name = "error_made_up"
+meaning = "each failure is the end of the folder, and GetLastError is not asked"
+file = "src/kernel.rt"
+old = "        GetLastError(thread)\n"
+new = "        18\n"
+
+[[bug]]
+name = "handle_kept"
+meaning = "no folder is closed, and each one stays open"
+file = "src/kernel.rt"
+old = "CloseHandle(handle, thread);"
+new = "let Handle { value: _ } = handle;"
+
+[[bug]]
+name = "zero_inside_unseen"
+meaning = "a path with a zero inside opens another folder"
+file = "src/kernel.rt"
+old = "        if path[at] == 0 {\n            return true;\n        }\n"
+new = ""
+
+[[bug]]
+name = "asks_twice"
+meaning = "the first answer is thrown away, with its entries"
+file = "src/kernel.rt"
+old = "        let answer = GetFileInformationByHandleEx("
+new = """        GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);
+        let answer = GetFileInformationByHandleEx("""

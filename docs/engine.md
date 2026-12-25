@@ -119,16 +119,23 @@ about that program on Linux, and it says what has to hold on Windows. One false 
 
 | Function | A call has to have | Taken for granted afterwards | From |
 |---|---|---|---|
-| `CreateFileW` | a zero in the path. Only listing, shared, an existing folder, `FILE_FLAG_BACKUP_SEMANTICS` | nothing | [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) |
-| `GetFileInformationByHandleEx` | a handle that isn't `INVALID_HANDLE_VALUE`, class 14, at most the 16,384 bytes of a buffer that is aligned to 8 | a result other than 0: the buffer starts with a chain of entries that stay inside of it | [the function](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_FULL_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info) |
-| `GetLastError` | a call that failed directly before it | nothing | [GetLastError](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) |
-| `CloseHandle` | a handle that isn't `INVALID_HANDLE_VALUE` | nothing | [CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle) |
+| `CreateFileW` | a zero in the path. Only listing, shared, an existing folder, `FILE_FLAG_BACKUP_SEMANTICS` | only `Opened`: this name gave this handle | [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) |
+| `GetFileInformationByHandleEx` | a handle that isn't `INVALID_HANDLE_VALUE`, class 14, at most the 16,384 bytes of a buffer that is aligned to 8 | a result other than 0: the buffer starts with a chain of entries that stay inside of it. `Answered`: this call gave this answer | [the function](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_FULL_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info) |
+| `GetLastError` | a call that failed directly before it | only `LastError`: this is what it gave | [GetLastError](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) |
+| `CloseHandle` | a handle that isn't `INVALID_HANDLE_VALUE` | only `Closed`: this handle was given to it | [CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle) |
 
 - The documents don't say which error ends a folder. So 18 is no part of any contract: it is what the code takes for the end.
 - "Directly before" is tracked by a last argument, `&mut Thread`, that Windows doesn't read. Every call takes it, so a proof forgets the
   failure mark after any call. In the x86-64 convention the caller makes and frees the room for arguments
   ([x64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention)).
 - That a handle is open, and closed only once, comes from types: an open folder has no `Drop`, and `close` takes it.
+- `Opened`, `Answered`, `LastError` and `Closed` are in `rattle/listing/specs/Sealed.antt`. Each is defined as true, so the axioms claim
+  nothing more of Windows with them, and no contract becomes one that can't be met. They only name what a call gave. Since they are
+  neither `abbrev` nor `unfoldable`, a proof outside of that module can't see that they are true: a made-up one was refused, with and
+  without `unfolding`. So a function that passes a call on can't make its answer up. A change to that module can undo this, and the
+  printed verdict names the relations without their definitions.
+- `GetFileInformationByHandleEx` also gets the address of the folder's position, which it doesn't read either. So an answer stands for
+  one call: asking twice and passing on the second answer is refused.
 
 `out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes. It only reads. Build it with
 `rattle/build.sh listing_probe`. Measured on 2026-12-25, Windows 10.0.26300, NTFS, no administrator, all of `C:/Windows` and
@@ -140,7 +147,7 @@ about that program on Linux, and it says what has to hold on Windows. One false 
 | `GetFileInformationByHandleEx`, a result other than 0: the buffer starts with a chain | 195,207 of 195,207 calls |
 | `GetFileInformationByHandleEx` writes nothing past the 16,384 bytes | 386,869 of 386,869 calls |
 | `CloseHandle` gives a result other than 0. Not part of the contract | 2,000 of 2,000 calls |
-| Each opened folder is closed, and the process has as many handles after as before | 191,662 of 191,662 folders, 77 handles |
+| Each opened folder is closed, and the process has as many handles after as before | 191,662 of 191,662 folders, 71 handles |
 
 - A call that failed on an open folder left error 18 in 191,661 cases and 87 once, for the path that was a file.
 - A big folder, an empty one and a path of 574 units were read. A folder without rights, a missing one, a file and a network path that
@@ -149,10 +156,9 @@ about that program on Linux, and it says what has to hold on Windows. One false 
 - Not checked: a network folder that exists, other file systems than NTFS, a folder that changes while it is listed, and what
   `GetLastError` and `CloseHandle` leave untouched.
 
-What the loop's promises don't cover:
+What these promises don't cover:
 
-- The functions that pass a call on to Windows, in `rattle/listing/src/kernel.rt`, can answer by themselves and still be proved. A body
-  of `information` that never asks Windows was built and accepted. Only a run finds that.
+- `Opened`, `LastError` and `Closed` say that a call gave this, not that no other call was made beside it.
 - That the listing takes the only memory, and that the 16 KB buffer is on the stack, is read from the code.
 
 ## What the proof says about the Windows program

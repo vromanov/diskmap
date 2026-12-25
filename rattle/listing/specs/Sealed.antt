@@ -1,0 +1,20 @@
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ⊤
+from std.List use List
+
+mod Sealed where
+
+-- What a call of Windows gave. Each is defined as true, so a contract that ensures one claims nothing about Windows. None is
+-- `abbrev` or `unfoldable`, so no proof outside of this module sees that: only the call's contract gives one.
+pub Opened : (name : List ℕ) → (handle : ℕ) → Type 0
+Opened _ _ = ⊤
+
+-- `before` and `after` are the folder's position around the call, so that an answer stands for one call only.
+pub Answered : (handle : ℕ) → (before : ℕ) → (answer : ℕ) → (units : List ℕ) → (after : ℕ) → Type 0
+Answered _ _ _ _ _ = ⊤
+
+pub LastError : (error : ℕ) → Type 0
+LastError _ = ⊤
+
+pub Closed : (handle : ℕ) → Type 0
+Closed _ = ⊤
