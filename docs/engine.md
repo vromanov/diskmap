@@ -85,6 +85,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Finding the element under the mouse takes no memory | `limited_to no_effects` | proved |
 | A frame takes no new memory | the caller owns the buffers, and the frame's functions have `no_effects` | proved for the layout (`tile_into`), Tab, clicks and drawing a field |
 | A fixed frame buffer takes no new memory after construction | `FrameList` allocates `capacity` places once. `push`, `extend`, `clear` and `as_slice` have `no_effects` | proved in `rattle/buffer` |
+| Text added to a fixed buffer takes no new memory | `push_ascii`, `push_number` and `push_size` in `rattle/words` have `no_effects` and room preconditions | proved in `rattle/words` |
 | Memory grows only when an element is added | the tree reuses the places of removed elements. After 4 billion removals a place is given up, so that no old handle works again | proved in `rattle/tree` |
 
 `check extremes rattle/extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for fitting, 24.1 MB for wrapping and 11.7 MB for IME insertion. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
