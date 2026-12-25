@@ -3,6 +3,8 @@
 //! diskmap [FOLDER]                 opens the map, of C:\ by default
 //! diskmap --scan FOLDER [CUTS]     prints totals and times. 2^CUTS threads read, 64 by default
 //! diskmap --table PATH             reads an NTFS volume or image from its master file table
+//! diskmap --ask C:                 asks for the rights and reads the volume in a process of its own
+//! diskmap --hand-over NUMBER C:    that process. Only a window starts it
 //!
 //! What decides is in libraries with proofs: `scan`, `disk`, `map`, `words`, `layout` and `translate`. This program only passes on
 //! what Windows says, and draws what `map` says. `lent` has every function of Windows that it calls.
@@ -10,6 +12,7 @@
 #![dialect(Rust)]
 #![targets("x86_64-windows")]
 
+mod helper;
 mod reader;
 mod table;
 mod window;
@@ -80,6 +83,8 @@ fn print_table(folder: &str) -> Result<(), String> {
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     match words.first() {
+        Some(word) if word == "--hand-over" => std::process::exit(helper::hand_over_command(&words) as i32),
+        Some(word) if word == "--ask" => std::process::exit(helper::ask_command(&words) as i32),
         Some(word) if word == "--table" => {
             let folder = match words.get(1) {
                 Some(folder) => folder.as_str(),

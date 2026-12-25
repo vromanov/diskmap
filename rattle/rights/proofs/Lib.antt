@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.rights.crate.needs use same-loop-i-preserved-goal, same-returns-clause-yes-goal, is_number-returns-then-not-is_digit-goal,
+    is_number-loop-i-preserved-goal, digits-loop-i-preserved-goal
+from Rattle.rights.specs use all_digits, is_digit
+from native.Bool use eqb, leb
+from native.List use drop, elements, get_elem?, length, lengths, take, take_of_length-le
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Option use some
+from std.Path use ◌≡◌, ap, refl, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_elements, with_lists, append-nil, append_assoc)
+
+-- One more unit of a list is the units before it and that one.
+pub take-suc-one : (units : List ℕ) (at : ℕ) {unit : ℕ} → get_elem? units at ≡ some unit
+  → take (suc at) units ≡ take at units ++ [ unit ]
+take-suc-one [] at found = grind (found, elements)
+take-suc-one (first ∷ units) zero found = grind (found, elements)
+take-suc-one (first ∷ units) (suc at) found = ap (λ rest. first ∷ rest) (take-suc-one units at found)
+
+pub take-one-more : (units : List ℕ) (at : ℕ) {unit : ℕ} → get_elem? units at ≡ some unit
+  → take (at + 1) units ≡ take at units ++ [ unit ]
+take-one-more units at found =
+  let one : at + 1 ≡ suc at = omega in
+  ap (λ n. take n units) one ∙ take-suc-one units at found
+
+pub same-loop-i-preserved {𝓁} : same-loop-i-preserved-goal {𝓁}
+same-loop-i-preserved known = grind (
+  take-one-more known.args.first.now known.loop-i.i known.element-first.is,
+  take-one-more known.args.second.now known.loop-i.i known.element-second.is,
+  elements, lengths)
+
+pub same-returns-clause-yes {𝓁} : same-returns-clause-yes-goal {𝓁}
+same-returns-clause-yes known = grind (take_of_length-le, elements, lengths)
+
+pub is_number-returns-then-not-is_digit {𝓁} : is_number-returns-then-not-is_digit-goal {𝓁}
+is_number-returns-then-not-is_digit known = grind (
+  drop_at known.args.units.now known.loop-i.i known.element-units.is,
+  elements, lengths)
+
+pub is_number-loop-i-preserved {𝓁} : is_number-loop-i-preserved-goal {𝓁}
+is_number-loop-i-preserved known = grind (
+  drop_at known.args.units.now known.loop-i.i known.element-units.is,
+  elements, lengths)
+
+pub all-digits-join : (first second : List ℕ) → all_digits first ≡ true → all_digits second ≡ true
+  → all_digits (first ++ second) ≡ true
+all-digits-join [] second one two = two
+all-digits-join (unit ∷ first) second one two = grind (all-digits-join first second, elements)
+
+pub digits-loop-i-preserved {𝓁} : digits-loop-i-preserved-goal {𝓁}
+digits-loop-i-preserved known = grind (
+  all-digits-join known.loop-i.out [ known.digit.result ],
+  all-digits-join (known.loop-i.out ++ [ known.digit.result ]) [ known.digit-2.result ],
+  known.digit.ensures.value, known.digit-2.ensures.value, known.loop-i.invariant, elements, lengths)

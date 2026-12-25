@@ -1,0 +1,101 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "path_in_the_command_line_accepted"
+meaning = "the volume can be anything that starts with a letter and a colon, so a path gets through"
+old = "if volume.len() != 2 || volume[0] < 65"
+new = "if volume.len() < 2 || volume[0] < 65"
+
+[[bug]]
+name = "second_word_behind_accepted"
+meaning = "more arguments may follow the volume"
+old = "if words.len() != 3 {"
+new = "if words.len() < 3 {"
+
+[[bug]]
+name = "path_for_a_number_accepted"
+meaning = "the number is not looked at, so it can carry backslashes into the pipe's name"
+old = """    if !is_hex {
+        return (None, steps);
+    }"""
+new = """    let _ = is_hex;"""
+
+[[bug]]
+name = "every_command_refused"
+meaning = "the process with the rights never starts its work"
+old = "(Some(Request { number, drive: volume[0] }), steps)"
+new = "let _ = number;\n    (None, steps)"
+
+[[bug]]
+name = "stranger_accepted"
+meaning = "the window takes the bytes of any process that connects"
+old = "started != 0 && client == started"
+new = "started != 0 && client != 0"
+
+[[bug]]
+name = "silent_process_waits_for_ever"
+meaning = "each look at the clock counts as a word from the process"
+old = """                } else if now.saturating_sub(self.heard) >= LIMIT {"""
+new = """                } else if now.saturating_sub(self.heard) > now {"""
+
+[[bug]]
+name = "empty_reads_keep_waiting"
+meaning = "a read of no bytes counts as a word from the process"
+old = "if bytes > 0 {"
+new = "if bytes < usize::MAX {"
+
+[[bug]]
+name = "closed_window_waits"
+meaning = "a closed window goes on waiting for the tree"
+old = """                if closed {
+                    Next::Leave
+                } else if"""
+new = """                if closed && now == 0 {
+                    Next::Leave
+                } else if"""
+
+[[bug]]
+name = "half_a_tree_shown"
+meaning = "a pipe that closes in the middle of the tree gives a map"
+old = """            Event::PipeEnded(refusal) => match refusal {
+                Some(refusal) => Next::Ordinary(why(refusal)),
+                None => Next::Show,
+            },"""
+new = """            Event::PipeEnded(refusal) => match refusal {
+                Some(Refusal::Truncated) => Next::Show,
+                Some(refusal) => Next::Ordinary(why(refusal)),
+                None => Next::Show,
+            },"""
+
+[[bug]]
+name = "refused_bytes_ignored"
+meaning = "after refused bytes the window waits for more"
+old = """                Some(refusal) => Next::Ordinary(why(refusal)),
+                None => {"""
+new = """                Some(_) => Next::Wait,
+                None => {"""
+
+[[bug]]
+name = "other_program_as_server"
+meaning = "the process writes to a pipe of any program"
+old = "    same(own, server)\n}"
+new = "    (true, Steps::none())\n}"
+
+[[bug]]
+name = "number_left_out_of_the_name"
+meaning = "all windows use one name, which anyone can know"
+old = """    name.extend_from_slice(number);
+    name.push(0);"""
+new = """    name.push(0);"""
+
+[[bug]]
+name = "drive_left_out_of_the_line"
+meaning = "the process is started for the volume C, whatever was asked"
+old = "line.push(drive);"
+new = "line.push(67);"
+
+[[bug]]
+name = "digits_above_f"
+meaning = "a digit of the number can be a letter that the process refuses"
+old = "87 + value as u16"
+new = "93 + value as u16"

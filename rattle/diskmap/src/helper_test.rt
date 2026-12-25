@@ -1,0 +1,441 @@
+//! Tries each way that the handing over of a tree can go, without any rights: each process starts with the verb `open`.
+//! It is a program of its own, so that `diskmap` has no way in for a test.
+//!
+//! helper_test IMAGE SQUATTER DISKMAP   IMAGE is an NTFS image, SQUATTER a copy of this program under another name, and
+//!                                      DISKMAP the program of the disk map. It ends with the number of the cases that failed.
+//! helper_test --big NODES              what the pipe costs for a tree of this many nodes
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+mod helper;
+mod reader;
+mod table;
+
+use crate::helper::Outcome;
+use crate::reader::{Shared, long_path};
+use disk::{Entry, Kind, Tree};
+use handover::{Receiver, Sender};
+use lent::Files;
+use lent::pipe::{self, Client, Process, Read, Server};
+use rights::Why;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+use windows::wide;
+
+fn sleep(milliseconds: u64) {
+    thread::sleep(Duration::from_millis(milliseconds));
+}
+
+/// The path of this program, ending in a zero.
+fn this_program() -> Vec<u16> {
+    let mut program = pipe::own_image();
+    program.push(0);
+    program
+}
+
+fn parameters(mode: &str, number: &[u16], argument: &str) -> Vec<u16> {
+    wide(&format!("--child {mode} {} \"{argument}\"", String::from_utf16_lossy(number)))
+}
+
+fn start(program: &[u16], parameters: &[u16]) -> Process {
+    match Process::start(&wide("open"), program, parameters) {
+        Ok(process) => process,
+        Err(error) => panic!("the test can't start a process, error {error}"),
+    }
+}
+
+/// A number as the window makes one.
+fn new_number() -> Vec<u16> {
+    let (number, steps) = rights::digits(pipe::random().unwrap());
+    steps.forget();
+    number
+}
+
+/// Waits for the process to end by itself, and gives what it ended with.
+fn end_of(process: &Process) -> Option<u32> {
+    if process.ended(60_000) { Some(process.exit_code()) } else { None }
+}
+
+/// A tree of at least `wanted` nodes in the shape of a system volume: one entry in eight is a folder, a folder has 8 entries
+/// on average, and a name has 23 units on average.
+fn volume(wanted: usize) -> Tree {
+    let mut seed = 1u64;
+    let mut below = move |bound: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % bound
+    };
+    let mut tree = Tree::new(&[67, 58, 92]).unwrap();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut names: Vec<u16> = Vec::new();
+    let mut made = 0usize;
+    loop {
+        let (folder, steps) = tree.take_folder();
+        steps.forget();
+        let Some(folder) = folder else { break };
+        if tree.len() >= wanted {
+            continue;
+        }
+        entries.clear();
+        names.clear();
+        let count = if folder == 0 { 10000 } else { 1 + below(15) };
+        for _ in 0..count {
+            let length = 1 + below(45);
+            let name_at = names.len() as u32;
+            for _ in 0..length {
+                names.push(97 + below(26) as u16);
+            }
+            let kind = if made % 8 == 0 { Kind::Folder } else { Kind::File };
+            made += 1;
+            entries.push(Entry { name_at, name_length: length as u16, kind, size: below(1000000) });
+        }
+        let (added, steps) = tree.add_children(folder, &entries, &names);
+        steps.forget();
+        assert!(added.is_some());
+    }
+    tree
+}
+
+/// Writes the whole tree, block by block.
+fn send(client: &Client, tree: &Tree) -> u8 {
+    let mut block = Vec::new();
+    let mut sender = Sender::new(0);
+    loop {
+        sender.next_block(tree, &mut block).forget();
+        if block.is_empty() {
+            return helper::DONE;
+        }
+        if !client.write(&block) {
+            return helper::PIPE_BROKEN;
+        }
+    }
+}
+
+/// Says nothing and stays, until the pipe breaks.
+fn stay_mute(client: &Client) -> u8 {
+    loop {
+        sleep(100);
+        if !client.write(&[]) {
+            return helper::PIPE_BROKEN;
+        }
+    }
+}
+
+/// The process that stands for the one with the rights, or for a stranger.
+fn child(mode: &str, number: &[u16], argument: &str) -> u8 {
+    let name = rights::pipe_name(number);
+    match mode {
+        "table" => return helper::hand_over(number, long_path(&Files::open(), &wide(argument))),
+        "never" => return 0,
+        "absent" => {
+            sleep(33_000);
+            return match Client::open(&name) {
+                Ok(_) => 9,
+                Err(_) => helper::NO_PIPE,
+            };
+        }
+        "squat" => {
+            // A pipe of another program. 9 if the other side writes a single byte into it.
+            let Ok(mut server) = Server::open(&name) else { return 8 };
+            let began = Instant::now();
+            while !server.connected(100) {
+                if began.elapsed() > Duration::from_secs(20) {
+                    return 7;
+                }
+            }
+            loop {
+                match server.read(100) {
+                    Read::Bytes(count) if count > 0 => return 9,
+                    Read::Closed => return 0,
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    // The tree of a big volume is built before the pipe is opened, so the window's clock doesn't run meanwhile.
+    let big = if mode == "big" { Some(volume(argument.parse().unwrap())) } else { None };
+    let Ok(client) = Client::open(&name) else { return helper::NO_PIPE };
+    let mut block = Vec::new();
+    handover::start(&mut block);
+    match mode {
+        "quit" => 0,
+        "reason" => {
+            handover::failure(&mut block, 7);
+            if client.write(&block) { helper::DONE } else { helper::PIPE_BROKEN }
+        }
+        "garbage" => {
+            client.write(b"these bytes are another program's");
+            stay_mute(&client)
+        }
+        "half" => {
+            // A whole tree of a thousand nodes, cut in the middle.
+            let tree = volume(1000);
+            let mut body = Vec::new();
+            Sender::new(0).next_block(&tree, &mut body).forget();
+            block.extend_from_slice(&body[..body.len() / 2]);
+            if client.write(&block) { helper::DONE } else { helper::PIPE_BROKEN }
+        }
+        "mute" => {
+            client.write(&block);
+            stay_mute(&client)
+        }
+        "big" => {
+            handover::progress(&mut block, 1, 1);
+            if !client.write(&block) {
+                return helper::PIPE_BROKEN;
+            }
+            send(&client, big.as_ref().unwrap())
+        }
+        // A stranger only connects and waits.
+        _ => stay_mute(&client),
+    }
+}
+
+fn said(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Tree(received) => format!("a tree of {} nodes", received.tree.len()),
+        Outcome::Ordinary(why) => format!("ordinary scan: {}", helper::reason(*why)),
+        Outcome::Left => "the wait was left".to_string(),
+    }
+}
+
+/// Runs one case: a child of this program in place of the process with the rights.
+fn case(mode: &str, argument: &str, closed_after: Option<u64>) -> (Outcome, Option<u32>, u128) {
+    let closed = Arc::new(AtomicBool::new(false));
+    if let Some(milliseconds) = closed_after {
+        let closed = closed.clone();
+        thread::spawn(move || {
+            sleep(milliseconds);
+            closed.store(true, Ordering::Relaxed);
+        });
+    }
+    let began = Instant::now();
+    let (outcome, process) =
+        helper::ask("open", &this_program(), |number| parameters(mode, number, argument), &closed, |_| {});
+    let took = began.elapsed().as_millis();
+    (outcome, process.as_ref().and_then(end_of), took)
+}
+
+struct Tally {
+    failed: u8,
+    all: u32,
+}
+
+impl Tally {
+    fn check(&mut self, label: &str, fine: bool, what: String) {
+        self.all += 1;
+        if !fine {
+            self.failed = self.failed.saturating_add(1);
+        }
+        println!("{} {label}: {what}", if fine { "ok  " } else { "FAIL" });
+    }
+}
+
+fn expect_why(tally: &mut Tally, label: &str, result: (Outcome, Option<u32>, u128), wanted: fn(Why) -> bool, codes: &[u8]) {
+    let (outcome, code, took) = result;
+    let is_why = matches!(&outcome, Outcome::Ordinary(why) if wanted(*why));
+    let is_code = codes.iter().any(|&wanted| code == Some(wanted as u32));
+    tally.check(label, is_why && is_code, format!("{}, after {took} ms. The process ended with {code:?}", said(&outcome)));
+}
+
+fn same_tree(first: &Tree, second: &Tree) -> bool {
+    first.len() == second.len()
+        && (0..first.len() as u32).all(|i| {
+            let (a, b) = (first.node(i), second.node(i));
+            a.size == b.size && a.files == b.files && a.parent == b.parent && a.first_child == b.first_child
+                && a.children == b.children && a.kind as u8 == b.kind as u8 && first.name(i) == second.name(i)
+        })
+}
+
+/// The arguments that the process with the rights refuses or can't use, on the program of the disk map itself.
+fn shipped(tally: &mut Tally, diskmap: &str) {
+    let program = wide(diskmap);
+    let number = new_number();
+    let word = String::from_utf16_lossy(&number);
+    let cases = [
+        ("a path for the volume", format!("--hand-over {word} C:\\Windows"), helper::BAD_COMMAND),
+        ("a word behind the volume", format!("--hand-over {word} C: C:\\out.bin"), helper::BAD_COMMAND),
+        ("a path for the number", "--hand-over ..\\..\\x C:".to_string(), helper::BAD_COMMAND),
+        ("no window's pipe", format!("--hand-over {word} C:"), helper::NO_PIPE),
+    ];
+    for (label, line, wanted) in cases {
+        let code = end_of(&start(&program, &wide(&line)));
+        tally.check(label, code == Some(wanted as u32), format!("diskmap ended with {code:?}"));
+    }
+    // A pipe that another program made, under the very name.
+    let mut server = Server::open(&rights::pipe_name(&number)).unwrap_or_else(|error| panic!("no pipe, error {error}"));
+    let process = start(&program, &wide(&format!("--hand-over {word} C:")));
+    let mut bytes = 0;
+    let began = Instant::now();
+    while !server.connected(100) && began.elapsed() < Duration::from_secs(20) {}
+    loop {
+        match server.read(100) {
+            Read::Bytes(count) => bytes += count,
+            Read::Closed => break,
+            Read::Nothing => {
+                if began.elapsed() > Duration::from_secs(20) {
+                    break;
+                }
+            }
+        }
+    }
+    let code = end_of(&process);
+    let fine = code == Some(helper::NOT_OUR_SERVER as u32) && bytes == 0;
+    tally.check("another program's pipe", fine, format!("diskmap wrote {bytes} bytes and ended with {code:?}"));
+}
+
+fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
+    let mut tally = Tally { failed: 0, all: 0 };
+
+    // The tree of the image, read here, is what the process has to hand over.
+    let here = table::read_table(&long_path(&Files::open(), &wide(image)), &Shared::new())
+        .unwrap_or_else(|reason| panic!("the image can't be read: {reason}"))
+        .scan;
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        let (outcome, code, took) = case("table", image, None);
+        let same = match &outcome {
+            Outcome::Tree(received) => {
+                same_tree(&here.tree, &received.tree) && received.unreadable as u64 == here.unreadable
+            }
+            _ => false,
+        };
+        if same && code == Some(helper::DONE as u32) {
+            times.push(took);
+        } else {
+            tally.check("the image", false, format!("{}, the process ended with {code:?}", said(&outcome)));
+        }
+    }
+    times.sort();
+    let whole = times.len() == 5;
+    let median = if whole { times[2] } else { 0 };
+    tally.check(
+        "the image", whole,
+        format!("{} nodes, the same tree as read here, in {median} ms from the start of the process, 5 runs {times:?}", here.tree.len()),
+    );
+
+    let (outcome, _) = helper::ask(
+        "open", &wide("C:\\no\\such\\program.exe"), |number| parameters("never", number, ""), &AtomicBool::new(false), |_| {},
+    );
+    tally.check("Windows starts nothing", matches!(outcome, Outcome::Ordinary(Why::NotStarted(2))), said(&outcome));
+
+    let ended = |why| matches!(why, Why::Ended);
+    expect_why(&mut tally, "ends before it connects", case("never", "", None), ended, &[0]);
+    expect_why(&mut tally, "ends without a word", case("quit", "", None), ended, &[0]);
+    expect_why(&mut tally, "ends in the middle of the tree", case("half", "", None), ended, &[helper::DONE]);
+    expect_why(&mut tally, "sends a reason", case("reason", "", None), |why| matches!(why, Why::Reason(7)), &[helper::DONE]);
+    expect_why(
+        &mut tally, "can't read the table", case("table", "C:\\no\\such\\image", None),
+        |why| matches!(why, Why::Reason(rights::NO_TABLE)), &[helper::DONE],
+    );
+    expect_why(
+        &mut tally, "sends other bytes", case("garbage", "", None), |why| matches!(why, Why::BadBytes(_)), &[helper::PIPE_BROKEN],
+    );
+    let silent = |why| matches!(why, Why::Silent);
+    expect_why(&mut tally, "connects and is silent", case("mute", "", None), silent, &[helper::PIPE_BROKEN]);
+    expect_why(&mut tally, "never connects", case("absent", "", None), silent, &[helper::NO_PIPE]);
+
+    let (outcome, code, took) = case("mute", "", Some(1000));
+    let fine = matches!(outcome, Outcome::Left) && code == Some(helper::PIPE_BROKEN as u32) && took < 2000;
+    tally.check("the window is closed", fine, format!("{}, after {took} ms. The process ended with {code:?}", said(&outcome)));
+
+    let mut stranger = None;
+    let (outcome, process) = helper::ask(
+        "open", &this_program(),
+        |number| {
+            stranger = Some(start(&this_program(), &parameters("stranger", number, "")));
+            sleep(1000);
+            parameters("table", number, image)
+        },
+        &AtomicBool::new(false), |_| {},
+    );
+    let ours = process.as_ref().and_then(end_of);
+    let theirs = stranger.as_ref().and_then(end_of);
+    let fine = matches!(outcome, Outcome::Ordinary(Why::Stranger))
+        && (ours == Some(helper::NO_PIPE as u32) || ours == Some(helper::PIPE_BROKEN as u32))
+        && theirs == Some(helper::PIPE_BROKEN as u32);
+    tally.check(
+        "a stranger connects first", fine,
+        format!("{}. Our process ended with {ours:?}, the stranger with {theirs:?}", said(&outcome)),
+    );
+
+    let number = new_number();
+    let other = start(&wide(squatter), &parameters("squat", &number, ""));
+    sleep(1000);
+    let process = start(&this_program(), &parameters("table", &number, image));
+    let (ours, theirs) = (end_of(&process), end_of(&other));
+    let fine = ours == Some(helper::NOT_OUR_SERVER as u32) && theirs == Some(0);
+    tally.check(
+        "another program has the pipe", fine,
+        format!("the process ended with {ours:?}, the other program saw {theirs:?} (0: no byte)"),
+    );
+
+    shipped(&mut tally, diskmap);
+    println!("{} of {} cases as expected", tally.all - tally.failed as u32, tally.all);
+    tally.failed
+}
+
+/// The same tree once from a sender to a receiver in this process, and once through the pipe from another process.
+fn big(nodes: usize) -> u8 {
+    let tree = volume(nodes);
+    let began = Instant::now();
+    let mut block = Vec::new();
+    handover::start(&mut block);
+    let mut receiver = Receiver::new();
+    receiver.take(&block).forget();
+    let mut sender = Sender::new(0);
+    let mut bytes = block.len() as u64;
+    loop {
+        sender.next_block(&tree, &mut block).forget();
+        if block.is_empty() {
+            break;
+        }
+        bytes += block.len() as u64;
+        receiver.take(&block).forget();
+    }
+    let Ok(received) = receiver.finish() else { return 1 };
+    let within = began.elapsed().as_millis();
+    println!("{} nodes, {bytes} bytes. In one process: {within} ms", tree.len());
+    let count = tree.len();
+    drop(received);
+    drop(tree);
+    for _ in 0..3 {
+        let mut first = None;
+        let began = Instant::now();
+        let (outcome, process) = helper::ask(
+            "open", &this_program(), |number| parameters("big", number, &nodes.to_string()), &AtomicBool::new(false),
+            |progress| {
+                if progress.done == 1 && first.is_none() {
+                    first = Some(Instant::now());
+                }
+            },
+        );
+        let done = Instant::now();
+        let code = process.as_ref().and_then(end_of);
+        let arrived = matches!(&outcome, Outcome::Tree(received) if received.tree.len() == count);
+        if !arrived || code != Some(helper::DONE as u32) {
+            println!("FAIL {}, the process ended with {code:?}", said(&outcome));
+            return 1;
+        }
+        let through = done.duration_since(first.unwrap_or(began)).as_millis();
+        println!("through the pipe: {through} ms from the first byte, {} ms from the start of the process", began.elapsed().as_millis());
+    }
+    0
+}
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let code = match words.first().map(String::as_str) {
+        Some("--child") if words.len() == 4 => child(&words[1], &words[2].encode_utf16().collect::<Vec<u16>>(), &words[3]),
+        Some("--big") if words.len() == 2 => big(words[1].parse().unwrap()),
+        Some(image) if words.len() == 3 => cases(image, &words[1], &words[2]),
+        _ => {
+            eprintln!("usage: helper_test IMAGE SQUATTER DISKMAP, or helper_test --big NODES");
+            2
+        }
+    };
+    std::process::exit(code as i32);
+}
