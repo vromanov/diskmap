@@ -25,10 +25,10 @@ out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 | Version | Command | Needs |
 |---|---|---|
 | Rust | from this folder, `cargo build --release`, then copy `target\release\diskmap.exe` to `out\diskmap-rust.exe` | Rust with the MSVC linker |
-| Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and a compiler for Windows, built here from the sources of [rattle-windows](https://github.com/qubitpage/rattle-windows) v0.3.0 |
+| Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and a compiler for Windows, built here from the sources of [rattle-windows](https://github.com/qubitpage/rattle-windows), commit `31a6c67` |
 | `out\compare.exe` and `out\bench.exe`, which compare two versions | the same with `compare` or `bench` in place of `diskmap` | the same |
 
-The compiler is `~/lab/port/kit/rattle`, SHA-256 `a955941dc9bced106a4b99d7ddbd74ab9dd7c9ed9b5f43bede9011adc23f87cb`. It is byte by byte the one in the port's own release. `RATTLE_KIT` names the folder of another kit.
+The compiler is `~/lab/port-main/kit/rattle`, SHA-256 `550dc896c16cc957f2f2428df7c1c63fa94c3e31884f729bcfbae066297ec05a`. No release has it yet. The compiler of v0.3.0, `~/lab/port/kit`, is byte by byte the one in the port's own release, and both make the same `diskmap`, `compare` and `bench`. `RATTLE_KIT` names the folder of another kit.
 
 The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` runs its compiler with no network and no access to Windows drives.
 

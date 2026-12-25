@@ -90,3 +90,21 @@ Never "the exe is proved".
 - The port compiled Windows and Linux programs from that file.
 - On input `5 1 3 5`, both programs printed `2 looks at 3 items` and `5 is at index 2`.
 - The usual Bazel build printed the same two lines.
+
+## The code in the exe compared with the proved code, 2026-12-25
+
+The port's sources at commit `31a6c67` compile a file of MIR with the proved backend, and `rattle/tests/windows/proof/same_code.py` there compares an `.exe` with the
+executable of the verdict. We built that compiler: `~/lab/port-main/kit/rattle`, SHA-256 `550dc896c16cc957f2f2428df7c1c63fa94c3e31884f729bcfbae066297ec05a`, 56 minutes, stages 4 and 5 equal.
+
+| Tried with `rattle/whole` | Result |
+|---|---|
+| The official `verdict --mir` | 9,909,926 bytes of MIR. All intermediate files have to be on the disk: `bazel build --remote_download_outputs=all` first |
+| `compile --target x86_64-linux` | byte for byte the executable of the official verdict |
+| `compile --target x86_64-windows` | an `.exe` of 274,432 bytes. It ends with 43 with no arguments and with 46 with three, as `main` promises |
+| `same_code.py` | 695 functions are the same, and 19 are the same and call the system layer. None is different. The system layer, 310 routines, is another |
+| One changed bit in each of 40 copies of the `.exe` | 35 were refused. The other 5 lay in `_table_N`, routines of the system layer. The script lists these as "another" and still ends with 0 |
+
+- So one can say: "The functions of this program in the `.exe` have the machine code that was proved." The linker, the loading, the system layer and Windows stay without a proof.
+- An exit status of 0 is not enough. Compare also the list of the system layer with that of a good `.exe`.
+- The script needs `capstone`, `pefile` and `pyelftools`: `uv run --no-project --with capstone --with pefile --with pyelftools python -I same_code.py PROVED EXE`.
+- The disk map itself can't go this way: `compile` refuses a program that calls foreign code.
