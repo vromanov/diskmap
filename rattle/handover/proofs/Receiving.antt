@@ -1,0 +1,251 @@
+-- How the chunks and the tree of the receiver fit to what the bytes mean.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs use EntriesNamed, Fits, FolderAt, NoFolder, counted
+from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
+from Rattle.handover.specs use
+    Shape, State, act, all_named, feed, first_folder, fits, found_in, free, holding, is_folder, need, next_after, step, stepped
+from RattleGenerated.Prelude use Bool
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb
+from native.List use drop, elements, get_elem?, length, lengths, take
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Bytes in chunks
+
+pub feed-append : (s : State) (first second : List ℕ) → feed s (first ++ second) ≡ feed (feed s first) second
+feed-append s [] second = refl
+feed-append s (byte ∷ first) second = feed-append (step s byte) first second
+
+pub some-need : (phase : _) → 0 < need phase
+some-need phase = grind
+
+-- Bytes that don't complete a group are only held.
+pub chunk-held : (s : State) (chunk : List ℕ) → length (s.held ++ chunk) < need s.phase
+  → feed s chunk ≡ holding (s.held ++ chunk) s
+chunk-held s [] short = ap (λ held. holding held s) (sym (append-nil s.held))
+chunk-held s (byte ∷ chunk) short =
+  let joined : (s.held ++ [ byte ]) ++ chunk ≡ s.held ++ (byte ∷ chunk) = grind (append_assoc) in
+  let fits : length (s.held ++ [ byte ]) < need s.phase = grind (lengths, short) in
+  let one : step s byte ≡ holding (s.held ++ [ byte ]) s = grind (fits) in
+  let rest = chunk-held (holding (s.held ++ [ byte ]) s) chunk (subst (λ held. length held < need s.phase) (sym joined) short) in
+  ap (λ state. feed state chunk) one ∙ rest ∙ ap (λ held. holding held s) joined
+
+-- The bytes that complete a group act once, with all of the group.
+pub chunk-acted : (s : State) (chunk : List ℕ) → 0 < length chunk → length (s.held ++ chunk) ≡ need s.phase
+  → feed s chunk ≡ act (holding [] s) (s.held ++ chunk)
+chunk-acted s [] some-bytes whole = absurd omega
+chunk-acted s (byte ∷ []) some-bytes whole =
+  grind (whole)
+chunk-acted s (byte ∷ (next ∷ chunk)) some-bytes whole =
+  let joined : (s.held ++ [ byte ]) ++ (next ∷ chunk) ≡ s.held ++ (byte ∷ (next ∷ chunk)) = grind (append_assoc) in
+  let fits : length (s.held ++ [ byte ]) < need s.phase = grind (lengths, whole) in
+  let one : step s byte ≡ holding (s.held ++ [ byte ]) s = grind (fits) in
+  let rest = chunk-acted (holding (s.held ++ [ byte ]) s) (next ∷ chunk) (grind (lengths))
+        (ap length joined ∙ whole) in
+  ap (λ state. feed state (next ∷ chunk)) one ∙ rest ∙ ap (λ held. act (holding [] s) held) joined
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The next folder
+
+pub get-drop : {A : Type 0} (items : List A) (from-here at : ℕ) → get_elem? (drop from-here items) at ≡ get_elem? items (from-here + at)
+get-drop items zero at =
+  let start : zero + at ≡ at = omega in
+  ap (get_elem? items) (sym start)
+get-drop [] (suc n) at = grind (elements)
+get-drop (first ∷ rest) (suc n) at =
+  let next : suc n + at ≡ suc (n + at) = omega in
+  get-drop rest n at ∙ ap (get_elem? (first ∷ rest)) (sym next)
+
+pub folder-is : (kind : Kind) → counted kind ≡ 0 → is_folder kind ≡ true
+folder-is File zeroed = absurd (grind only (zeroed))
+folder-is Folder zeroed = refl
+folder-is Link zeroed = absurd (grind only (zeroed))
+
+pub folder-not : (kind : Kind) → 0 < counted kind → is_folder kind ≡ false
+folder-not File counted-one = refl
+folder-not Folder counted-one = absurd (grind only (counted-one))
+folder-not Link counted-one = refl
+
+-- The first folder stands `at` places on, and before it there is none.
+pub scan-found : (nodes : List Node) (base at : ℕ) → NoFolder 0 at nodes → FolderAt nodes at
+  → first_folder nodes base ≡ some (base + at)
+scan-found [] base at files there = absurd (grind (there.1))
+scan-found (node ∷ rest) base zero files there =
+  let same : node.kind ≡ there.0.kind = grind (there.1) in
+  let folder : is_folder node.kind ≡ true = folder-is node.kind (grind (same, there.2)) in
+  grind (folder)
+scan-found (node ∷ rest) base (suc at) files there =
+  let file : is_folder node.kind ≡ false = folder-not node.kind (files 0 node (omega) (omega) refl) in
+  let fewer : NoFolder 0 at rest = λ k other low high found. files (suc k) other (omega) (omega high) found in
+  let more = scan-found rest (base + 1) at fewer (there.0, there.1, there.2) in
+  let next : base + 1 + at ≡ base + suc at = omega in
+  grind (file, more, next)
+
+pub scan-none : (nodes : List Node) (base : ℕ) → NoFolder 0 (length nodes) nodes → first_folder nodes base ≡ none
+scan-none [] base files = refl
+scan-none (node ∷ rest) base files =
+  let file : is_folder node.kind ≡ false = folder-not node.kind (files 0 node (omega) (grind (lengths)) refl) in
+  let fewer : NoFolder 0 (length rest) rest =
+    λ k other low high found. files (suc k) other (omega) (grind (lengths, high)) found in
+  grind (file, scan-none rest (base + 1) fewer)
+
+pub first-found : (nodes : List Node) (next i : ℕ) → next ≤ i → FolderAt nodes i → NoFolder next i nodes
+  → first_folder (drop next nodes) next ≡ some i
+first-found nodes next i later there files =
+  let same : next + (i - next) ≡ i = omega later in
+  let fewer : NoFolder 0 (i - next) (drop next nodes) =
+    λ k other low high found. files (next + k) other (omega) (omega (high, later)) (sym (get-drop nodes next k) ∙ found) in
+  let here : FolderAt (drop next nodes) (i - next) =
+    (there.0, get-drop nodes next (i - next) ∙ ap (get_elem? nodes) same ∙ there.1, there.2) in
+  scan-found (drop next nodes) next (i - next) fewer here ∙ ap some same
+
+pub first-none : (nodes : List Node) (next : ℕ) → NoFolder next (length nodes) nodes
+  → first_folder (drop next nodes) next ≡ none
+first-none nodes next files =
+  let fewer : NoFolder 0 (length (drop next nodes)) (drop next nodes) =
+    λ k other low high found.
+      files (next + k) other (omega) (grind (lengths, high)) (sym (get-drop nodes next k) ∙ found) in
+  scan-none (drop next nodes) next fewer
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Whether the tree takes a listing
+
+pub named-true : (count : ℕ) (entries : List Entry) → EntriesNamed count entries → all_named count entries ≡ true
+named-true count [] named = refl
+named-true count (entry ∷ rest) named =
+  let first : leb (entry.name_at + entry.name_length) count ≡ true = grind (named 0 entry refl) in
+  let others : EntriesNamed count rest = λ i other found. named (suc i) other found in
+  grind (first, named-true count rest others)
+
+named-at : (count : ℕ) (entry : Entry) (rest : List Entry) → all_named count (entry ∷ rest) ≡ true
+  → EntriesNamed count rest → (i : ℕ) (other : Entry) → get_elem? (entry ∷ rest) i ≡ some other
+  → other.name_at + other.name_length ≤ count
+named-at count entry rest all others zero other found = grind (all, found)
+named-at count entry rest all others (suc i) other found = others i other found
+
+pub true-named : (count : ℕ) (entries : List Entry) → all_named count entries ≡ true → EntriesNamed count entries
+true-named count [] all = λ i entry found. absurd (grind (found))
+true-named count (entry ∷ rest) all =
+  let others = true-named count rest (grind (all)) in
+  λ i other found. named-at count entry rest all others i other found
+
+-- What `take_folder` promises is what the meaning of the bytes takes.
+pub took : (nodes : List Node) (names : List ℕ) (next later : ℕ) (found : Option ℕ)
+  → ((i : ℕ) → found ≡ some i → (next ≤ i) × FolderAt nodes i × NoFolder next i nodes × (later ≡ i + 1))
+  → (found ≡ none → NoFolder next (length nodes) nodes × (later ≡ length nodes))
+  → (found ≡ found_in (record { nodes = nodes; names = names; next = next; }))
+    × (later ≡ next_after (found_in (record { nodes = nodes; names = names; next = next; })) (length nodes))
+took nodes names next later none one nothing =
+  let said = nothing refl in
+  let searched : found_in (record { nodes = nodes; names = names; next = next; }) ≡ none = first-none nodes next said.0 in
+  (sym searched, said.1 ∙ ap (λ found. next_after found (length nodes)) (sym searched))
+took nodes names next later (some i) one nothing =
+  let said = one i refl in
+  let searched : found_in (record { nodes = nodes; names = names; next = next; }) ≡ some i =
+    first-found nodes next i said.0 said.1 said.2 in
+  (sym searched, said.3 ∙ ap (λ found. next_after found (length nodes)) (sym searched))
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Whether the tree takes a listing, both ways
+
+pub bool-cases : (value : Bool) → (value ≡ true) ⊎ (value ≡ false)
+bool-cases false = inr refl
+bool-cases true = inl refl
+
+pub and-true : (first second : Bool) → (first && second) ≡ true → (first ≡ true) × (second ≡ true)
+and-true false second both = absurd (grind (both))
+and-true true second both = (refl, grind (both))
+
+pub folder-counted : (kind : Kind) → is_folder kind ≡ true → counted kind ≡ 0
+folder-counted File folder = absurd (grind (folder))
+folder-counted Folder folder = refl
+folder-counted Link folder = absurd (grind (folder))
+
+pub free-sound : (found : Option Node) → free found ≡ true
+  → (node : Node) × (found ≡ some node) × (counted node.kind ≡ 0) × (node.children ≡ 0)
+free-sound none is-free = absurd (grind (is-free))
+free-sound (some node) is-free =
+  let parts = and-true (is_folder node.kind) (eqb node.children 0) is-free in
+  (node, refl, folder-counted node.kind parts.0, (eqb-eq-true_iff node.children 0).0 parts.1)
+
+pub fits-holds : (shape : Shape) (folder : ℕ) (entries : List Entry) (names : List ℕ)
+  → Fits shape.nodes shape.names folder entries names → fits shape folder entries names ≡ true
+fits-holds shape folder entries names room =
+  let nodes : leb (length shape.nodes + length entries) 4294967295 ≡ true = grind (room.0) in
+  let units : leb (length shape.names + length names) 4294967295 ≡ true = grind (room.1) in
+  let named = named-true (length names) entries room.2 in
+  let folder-there : free (get_elem? shape.nodes folder) ≡ true =
+    let node = room.3.0 in
+    let is-folder = folder-is node.kind room.3.2 in
+    let no-children : eqb node.children 0 ≡ true = (eqb-eq-true_iff node.children 0).1 room.3.3 in
+    let both : free (some node) ≡ true = grind (is-folder, no-children) in
+    ap free room.3.1 ∙ both in
+  grind (nodes, units, named, folder-there)
+
+pub fits-sound : (shape : Shape) (folder : ℕ) (entries : List Entry) (names : List ℕ)
+  → fits shape folder entries names ≡ true → Fits shape.nodes shape.names folder entries names
+fits-sound shape folder entries names all =
+  let nodes = leb (length shape.nodes + length entries) 4294967295 in
+  let units = leb (length shape.names + length names) 4294967295 in
+  let named = all_named (length names) entries in
+  let there = free (get_elem? shape.nodes folder) in
+  let last = and-true ((nodes && units) && named) there all in
+  let third = and-true (nodes && units) named last.0 in
+  let first = and-true nodes units third.0 in
+  ((leb-eq-true_iff (length shape.nodes + length entries) 4294967295).0 first.0,
+   (leb-eq-true_iff (length shape.names + length names) 4294967295).0 first.1,
+   true-named (length names) entries third.1,
+   free-sound (get_elem? shape.nodes folder) last.1)
+
+pub fits-fails : (shape : Shape) (folder : ℕ) (entries : List Entry) (names : List ℕ)
+  → (Fits shape.nodes shape.names folder entries names → ⊥) → fits shape folder entries names ≡ false
+fits-fails shape folder entries names never =
+  elim (bool-cases (fits shape folder entries names)) [
+    | inl taken ↦ absurd (never (fits-sound shape folder entries names taken))
+    | inr refused ↦ refused
+  ]
+
+pub option-cases : {A : Type 0} (value : Option A) → (value ≡ none) ⊎ ((item : A) × (value ≡ some item))
+option-cases none = inl refl
+option-cases (some item) = inr (item, refl)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- A block, one chunk after another
+
+pub cut-front : (items : List ℕ) (count : ℕ) → items ≡ take count items ++ drop count items
+cut-front [] zero = refl
+cut-front [] (suc count) = refl
+cut-front (item ∷ rest) zero = refl
+cut-front (item ∷ rest) (suc count) = ap (λ more. item ∷ more) (cut-front rest count)
+
+pub drop-more : (items : List ℕ) (first count : ℕ) → drop count (drop first items) ≡ drop (first + count) items
+drop-more items zero count =
+  let start : zero + count ≡ count = omega in
+  ap (λ n. drop n items) (sym start)
+drop-more [] (suc first) count = grind (elements)
+drop-more (item ∷ rest) (suc first) count =
+  let next : suc first + count ≡ suc (first + count) = omega in
+  drop-more rest first count ∙ ap (λ n. drop n (item ∷ rest)) (sym next)
+
+-- After a chunk is taken, the bytes behind it lead to the same end.
+pub chunk-passed : (before after : State) (block chunk : List ℕ) (at count : ℕ) → chunk ≡ take count (drop at block)
+  → feed before chunk ≡ after → feed after (drop (at + count) block) ≡ feed before (drop at block)
+chunk-passed before after block chunk at count picked taken =
+  let split : drop at block ≡ chunk ++ drop (at + count) block =
+    cut-front (drop at block) count ∙ ap (λ front. front ++ drop count (drop at block)) (sym picked)
+      ∙ ap (λ back. chunk ++ back) (drop-more block at count) in
+  sym (ap (λ bytes. feed before bytes) split ∙ feed-append before chunk (drop (at + count) block)
+    ∙ ap (λ state. feed state (drop (at + count) block)) taken)
+
+pub cut-both : (items : List ℕ) (first count : ℕ) → drop first (take (first + count) items) ≡ take count (drop first items)
+cut-both items zero count =
+  let start : zero + count ≡ count = omega in
+  ap (λ n. take n items) start
+cut-both [] (suc first) count = grind (elements)
+cut-both (item ∷ rest) (suc first) count =
+  let next : suc first + count ≡ suc (first + count) = omega in
+  ap (λ n. drop (suc first) (take n (item ∷ rest))) next ∙ cut-both rest first count

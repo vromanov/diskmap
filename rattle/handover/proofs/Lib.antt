@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Lists
 pub mod Sending
+pub mod Receiving
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
 from std.List use append-nil, append_assoc
@@ -10,7 +11,18 @@ from Rattle.handover.crate.needs use push_units-loop-group-preserved-goal, push_
     impl-Sender-put_root-returns-clause-fast-goal, impl-Sender-put_listing-returns-clause-same-goal,
     impl-Sender-put_folder-returns-clause-same-goal, impl-Sender-put_record-returns-clause-same-goal,
     impl-Sender-put_record-returns-clause-moved-goal, impl-Sender-put_record-returns-clause-fast-goal,
-    impl-Sender-put_root-returns-clause-moved-goal
+    impl-Sender-put_root-returns-clause-moved-goal,
+    impl-Machine-next_folder-returns-clause-taken-goal, impl-Machine-next_folder-returns-clause-folder-goal,
+    impl-Machine-close_listing-returns-goal,
+    impl-Receiver-take-bytes-preserved-goal
+from Rattle.handover.crate.proofs.Receiving use took, fits-holds, fits-fails, option-cases, chunk-held, chunk-acted, chunk-passed, some-need, cut-both
+from Rattle.handover.specs use act, close_listing, feed, fits, holding, need, opened, shape_of, taken_shape, grown, marked, after_take, state, takes
+from Rattle.disk.specs use all_placed
+from std.Bool use true
+from native.List use set
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.disk.types use Entry
+from Rattle.disk.specs use Fits
 from Rattle.handover.crate.proofs.Sending use body-next, listed-folder, listing-sent, record-next, no-records, drop-capped, entry-long, file-node, unread-node
 from Rattle.handover.specs use body, claimed, entry_bytes, folder_bytes, kids_of, listing_bytes, records
 from Rattle.disk.specs use name
@@ -190,5 +202,160 @@ impl-Sender-put_folder-returns-clause-same known =
           let three = unread-node names nodes node way.in-Folder.is unread.if-first_child-eq0.is in
           grind (append_assoc, whole, three, next, known.requires, unread.end-self, unread.push-then-first_child-eq0.ensures.value)
         | inr read ↦ read.put_listing.ensures.same
+      ]
+  ]
+
+pub impl-Machine-next_folder-returns-clause-taken {𝓁} : impl-Machine-next_folder-returns-clause-taken-goal {𝓁}
+impl-Machine-next_folder-returns-clause-taken known =
+  elim known.match-tree.branch [
+    | inl way ↦
+      let before = way.in-Some.field-0 in
+      let after = way.borrow-tree-in-Some.new in
+      let found = took before.nodes before.names before.next after.next way.take_folder.result.0
+        way.take_folder.ensures.found way.take_folder.ensures.none in
+      let shape : shape_of after ≡ taken_shape (shape_of before) =
+        λ i. record { nodes = way.take_folder.ensures.same.0 i; names = way.take_folder.ensures.same.1 i; next = found.1 i; } in
+      grind (shape, way.in-Some.is, way.end-value, known.end-self)
+    | inr way ↦ grind (way.in-None.is, way.end-value, known.end-self)
+  ]
+
+pub impl-Machine-next_folder-returns-clause-folder {𝓁} : impl-Machine-next_folder-returns-clause-folder-goal {𝓁}
+impl-Machine-next_folder-returns-clause-folder known =
+  elim known.match-tree.branch [
+    | inl way ↦
+      let before = way.in-Some.field-0 in
+      let after = way.borrow-tree-in-Some.new in
+      let found = took before.nodes before.names before.next after.next way.take_folder.result.0
+        way.take_folder.ensures.found way.take_folder.ensures.none in
+      grind (found.0, way.in-Some.is, way.value-is)
+    | inr way ↦ grind (way.in-None.is, way.value-is)
+  ]
+
+pub impl-Machine-close_listing-returns {𝓁} : impl-Machine-close_listing-returns-goal {𝓁}
+impl-Machine-close_listing-returns known =
+  elim known.if-units-ne0.branch [
+    | inl way ↦
+      grind (way.if-units-ne0.is, way.self-phase-is, way.self-tree-is, known.clear.ensures.empties, known.clear-2.ensures.empties,
+        known.end-self)
+    | inr way ↦
+      elim way.match-tree.branch [
+        | inl some-tree ↦
+          let before = some-tree.in-Some.field-0 in
+          let after = some-tree.borrow-tree-in-Some.new in
+          let folder = known.args.folder in
+          let entries = known.args.self.old.entries in
+          let names = known.args.self.old.names in
+          let listed : some-tree.deref.result.now ≡ entries = grind (some-tree.deref.ensures.value) in
+          let units : some-tree.deref-in-Some.result.now ≡ names = grind (some-tree.deref-in-Some.ensures.value) in
+          let room = λ (items : List Entry) (text : List ℕ). Fits before.nodes before.names folder items text in
+          elim (option-cases some-tree.add_children-added.result.0) [
+            | inl nothing ↦
+              let said = some-tree.add_children-added.ensures.refused nothing in
+              let never : room entries names → ⊥ =
+                λ there. said.1 (subst (λ items. room items some-tree.deref-in-Some.result.now) (sym listed)
+                  (subst (λ text. room entries text) (sym units) there)) in
+              let refused : fits (shape_of before) folder entries names ≡ false =
+                fits-fails (shape_of before) folder entries names never in
+              grind (refused, said.0, nothing, way.if-units-ne0.is, way.self-phase-is, way.self-tree-is, some-tree.in-Some.is,
+                some-tree.end-value, some-tree.self-phase-is, some-tree.is_some.ensures.value, some-tree.if-is_some.branch,
+                known.clear.ensures.empties, known.clear-2.ensures.empties, known.end-self)
+            | inr something ↦
+              let said = some-tree.add_children-added.ensures.added something.0 something.1 in
+              let there : room entries names =
+                subst (λ items. room items names) listed
+                  (subst (λ text. room some-tree.deref.result.now text) units said.1) in
+              let taken : fits (shape_of before) folder entries names ≡ true =
+                fits-holds (shape_of before) folder entries names there in
+              let node = there.3.0 in
+              let nodes : after.nodes ≡ (grown (shape_of before) folder entries names).nodes =
+                said.3 node there.3.1
+                  ∙ ap (λ items. set before.nodes folder (opened node (length before.nodes) (length items))
+                      ++ all_placed folder (length before.names) items) listed
+                  ∙ ap (λ found. marked before.nodes folder (length entries) found
+                      ++ all_placed folder (length before.names) entries) (sym there.3.1) in
+              let text : after.names ≡ before.names ++ names = said.2 ∙ ap (λ more. before.names ++ more) units in
+              let shape : shape_of after ≡ grown (shape_of before) folder entries names =
+                λ i. record { nodes = nodes i; names = text i; next = some-tree.add_children-added.ensures.same_next i; } in
+              grind (taken, shape, something.1, way.if-units-ne0.is, way.self-phase-is, way.self-tree-is, some-tree.in-Some.is,
+                some-tree.end-value, some-tree.self-phase-is, some-tree.is_some.ensures.value, some-tree.if-is_some.branch,
+                known.clear.ensures.empties, known.clear-2.ensures.empties, known.end-self)
+          ]
+        | inr no-tree ↦
+          grind (way.if-units-ne0.is, way.self-phase-is, way.self-tree-is, no-tree.in-None.is, no-tree.end-value,
+            no-tree.self-phase-is, known.clear.ensures.empties, known.clear-2.ensures.empties, known.end-self)
+      ]
+  ]
+
+pub impl-Receiver-take-bytes-preserved {𝓁} : impl-Receiver-take-bytes-preserved-goal {𝓁}
+impl-Receiver-take-bytes-preserved known =
+  let block = known.args.block.now in
+  let at = known.bytes.at in
+  let count = known.if-missing-rest.count in
+  let chunk = known.index-chunk.result.now in
+  let held = known.bytes.self-held in
+  let machine = known.bytes.self-machine in
+  let old = holding held (state machine) in
+  let wanted : known.need-wanted.result ≡ need machine.phase = known.need-wanted.ensures.value in
+  let short : length held < need machine.phase = known.bytes.invariant.2 in
+  let sizes : (0 < count) × (length held + count ≤ need machine.phase) × (at + count ≤ length block) =
+    elim known.if-missing-rest.branch [
+      | inl way ↦ grind (way.count-is, way.if-missing-rest.is, known.missing.is, known.rest.is, known.len-2.ensures.value,
+          known.len-3.ensures.value, known.bytes-test.is, wanted, short)
+      | inr way ↦ grind (way.count-is, way.if-missing-rest.is, known.missing.is, known.rest.is, known.len-2.ensures.value,
+          known.len-3.ensures.value, known.bytes-test.is, wanted, short)
+    ] in
+  let ranged : chunk ≡ drop at (take (at + count) block) = grind (known.index-chunk.ensures.value) in
+  let picked : chunk ≡ take count (drop at block) = ranged ∙ cut-both block at count in
+  let long : length chunk ≡ count = grind (lengths, picked, sizes.2) in
+  elim known.after-if-is_empty.branch [
+    | inl way ↦
+      let empty : held ≡ [] = grind (way.if-is_empty.is, known.is_empty.ensures.value) in
+      let whole : length (old.held ++ chunk) ≡ need old.phase = grind (lengths, long, empty, way.if-count-wanted.is, wanted) in
+      let taken = chunk-acted old chunk (grind (long, sizes.0)) whole in
+      let new = holding known.after-if-is_empty.self-held (state known.after-if-is_empty.self-machine) in
+      let same : feed old chunk ≡ new =
+        grind (taken, empty, way.act-more.ensures.value, way.self-held-is, way.self-machine-is) in
+      let fed = chunk-passed old new block chunk at count picked same in
+      ( grind (known.at.is, sizes.2)
+      , grind (fed, known.at.is, known.bytes.invariant.1)
+      , grind (some-need known.after-if-is_empty.self-machine.phase, empty, way.self-held-is)
+      , grind (lengths, known.bytes.invariant.3, way.act-more.ensures.fast, way.add.ensures.value, known.one.ensures.value,
+          way.steps-is, way.self-held-is, way.self-machine-is, empty, long, sizes.0, known.at.is) )
+    | inr way ↦
+      let joined : way.borrow-extend_from_slice.new ≡ held ++ chunk =
+        equal_appends way.extend_from_slice.ensures.value in
+      elim way.if-len-wanted.branch [
+        | inl full ↦
+          let whole : length (old.held ++ chunk) ≡ need old.phase =
+            grind (lengths, full.if-len-wanted.is, joined, wanted) in
+          let taken = chunk-acted old chunk (grind (long, sizes.0)) whole in
+          let new = holding known.after-if-is_empty.self-held (state known.after-if-is_empty.self-machine) in
+          let cleared : known.after-if-is_empty.self-held ≡ [] =
+            way.self-held-is ∙ full.self-held-is ∙ full.clear.ensures.empties in
+          let same : feed old chunk ≡ new =
+            grind (taken, cleared, joined, full.deref.ensures.value, full.act-more-then-len-wanted.ensures.value,
+              way.self-machine-is, full.self-machine-is) in
+          let fed = chunk-passed old new block chunk at count picked same in
+          ( grind (known.at.is, sizes.2)
+          , grind (fed, known.at.is, known.bytes.invariant.1)
+          , grind (some-need known.after-if-is_empty.self-machine.phase, cleared)
+          , grind (lengths, known.bytes.invariant.3, full.act-more-then-len-wanted.ensures.fast,
+              full.add-then-len-wanted.ensures.value, known.one.ensures.value, full.steps-is, way.steps-is, cleared,
+              way.self-machine-is, full.self-machine-is, full.deref.ensures.value, joined, long, sizes.0, known.at.is) )
+        | inr partly ↦
+          let less : length (old.held ++ chunk) < need old.phase =
+            grind (lengths, partly.if-len-wanted.is, joined, wanted, sizes.1, long) in
+          let taken = chunk-held old chunk less in
+          let new = holding known.after-if-is_empty.self-held (state known.after-if-is_empty.self-machine) in
+          let more : known.after-if-is_empty.self-held ≡ held ++ chunk =
+            way.self-held-is ∙ partly.self-held-is ∙ joined in
+          let kept : known.after-if-is_empty.self-machine ≡ machine = way.self-machine-is ∙ partly.self-machine-is in
+          let same : feed old chunk ≡ new = grind (taken, more, kept) in
+          let fed = chunk-passed old new block chunk at count picked same in
+          ( grind (known.at.is, sizes.2)
+          , grind (fed, known.at.is, known.bytes.invariant.1)
+          , grind (less, more, kept)
+          , grind (lengths, known.bytes.invariant.3, known.one.ensures.value, partly.steps-is, way.steps-is, more, kept, long,
+              sizes.0, known.at.is) )
       ]
   ]

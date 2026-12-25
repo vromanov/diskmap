@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.handover.crate.given use
     push_units-given, put_units-given, claim_units-given, impl-Sender-next_block-given, impl-Receiver-take-given
-from Rattle.handover.specs use claimed, left_to_fill, paid, rest, units_bytes, units_of, units_total
+from Rattle.handover.specs use claimed, feed, left_to_fill, need, next_of, paid, rest, stored, units_bytes, units_of, units_total, view
 from native.List use drop, length, take
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -41,4 +41,16 @@ impl-Sender-next_block = record {
     × (length now.out.old ≤ 1179656)
     × (now.steps + paid now.args.self.old now.tree.now.nodes 0 ≤ paid now.self.old now.tree.now.nodes (length now.out.old));
   blocks-measure = λ now. left_to_fill now.tree.nodes now.self (length now.out);
+}
+
+-- What is left of the block, fed from here, is the whole block fed from the start.
+abbrev pub impl-Receiver-take {𝓁} : impl-Receiver-take-given {𝓁, _}
+impl-Receiver-take = record {
+  bytes = λ now.
+    (now.at ≤ length now.block.now)
+    × (feed (view now.self.old) (drop now.at now.block.now) ≡ feed (view now.args.self.old) now.block.now)
+    × (length now.self.old.held < need now.self.old.machine.phase)
+    × (now.steps + stored (view now.self.old) + next_of (view now.args.self.old)
+       ≤ 4 * now.at + stored (view now.args.self.old) + next_of (view now.self.old));
+  bytes-measure = λ now. length now.block - now.at;
 }
