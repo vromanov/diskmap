@@ -409,12 +409,20 @@ fn draw_tile(tree: &Tree, tile: Tile, hovered: bool, label: u32, out: &mut Pictu
     steps
 }
 
+/// How much of the disk could not be read, in what the way of reading it can count.
+#[derive(Clone, Copy)]
+pub enum Unread {
+    /// Folders that could not be listed.
+    Folders(u64),
+    /// Damaged records of a volume's file table. Each is a file or a folder, or a part of one.
+    Records(u64),
+}
+
 /// All that the window shows. The tiles are always those of its folder and its size.
 #[derive(Drop)]
 pub struct Map {
     tree: Tree,
-    /// How many folders could not be read.
-    unreadable: u64,
+    unreadable: Unread,
     folder: u32,
     width: u32,
     height: u32,
@@ -434,7 +442,7 @@ pub struct Map {
 impl Map {
     /// Shows the folder that was scanned.
     /// Memory: that of `arrange`.
-    pub fn new(tree: Tree, unreadable: u64, width: u32, height: u32, dpi: u32) -> (Map, Steps)
+    pub fn new(tree: Tree, unreadable: Unread, width: u32, height: u32, dpi: u32) -> (Map, Steps)
         ensures {
             (result.0.tree ≡ tree) × (result.0.unreadable ≡ unreadable) × (result.0.folder ≡ 0) × (result.0.width ≡ width) × (result.0.height ≡ height)
             × (result.0.dpi ≡ dpi) × (result.0.hovered ≡ None)
@@ -573,11 +581,11 @@ impl Map {
     {
         let Some(i) = self.hovered else {
             let click = b"Left click opens a folder, right click goes back".len();
-            let units = if self.unreadable > 0 {
-                click + b".   ".len() + 20 + b" folders could not be read".len()
-            } else {
-                click
+            let (count, words) = match self.unreadable {
+                Unread::Folders(count) => (count, b" folders could not be read".len()),
+                Unread::Records(count) => (count, b" damaged records in the file table".len()),
             };
+            let units = if count > 0 { click + b".   ".len() + 20 + words } else { click };
             return (Some(units), Steps::none());
         };
         let tile = self.tiles[i];
@@ -732,12 +740,19 @@ impl Map {
     {
         let Some(i) = self.hovered else {
             let mut steps = out.say(b"Left click opens a folder, right click goes back");
-            if self.unreadable > 0 {
+            let count = match self.unreadable {
+                Unread::Folders(count) => count,
+                Unread::Records(count) => count,
+            };
+            if count > 0 {
                 let stop = out.say(b".   ");
                 steps.add(stop);
-                let number = out.say_number(self.unreadable);
+                let number = out.say_number(count);
                 steps.add(number);
-                let word = out.say(b" folders could not be read");
+                let word = match self.unreadable {
+                    Unread::Folders(_) => out.say(b" folders could not be read"),
+                    Unread::Records(_) => out.say(b" damaged records in the file table"),
+                };
                 steps.add(word);
             }
             return steps;

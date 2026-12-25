@@ -6,6 +6,7 @@
 use crate::reader::{Shared, long_path, read_all};
 use crate::table::read_table;
 use lent::Files;
+use map::Unread;
 use map::program::{Browser, News};
 use std::sync::Arc;
 use windows::wide;
@@ -17,25 +18,30 @@ pub fn show(folder: &str, cuts: u32) {
     let root = long_path(&files, &wide(folder));
     let theirs = shared.clone();
     std::thread::spawn(move || {
-        let mut scan = match read_table(&root, &theirs) {
-            Ok(table) => table.scan,
+        let (mut scan, unread) = match read_table(&root, &theirs) {
+            Ok(table) => {
+                let damaged = table.scan.unreadable;
+                (table.scan, Unread::Records(damaged))
+            }
             // Why the table was refused doesn't matter to the window: `--table` says it.
             Err(_) => {
                 theirs.table_given_up();
-                read_all(files, &theirs, &root, cuts)
+                let listed = read_all(files, &theirs, &root, cuts);
+                let unread = listed.unreadable;
+                (listed, Unread::Folders(unread))
             }
         };
         scan.tree.roll_up().forget();
-        theirs.finish(scan);
+        theirs.finish(scan, unread);
     });
     let mut is_done = false;
     shell::run("Disk map", Browser::new(), move || {
         if is_done {
             return None;
         }
-        if let Some(scan) = shared.take() {
+        if let Some((scan, unreadable)) = shared.take() {
             is_done = true;
-            return Some(News::Done { tree: scan.tree, unreadable: scan.unreadable });
+            return Some(News::Done { tree: scan.tree, unreadable });
         }
         if let Some(pieces) = shared.table() {
             return Some(News::Table { read: pieces.read, pieces: pieces.all });

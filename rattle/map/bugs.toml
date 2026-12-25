@@ -201,8 +201,8 @@ new = "out.fill(Rect { x: 0, y: 0, width: self.width"
 [[bug]]
 name = "largest_not_drawn"
 meaning = "the largest folder has no tile in the picture"
-old = "draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);"
-new = "if i > 0 { draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out) } else { Steps::none() };"
+old = "let drawn = draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);\n            steps.add(drawn);"
+new = "if i > 0 {\n                let drawn = draw_tile(&self.tree, tile, is_at(self.hovered, i), label, out);\n                steps.add(drawn);\n            }"
 
 [[bug]]
 name = "header_twice"
@@ -219,8 +219,8 @@ new = "Some(k) => k <= i,"
 [[bug]]
 name = "one_unreadable_hidden"
 meaning = "a single folder that could not be read is not told"
-old = "if self.unreadable > 0 {\n                let stop"
-new = "if self.unreadable > 1 {\n                let stop"
+old = "if count > 0 {\n                let stop"
+new = "if count > 1 {\n                let stop"
 
 [[bug]]
 name = "hint_of_the_shown_folder"
@@ -387,7 +387,7 @@ name = "view_blank"
 meaning = "the map is not drawn"
 file = "src/program.rt"
 old = "Stage::Shown(map) => map.draw(out),"
-new = "Stage::Shown(_) => { out.clear(); Steps::none() }"
+new = "Stage::Shown(_) => {\n                out.clear();\n                Steps::none()\n            }"
 
 [[bug]]
 name = "update_lazy"
@@ -537,3 +537,21 @@ name = "table_drawn_as_folders"
 meaning = "while the table is read the header counts 0 files"
 old = "Stage::Table { percent } => draw_table(self.width, self.height, *percent, out),"
 new = "Stage::Table { .. } => draw_reading(self.width, self.height, 0, 0, 0, out),"
+
+[[bug]]
+name = "records_called_folders"
+meaning = "a damaged record is said to be a folder that could not be read"
+old = "Unread::Records(_) => out.say(b\" damaged records in the file table\"),"
+new = "Unread::Records(_) => out.say(b\" folders could not be read\"),"
+
+[[bug]]
+name = "damaged_records_hidden"
+meaning = "the header says nothing of damaged records"
+old = "Unread::Records(count) => count,\n"
+new = "Unread::Records(_) => 0,\n"
+
+[[bug]]
+name = "records_get_folder_room"
+meaning = "the line of damaged records gets the room of the shorter line of folders"
+old = "Unread::Records(count) => (count, b\" damaged records in the file table\".len()),"
+new = "Unread::Records(count) => (count, b\" folders could not be read\".len()),"

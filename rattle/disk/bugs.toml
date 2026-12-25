@@ -137,3 +137,15 @@ name = "names_checked_twice"
 meaning = "the answer is right, but the names of a listing are checked two times"
 old = "steps.add(looked);"
 new = "steps.add(looked);\n        let (_, again) = are_named(entries, names.len());\n        steps.add(again);"
+
+[[bug]]
+name = "reserve_adds_a_unit"
+meaning = "making room adds to the names"
+old = "self.names.reserve(units);"
+new = "self.names.push(0);\n        self.names.reserve(units);"
+
+[[bug]]
+name = "reserve_drops_nodes"
+meaning = "making room empties the tree"
+old = "self.nodes.reserve(nodes);"
+new = "self.nodes.clear();\n        self.nodes.reserve(nodes);"

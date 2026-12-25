@@ -290,3 +290,21 @@ name = "ntfs_never_named"
 meaning = "no volume is read from its table"
 old = "name.len() == 4 && name[0] == 78 && name[1] == 84 && name[2] == 70 && name[3] == 83"
 new = "false"
+
+[[bug]]
+name = "no_units_counted"
+meaning = "the tree gets no room for names, so their list grows by copying"
+old = "units = units.saturating_add(part.names.len()).min(LIMIT);"
+new = "units = units.min(LIMIT);"
+
+[[bug]]
+name = "names_counted_as_units"
+meaning = "the room for names is as large as their number, not as their length"
+old = "units = units.saturating_add(part.names.len()).min(LIMIT);"
+new = "units = units.saturating_add(part.links.len()).min(LIMIT);"
+
+[[bug]]
+name = "units_of_one_part"
+meaning = "only the last part's names get room"
+old = "units = units.saturating_add(part.names.len()).min(LIMIT);"
+new = "units = part.names.len().min(LIMIT);"

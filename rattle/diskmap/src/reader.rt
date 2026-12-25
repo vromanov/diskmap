@@ -4,6 +4,7 @@
 
 use disk::Tree;
 use lent::Files;
+use map::Unread;
 use listing::kernel::Windows;
 use scan::{heard, Folders, Listing, Progress, Scan};
 use steps::Steps;
@@ -28,7 +29,7 @@ pub struct Shared {
     progress: Mutex<Progress>,
     /// There while the file table of a volume is read, and not while folders are listed.
     table: Mutex<Option<Pieces>>,
-    done: Mutex<Option<Scan>>,
+    done: Mutex<Option<(Scan, Unread)>>,
 }
 
 impl Shared {
@@ -62,12 +63,12 @@ impl Shared {
         *self.progress.lock().unwrap()
     }
 
-    pub fn finish(&self, scan: Scan) {
-        *self.done.lock().unwrap() = Some(scan);
+    pub fn finish(&self, scan: Scan, unread: Unread) {
+        *self.done.lock().unwrap() = Some((scan, unread));
     }
 
-    /// What was read, once and when it is ready.
-    pub fn take(&self) -> Option<Scan> {
+    /// What was read, once and when it is ready, with what could not be.
+    pub fn take(&self) -> Option<(Scan, Unread)> {
         self.done.lock().unwrap().take()
     }
 }
