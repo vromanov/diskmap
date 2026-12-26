@@ -1,17 +1,20 @@
 -- One more item of a list of sizes or of cuts.
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.types use Child, Node
+from Rattle.disk.specs use empty_from
 from Rattle.layout.specs use AllApart, Apart
 from Rattle.layout.types use Rect
-from Rattle.map.specs use AllChildren, AllInside, Group, Inside, IsKnown, moved, other_tile, sizes_from, tile_for, tile_of, tiles_from
+from Rattle.map.specs use AllChildren, AllInside, Group, Inside, IsKnown, main_part, moved, no_rect, other_tile, sizes_from, strip_from, strip_made,
+  strip_part, strip_tile, thickness, tile_for, tile_of, tiles_from, whole_rect
 from Rattle.map.types use Place, Tile
-from native.Bool use eqb
-from native.List use get_elem?
-from std.Bool use Bool, cond, false, true
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Option use Option, none, some
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub inside_first : (width height : ℕ) (cut : Rect) (rest : List Rect) → AllInside width height (cut ∷ rest)
@@ -31,7 +34,7 @@ with_rest [] rest = refl
 with_rest (child ∷ children) rest = ap (λ list. child.size ∷ list) (with_rest children rest)
 
 -- Each tile is that of a cut.
-pub at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
+at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
   → get_elem? (tiles_from nodes place large others at i cuts) j ≡ some tile
   → (cut : Rect) × (get_elem? cuts j ≡ some cut) × (tile ≡ tile_for nodes place large others at (i + j) cut)
 at_tiles _ _ _ _ _ _ [] _ _ found = absurd (grind only found)
@@ -55,7 +58,7 @@ same_for nodes place large others at i cut real = chosen (eqb i at)
   by_item : (item : Option Child) → get_elem? large i ≡ item → Same nodes place cut (tile_of nodes place others i cut item)
   by_item none _ = (refl, refl, refl, refl, λ n found. absurd (grind only found))
   by_item (some child) at_i =
-    let (node, at_node, _) = real i child at_i in
+    let (node, at_node, _, _) = real i child at_i in
     (refl, refl, refl, refl, λ n found.
       let same : child.node ≡ n = grind only found in omega (at_bound nodes child.node at_node, same))
   chosen : (is : Bool) → Same nodes place cut (cond is (other_tile place i cut) (tile_of nodes place others i cut (get_elem? large i)))
@@ -89,3 +92,242 @@ group nodes place large others cuts old new real inside apart at is_new =
 pub no_group : (nodes : List Node) (place : Place) (old new : List Tile) → new ≡ old → Group nodes place old new
 no_group nodes place old new is_old =
   ( [], is_old ∙ sym (append-nil old), (λ i tile found. absurd (grind only found)), (λ i j one other _ found _. absurd (grind only found)))
+
+-- ---- A place of two parts: what has bytes, and the strip of the items of 0 bytes
+
+-- Both parts lie in the place, and they are apart: the strip has nothing, or the other part ends where it starts.
+abbrev pub Fit : (width height : ℕ) → (main strip : Rect) → Type 0
+Fit width height main strip = (main.width ≤ width) × (main.height ≤ height) × (strip.x + strip.width ≤ width)
+  × (strip.y + strip.height ≤ height)
+  × ((strip.x + strip.width ≡ 0) ⊎ ((main.width ≤ strip.x) ⊎ (main.height ≤ strip.y)))
+
+thin : (side caption : ℕ) → thickness side caption ≤ side
+thin side caption = by (ltb caption (side / 8)) refl
+  where
+  by : (less : Bool) → ltb caption (side / 8) ≡ less → cond less caption (side / 8) ≤ side
+  by true found = let small : caption < side / 8 = grind only found in omega (small)
+  by false _ = omega
+
+pub parts_fit : (width height caption count : ℕ) (bytes : Bool)
+  → Fit width height (main_part width height caption count bytes) (strip_part width height caption count bytes)
+parts_fit width height caption count bytes = by (eqb count 0) bytes (leb height width)
+  where
+  by : (none bytes wide : Bool)
+    → Fit width height
+      (cond none (whole_rect width height) (cond bytes
+        (cond wide (record { x = 0; y = 0; width = width; height = height - thickness height caption; })
+          (record { x = 0; y = 0; width = width - thickness width caption; height = height; }))
+        no_rect))
+      (cond none no_rect (cond bytes
+        (cond wide (record { x = 0; y = height - thickness height caption; width = width; height = thickness height caption; })
+          (record { x = width - thickness width caption; y = 0; width = thickness width caption; height = height; }))
+        (whole_rect width height)))
+  by true _ _ = (omega, omega, omega, omega, inl omega)
+  by false false _ = (omega, omega, omega, omega, inr (inl omega))
+  by false true true =
+    let fits = thin height caption in
+    (omega, omega (fits), omega, omega (fits), inr (inr omega))
+  by false true false =
+    let fits = thin width caption in
+    (omega (fits), omega, omega (fits), omega, inr (inl omega))
+
+-- Rectangles of a part lie in the place too.
+pub widen : (width height wide high : ℕ) (cuts : List Rect) → AllInside width height cuts → width ≤ wide → height ≤ high
+  → AllInside wide high cuts
+widen _ _ _ _ _ inside across down i cut at_i =
+  let (x, y) = inside i cut at_i in
+  (omega (x, across), omega (y, down))
+
+-- An item of a list behind another one.
+split : (first second : List Tile) (i : ℕ) (tile : Tile) → get_elem? (first ++ second) i ≡ some tile
+  → (get_elem? first i ≡ some tile) ⊎ ((j : ℕ) × (get_elem? second j ≡ some tile) × (i ≡ length first + j))
+split [] second i tile found = inr (i, found, omega)
+split (head ∷ tail) second zero tile found = inl found
+split (head ∷ tail) second (suc i) tile found =
+  elim (split tail second i tile found) [
+    | inl there ↦ inl there
+    | inr (j, there, at) ↦ inr (j, there, omega (at))
+  ]
+
+-- Each tile of the strip is that of a part.
+pub at_strip : (place : Place) (area : Rect) (items : List Child) (count i : ℕ) (parts : List Rect) (j : ℕ) (tile : Tile)
+  → get_elem? (strip_from place area items count i parts) j ≡ some tile
+  → (part : Rect) × (get_elem? parts j ≡ some part) × (tile ≡ strip_tile place area items count (i + j) part)
+at_strip _ _ _ _ _ [] _ _ found = absurd (grind only found)
+at_strip place area items count i (part ∷ _) zero tile found =
+  (part, refl, (let same : tile ≡ strip_tile place area items count i part = grind only found in same)
+    ∙ ap (λ n. strip_tile place area items count n part) (let same : i ≡ i + 0 = omega in same))
+at_strip place area items count i (_ ∷ rest) (suc j) tile found =
+  let (part, at_j, is) = at_strip place area items count (i + 1) rest j tile found in
+  (part, at_j, is ∙ ap (λ n. strip_tile place area items count n part) (let same : i + 1 + j ≡ i + suc j = omega in same))
+
+same_strip : (nodes : List Node) (place : Place) (area : Rect) (items : List Child) (count i : ℕ) (part : Rect)
+  → AllChildren nodes place.folder items
+  → ((strip_tile place area items count i part).area ≡ moved area part)
+    × ((strip_tile place area items count i part).depth ≡ place.depth)
+    × ((strip_tile place area items count i part).holder ≡ place.holder)
+    × ((strip_tile place area items count i part).inside ≡ place.folder)
+    × IsKnown nodes (strip_tile place area items count i part)
+same_strip nodes place area items count i part real = by (get_elem? items i) refl
+  where
+  by : (item : Option Child) → get_elem? items i ≡ item
+    → ((strip_made place area count item part).area ≡ moved area part)
+      × ((strip_made place area count item part).depth ≡ place.depth)
+      × ((strip_made place area count item part).holder ≡ place.holder)
+      × ((strip_made place area count item part).inside ≡ place.folder)
+      × IsKnown nodes (strip_made place area count item part)
+  by none _ = (refl, refl, refl, refl, λ n found. absurd (grind only found))
+  by (some child) at_i =
+    let (node, at_node, _, _) = real i child at_i in
+    (refl, refl, refl, refl, λ n found.
+      let same : child.node ≡ n = grind only found in omega (at_bound nodes child.node at_node, same))
+
+pub both : (nodes : List Node) (place : Place) (large items : List Child) (others at count : ℕ) (main strip : Rect)
+  (cuts parts : List Rect) (old new : List Tile)
+  → AllChildren nodes place.folder large → AllChildren nodes place.folder items
+  → AllInside main.width main.height cuts → AllApart cuts → AllInside strip.width strip.height parts → AllApart parts
+  → Fit place.area.width place.area.height main strip
+  → new ≡ (old ++ tiles_from nodes place large others at 0 cuts) ++ strip_from place (moved place.area strip) items count 0 parts
+  → Group nodes place old new
+unfolding Group Same
+both nodes place large items others at count main strip cuts parts old new real real_items inside apart inside_parts apart_parts
+  (narrow, low, across, down, separate) is_new =
+  ( first ++ second
+  , is_new ∙ append_assoc old first second
+  , (λ i tile at_i.
+      elim (split first second i tile at_i) [
+        | inl there ↦
+          let (cut, depth, holder, folder, known, area, at_cut) = front i tile there in
+          let (wide, high) = inside i cut at_cut in
+          ( ( omega (ap (λ r. r.x) area), omega (ap (λ r. r.x) area, ap (λ r. r.width) area, wide, narrow)
+            , omega (ap (λ r. r.y) area), omega (ap (λ r. r.y) area, ap (λ r. r.height) area, high, low))
+          , depth, holder, folder, known)
+        | inr (j, there, _) ↦
+          let (part, at_part, depth, holder, folder, known, area) = back j tile there in
+          let (wide, high) = inside_parts j part at_part in
+          ( ( omega (ap (λ r. r.x) area), omega (ap (λ r. r.x) area, ap (λ r. r.width) area, wide, across)
+            , omega (ap (λ r. r.y) area), omega (ap (λ r. r.y) area, ap (λ r. r.height) area, high, down))
+          , depth, holder, folder, known)
+      ])
+  , (λ i j one other differ at_i at_j.
+      elim (split first second i one at_i) [
+        | inl there ↦ elim (split first second j other at_j) [
+            | inl there2 ↦
+              let (cut, _, _, _, _, area, at_cut) = front i one there in
+              let (cut2, _, _, _, _, area2, at_cut2) = front j other there2 in
+              let free = apart i j cut cut2 differ at_cut at_cut2 in
+              omega (free, ap (λ r. r.x) area, ap (λ r. r.width) area, ap (λ r. r.y) area, ap (λ r. r.height) area,
+                ap (λ r. r.x) area2, ap (λ r. r.width) area2, ap (λ r. r.y) area2, ap (λ r. r.height) area2)
+            | inr (k, there2, _) ↦
+              let (cut, _, _, _, _, area, at_cut) = front i one there in
+              let (part, at_part, _, _, _, _, area2) = back k other there2 in
+              let (wide, high) = inside i cut at_cut in
+              let (p_wide, p_high) = inside_parts k part at_part in
+              elim separate [
+                | inl nothing ↦ inr (inl (omega (nothing, p_wide, ap (λ r. r.x) area, ap (λ r. r.x) area2,
+                    ap (λ r. r.width) area2)))
+                | inr sides ↦ elim sides [
+                    | inl left ↦ inl (omega (left, wide, ap (λ r. r.x) area, ap (λ r. r.width) area, ap (λ r. r.x) area2))
+                    | inr above ↦ inr (inr (inl (omega (above, high, ap (λ r. r.y) area, ap (λ r. r.height) area,
+                        ap (λ r. r.y) area2))))
+                  ]
+              ]
+          ]
+        | inr (k, there, at_k) ↦ elim (split first second j other at_j) [
+            | inl there2 ↦
+              let (part, at_part, _, _, _, _, area) = back k one there in
+              let (cut, _, _, _, _, area2, at_cut) = front j other there2 in
+              let (wide, high) = inside j cut at_cut in
+              let (p_wide, p_high) = inside_parts k part at_part in
+              elim separate [
+                | inl nothing ↦ inl (omega (nothing, p_wide, ap (λ r. r.x) area2, ap (λ r. r.x) area, ap (λ r. r.width) area))
+                | inr sides ↦ elim sides [
+                    | inl left ↦ inr (inl (omega (left, wide, ap (λ r. r.x) area2, ap (λ r. r.width) area2, ap (λ r. r.x) area)))
+                    | inr above ↦ inr (inr (inr (omega (above, high, ap (λ r. r.y) area2, ap (λ r. r.height) area2,
+                        ap (λ r. r.y) area))))
+                  ]
+              ]
+            | inr (m, there2, at_m) ↦
+              let (part, at_part, _, _, _, _, area) = back k one there in
+              let (part2, at_part2, _, _, _, _, area2) = back m other there2 in
+              let other_part : k ≢ m = λ same. differ (omega (at_k, at_m, same)) in
+              let free = apart_parts k m part part2 other_part at_part at_part2 in
+              omega (free, ap (λ r. r.x) area, ap (λ r. r.width) area, ap (λ r. r.y) area, ap (λ r. r.height) area,
+                ap (λ r. r.x) area2, ap (λ r. r.width) area2, ap (λ r. r.y) area2, ap (λ r. r.height) area2)
+          ]
+      ])
+  )
+  where
+  first : List Tile
+  first = tiles_from nodes place large others at 0 cuts
+  second : List Tile
+  second = strip_from place (moved place.area strip) items count 0 parts
+  front : (i : ℕ) (tile : Tile) → get_elem? first i ≡ some tile
+    → (cut : Rect) × (tile.depth ≡ place.depth) × (tile.holder ≡ place.holder) × (tile.inside ≡ place.folder) × IsKnown nodes tile
+      × (tile.area ≡ moved place.area cut) × (get_elem? cuts i ≡ some cut)
+  front i tile there =
+    let (cut, at_cut, is) = at_tiles nodes place large others at 0 cuts i tile there in
+    let (area, depth, holder, folder, known) =
+      subst (Same nodes place cut) (sym is) (same_for nodes place large others at (0 + i) cut real) in
+    (cut, depth, holder, folder, known, area, at_cut)
+  back : (j : ℕ) (tile : Tile) → get_elem? second j ≡ some tile
+    → (part : Rect) × (get_elem? parts j ≡ some part) × (tile.depth ≡ place.depth) × (tile.holder ≡ place.holder)
+      × (tile.inside ≡ place.folder) × IsKnown nodes tile × (tile.area ≡ moved (moved place.area strip) part)
+  back j tile there =
+    let (part, at_part, is) = at_strip place (moved place.area strip) items count 0 parts j tile there in
+    let (area, depth, holder, folder, known) =
+      subst (λ one. (one.area ≡ moved (moved place.area strip) part) × (one.depth ≡ place.depth) × (one.holder ≡ place.holder)
+          × (one.inside ≡ place.folder) × IsKnown nodes one) (sym is)
+        (same_strip nodes place (moved place.area strip) items count (0 + j) part real_items) in
+    (part, at_part, depth, holder, folder, known, area)
+
+pub and_false : (a : Bool) → a && false ≡ false
+and_false true = refl
+and_false false = refl
+
+-- A flag that is true exactly when both things hold.
+pub flag_is : (count slots listed : ℕ) (each : Bool) → (each ≡ true → (count ≤ slots) × (listed ≡ count))
+  → (each ≡ false → count ≤ slots → listed ≡ count → ⊥) → leb count slots && eqb listed count ≡ each
+flag_is count slots listed true fit _ =
+  let (fits, all) = fit refl in
+  ap (λ b. b && eqb listed count) ((leb-eq-true_iff count slots).1 fits) ∙ (eqb-eq-true_iff listed count).1 all
+flag_is count slots listed false _ never = by (leb count slots) refl (eqb listed count) refl
+  where
+  by : (a : Bool) → leb count slots ≡ a → (b : Bool) → eqb listed count ≡ b → leb count slots && eqb listed count ≡ false
+  by false low _ _ = ap (λ x. x && eqb listed count) low
+  by true _ false other = ap (λ x. leb count slots && x) other ∙ and_false (leb count slots)
+  by true low true same =
+    absurd (never refl ((leb-eq-true_iff count slots).0 low) ((eqb-eq-true_iff listed count).0 same))
+
+pub or_right : (a b : Bool) → b ≡ true → a || b ≡ true
+or_right true _ _ = refl
+or_right false _ is = is
+
+pub bytes_flag : (large rest other : ℕ) (flag : Bool) → (flag ≡ true → (0 < large) ⊎ ((0 < rest) ⊎ (0 < other)))
+  → (flag ≡ false → (large ≡ 0) × (rest ≡ 0) × (other ≡ 0)) → flag ≡ ltb 0 large || ltb 0 rest || ltb 0 other
+bytes_flag large rest other false _ nothing =
+  let (a, b, c) = nothing refl in
+  sym (ap (λ x. ltb 0 x || ltb 0 rest || ltb 0 other) a ∙ ap (λ x. ltb 0 0 || ltb 0 x || ltb 0 other) b
+    ∙ ap (λ x. ltb 0 0 || ltb 0 0 || ltb 0 x) c)
+bytes_flag large rest other true any _ =
+  sym (elim (any refl) [
+    | inl a ↦ ap (λ x. x || ltb 0 rest || ltb 0 other) ((ltb-eq-true_iff 0 large).1 a)
+    | inr more ↦ elim more [
+        | inl b ↦ ap (λ x. x || ltb 0 other) (or_right (ltb 0 large) (ltb 0 rest) ((ltb-eq-true_iff 0 rest).1 b))
+        | inr c ↦ or_right (ltb 0 large || ltb 0 rest) (ltb 0 other) ((ltb-eq-true_iff 0 other).1 c)
+      ]
+  ])
+
+-- There are no more items of 0 bytes than items.
+pub fewer_empty : (most start : ℕ) (list : List Node) → length (empty_from most start list) ≤ length list
+fewer_empty _ _ [] = omega
+fewer_empty most start (first ∷ rest) =
+  by (eqb first.size 0 && ltb 0 most) (fewer_empty (most - 1) (start + 1) rest) (fewer_empty most (start + 1) rest)
+  where
+  by : (empty : Bool) → length (empty_from (most - 1) (start + 1) rest) ≤ length rest
+    → length (empty_from most (start + 1) rest) ≤ length rest
+    → length (cond empty (record { size = 0; node = start; } ∷ empty_from (most - 1) (start + 1) rest)
+        (empty_from most (start + 1) rest)) ≤ length (first ∷ rest)
+  by true one _ = omega (one)
+  by false _ other = omega (other)
+

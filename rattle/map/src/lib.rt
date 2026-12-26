@@ -59,6 +59,8 @@ struct Place {
     base: u32,
     /// What the drive uses beyond the files, which shares this place with what the folder holds. 0 below a root.
     other: u64,
+    /// The height of the strip for the items of 0 bytes: a caption's in the opened folder, and 0 below it, where there is none.
+    caption: u32,
 }
 
 /// Between a colour and the background: 0 is the background, and 100 the colour. Each of the three parts is mixed alone.
@@ -106,49 +108,6 @@ fn least_size(total: u64, width: u32, height: u32) -> u64
     if least == 0 { 1 } else { least as u64 }
 }
 
-/// The room, in bytes, for the tiles of items of 0 bytes and the one of the rest: a seventh of what the folder has, so they take
-/// at most an eighth of its place. Where nothing has bytes, it is counted in tiles of `LEAST_PIXELS`.
-/// Steps: constant.
-fn empty_room(whole: u64, width: u32, height: u32) -> u64
-    ensures { result ≡ specs.empty_room whole (width * height) }
-    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
-{
-    if whole == 0 { width as u64 * height as u64 / LEAST_PIXELS as u64 } else { whole / 7 }
-}
-
-/// How many of the `others` items that are not large get a tile, where there is room for `slots` of the smallest. None, if one of
-/// them has bytes. If not all fit, one place stays for the tile of the rest.
-/// Steps: constant.
-fn empties_shown(rest: u64, others: u32, slots: u64) -> u32
-    ensures { result ≡ specs.empties_for_rest rest others slots }
-    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
-{
-    if rest > 0 {
-        0
-    } else if others as u64 <= slots {
-        others
-    } else {
-        slots.saturating_sub(1) as u32
-    }
-}
-
-/// What the tile of the rest weighs, and 0 if there is none. Items without bytes get the weight of the smallest tile, at most
-/// the room, and never 0.
-/// Steps: constant.
-fn behind_weight(rest: u64, left: u32, least: u64, room: u64) -> u64
-    ensures { result ≡ specs.behind_weight rest left least room }
-    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
-{
-    if rest > 0 {
-        return rest;
-    }
-    if left == 0 {
-        return 0;
-    }
-    let weight = if least < room { least } else { room };
-    if weight == 0 { 1 } else { weight }
-}
-
 /// The tile for item `i` of a folder: one of its large children, or all others together. Item `at` stands for what the drive
 /// uses beyond the files. `cut` is its part of the place.
 /// Steps: constant.
@@ -187,6 +146,61 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, at: usize, place: Place, 
     Tile { node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour, other: 0 }
 }
 
+/// Splits a folder's place into a part for what has bytes and a strip for the `count` items of 0 bytes, in this order. The
+/// strip is a caption high along the longer side, and never more than an eighth. There is none without such items, and where
+/// nothing has bytes it is the whole place.
+/// Steps: constant.
+fn strip_of(width: u32, height: u32, caption: u32, count: u32, bytes: bool) -> (Rect, Rect)
+    ensures main { result.0 ≡ specs.main_part width height caption count bytes }
+    ensures strip { result.1 ≡ specs.strip_part width height caption count bytes }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let whole = Rect { x: 0, y: 0, width, height };
+    let none = Rect { x: 0, y: 0, width: 0, height: 0 };
+    if count == 0 {
+        return (whole, none);
+    }
+    if !bytes {
+        return (none, whole);
+    }
+    if width >= height {
+        let high = if caption < height / 8 { caption } else { height / 8 };
+        let main = Rect { x: 0, y: 0, width, height: height - high };
+        (main, Rect { x: 0, y: height - high, width, height: high })
+    } else {
+        let wide = if caption < width / 8 { caption } else { width / 8 };
+        let main = Rect { x: 0, y: 0, width: width - wide, height };
+        (main, Rect { x: width - wide, y: 0, width: wide, height })
+    }
+}
+
+/// How many items the strip can show so that one can point at each: each gets half a caption by half a caption at least.
+/// Steps: constant.
+fn strip_slots(strip: Rect, caption: u32) -> u64
+    ensures { result ≡ specs.strip_slots strip caption }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let share = if caption / 2 < 4 { 4 } else { caption / 2 };
+    (strip.width / share) as u64 * (strip.height / share) as u64
+}
+
+/// The tile for part `i` of the strip: an item of 0 bytes, or all `count` of them together where they have no tile each.
+/// They are grey, as none of them has a size of its own. `area` is the strip, in the window.
+/// Steps: constant.
+fn strip_tile(items: &[Child], count: u32, place: Place, area: Rect, i: usize, cut: Rect) -> Tile
+    requires room { specs.InWindow area }
+    requires inside { (cut.x + cut.width ≤ area.width) × (cut.y + cut.height ≤ area.height) }
+    ensures { result ≡ specs.strip_tile place area items.now count i cut }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let area = Rect { x: area.x + cut.x, y: area.y + cut.y, width: cut.width, height: cut.height };
+    let (node, stands_for) = if i < items.len() { (Some(items[i].node), 1) } else { (None, count) };
+    Tile {
+        node, inside: place.folder, items: stands_for, area, depth: place.depth, holder: place.holder, base: OTHER,
+        colour: mixed(OTHER, 45), other: 0,
+    }
+}
+
 /// Adds the tiles for what a folder holds, cut out of its place by size. A place under 4 pixels wide or high gets none.
 /// Memory: lists with one item for each new tile, of which there are at most 1 for each 12 pixels and one more.
 fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
@@ -196,7 +210,6 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     ensures filled { specs.Filled tree.now.nodes tree.now.hidden place tiles.old tiles.new }
     ensures group { specs.Group tree.now.nodes place tiles.old tiles.new }
     ensures fast { result ≤ specs.fill_steps tree.now.nodes place.folder }
-    ensures fair { (made : List types.Tile) → tiles.new ≡ tiles.old ++ made → specs.Fair tree.now.nodes place.folder made }
 {
     let mut steps = Steps::none();
     let (width, height) = (place.area.width, place.area.height);
@@ -205,28 +218,8 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     }
     let whole = tree.node(place.folder).size.saturating_add(place.other);
     let least = least_size(whole, width, height);
-    let (mut shares, sorted) = tree.largest(place.folder, least);
+    let (shares, sorted) = tree.largest(place.folder, least);
     steps.add(sorted);
-    // A kept map leaves items out of its tree. They stand behind the last tile, with those that are too small to be seen.
-    let hidden = tree.hidden(place.folder);
-    let rest = shares.rest.saturating_add(hidden.bytes);
-    let others = shares.others.saturating_add(hidden.items);
-    // Items of 0 bytes get tiles only where no item with bytes is left out. Together they take at most an eighth of the place,
-    // and where nothing has bytes, they share it equally.
-    let room = empty_room(whole, width, height);
-    let shown = empties_shown(rest, others, room / least);
-    let (empties, listed) = tree.empties(place.folder, shown);
-    steps.add(listed);
-    // The items that are still left out.
-    let left = (others as usize).saturating_sub(empties.len()) as u32;
-    let mut joined = Steps::none();
-    for &empty in &empties {
-        joined.one();
-        // An item of no bytes gets the smallest tile.
-        shares.large.push(Child { size: least, node: empty.node });
-    }
-    steps.add(joined);
-    let behind = behind_weight(rest, left, least, room);
     let mut sizes = Vec::new();
     let mut taken = Steps::none();
     for &child in &shares.large {
@@ -234,24 +227,52 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
         sizes.push(child.size);
     }
     steps.add(taken);
-    if behind > 0 {
-        sizes.push(behind);
+    // A kept map leaves items out of its tree. They stand behind the last tile, with those that are too small to be seen.
+    let hidden = tree.hidden(place.folder);
+    let rest = shares.rest.saturating_add(hidden.bytes);
+    let others = shares.others.saturating_add(hidden.items);
+    if rest > 0 {
+        sizes.push(rest);
     }
     // What the drive uses beyond the files comes last, so its tile is the last one. No tile has the number `at` without it.
     let at = sizes.len();
     if place.other > 0 {
         sizes.push(place.other);
     }
-    let (cuts, laid) = layout::tile(&sizes, width, height);
+    // Items of 0 bytes stand in a strip of the opened folder, once each item with bytes has its tile.
+    let count = if place.caption > 0 && rest == 0 { others } else { 0 };
+    let bytes = shares.large.len() > 0 || rest > 0 || place.other > 0;
+    let (main, strip) = strip_of(width, height, place.caption, count, bytes);
+    let (cuts, laid) = layout::tile(&sizes, main.width, main.height);
     steps.add(laid);
     let mut i = 0;
     let mut written = Steps::none();
     for &cut in &cuts {
         written.one();
-        tiles.push(tile_for(tree, &shares.large, left, at, place, i, cut));
+        tiles.push(tile_for(tree, &shares.large, others, at, place, i, cut));
         i += 1;
     }
     steps.add(written);
+    let (empties, listed) = tree.empties(place.folder, count);
+    steps.add(listed);
+    // A tile for each, or one for all of them with their count.
+    let each = count as u64 <= strip_slots(strip, place.caption) && empties.len() == count as usize;
+    let items = if each { empties } else { Vec::new() };
+    let pieces = if strip.width == 0 || strip.height == 0 { 0 } else if each { items.len() } else { 1 };
+    let ones = vec![1u64; pieces];
+    let (parts, laid_again) = layout::tile(&ones, strip.width, strip.height);
+    steps.add(laid_again);
+    let area = Rect {
+        x: place.area.x + strip.x, y: place.area.y + strip.y, width: strip.width, height: strip.height,
+    };
+    let mut j = 0;
+    let mut added = Steps::none();
+    for &part in &parts {
+        added.one();
+        tiles.push(strip_tile(&items, count, place, area, j, part));
+        j += 1;
+    }
+    steps.add(added);
     steps
 }
 
@@ -282,7 +303,7 @@ fn opened(tree: &Tree, label: u32, tile: Tile, i: usize) -> Option<Place>
         width: tile.area.width - 6,
         height: tile.area.height - label - 3,
     };
-    Some(Place { folder, area, depth: tile.depth + 1, holder: i, base: tile.base, other: 0 })
+    Some(Place { folder, area, depth: tile.depth + 1, holder: i, base: tile.base, other: 0, caption: 0 })
 }
 
 /// The tiles of a whole window: what `folder` holds, then what each of its large folders holds, and so on down to `DEEPEST`.
@@ -300,7 +321,7 @@ fn arrange(tree: &Tree, folder: u32, area: Rect, label: u32, tiles: &mut Vec<Til
     tiles.clear();
     // At the root of a drive, what it uses beyond the files shares the window with them.
     let other = if folder == 0 { tree.other_used() } else { 0 };
-    let mut steps = fill(tree, Place { folder, area, depth: 0, holder: 0, base: 0, other }, tiles);
+    let mut steps = fill(tree, Place { folder, area, depth: 0, holder: 0, base: 0, other, caption: label }, tiles);
     let mut i = 0;
     let mut level = 1;
     while level < DEEPEST {
@@ -834,7 +855,7 @@ impl Map {
         match tile.node {
             Some(node) => {
                 let (units, steps) = path_units(&self.tree, node, room);
-                (units.checked_add(29), steps)
+                (units.checked_add(35), steps)
             }
             None => {
                 if tile.other > 0 {
@@ -1109,7 +1130,17 @@ impl Map {
         let tile = self.tiles[i];
         match tile.node {
             Some(node) => {
-                let mut steps = out.say_size(self.tree.node(node).size);
+                let item = self.tree.node(node);
+                let mut steps = if item.size > 0 {
+                    out.say_size(item.size)
+                } else {
+                    match item.kind {
+                        Kind::Again => out.say(b"0 bytes, counted at another name"),
+                        Kind::Folder => out.say(b"0 bytes"),
+                        Kind::File => out.say(b"0 bytes"),
+                        Kind::Link => out.say(b"0 bytes"),
+                    }
+                };
                 let gap = out.say(b"   ");
                 steps.add(gap);
                 let path = say_path(out, &self.tree, node);

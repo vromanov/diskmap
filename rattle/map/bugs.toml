@@ -33,8 +33,8 @@ new = "Kind::File => 45,"
 [[bug]]
 name = "others_forgotten"
 meaning = "the small items have no tile, and there is a hole where they are"
-old = "if behind > 0 {"
-new = "if behind > 0 && left > 1 {"
+old = "if rest > 0 {"
+new = "if rest > 0 && others > 1 {"
 
 [[bug]]
 name = "others_count_wrong"
@@ -418,8 +418,8 @@ new = "                self.hovered = under;\n                if self.dpi == 96 
 [[bug]]
 name = "folder_sorted_twice"
 meaning = "the right tiles, but the largest of a folder are looked for twice"
-old = "    let (mut shares, sorted) = tree.largest(place.folder, least);\n    steps.add(sorted);\n"
-new = "    let (mut shares, sorted) = tree.largest(place.folder, least);\n    steps.add(sorted);\n    let (_, again) = tree.largest(place.folder, least);\n    steps.add(again);\n"
+old = "    let (shares, sorted) = tree.largest(place.folder, least);\n    steps.add(sorted);\n"
+new = "    let (shares, sorted) = tree.largest(place.folder, least);\n    steps.add(sorted);\n    let (_, again) = tree.largest(place.folder, least);\n    steps.add(again);\n"
 
 [[bug]]
 name = "folder_laid_twice"
@@ -897,33 +897,3 @@ meaning = "the header gives the used bytes as the free ones"
 file = "src/lib.rt"
 old = "let free = out.say_size(space.free);"
 new = "let free = out.say_size(space.used);"
-
-[[bug]]
-name = "empties_beside_hidden"
-meaning = "items of 0 bytes get tiles while items with bytes are left out"
-old = "let shown = empties_shown(rest, others, room / least);"
-new = "let shown = empties_shown(0, others, room / least);"
-
-[[bug]]
-name = "empties_take_the_place"
-meaning = "the items of 0 bytes can take half of the place of their folder"
-old = "whole / 7 }"
-new = "whole }"
-
-[[bug]]
-name = "empties_counted_twice"
-meaning = "an item of 0 bytes with a tile is counted in the rest as well"
-old = "let left = (others as usize).saturating_sub(empties.len()) as u32;"
-new = "let left = others;"
-
-[[bug]]
-name = "rest_of_empties_dropped"
-meaning = "items of 0 bytes that do not fit have no tile of the rest"
-old = "let behind = behind_weight(rest, left, least, room);"
-new = "let behind = rest;"
-
-[[bug]]
-name = "empty_weighs_nothing"
-meaning = "an item of 0 bytes gets a tile of no size"
-old = "shares.large.push(Child { size: least, node: empty.node });"
-new = "shares.large.push(Child { size: 0, node: empty.node });"

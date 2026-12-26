@@ -80,7 +80,7 @@ made_step nodes hidden other folder area label i before now tile at_i made step 
 mod _ (nodes : List Node) (hidden : List Hidden) (other : ℕ) (folder : ℕ) (area : Rect) (label : ℕ) where
 
   -- The outermost tiles.
-  pub begun : (tiles : List Tile) → Group nodes (outermost folder area other) [] tiles → Filled nodes hidden (outermost folder area other) [] tiles
+  pub begun : (tiles : List Tile) → Group nodes (outermost folder area label other) [] tiles → Filled nodes hidden (outermost folder area label other) [] tiles
     → Standing nodes folder area label 0 tiles × Full nodes hidden other folder area label 0 tiles × Levels 0 (length tiles) 1 tiles
   begun tiles (made, is_made, each, apart) filled =
     let same : made ≡ tiles = sym is_made in
