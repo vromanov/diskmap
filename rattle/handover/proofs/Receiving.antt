@@ -212,10 +212,6 @@ fits-fails shape folder entries names never =
     | inr refused ↦ refused
   ]
 
-pub option-cases : {A : Type 0} (value : Option A) → (value ≡ none) ⊎ ((item : A) × (value ≡ some item))
-option-cases none = inl refl
-option-cases (some item) = inr (item, refl)
-
 ----------------------------------------------------------------------------------------------------------------------------------
 -- A block, one chunk after another
 

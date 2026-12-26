@@ -17,14 +17,6 @@ units-next (low ∷ high ∷ rest) zero room = refl
 units-next (byte ∷ bytes) (suc at) room =
   grind (elements, lengths, units-next bytes at (omega room))
 
--- Fewer than two bytes make no unit.
-pub units-none : (bytes : List ℕ) (at : ℕ) → length bytes - at < 2 → units_of (drop at bytes) ≡ []
-units-none [] zero short = refl
-units-none [] (suc at) short = refl
-units-none (byte ∷ []) zero short = refl
-units-none (low ∷ high ∷ rest) zero short = absurd omega
-units-none (byte ∷ bytes) (suc at) short = units-none bytes at (omega short)
-
 -- The names of the next `count + 1` nodes are that of the first one and those of the others.
 pub units-step : (names : List ℕ) (nodes : List Node) (at count : ℕ) → at < length nodes
   → units_total names (take (suc count) (drop at nodes))
@@ -55,12 +47,3 @@ drop-past [] zero past = refl
 drop-past [] (suc at) past = refl
 drop-past (first ∷ rest) zero past = absurd omega
 drop-past (first ∷ rest) (suc at) past = drop-past rest at (omega past)
-
-pub take-clipped : {A : Type 0} (count : ℕ) (items : List A) → take (min count (length items)) items ≡ take count items
-take-clipped zero items =
-  let none : min zero (length items) ≡ zero = omega in
-  ap (λ n. take n items) none
-take-clipped (suc count) [] = grind (elements)
-take-clipped (suc count) (first ∷ rest) =
-  let next : min (suc count) (suc (length rest)) ≡ suc (min count (length rest)) = omega in
-  ap (λ n. take n (first ∷ rest)) next ∙ ap (λ more. first ∷ more) (take-clipped count rest)
