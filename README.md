@@ -6,6 +6,7 @@ It is written in [Rattle](https://github.com/anthropics/rattle), a language whos
 
 ```powershell
 out\diskmap-rattle.exe "C:\Program Files"             # without a folder, it opens C:\
+out\diskmap-rattle.exe D:                             # the drive D:\
 out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 ```
 

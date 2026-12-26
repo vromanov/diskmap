@@ -540,16 +540,30 @@ other_about =
     32, 97, 110, 100, 32, 119, 104, 97, 116, 32, 87, 105, 110, 100, 111, 119, 115, 32, 107, 101, 101, 112, 115, 32, 102, 111,
     114, 32, 105, 116, 115, 101, 108, 102 ]
 
+-- "   Other used space: what Windows keeps for itself"
+abbrev pub kept_about : List ℕ
+kept_about =
+  [ 32, 32, 32, 79, 116, 104, 101, 114, 32, 117, 115, 101, 100, 32, 115, 112, 97, 99, 101, 58, 32, 119, 104, 97, 116, 32, 87, 105, 110, 100, 111, 119, 115, 32, 107, 101, 101, 112, 115, 32, 102, 111, 114, 32, 105, 116, 115, 101, 108, 102 ]
+
+-- Whether the reading left folders unread.
+abbrev pub left_folders : Unread → Bool
+left_folders (Folders count) = ltb 0 count
+left_folders (Records _) = false
+
+-- What the hint says of the drive's other used space.
+abbrev pub rest_about : Unread → List ℕ
+rest_about unread = cond (left_folders unread) other_about kept_about
+
 -- A tile without a node: the small items of a folder, their number and its path, or the drive's other used space.
-abbrev pub UnnamedText : (other : ℕ) → List Node → (names : List ℕ) → Tile → List ℕ → List ℕ → Type 0
-UnnamedText zero nodes names tile old new = (number : List ℕ) × AddsCount tile.items old number
+abbrev pub UnnamedText : (other : ℕ) (about : List ℕ) → List Node → (names : List ℕ) → Tile → List ℕ → List ℕ → Type 0
+UnnamedText zero about nodes names tile old new = (number : List ℕ) × AddsCount tile.items old number
   × (new ≡ (number ++ said_for tile.items small_item small_items) ++ path_text nodes names tile.inside)
-UnnamedText (suc bytes) nodes names tile old new = (size : List ℕ) × AddsSize (suc bytes) old size × (new ≡ size ++ other_about)
+UnnamedText (suc bytes) about nodes names tile old new = (size : List ℕ) × AddsSize (suc bytes) old size × (new ≡ size ++ about)
 
 -- The size and the path of a node, or what a tile without one says.
-abbrev pub TileText : List Node → (names : List ℕ) → Tile → Option ℕ → List ℕ → List ℕ → Type 0
-TileText nodes names tile none old new = UnnamedText tile.other nodes names tile old new
-TileText nodes names tile (some node) old new = (size : List ℕ) × AddsSize (size_in (get_elem? nodes node)) old size
+abbrev pub TileText : (about : List ℕ) → List Node → (names : List ℕ) → Tile → Option ℕ → List ℕ → List ℕ → Type 0
+TileText about nodes names tile none old new = UnnamedText tile.other about nodes names tile old new
+TileText about nodes names tile (some node) old new = (size : List ℕ) × AddsSize (size_in (get_elem? nodes node)) old size
   × (new ≡ (size ++ [ 32, 32, 32 ]) ++ path_text nodes names node)
 
 abbrev pub count_of : Unread → ℕ
@@ -571,7 +585,7 @@ AboutText map none old new = (count_of map.unreadable ≡ 0 → new ≡ old ++ c
   × (0 < count_of map.unreadable → (number : List ℕ) × AddsCount (count_of map.unreadable) ((old ++ click_hint) ++ full_stop) number
      × (new ≡ number ++ said_for (count_of map.unreadable) (unread_one map.unreadable) (unread_words map.unreadable)))
 AboutText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
-  × TileText map.tree.nodes map.tree.names tile tile.node old new
+  × TileText (rest_about map.unreadable) map.tree.nodes map.tree.names tile tile.node old new
 
 -- "Map of "
 abbrev pub map_of_word : List ℕ
@@ -688,7 +702,8 @@ total_units = 26 + length holds_word + 26 + length in_word + 26 + length files_w
 -- The most text units that the hint under the header can add.
 abbrev pub hint_units_node : Map → Tile → Option ℕ → ℕ
 hint_units_node map tile none =
-  cond (eqb tile.other 0) (26 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside)) (26 + length other_about)
+  cond (eqb tile.other 0) (26 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside))
+    (26 + length (rest_about map.unreadable))
 hint_units_node map tile (some node) = 26 + 3 + length (path_text map.tree.nodes map.tree.names node)
 
 abbrev pub hint_units_tile : Map → Option Tile → ℕ
@@ -1538,7 +1553,8 @@ total_steps = 8 + 23 + length holds_word + 23 + length in_word + 40 + length fil
 
 abbrev pub hint_steps_node : Map → Tile → Option ℕ → ℕ
 hint_steps_node map tile none =
-  cond (eqb tile.other 0) (40 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside) (23 + length other_about)
+  cond (eqb tile.other 0) (40 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside)
+    (23 + length (rest_about map.unreadable))
 hint_steps_node map tile (some node) = 26 + path_steps map.tree.nodes map.tree.names node
 
 abbrev pub hint_steps_tile : Map → Option Tile → ℕ

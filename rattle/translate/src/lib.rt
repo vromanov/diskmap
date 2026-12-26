@@ -103,6 +103,21 @@ fn local_drive(drive: u32) -> bool
     drive == 2 || drive == 3 || drive == 6
 }
 
+/// Whether `path`, ended by a zero, is a drive letter with a colon and nothing else. A person means the drive by it, and
+/// Windows the folder that is current on that drive.
+/// Steps: constant.
+/// Memory: none.
+pub fn is_bare_drive(path: &[u16]) -> bool
+    ensures { result ≡ specs.is_bare_drive path.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if path.len() != 3 {
+        return false;
+    }
+    let letter = path[0];
+    (letter >= 65 && letter <= 90 || letter >= 97 && letter <= 122) && path[1] == 58 && path[2] == 0
+}
+
 /// Whether `path`, as `long_path` gives it, is the root of a drive of this computer: `\\?\X:\`. `drive` is what
 /// `GetDriveTypeW` says of its letter.
 /// Steps: constant.

@@ -173,8 +173,10 @@ impl Folders for Reader {
 
 /// The whole path of `path`, which ends with a zero, in the form that has no limit of 260 characters.
 pub fn long_path(files: &Files, path: &[u16]) -> Vec<u16> {
+    // `C:` means the drive, not the folder that is current on it.
+    let path = if translate::is_bare_drive(path) { vec![path[0], 58, BACKSLASH, 0] } else { path.to_vec() };
     let mut buffer = [0u16; 1024];
-    let length = files.full_path(path, &mut buffer);
+    let length = files.full_path(&path, &mut buffer);
     let mut long = vec![BACKSLASH, BACKSLASH, QUESTION_MARK, BACKSLASH];
     if length < buffer.len() {
         long.extend_from_slice(&buffer[..length]);

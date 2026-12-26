@@ -739,6 +739,18 @@ impl Map {
         }
     }
 
+    /// Whether this reading left folders unread. Only then the hint of the drive's rest names them.
+    /// Steps: constant.
+    fn left_folders(&self) -> bool
+        ensures { result ≡ specs.left_folders self.now.unreadable }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        match self.unreadable {
+            Unread::Folders(count) => count > 0,
+            Unread::Records(_) => false,
+        }
+    }
+
     /// The units that `say_hint` adds. `None` if they are more than any list holds.
     /// Memory: none.
     fn about_room(&self, room: &mut [u16]) -> (Option<usize>, Steps)
@@ -766,7 +778,12 @@ impl Map {
             }
             None => {
                 if tile.other > 0 {
-                    (Some(26 + b"   Other used space: folders that could not be read, and what Windows keeps for itself".len()), Steps::none())
+                    let words = if self.left_folders() {
+                        b"   Other used space: folders that could not be read, and what Windows keeps for itself".len()
+                    } else {
+                        b"   Other used space: what Windows keeps for itself".len()
+                    };
+                    (Some(26 + words), Steps::none())
                 } else {
                     let (units, steps) = path_units(&self.tree, tile.inside, room);
                     (units.checked_add(26 + b" small items in ".len()), steps)
@@ -1041,7 +1058,11 @@ impl Map {
             }
             None if tile.other > 0 => {
                 let mut steps = out.say_size(tile.other);
-                let words = out.say(b"   Other used space: folders that could not be read, and what Windows keeps for itself");
+                let words = if self.left_folders() {
+                    out.say(b"   Other used space: folders that could not be read, and what Windows keeps for itself")
+                } else {
+                    out.say(b"   Other used space: what Windows keeps for itself")
+                };
                 steps.add(words);
                 steps
             }

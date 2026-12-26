@@ -119,6 +119,9 @@ impl<'a> Table<'a> {
                 at += record_size;
             }
         }
+        // The lists grew by doubling. All parts stay until the tree is built, so their unused room is given back.
+        part.links.shrink_to_fit();
+        part.names.shrink_to_fit();
         Some(part)
     }
 
@@ -245,13 +248,15 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
     let upcase = at_step("case table", read_upcase(handle, &layout.data, boot))?;
     let mut records = Vec::new();
     let mut tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &holds, &kinds, root, &mut records)))?;
+    // What only the building needed is dropped before the next step takes its memory.
+    drop(parts);
+    drop(sizes);
+    drop(kinds);
+    std::alloc::release_kept();
     // Each file keeps its bytes under one name.
     tree.once(&records, &holds, count as usize, &upcase).forget();
     let tree_us = tree_start.elapsed().as_micros();
-    drop(parts);
-    drop(sizes);
     drop(holds);
-    drop(kinds);
     Ok(TableScan {
         scan: Scan { tree, unreadable }, head_us, read_us, tree_us,
     })

@@ -71,7 +71,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.map.specs use behind_bytes, behind_count, beside, beside_root, other_tile, ClosesInto, Zooms, zoom_of
 from Rattle.map.specs use DriveText, UsedText, comma_word, drive_in
 from Rattle.map.specs use AboutText, LeadText, TileText, UnnamedText, anew_word, click_hint, colon_word, count_of, full_stop, map_of_word,
-  month_word, other_about, percent_end_word, small_item, small_items, unread_one, unread_words
+  month_word, other_about, percent_end_word, small_item, small_items, unread_one, unread_words, rest_about
 from Rattle.map.types use LastTime, Map
 from Rattle.words.specs use grouped, unit_name, AddsNumber
 from Rattle.disk.types use Node
@@ -1135,19 +1135,19 @@ size_grows bytes old new (tenths, unit, whole, _, _, is_new) =
   omega (ap length is_new, length-append ((old ++ whole) ++ tail) (unit_name unit), length-append (old ++ whole) tail,
     length-append old whole)
 
-unnamed_grows : (other : ℕ) (nodes : List Node) (names : List ℕ) (tile : Tile) (old new : List ℕ)
-  → UnnamedText other nodes names tile old new → length old ≤ length new
-unnamed_grows zero nodes names tile old new (number, counted, is_new) =
+unnamed_grows : (other : ℕ) (about : List ℕ) (nodes : List Node) (names : List ℕ) (tile : Tile) (old new : List ℕ)
+  → UnnamedText other about nodes names tile old new → length old ≤ length new
+unnamed_grows zero about nodes names tile old new (number, counted, is_new) =
   let word = said_for tile.items small_item small_items in
   let path = path_text nodes names tile.inside in
   omega (count_grows tile.items old number counted, ap length is_new, length-append (number ++ word) path, length-append number word)
-unnamed_grows (suc bytes) nodes names tile old new (size, sized, is_new) =
-  omega (size_grows (suc bytes) old size sized, longer_by size other_about new is_new)
+unnamed_grows (suc bytes) about nodes names tile old new (size, sized, is_new) =
+  omega (size_grows (suc bytes) old size sized, longer_by size about new is_new)
 
-tile_grows : (nodes : List Node) (names : List ℕ) (tile : Tile) (node : Option ℕ) (old new : List ℕ)
-  → TileText nodes names tile node old new → length old ≤ length new
-tile_grows nodes names tile none old new said = unnamed_grows tile.other nodes names tile old new said
-tile_grows nodes names tile (some node) old new (size, sized, is_new) =
+tile_grows : (about : List ℕ) (nodes : List Node) (names : List ℕ) (tile : Tile) (node : Option ℕ) (old new : List ℕ)
+  → TileText about nodes names tile node old new → length old ≤ length new
+tile_grows about nodes names tile none old new said = unnamed_grows tile.other about nodes names tile old new said
+tile_grows about nodes names tile (some node) old new (size, sized, is_new) =
   let path = path_text nodes names node in
   omega (size_grows (size_in (get_elem? nodes node)) old size sized, ap length is_new, length-append (size ++ [ 32, 32, 32 ]) path,
     length-append size [ 32, 32, 32 ])
@@ -1163,7 +1163,7 @@ about_grows map none old new (quiet, loud) =
         length-append (old ++ click_hint) full_stop, length-append old click_hint,
         longer_by number (said_for (count_of map.unreadable) (unread_one map.unreadable) (unread_words map.unreadable)) new is_new)
   ]
-about_grows map (some _) old new (tile, _, said) = tile_grows map.tree.nodes map.tree.names tile tile.node old new said
+about_grows map (some _) old new (tile, _, said) = tile_grows (rest_about map.unreadable) map.tree.nodes map.tree.names tile tile.node old new said
 
 pub impl-Map-draw_header-write-3-requires-clause-unnamed-2 {𝓁} : impl-Map-draw_header-write-3-requires-clause-unnamed-2-goal {𝓁}
 impl-Map-draw_header-write-3-requires-clause-unnamed-2 known =
