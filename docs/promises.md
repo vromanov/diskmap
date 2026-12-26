@@ -103,7 +103,7 @@ The ordinary scan of a whole real `C:`, 19.7 million files, without rights, warm
 | before (`5bc3ff56f`) | 85.3 s | 2,017 MB | 1,506 MB | 4,498 GB, about 800 GB more than the disk uses |
 | with sizes on the disk, each file once | 84.7 s | 2,022 MB | 1,510 MB | 3,637 GB on the disk, holds 3,672 GB: 53 to 62 GB less than the disk uses |
 
-The window gives what a read freed back to Windows before it packs the kept map (`std::alloc::release_kept`). On `C:/Windows`, medians of 7 runs in turns (2026-12-26): peak 128.7 MB against 136.5 MB without the call and 120.5 MB of `5bc3ff56f`, and after the scan it holds 88 MB against 130 MB and 116 MB. The rest of the peak above `35e025a` is the file numbers, during the scan.
+The window gives what a read freed back to Windows before it packs the kept map (`std::alloc::release_kept`). On `C:/Windows`, medians of 7 runs in turns (2026-12-26): peak 128.7 MB against 136.5 MB without the call and 120.5 MB of `5bc3ff56f`, and after the scan it holds 88 MB against 130 MB and 116 MB. The rest of the peak above `5bc3ff56f` is the file numbers, during the scan.
 
 ## What a whole program proves
 
