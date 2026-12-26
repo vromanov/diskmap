@@ -190,6 +190,8 @@ impl Runner {
         match orders.walk {
             Order::Keep => {}
             Order::Begin(turn) => {
+                // A scan that waits would wait for ever once nothing holds it.
+                self.walk.shared.stop();
                 let shared = Arc::new(Shared::new());
                 self.walk = Walking { turn, shared: shared.clone() };
                 let (setup, keeper) = (self.setup.clone(), self.keeper.clone());
@@ -238,6 +240,14 @@ impl Runner {
     /// The person turns the switch.
     pub fn turn(&mut self) {
         self.take(Happened::Turned);
+    }
+
+    /// The person asks for the disk to be read again. `true` if a reading started: none does while one runs.
+    pub fn again(&mut self) -> bool {
+        let orders = self.ways.on(Happened::Again);
+        let started = matches!(orders.walk, Order::Begin(_));
+        self.obey(orders);
+        started
     }
 
     /// The person opens a folder in the map that is shown.

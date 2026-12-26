@@ -1,6 +1,6 @@
 # Disk map
 
-A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. It only reads: it can't delete or change a file of yours. It writes two things of its own: your choice between the fast and the ordinary scan, the value `Scan` below `HKEY_CURRENT_USER\Software\Disk map`, and [the kept map](#the-kept-map).
+A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. F5 reads the disk again: the map stays, with the same folder open and the same focus, until the new one is done. It only reads: it can't delete or change a file of yours. It writes two things of its own: your choice between the fast and the ordinary scan, the value `Scan` below `HKEY_CURRENT_USER\Software\Disk map`, and [the kept map](#the-kept-map).
 
 It is written in [Rattle](https://github.com/anthropics/rattle), a language whose promises are proved. An older version in Rust is kept to compare with.
 
