@@ -2,8 +2,8 @@ from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.types use Again, Child, Entry, File, Folder, Hidden, Kind, Link, Node, Total
 from native.Bool use eqb, leb, ltb, ltb-eq-true_iff
-from native.List use drop, get_elem?, get_or, length, set, take
-from std.Bool use Bool, cond, false, true
+from native.List use drop, get_elem?, get_or, length, replicate, set, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -394,4 +394,63 @@ chain_of nodes names i = chain i nodes names i
 
 abbrev pub comes_before : List ℕ → List Node → List ℕ → ℕ → ℕ → Bool
 comes_before upcase nodes names one other = path_before upcase (chain_of nodes names one) (chain_of nodes names other)
+
+abbrev pub is_a_file : Kind → Bool
+is_a_file File = true
+is_a_file Folder = false
+is_a_file Link = false
+is_a_file Again = false
+
+abbrev pub FileAt : List Node → ℕ → Type 0
+FileAt nodes i = (node : Node) × (get_elem? nodes i ≡ some node) × (node.kind ≡ File)
+
+-- A further name of a file: it takes nothing.
+abbrev pub given_up : Node → Node
+given_up node = record { size = 0; files = node.files; parent = node.parent; first_child = node.first_child;
+  children = node.children; name_at = node.name_at; name_length = node.name_length; kind = Again; }
+
+-- Node `at` becomes a further name, and `amount` leaves the content of its folder.
+abbrev pub lose : List Node → List ℕ → ℕ → ℕ → List Node × List ℕ
+lose nodes content at amount = elim (get_elem? nodes at) [
+  | none ↦ (nodes, content)
+  | some node ↦ (set nodes at (given_up node), set content node.parent (get_or content node.parent 0 - amount))
+]
+
+abbrev pub kind_at : List Node → ℕ → Kind
+kind_at nodes i = elim (get_elem? nodes i) [ none ↦ Folder | some node ↦ node.kind ]
+
+-- The number of the file that node `i` names, if it is a file with a number below `count`.
+abbrev pub named_file : List ℕ → ℕ → List Node → ℕ → Option ℕ
+named_file files count nodes i =
+  cond (is_a_file (kind_at nodes i) && ltb i (length files) && ltb (get_or files i 0) count) (some (get_or files i 0)) none
+
+-- One name after another, from node `i` on: `kept` has, for each file, the node that keeps its bytes so far, or the
+-- largest number if none was passed.
+abbrev pub once_from : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ → List ℕ → List Node → List ℕ → List Node × List ℕ
+once_from files holds upcase names zero i kept nodes content = (nodes, content)
+once_from files holds upcase names (suc left) i kept nodes content =
+  elim (named_file files (length kept) nodes i) [
+    | none ↦ once_from files holds upcase names left (suc i) kept nodes content
+    | some file ↦
+        cond (eqb (get_or kept file 0) 4294967295)
+          (once_from files holds upcase names left (suc i) (set kept file i) nodes content)
+          (cond (comes_before upcase nodes names i (get_or kept file 0))
+            (once_from files holds upcase names left (suc i) (set kept file i)
+              (lose nodes content (get_or kept file 0) (get_or holds file 0)).0
+              (lose nodes content (get_or kept file 0) (get_or holds file 0)).1)
+            (once_from files holds upcase names left (suc i) kept
+              (lose nodes content i (get_or holds file 0)).0 (lose nodes content i (get_or holds file 0)).1))
+  ]
+
+-- Of the nodes before `i`, `kept` names for each file the one that is still a file, and there is no other.
+abbrev pub KeptAt : List ℕ → ℕ → ℕ → List ℕ → List Node → Type 0
+KeptAt files count i kept nodes =
+  ((j file : ℕ) → 0 < j → j < i → named_file files count nodes j ≡ some file → get_or kept file 0 ≡ j)
+  × ((file : ℕ) → file < count → (get_or kept file 0 ≡ 4294967295 → ⊥)
+      → (0 < get_or kept file 0) × (get_or kept file 0 < i) × (named_file files count nodes (get_or kept file 0) ≡ some file))
+
+-- No two files of the tree have one number.
+abbrev pub OneEach : List ℕ → ℕ → List Node → Type 0
+OneEach files count nodes = (j k file : ℕ) → named_file files count nodes j ≡ some file
+  → named_file files count nodes k ≡ some file → 0 < j → 0 < k → j ≡ k
 

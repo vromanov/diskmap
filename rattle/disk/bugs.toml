@@ -318,3 +318,35 @@ name = "table_not_used_past_ascii"
 meaning = "the table of the volume is asked only for the first 128 units"
 old = "if at < upcase.len() { upcase[at] } else { unit }"
 new = "if at < 128 && at < upcase.len() { upcase[at] } else { unit }"
+
+[[bug]]
+name = "later_name_keeps_the_bytes"
+meaning = "of two names of a file, the one that comes behind keeps the bytes"
+old = "let lost = if before {"
+new = "let lost = if !before {"
+
+[[bug]]
+name = "content_counted_again"
+meaning = "a further name leaves its content in its folder"
+old = "self.give_up(lost, content);"
+new = "self.give_up(lost, 0);"
+
+[[bug]]
+name = "further_name_keeps_its_size"
+meaning = "a further name still takes bytes"
+old = "Node { kind: Kind::Again, size: 0, ..node }"
+new = "Node { kind: Kind::Again, ..node }"
+
+[[bug]]
+name = "further_name_stays_a_file"
+meaning = "a further name is not told apart from the one that has the bytes"
+old = "Node { kind: Kind::Again, size: 0, ..node }"
+new = "Node { kind: Kind::File, size: 0, ..node }"
+
+[[bug]]
+name = "first_name_forgotten"
+meaning = "the first name of a file is not remembered, so every name keeps the bytes"
+old = """if held == u32::MAX {
+                    kept[record] = i as u32;"""
+new = """if held == u32::MAX {
+                    steps.one();"""

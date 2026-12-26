@@ -3,7 +3,7 @@
 
 //! The folders and files that a scan found, in one list. Each stands after the folder that holds it, so no path is endless.
 
-ghost { from native.List use get_elem? as item_at, set };
+ghost { from native.List use get_elem? as item_at, set, replicate };
 ghost { from std.List use Perm };
 ghost { from Prim.Native.Nat use suc };
 
@@ -467,6 +467,68 @@ impl Tree {
             other = self.nodes[other as usize].parent;
         }
         if one == other { (first, steps) } else { (one == 0, steps) }
+    }
+
+    /// Makes a further name of a file of node `at`: it takes nothing, and its content leaves its folder.
+    /// Steps: constant, and those of finding its folder's content.
+    /// Memory: none.
+    fn give_up(&mut self, at: u32, content: u64)
+        requires inside { (0 < at) × (at < length self.old.nodes) }
+        requires a_file { specs.FileAt self.old.nodes at }
+        ensures done {
+            (specs.lose self.old.nodes (specs.spread self.old.nodes self.old.held) at content
+                ≡ (self.new.nodes, specs.spread self.new.nodes self.new.held))
+        }
+        ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let node = self.nodes[at as usize];
+        let held = self.content(node.parent);
+        self.set_content(node.parent, held.saturating_sub(content));
+        self.nodes[at as usize] = Node { kind: Kind::Again, size: 0, ..node };
+    }
+
+    /// Leaves the bytes of each file under one of its names. `files` says which file each node names, by a number below
+    /// `count`, and `holds` has the content of each file by that number. Of the names of one file, the one stays that
+    /// `comes_before` puts first. Each other one gets the kind `Again`, takes nothing, and its content leaves its folder.
+    /// Steps: one for each node, and those of the comparisons.
+    /// Memory: 4 bytes for each of `count`, while it runs.
+    pub fn once(&mut self, files: &[u32], holds: &[u64], count: usize, upcase: &[u16]) -> Steps
+        requires small { count < 4294967295 }
+        ensures done {
+            specs.once_from files.now holds.now upcase.now self.old.names (length self.old.nodes - 1) 1
+                (replicate count 4294967295) self.old.nodes (specs.spread self.old.nodes self.old.held)
+              ≡ (self.new.nodes, specs.spread self.new.nodes self.new.held)
+        }
+        ensures one_each { specs.OneEach files.now count self.new.nodes }
+        ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+    {
+        let mut steps = Steps::none();
+        let mut kept = vec![u32::MAX; count];
+        let mut i = 1;
+        while i < self.nodes.len() {
+            steps.one();
+            if matches!(self.nodes[i].kind, Kind::File) && i < files.len() && (files[i] as usize) < kept.len() {
+                let record = files[i] as usize;
+                let held = kept[record];
+                if held == u32::MAX {
+                    kept[record] = i as u32;
+                } else {
+                    let (before, compared) = self.comes_before(i as u32, held, upcase);
+                    steps.add(compared);
+                    let lost = if before {
+                        kept[record] = i as u32;
+                        held
+                    } else {
+                        i as u32
+                    };
+                    let content = if record < holds.len() { holds[record] } else { 0 };
+                    self.give_up(lost, content);
+                }
+            }
+            i += 1;
+        }
+        steps
     }
 
     /// What the folder holds beside its nodes. Nothing in a tree that wasn't restored.

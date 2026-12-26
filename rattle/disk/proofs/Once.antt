@@ -1,0 +1,934 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Once ⦃this_target : ThisTarget⦄ where
+
+-- Each file of the tree has its bytes under one name.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, has_some
+from Rattle.disk.specs use ChildrenInside, Families, FileAt, KeptAt, Named, OneEach, ParentsFirst, UnderFolders, chain_of,
+  comes_before, counted, folder_numbers, given_up, is_a_file, is_folder, kind_at, lose, named_file, once_from, places,
+  spread
+from Rattle.disk.types use Again, File, Folder, Kind, Link, Node
+from Rattle.disk.crate.needs use impl-Tree-give_up-invariant_of-self-goal, impl-Tree-give_up-returns-clause-done-goal,
+  impl-Tree-once-loop-i-init-goal, impl-Tree-once-loop-i-preserved-goal, impl-Tree-once-comes_before-before-requires-clause-known-goal,
+  impl-Tree-once-give_up-requires-clause-inside-goal, impl-Tree-once-give_up-requires-clause-a_file-goal,
+  impl-Tree-once-returns-clause-done-goal, impl-Tree-once-returns-clause-one_each-goal,
+  impl-Tree-once-returns-clause-same_rest-goal
+use Rattle.disk.crate.proofs.Order as order
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop, get_elem?, get_or, length, length-replicate, length-set, replicate, set
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- Two nodes that stand in the tree alike, though one can be a file and the other a further name of one.
+abbrev pub LikeNode : Node → Node → Type 0
+LikeNode one other = (other.parent ≡ one.parent) × (other.first_child ≡ one.first_child) × (other.children ≡ one.children)
+  × (other.name_at ≡ one.name_at) × (other.name_length ≡ one.name_length) × (counted other.kind ≡ counted one.kind)
+  × (places other.kind ≡ places one.kind)
+
+abbrev pub Alike : List Node → List Node → Type 0
+Alike old now = (length now ≡ length old)
+  × ((k : ℕ) (one other : Node) → get_elem? old k ≡ some one → get_elem? now k ≡ some other → LikeNode one other)
+
+same_some : (a b : Node) → some a ≡ some b → a ≡ b
+same_some a b same = grind only same
+
+pub given_alike : (nodes : List Node) (at : ℕ) (node : Node) → get_elem? nodes at ≡ some node → node.kind ≡ File
+  → Alike nodes (set nodes at (given_up node))
+given_alike nodes at node found file =
+  ( length-set nodes at (given_up node)
+  , (λ k one other at_old at_new.
+      elim (at_set nodes at k (given_up node) at_new) [
+        | inl (here, is_given) ↦
+          let same : one ≡ node = same_some one node (sym at_old ∙ ap (get_elem? nodes) here ∙ found) in
+          let kind : one.kind ≡ File = ap (λ n. n.kind) same ∙ file in
+          ( ap (λ n. n.parent) is_given ∙ ap (λ n. n.parent) (sym same)
+          , ap (λ n. n.first_child) is_given ∙ ap (λ n. n.first_child) (sym same)
+          , ap (λ n. n.children) is_given ∙ ap (λ n. n.children) (sym same)
+          , ap (λ n. n.name_at) is_given ∙ ap (λ n. n.name_at) (sym same)
+          , ap (λ n. n.name_length) is_given ∙ ap (λ n. n.name_length) (sym same)
+          , ap (λ n. counted n.kind) is_given ∙ ap counted (sym kind)
+          , ap (λ n. places n.kind) is_given ∙ ap places (sym kind) )
+        | inr (_, before) ↦
+          let same : other ≡ one = same_some other one (sym before ∙ at_old) in
+          (ap (λ n. n.parent) same, ap (λ n. n.first_child) same, ap (λ n. n.children) same,
+            ap (λ n. n.name_at) same, ap (λ n. n.name_length) same, ap (λ n. counted n.kind) same,
+            ap (λ n. places n.kind) same)
+      ]))
+
+was_alike : (old now : List Node) (k : ℕ) (node : Node) → Alike old now → get_elem? now k ≡ some node
+  → (one : Node) × (get_elem? old k ≡ some one) × LikeNode one node
+was_alike old now k node (same_length, each) at_k =
+  let (one, at_old) = has_some old k (omega (at_bound now k at_k, same_length)) in
+  (one, at_old, each k one node at_old at_k)
+
+alike_parents : (old now : List Node) → Alike old now → ParentsFirst old → ParentsFirst now
+alike_parents old now same first k node late at_k =
+  let (one, at_old, like) = was_alike old now k node same at_k in
+  omega (first k one late at_old, like.0)
+
+alike_named : (old now : List Node) (count : ℕ) → Alike old now → Named old count → Named now count
+alike_named old now count same named k node at_k =
+  let (one, at_old, (_, _, _, name_at, name_length, _, _)) = was_alike old now k node same at_k in
+  omega (named k one at_old, name_at, name_length)
+
+alike_inside : (old now : List Node) → Alike old now → ChildrenInside old → ChildrenInside now
+alike_inside old now same inside k node at_k =
+  let (one, at_old, (_, first_child, children, _, _, _, _)) = was_alike old now k node same at_k in
+  omega (inside k one at_old, first_child, children, same.0)
+
+alike_families : (old now : List Node) → Alike old now → Families old → Families now
+alike_families old now same (up, down) =
+  ( (λ k child late at_k.
+      let (one, at_old, like) = was_alike old now k child same at_k in
+      let (folder, at_folder, low, high) = up k one late at_old in
+      let (after, at_after) = has_some now child.parent
+        (omega (at_bound old one.parent at_folder, same.0, like.0)) in
+      let (_, first_child, children, _, _, _, _) = same.1 child.parent folder after
+        (ap (get_elem? old) like.0 ∙ at_folder) at_after in
+      (after, at_after, omega (low, first_child), omega (high, first_child, children)))
+  , (λ j k folder child at_folder low high at_child.
+      let (one, at_one, (_, first_child, children, _, _, _, _)) = was_alike old now j folder same at_folder in
+      let (two, at_two, like) = was_alike old now k child same at_child in
+      let (late, is_parent) = down j k one two at_one (omega (low, first_child)) (omega (high, first_child, children))
+        at_two in
+      (late, like.0 ∙ is_parent))
+  )
+
+alike_under : (old now : List Node) → Alike old now → UnderFolders old → UnderFolders now
+alike_under old now same under k node above low at_k at_above =
+  let (one, at_one, like) = was_alike old now k node same at_k in
+  let (two, at_two, other) = was_alike old now node.parent above same at_above in
+  let counted_two = under k one two low at_one (ap (get_elem? old) (sym like.0) ∙ at_two) in
+  other.5 ∙ counted_two
+
+-- The list of folders and the content of each node don't change.
+alike_folders : (at : ℕ) (old now : List Node) (held : List ℕ) → length now ≡ length old
+  → ((k : ℕ) (one other : Node) → get_elem? old k ≡ some one → get_elem? now k ≡ some other
+      → places other.kind ≡ places one.kind)
+  → (folder_numbers at now ≡ folder_numbers at old) × (spread now held ≡ spread old held)
+alike_folders _ [] [] _ _ _ = (refl, refl)
+alike_folders _ [] (_ ∷ _) _ long _ = absurd omega
+alike_folders _ (_ ∷ _) [] _ long _ = absurd omega
+alike_folders at (one ∷ old) (other ∷ now) held long like =
+  let same : places other.kind ≡ places one.kind = like 0 one other refl refl in
+  let rest = alike_folders (at + 1) old now (drop (places one.kind) held) (omega (long))
+    (λ k a b at_a at_b. like (suc k) a b at_a at_b) in
+  ( ap (λ p. cond (eqb p 0) [] [ at ] ++ folder_numbers (at + 1) now) same
+      ∙ ap (λ list. cond (eqb (places one.kind) 0) [] [ at ] ++ list) rest.0
+  , ap (λ p. cond (eqb p 0) 0 (Rattle.disk.specs.first_or_zero held) ∷ spread now (drop p held)) same
+      ∙ ap (λ list. cond (eqb (places one.kind) 0) 0 (Rattle.disk.specs.first_or_zero held) ∷ list) rest.1 )
+
+folder_places : (kind : Kind) → counted kind ≡ 0 → places kind ≡ 1
+folder_places Folder _ = refl
+folder_places File is = absurd omega
+folder_places Link is = absurd omega
+folder_places Again is = absurd omega
+
+both_true : (b : Bool) → cond b true true ≡ true
+both_true true = refl
+both_true false = refl
+
+pub impl-Tree-give_up-invariant_of-self {𝓁} : impl-Tree-give_up-invariant_of-self-goal {𝓁}
+impl-Tree-give_up-invariant_of-self known =
+  let old = known.args.self.old.nodes in
+  let at = known.args.at in
+  let was = known.ranges.self-invariant in
+  let node = known.element-value.value in
+  let (file_node, at_file, is_file) = known.requires.a_file in
+  let found : get_elem? old at ≡ some node =
+    ap (λ l. get_elem? l at) (sym (grind (known.deref-node.ensures.value))) ∙ known.element-value.is in
+  let file : node.kind ≡ File = ap (λ n. n.kind) (same_some node file_node (sym found ∙ at_file)) ∙ is_file in
+  let now = set old at (given_up node) in
+  let written : known.borrow-deref_mut.new ≡ now =
+    grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value,
+      known.set_content.ensures.same_rest) in
+  let same = given_alike old at node found file in
+  let folders = known.set_content.ensures.same_folders in
+  let rest = known.set_content.ensures.same_rest in
+  let numbers = alike_folders 0 old now known.args.self.old.held same.0
+    (λ k a b at_a at_b. (same.1 k a b at_a at_b).6) in
+  record {
+    listed = folders.0 ∙ was.listed ∙ sym numbers.0 ∙ ap (folder_numbers 0) (sym written);
+    beside = omega (folders.1, was.beside, ap length folders.0);
+    under_folders = subst (λ nodes. UnderFolders nodes) (sym written) (alike_under old now same was.under_folders);
+    some_root = omega (was.some_root, same.0, ap length written);
+    few = ( omega (was.few.0, same.0, ap length written)
+      , subst (λ list. length list ≤ 4294967295) (sym rest.1) was.few.1
+      , omega (was.few.2, same.0, ap length written, rest.2) );
+    parents_first = subst (λ nodes. ParentsFirst nodes) (sym written) (alike_parents old now same was.parents_first);
+    named = subst (λ nodes. Rattle.disk.specs.Named nodes (length known.borrow-set_content.new.names)) (sym written)
+      (subst (λ list. Rattle.disk.specs.Named now (length list)) (sym rest.1) (alike_named old now _ same was.named));
+    children_inside = subst (λ nodes. ChildrenInside nodes) (sym written)
+      (alike_inside old now same was.children_inside);
+    families = subst (λ nodes. Families nodes) (sym written) (alike_families old now same was.families);
+  }
+
+pub impl-Tree-give_up-returns-clause-done {𝓁} : impl-Tree-give_up-returns-clause-done-goal {𝓁}
+impl-Tree-give_up-returns-clause-done known =
+  let old = known.args.self.old.nodes in
+  let at = known.args.at in
+  let was = known.ranges.self-invariant in
+  let node = known.element-value.value in
+  let content = known.args.content in
+  let before = spread old known.args.self.old.held in
+  let (file_node, at_file, is_file) = known.requires.a_file in
+  let found : get_elem? old at ≡ some node =
+    ap (λ l. get_elem? l at) (sym (grind (known.deref-node.ensures.value))) ∙ known.element-value.is in
+  let file : node.kind ≡ File = ap (λ n. n.kind) (same_some node file_node (sym found ∙ at_file)) ∙ is_file in
+  let now = set old at (given_up node) in
+  let written : known.borrow-deref_mut.new ≡ now =
+    grind (known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value,
+      known.set_content.ensures.same_rest) in
+  let same = given_alike old at node found file in
+  let positive : 0 < at = known.requires.inside.0 in
+  let under_at : node.parent < at = was.parents_first at node positive found in
+  let inside : node.parent < length old = omega (under_at, known.requires.inside.1) in
+  let (above, at_above) = has_some old node.parent inside in
+  let folder : counted above.kind ≡ 0 = was.under_folders at node above positive found at_above in
+  let holds : places above.kind ≡ 1 = folder_places above.kind folder in
+  let takes : is_folder (get_elem? old node.parent) ≡ true =
+    ap is_folder at_above ∙ ap (λ p. eqb p 1) holds in
+  let can : known.set_content.result ≡ true =
+    known.set_content.ensures.value
+      ∙ ap (λ c. cond c (cond (eqb known.saturating_sub.result 0) true (is_folder (get_elem? old node.parent)))
+            false) ((ltb-eq-true_iff node.parent (length old)).1 inside)
+      ∙ ap (λ f. cond (eqb known.saturating_sub.result 0) true f) takes
+      ∙ both_true (eqb known.saturating_sub.result 0) in
+  let done = known.set_content.ensures.done can in
+  let holding : get_or before node.parent 0 ≡ known.content-held.result =
+    order.got before node.parent 0 known.content-held.result known.content-held.ensures.value in
+  let amount : get_or before node.parent 0 - content ≡ known.saturating_sub.result =
+    omega (holding, known.saturating_sub.ensures.value) in
+  let numbers = alike_folders 0 old now known.borrow-set_content.new.held same.0
+    (λ k a b at_a at_b. (same.1 k a b at_a at_b).6) in
+  let new_held = known.borrow-set_content.new.held in
+  let lost : lose old before at content ≡ (now, set before node.parent known.saturating_sub.result) =
+    ap (λ o. elim o [
+        | none ↦ (old, before)
+        | some n ↦ (set old at (given_up n), set before n.parent (get_or before n.parent 0 - content))
+      ]) found ∙ ap (λ v. (now, set before node.parent v)) amount in
+  let content_now : set before node.parent known.saturating_sub.result ≡ spread now new_held =
+    sym done.1 ∙ ap (λ n. spread n new_held) known.set_content.ensures.same_rest.0 ∙ sym numbers.1 in
+  lost ∙ ap (λ c. (now, c)) content_now ∙ ap (λ n. (n, spread n new_held)) (sym written)
+    ∙ ap (λ s. (s.nodes, spread s.nodes s.held)) (sym known.end-self)
+
+-- Lists after one change.
+or_set_same : (list : List ℕ) (i v : ℕ) → i < length list → get_or (set list i v) i 0 ≡ v
+or_set_same list i v inside = order.got (set list i v) i 0 v (at_set_same list i v inside)
+
+or_set_other : (list : List ℕ) (i k v : ℕ) → k ≢ i → get_or (set list i v) k 0 ≡ get_or list k 0
+or_set_other [] i k v _ = refl
+or_set_other (x ∷ rest) zero zero v other = absurd (other refl)
+or_set_other (x ∷ rest) zero (suc k) v _ = refl
+or_set_other (x ∷ rest) (suc i) zero v _ = refl
+or_set_other (x ∷ rest) (suc i) (suc k) v other = or_set_other rest i k v (λ same. other (ap suc same))
+
+or_fresh : (count v k : ℕ) → k < count → get_or (replicate count v) k 0 ≡ v
+unfolding replicate
+or_fresh zero v k below = absurd (omega (below))
+or_fresh (suc count) v zero _ = refl
+or_fresh (suc count) v (suc k) below = or_fresh count v k (omega (below))
+
+-- What `named_file` says, and when.
+named_yes : (files : List ℕ) (count : ℕ) (nodes : List Node) (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node
+  → node.kind ≡ File → i < length files → get_or files i 0 < count
+  → named_file files count nodes i ≡ some (get_or files i 0)
+named_yes files count nodes i node found file inside small =
+  let kind : kind_at nodes i ≡ File =
+    ap (λ o. elim o [ | none ↦ Folder | some n ↦ n.kind ]) found ∙ file in
+  ap (λ k. cond (is_a_file k && ltb i (length files) && ltb (get_or files i 0) count) (some (get_or files i 0)) none) kind
+    ∙ ap (λ b. cond (true && b && ltb (get_or files i 0) count) (some (get_or files i 0)) none)
+        ((ltb-eq-true_iff i (length files)).1 inside)
+    ∙ ap (λ b. cond (true && true && b) (some (get_or files i 0)) none) ((ltb-eq-true_iff (get_or files i 0) count).1 small)
+
+and_no : (a b c : Bool) (v : Option ℕ) → (a ≡ false) ⊎ ((b ≡ false) ⊎ (c ≡ false)) → cond (a && b && c) v none ≡ none
+and_no false b c v _ = refl
+and_no true false c v _ = refl
+and_no true true false v _ = refl
+and_no true true true v (inl wrong) = absurd (grind (wrong))
+and_no true true true v (inr (inl wrong)) = absurd (grind (wrong))
+and_no true true true v (inr (inr wrong)) = absurd (grind (wrong))
+
+named_no : (files : List ℕ) (count : ℕ) (nodes : List Node) (i : ℕ)
+  → (is_a_file (kind_at nodes i) ≡ false) ⊎ ((ltb i (length files) ≡ false) ⊎ (ltb (get_or files i 0) count ≡ false))
+  → named_file files count nodes i ≡ none
+named_no files count nodes i why =
+  and_no (is_a_file (kind_at nodes i)) (ltb i (length files)) (ltb (get_or files i 0) count) (some (get_or files i 0)) why
+
+-- A node that is no file names none.
+not_file : (files : List ℕ) (count : ℕ) (nodes : List Node) (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node
+  → is_a_file node.kind ≡ false → named_file files count nodes i ≡ none
+not_file files count nodes i node found wrong =
+  named_no files count nodes i (inl (ap (λ o. is_a_file (elim o [ | none ↦ Folder | some n ↦ n.kind ])) found ∙ wrong))
+
+some_of : (a b c : Bool) (v w : ℕ) → cond (a && b && c) (some v) none ≡ some w
+  → (a ≡ true) × (b ≡ true) × (c ≡ true) × (w ≡ v)
+some_of false b c v w found = absurd (grind (found))
+some_of true false c v w found = absurd (grind (found))
+some_of true true false v w found = absurd (grind (found))
+some_of true true true v w found = (refl, refl, refl, grind (found))
+
+file_of : (kind : Kind) → is_a_file kind ≡ true → kind ≡ File
+file_of File _ = refl
+file_of Folder wrong = absurd (grind (wrong))
+file_of Link wrong = absurd (grind (wrong))
+file_of Again wrong = absurd (grind (wrong))
+
+present : (nodes : List Node) (i : ℕ) → is_a_file (kind_at nodes i) ≡ true → (node : Node) × (get_elem? nodes i ≡ some node)
+present [] zero is = absurd (grind (is))
+present [] (suc i) is = absurd (grind (is))
+present (node ∷ rest) zero _ = (node, refl)
+present (node ∷ rest) (suc i) is = present rest i is
+
+named_some : (files : List ℕ) (count : ℕ) (nodes : List Node) (i file : ℕ) → named_file files count nodes i ≡ some file
+  → (node : Node) × (get_elem? nodes i ≡ some node) × (node.kind ≡ File) × (i < length files)
+      × (file ≡ get_or files i 0) × (file < count)
+named_some files count nodes i file named =
+  let (kind, inside, small, same) =
+    some_of (is_a_file (kind_at nodes i)) (ltb i (length files)) (ltb (get_or files i 0) count) (get_or files i 0) file
+      named in
+  let short : i < length files = (ltb-eq-true_iff i (length files)).0 inside in
+  let below : get_or files i 0 < count = (ltb-eq-true_iff (get_or files i 0) count).0 small in
+  let (node, found) = present nodes i kind in
+  let is_one : node.kind ≡ File =
+    file_of node.kind (ap (λ o. is_a_file (elim o [ | none ↦ Folder | some n ↦ n.kind ])) (sym found) ∙ kind) in
+  (node, found, is_one, short, same, omega (same, below))
+
+named_moved : (files : List ℕ) (count : ℕ) (old now : List Node) (k : ℕ) → get_elem? now k ≡ get_elem? old k
+  → named_file files count now k ≡ named_file files count old k
+named_moved files count old now k same =
+  ap (λ o. cond (is_a_file (elim o [ | none ↦ Folder | some n ↦ n.kind ]) && ltb k (length files)
+        && ltb (get_or files k 0) count) (some (get_or files k 0)) none) same
+
+either_same : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+either_same zero zero = inl refl
+either_same zero (suc b) = inr (λ no. absurd (omega (no)))
+either_same (suc a) zero = inr (λ no. absurd (omega (no)))
+either_same (suc a) (suc b) = elim (either_same a b) [
+  | inl same ↦ inl (ap suc same)
+  | inr other ↦ inr (λ no. other (omega (no)))
+]
+
+-- A node that was given up names nothing, and each other one what it named.
+after_loss : (files : List ℕ) (count : ℕ) (nodes : List Node) (lost : ℕ) (node : Node) → get_elem? nodes lost ≡ some node
+  → (k : ℕ) → (k ≡ lost × named_file files count (set nodes lost (given_up node)) k ≡ none)
+      ⊎ (k ≢ lost × named_file files count (set nodes lost (given_up node)) k ≡ named_file files count nodes k)
+after_loss files count nodes lost node found k =
+  elim (either_same k lost) [
+    | inl here ↦
+      let there : get_elem? (set nodes lost (given_up node)) k ≡ some (given_up node) =
+        ap (get_elem? (set nodes lost (given_up node))) here
+          ∙ at_set_same nodes lost (given_up node) (at_bound nodes lost found) in
+      inl (here, not_file files count (set nodes lost (given_up node)) k (given_up node) there refl)
+    | inr other ↦
+      inr (other, named_moved files count nodes (set nodes lost (given_up node)) k
+        (at_set_other nodes lost k (given_up node) other))
+  ]
+
+omega_below : (j i : ℕ) → j < suc i → j ≢ i → j < i
+omega_below zero zero _ other = absurd (other refl)
+omega_below zero (suc i) _ _ = omega
+omega_below (suc j) zero low _ = absurd (omega (low))
+omega_below (suc j) (suc i) low other =
+  omega (omega_below j i (omega (low)) (λ same. other (ap suc same)))
+
+below_next : (j i : ℕ) → j < suc i → (j < i) ⊎ (j ≡ i)
+below_next j i low = elim (either_same j i) [
+  | inl same ↦ inr same
+  | inr other ↦ inl (omega_below j i low other)
+]
+
+-- The four ways in which a node is passed.
+pub kept_skip : (files : List ℕ) (count i : ℕ) (kept : List ℕ) (nodes : List Node) → KeptAt files count i kept nodes
+  → named_file files count nodes i ≡ none → KeptAt files count (suc i) kept nodes
+kept_skip files count i kept nodes (early, held) skipped =
+  ( (λ j file positive low named.
+      elim (below_next j i low) [
+        | inl before ↦ early j file positive before named
+        | inr here ↦ absurd (grind (sym skipped ∙ ap (named_file files count nodes) (sym here) ∙ named))
+      ])
+  , (λ file small taken.
+      let (positive, low, named) = held file small taken in
+      (positive, omega (low), named))
+  )
+
+pub kept_first : (files : List ℕ) (count i rec : ℕ) (kept : List ℕ) (nodes : List Node)
+  → KeptAt files count i kept nodes → named_file files count nodes i ≡ some rec → get_or kept rec 0 ≡ 4294967295
+  → rec < length kept → 0 < i → i < 4294967295 → KeptAt files count (suc i) (set kept rec i) nodes
+kept_first files count i rec kept nodes (early, held) here fresh inside positive_i small_i =
+  ( (λ j file positive low named.
+      elim (below_next j i low) [
+        | inl before ↦
+          let was = early j file positive before named in
+          let other : file ≢ rec = λ same.
+            absurd (omega (ap (λ f. get_or kept f 0) same, fresh, was, before, small_i)) in
+          or_set_other kept rec file i other ∙ was
+        | inr at_it ↦
+          let same : file ≡ rec =
+            grind only (sym named ∙ ap (named_file files count nodes) at_it ∙ here) in
+          ap (λ f. get_or (set kept rec i) f 0) same ∙ or_set_same kept rec i inside ∙ sym at_it
+      ])
+  , (λ file small taken.
+      elim (either_same file rec) [
+        | inl same ↦
+          let value : get_or (set kept rec i) file 0 ≡ i =
+            ap (λ f. get_or (set kept rec i) f 0) same ∙ or_set_same kept rec i inside in
+          ( omega (value, positive_i)
+          , omega (value)
+          , ap (named_file files count nodes) value ∙ here ∙ ap (λ f. some f) (sym same) )
+        | inr other ↦
+          let value : get_or (set kept rec i) file 0 ≡ get_or kept file 0 = or_set_other kept rec file i other in
+          let (positive, low, named) = held file small (λ no. taken (value ∙ no)) in
+          ( omega (value, positive)
+          , omega (value, low)
+          , ap (named_file files count nodes) value ∙ named )
+      ])
+  )
+
+pub kept_wins : (files : List ℕ) (count i rec : ℕ) (kept : List ℕ) (nodes : List Node) (node : Node)
+  → KeptAt files count i kept nodes → named_file files count nodes i ≡ some rec → rec < length kept → 0 < i
+  → get_or kept rec 0 < i → named_file files count nodes (get_or kept rec 0) ≡ some rec
+  → get_elem? nodes (get_or kept rec 0) ≡ some node
+  → KeptAt files count (suc i) (set kept rec i) (set nodes (get_or kept rec 0) (given_up node))
+kept_wins files count i rec kept nodes node (early, held) here inside positive_i older named_old found =
+  let lost = get_or kept rec 0 in
+  let now = set nodes lost (given_up node) in
+  let loss = after_loss files count nodes lost node found in
+  ( (λ j file positive low named.
+      elim (loss j) [
+        | inl (_, gone) ↦ absurd (grind (sym gone ∙ named))
+        | inr (apart, same_named) ↦
+          let before_named : named_file files count nodes j ≡ some file = sym same_named ∙ named in
+          elim (below_next j i low) [
+            | inl before ↦
+              let was = early j file positive before before_named in
+              let other : file ≢ rec = λ same. apart (sym was ∙ ap (λ f. get_or kept f 0) same) in
+              or_set_other kept rec file i other ∙ was
+            | inr at_it ↦
+              let same : file ≡ rec =
+                grind only (sym before_named ∙ ap (named_file files count nodes) at_it ∙ here) in
+              ap (λ f. get_or (set kept rec i) f 0) same ∙ or_set_same kept rec i inside ∙ sym at_it
+          ]
+      ])
+  , (λ file small taken.
+      elim (either_same file rec) [
+        | inl same ↦
+          let value : get_or (set kept rec i) file 0 ≡ i =
+            ap (λ f. get_or (set kept rec i) f 0) same ∙ or_set_same kept rec i inside in
+          let kept_here : named_file files count now i ≡ some rec =
+            elim (loss i) [
+              | inl (is_lost, _) ↦ absurd (omega (is_lost, older))
+              | inr (_, same_named) ↦ same_named ∙ here
+            ] in
+          ( omega (value, positive_i)
+          , omega (value)
+          , ap (named_file files count now) value ∙ kept_here ∙ ap (λ f. some f) (sym same) )
+        | inr other ↦
+          let value : get_or (set kept rec i) file 0 ≡ get_or kept file 0 = or_set_other kept rec file i other in
+          let (positive, low, named) = held file small (λ no. taken (value ∙ no)) in
+          let still : named_file files count now (get_or kept file 0) ≡ some file =
+            elim (loss (get_or kept file 0)) [
+              | inl (is_lost, _) ↦
+                absurd (other (grind only (sym named ∙ ap (named_file files count nodes) is_lost ∙ named_old)))
+              | inr (_, same_named) ↦ same_named ∙ named
+            ] in
+          ( omega (value, positive)
+          , omega (value, low)
+          , ap (named_file files count now) value ∙ still )
+      ])
+  )
+
+pub kept_loses : (files : List ℕ) (count i rec : ℕ) (kept : List ℕ) (nodes : List Node) (node : Node)
+  → KeptAt files count i kept nodes → named_file files count nodes i ≡ some rec → get_elem? nodes i ≡ some node
+  → rec < count → (get_or kept rec 0 ≡ 4294967295 → ⊥)
+  → KeptAt files count (suc i) kept (set nodes i (given_up node))
+kept_loses files count i rec kept nodes node (early, held) here found small_record taken_record =
+  let now = set nodes i (given_up node) in
+  let loss = after_loss files count nodes i node found in
+  ( (λ j file positive low named.
+      elim (loss j) [
+        | inl (_, gone) ↦ absurd (grind (sym gone ∙ named))
+        | inr (apart, same_named) ↦
+          elim (below_next j i low) [
+            | inl before ↦ early j file positive before (sym same_named ∙ named)
+            | inr at_it ↦ absurd (apart at_it)
+          ]
+      ])
+  , (λ file small taken.
+      let (positive, low, named) = held file small taken in
+      let still : named_file files count now (get_or kept file 0) ≡ some file =
+        elim (loss (get_or kept file 0)) [
+          | inl (is_lost, _) ↦ absurd (omega (is_lost, low))
+          | inr (_, same_named) ↦ same_named ∙ named
+        ] in
+      (positive, omega (low), still))
+  )
+
+-- What one step of the pass does, in each of the four cases.
+after_named : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ → List ℕ → List Node → List ℕ → Option ℕ → List Node × List ℕ
+after_named files holds upcase names left i kept nodes content none =
+  once_from files holds upcase names left (suc i) kept nodes content
+after_named files holds upcase names left i kept nodes content (some file) =
+  cond (eqb (get_or kept file 0) 4294967295)
+    (once_from files holds upcase names left (suc i) (set kept file i) nodes content)
+    (cond (comes_before upcase nodes names i (get_or kept file 0))
+      (once_from files holds upcase names left (suc i) (set kept file i)
+        (lose nodes content (get_or kept file 0) (get_or holds file 0)).0
+        (lose nodes content (get_or kept file 0) (get_or holds file 0)).1)
+      (once_from files holds upcase names left (suc i) kept
+        (lose nodes content i (get_or holds file 0)).0 (lose nodes content i (get_or holds file 0)).1))
+
+one_step : (files holds upcase names : List ℕ) (left i : ℕ) (kept : List ℕ) (nodes : List Node) (content : List ℕ)
+  → once_from files holds upcase names (suc left) i kept nodes content
+      ≡ after_named files holds upcase names left i kept nodes content (named_file files (length kept) nodes i)
+unfolding after_named
+one_step files holds upcase names left i kept nodes content =
+  elim (named_file files (length kept) nodes i) [ | none ↦ refl | some file ↦ refl ]
+
+pub impl-Tree-once-loop-i-init {𝓁} : impl-Tree-once-loop-i-init-goal {𝓁}
+impl-Tree-once-loop-i-init known =
+  let nodes = known.args.self.old.nodes in
+  let count = known.args.count in
+  let kept = known.vec!from_elem-kept.result in
+  let fresh : kept ≡ replicate count 4294967295 =
+    equal_copies (replicate count 4294967295) kept known.vec!from_elem-kept.ensures.elements in
+  let some-root = known.ranges.self-invariant.some_root in
+  ( omega, omega (some-root)
+  , ap (λ k. once_from known.args.files.now known.args.holds.now known.args.upcase.now known.args.self.old.names
+        (length nodes - 1) 1 k nodes (spread nodes known.args.self.old.held)) (sym fresh)
+  , refl, known.vec!from_elem-kept.ensures.len, refl, refl
+  , ( (λ j file positive low _. absurd (omega (positive, low)))
+    , (λ file small taken.
+        absurd (taken (ap (λ k. get_or k file 0) fresh ∙ or_fresh count 4294967295 file small))) ))
+
+pub impl-Tree-once-comes_before-before-requires-clause-known {𝓁} :
+  impl-Tree-once-comes_before-before-requires-clause-known-goal {𝓁}
+impl-Tree-once-comes_before-before-requires-clause-known known =
+  let (_, _, _, same_length, count, _, _, (early, held)) = known.loop-i.invariant in
+  let kept = known.loop-i.kept in
+  let rec = known.record.result in
+  let other = known.element-value-2.value in
+  let i = known.loop-i.i in
+  let found : get_or kept rec 0 ≡ other =
+    order.got kept rec 0 other
+      (ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is) in
+  let small : rec < known.args.count = omega (at_bound kept rec
+    (ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is), count) in
+  let (_, older, _) = held rec small (λ fresh. known.if-held-eq4294967295.is (sym found ∙ fresh)) in
+  let inside : i < length known.loop-i.self.nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
+  (inside, omega (older, found, inside))
+
+pub impl-Tree-once-give_up-requires-clause-inside {𝓁} : impl-Tree-once-give_up-requires-clause-inside-goal {𝓁}
+impl-Tree-once-give_up-requires-clause-inside known =
+  let (_, _, _, same_length, count, _, _, (early, held)) = known.loop-i.invariant in
+  let nodes = known.loop-i.self.nodes in
+  let kept = known.loop-i.kept in
+  let i = known.loop-i.i in
+  let node = known.element-value.value in
+  let found : get_elem? nodes i ≡ some node =
+    ap (λ l. get_elem? l i) (sym (grind (known.matches!deref.ensures.value))) ∙ known.element-value.is in
+  let inside : i < length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let rec = known.record.result in
+  let other = known.element-value-2.value in
+  let at_kept : get_elem? kept rec ≡ some other =
+    ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is in
+  let value : get_or kept rec 0 ≡ other = order.got kept rec 0 other at_kept in
+  let small : rec < known.args.count = omega (at_bound kept rec at_kept, count) in
+  let (positive, older, named_old) = held rec small (λ fresh. known.if-held-eq4294967295.is (sym value ∙ fresh)) in
+  let kind : node.kind ≡ File =
+    elim known.matches!match-kind.branch [
+      | inl one ↦ one.matches!in-File.is
+      | inr other-kind ↦ absurd (grind (known.matches!if.is, other-kind.value-is))
+    ] in
+  elim known.if-before.branch [
+    | inl way ↦
+      let lost : known.if-before.lost ≡ get_or kept rec 0 = way.lost-is ∙ sym value in
+      (omega (positive, lost), omega (older, inside, lost))
+    | inr way ↦
+      let lost : known.if-before.lost ≡ i = way.lost-is ∙ way.lost.is in
+      (omega (known.loop-i.invariant.0, lost), omega (inside, lost))
+  ]
+
+pub impl-Tree-once-give_up-requires-clause-a_file {𝓁} : impl-Tree-once-give_up-requires-clause-a_file-goal {𝓁}
+impl-Tree-once-give_up-requires-clause-a_file known =
+  let (_, _, _, same_length, count, _, _, (early, held)) = known.loop-i.invariant in
+  let nodes = known.loop-i.self.nodes in
+  let kept = known.loop-i.kept in
+  let i = known.loop-i.i in
+  let node = known.element-value.value in
+  let found : get_elem? nodes i ≡ some node =
+    ap (λ l. get_elem? l i) (sym (grind (known.matches!deref.ensures.value))) ∙ known.element-value.is in
+  let inside : i < length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let rec = known.record.result in
+  let other = known.element-value-2.value in
+  let at_kept : get_elem? kept rec ≡ some other =
+    ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is in
+  let value : get_or kept rec 0 ≡ other = order.got kept rec 0 other at_kept in
+  let small : rec < known.args.count = omega (at_bound kept rec at_kept, count) in
+  let (positive, older, named_old) = held rec small (λ fresh. known.if-held-eq4294967295.is (sym value ∙ fresh)) in
+  let kind : node.kind ≡ File =
+    elim known.matches!match-kind.branch [
+      | inl one ↦ one.matches!in-File.is
+      | inr other-kind ↦ absurd (grind (known.matches!if.is, other-kind.value-is))
+    ] in
+  elim known.if-before.branch [
+    | inl way ↦
+      let lost : known.if-before.lost ≡ get_or kept rec 0 = way.lost-is ∙ sym value in
+      let (old, at_old, is_one, _, _, _) = named_some known.args.files.now known.args.count nodes (get_or kept rec 0) rec
+        named_old in
+      (old, ap (get_elem? nodes) lost ∙ at_old, is_one)
+    | inr way ↦
+      let lost : known.if-before.lost ≡ i = way.lost-is ∙ way.lost.is in
+      (node, ap (get_elem? nodes) lost ∙ found, kind)
+  ]
+
+lose_at : (nodes : List Node) (content : List ℕ) (at amount : ℕ) (node : Node) → get_elem? nodes at ≡ some node
+  → lose nodes content at amount
+      ≡ (set nodes at (given_up node), set content node.parent (get_or content node.parent 0 - amount))
+lose_at nodes content at amount node found =
+  ap (λ o. elim o [
+      | none ↦ (nodes, content)
+      | some n ↦ (set nodes at (given_up n), set content n.parent (get_or content n.parent 0 - amount))
+    ]) found
+
+of_none : (files holds upcase names : List ℕ) (left i : ℕ) (kept : List ℕ) (nodes : List Node) (content : List ℕ)
+  → after_named files holds upcase names left i kept nodes content none
+      ≡ once_from files holds upcase names left (suc i) kept nodes content
+unfolding after_named
+of_none files holds upcase names left i kept nodes content = refl
+
+of_some : (files holds upcase names : List ℕ) (left i : ℕ) (kept : List ℕ) (nodes : List Node) (content : List ℕ) (file : ℕ)
+  → after_named files holds upcase names left i kept nodes content (some file)
+      ≡ cond (eqb (get_or kept file 0) 4294967295)
+          (once_from files holds upcase names left (suc i) (set kept file i) nodes content)
+          (cond (comes_before upcase nodes names i (get_or kept file 0))
+            (once_from files holds upcase names left (suc i) (set kept file i)
+              (lose nodes content (get_or kept file 0) (get_or holds file 0)).0
+              (lose nodes content (get_or kept file 0) (get_or holds file 0)).1)
+            (once_from files holds upcase names left (suc i) kept
+              (lose nodes content i (get_or holds file 0)).0 (lose nodes content i (get_or holds file 0)).1))
+unfolding after_named
+of_some files holds upcase names left i kept nodes content file = refl
+
+pub impl-Tree-once-loop-i-preserved {𝓁} : impl-Tree-once-loop-i-preserved-goal {𝓁}
+impl-Tree-once-loop-i-preserved known =
+  let (low, high, so_far, same_length, count, same_names, same_next, keeping) = known.loop-i.invariant in
+  let files = known.args.files.now in
+  let holds = known.args.holds.now in
+  let upcase = known.args.upcase.now in
+  let names = known.args.self.old.names in
+  let len = length known.args.self.old.nodes in
+  let nodes = known.loop-i.self.nodes in
+  let kept = known.loop-i.kept in
+  let content = spread nodes known.loop-i.self.held in
+  let i = known.loop-i.i in
+  let inside : i < length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let left = len - (i + 1) in
+  let fuel : len - i ≡ suc left = omega (inside, same_length) in
+  let fits : len ≤ 4294967295 = known.ranges.self-invariant.few.0 in
+  let node = known.element-value.value in
+  let found : get_elem? nodes i ≡ some node =
+    ap (λ l. get_elem? l i) (sym (grind (known.matches!deref.ensures.value))) ∙ known.element-value.is in
+  let stepped : once_from files holds upcase names (len - i) i kept nodes content
+      ≡ after_named files holds upcase names left i kept nodes content (named_file files (length kept) nodes i) =
+    ap (λ n. once_from files holds upcase names n i kept nodes content) fuel
+      ∙ one_step files holds upcase names left i kept nodes content in
+  -- What one step leaves gives the next state.
+  let finish : (self : _) → (kept_now : List ℕ) → length self.nodes ≡ length nodes → length kept_now ≡ length kept
+      → self.names ≡ known.loop-i.self.names → self.next ≡ known.loop-i.self.next
+      → after_named files holds upcase names left i kept nodes content (named_file files (length kept) nodes i)
+          ≡ once_from files holds upcase names left (suc i) kept_now self.nodes (spread self.nodes self.held)
+      → KeptAt files known.args.count (suc i) kept_now self.nodes
+      → (1 ≤ i + 1) × (i + 1 ≤ len)
+          × (once_from files holds upcase names (len - 1) 1 (replicate known.args.count 4294967295) known.args.self.old.nodes
+                (spread known.args.self.old.nodes known.args.self.old.held)
+              ≡ once_from files holds upcase names (len - (i + 1)) (i + 1) kept_now self.nodes (spread self.nodes self.held))
+          × (length self.nodes ≡ len) × (length kept_now ≡ known.args.count) × (self.names ≡ names)
+          × (self.next ≡ known.args.self.old.next) × KeptAt files known.args.count (i + 1) kept_now self.nodes =
+    λ self kept_now long kept_long named_same next_same stepping keeps.
+      let next : suc i ≡ i + 1 = omega in
+      ( omega, omega (inside, same_length)
+      , so_far ∙ stepped ∙ stepping
+          ∙ ap (λ n. once_from files holds upcase names left n kept_now self.nodes (spread self.nodes self.held)) next
+      , long ∙ same_length, kept_long ∙ count, named_same ∙ same_names, next_same ∙ same_next
+      , subst (λ n. KeptAt files known.args.count n kept_now self.nodes) next keeps ) in
+  let at-next : known.i.result ≡ i + 1 = known.i.is in
+  let done : (1 ≤ i + 1) × (i + 1 ≤ len)
+      × (once_from files holds upcase names (len - 1) 1 (replicate known.args.count 4294967295) known.args.self.old.nodes
+            (spread known.args.self.old.nodes known.args.self.old.held)
+          ≡ once_from files holds upcase names (len - (i + 1)) (i + 1) known.after-match-kind.kept
+              known.after-match-kind.self.nodes
+              (spread known.after-match-kind.self.nodes known.after-match-kind.self.held))
+      × (length known.after-match-kind.self.nodes ≡ len) × (length known.after-match-kind.kept ≡ known.args.count)
+      × (known.after-match-kind.self.names ≡ names) × (known.after-match-kind.self.next ≡ known.args.self.old.next)
+      × KeptAt files known.args.count (i + 1) known.after-match-kind.kept known.after-match-kind.self.nodes =
+    elim known.after-match-kind.branch [
+      | inl matched ↦
+        let rec = matched.record.result in
+        let other = matched.element-value-2.value in
+        let at_kept : get_elem? kept rec ≡ some other =
+          ap (λ l. get_elem? l rec) (sym (grind (matched.deref-held.ensures.value))) ∙ matched.element-value-2.is in
+        let value : get_or kept rec 0 ≡ other = order.got kept rec 0 other at_kept in
+        let in_kept : rec < length kept = at_bound kept rec at_kept in
+        let small : rec < known.args.count = omega (in_kept, count) in
+        let kind : node.kind ≡ File =
+          elim known.matches!match-kind.branch [
+            | inl one ↦ one.matches!in-File.is
+            | inr other-kind ↦ absurd (grind (matched.matches!if.is, other-kind.value-is))
+          ] in
+        let in_files : i < length files = omega (matched.if-i-len.is, matched.len-then-matches.ensures.value) in
+        let file_value : get_or files i 0 ≡ rec =
+          order.got files i 0 matched.element-files.value matched.element-files.is ∙ sym matched.record.is in
+        let named : named_file files (length kept) nodes i ≡ some rec =
+          named_yes files (length kept) nodes i node found kind in_files (omega (file_value, in_kept))
+            ∙ ap (λ f. some f) file_value in
+        let named_here : named_file files known.args.count nodes i ≡ some rec =
+          subst (λ n. named_file files n nodes i ≡ some rec) count named in
+        let after : after_named files holds upcase names left i kept nodes content (named_file files (length kept) nodes i)
+            ≡ after_named files holds upcase names left i kept nodes content (some rec) =
+          ap (after_named files holds upcase names left i kept nodes content) named in
+        let positive : 0 < i = omega (low) in
+        let index : i < 4294967295 = omega (inside, same_length, fits) in
+        elim matched.if-held-eq4294967295.branch [
+          | inl first ↦
+            let fresh : get_or kept rec 0 ≡ 4294967295 = value ∙ first.if-held-eq4294967295.is in
+            let written : first.borrow-deref_mut.new ≡ set kept rec i =
+              grind (first.deref_mut.ensures.before, first.deref_mut.ensures.after, first.end-value) in
+            let self_now : known.after-match-kind.self ≡ known.loop-i.self = matched.self-is ∙ first.self-is in
+            let kept_now : known.after-match-kind.kept ≡ set kept rec i = matched.kept-is ∙ first.kept-is ∙ written in
+            let unfolded : after_named files holds upcase names left i kept nodes content (some rec)
+                ≡ once_from files holds upcase names left (suc i) (set kept rec i) nodes content =
+              of_some files holds upcase names left i kept nodes content rec
+                ∙ ap (λ c. cond c (once_from files holds upcase names left (suc i) (set kept rec i) nodes content)
+                  (cond (comes_before upcase nodes names i (get_or kept rec 0))
+                    (once_from files holds upcase names left (suc i) (set kept rec i)
+                      (lose nodes content (get_or kept rec 0) (get_or holds rec 0)).0
+                      (lose nodes content (get_or kept rec 0) (get_or holds rec 0)).1)
+                    (once_from files holds upcase names left (suc i) kept
+                      (lose nodes content i (get_or holds rec 0)).0 (lose nodes content i (get_or holds rec 0)).1)))
+                ((eqb-eq-true_iff (get_or kept rec 0) 4294967295).1 fresh) in
+            finish known.after-match-kind.self known.after-match-kind.kept
+              (ap (λ s. length s.nodes) self_now) (ap length kept_now ∙ length-set kept rec i)
+              (ap (λ s. s.names) self_now) (ap (λ s. s.next) self_now)
+              (after ∙ unfolded
+                ∙ ap (λ k. once_from files holds upcase names left (suc i) k nodes content) (sym kept_now)
+                ∙ ap (λ s. once_from files holds upcase names left (suc i) known.after-match-kind.kept s.nodes
+                      (spread s.nodes s.held)) (sym self_now))
+              (subst (λ k. KeptAt files known.args.count (suc i) k known.after-match-kind.self.nodes) (sym kept_now)
+                (subst (λ s. KeptAt files known.args.count (suc i) (set kept rec i) s.nodes) (sym self_now)
+                  (kept_first files known.args.count i rec kept nodes keeping named_here fresh in_kept positive index)))
+          | inr later ↦
+            let taken : get_or kept rec 0 ≡ 4294967295 → ⊥ =
+              λ fresh. later.if-held-eq4294967295.is (sym value ∙ fresh) in
+            let (held_positive, older, named_old) = keeping.1 rec small taken in
+            let held = get_or kept rec 0 in
+            let not_fresh : eqb held 4294967295 ≡ false = (eqb-eq-false_iff held 4294967295).1 taken in
+            let amount : later.if-record-len.content ≡ get_or holds rec 0 =
+              elim later.if-record-len.branch [
+                | inl there ↦
+                  there.content-is ∙ sym (order.got holds rec 0 there.element-holds.value there.element-holds.is)
+                | inr beyond ↦
+                  beyond.content-is ∙ sym (order.past holds rec 0
+                    (omega (beyond.if-record-len.is, later.len-else-held-eq4294967295.ensures.value)))
+              ] in
+            let self_after : known.after-match-kind.self ≡ later.borrow-give_up.new = matched.self-is ∙ later.self-is in
+            let gave : lose nodes content later.if-before.lost later.if-record-len.content
+                ≡ (later.borrow-give_up.new.nodes,
+                   spread later.borrow-give_up.new.nodes later.borrow-give_up.new.held) =
+              later.give_up.ensures.done in
+            let names_after : later.borrow-give_up.new.names ≡ known.loop-i.self.names =
+              later.give_up.ensures.same_rest.0 in
+            let next_after : later.borrow-give_up.new.next ≡ known.loop-i.self.next =
+              later.give_up.ensures.same_rest.1 in
+            let compared : comes_before upcase nodes names i held ≡ later.comes_before-before.result.0 =
+              sym (later.comes_before-before.ensures.value
+                ∙ ap (λ n. comes_before upcase nodes n i other) same_names
+                ∙ ap (λ o. comes_before upcase nodes names i o) (sym value)) in
+            elim later.if-before.branch [
+              | inl wins ↦
+                let lost : later.if-before.lost ≡ held = wins.lost-is ∙ sym value in
+                let (old, at_old, _, _, _, _) = named_some files known.args.count nodes held rec named_old in
+                let written : wins.borrow-deref_mut-then-before.new ≡ set kept rec i =
+                  grind (wins.deref_mut-then-before.ensures.before, wins.deref_mut-then-before.ensures.after,
+                    wins.end-value) in
+                let kept_now : known.after-match-kind.kept ≡ set kept rec i =
+                  matched.kept-is ∙ later.kept-is ∙ wins.kept-is ∙ written in
+                let lost_is : lose nodes content held (get_or holds rec 0)
+                    ≡ (later.borrow-give_up.new.nodes,
+                       spread later.borrow-give_up.new.nodes later.borrow-give_up.new.held) =
+                  ap (λ l. lose nodes content l (get_or holds rec 0)) (sym lost)
+                    ∙ ap (lose nodes content later.if-before.lost) (sym amount) ∙ gave in
+                let nodes_are : later.borrow-give_up.new.nodes ≡ set nodes held (given_up old) =
+                  sym (ap (λ p. p.0) lost_is)
+                    ∙ ap (λ p. p.0) (lose_at nodes content held (get_or holds rec 0) old at_old) in
+                let unfolded : after_named files holds upcase names left i kept nodes content (some rec)
+                    ≡ once_from files holds upcase names left (suc i) (set kept rec i)
+                        (lose nodes content held (get_or holds rec 0)).0 (lose nodes content held (get_or holds rec 0)).1 =
+                  of_some files holds upcase names left i kept nodes content rec
+                    ∙ ap (λ c. cond c (once_from files holds upcase names left (suc i) (set kept rec i) nodes content)
+                      (cond (comes_before upcase nodes names i held)
+                        (once_from files holds upcase names left (suc i) (set kept rec i)
+                          (lose nodes content held (get_or holds rec 0)).0
+                          (lose nodes content held (get_or holds rec 0)).1)
+                        (once_from files holds upcase names left (suc i) kept
+                          (lose nodes content i (get_or holds rec 0)).0 (lose nodes content i (get_or holds rec 0)).1)))
+                    not_fresh
+                    ∙ ap (λ c. cond c
+                        (once_from files holds upcase names left (suc i) (set kept rec i)
+                          (lose nodes content held (get_or holds rec 0)).0
+                          (lose nodes content held (get_or holds rec 0)).1)
+                        (once_from files holds upcase names left (suc i) kept
+                          (lose nodes content i (get_or holds rec 0)).0 (lose nodes content i (get_or holds rec 0)).1))
+                      (compared ∙ wins.if-before.is) in
+                finish known.after-match-kind.self known.after-match-kind.kept
+                  (ap (λ s. length s.nodes) self_after ∙ ap length nodes_are ∙ length-set nodes held (given_up old))
+                  (ap length kept_now ∙ length-set kept rec i)
+                  (ap (λ s. s.names) self_after ∙ names_after) (ap (λ s. s.next) self_after ∙ next_after)
+                  (after ∙ unfolded
+                    ∙ ap (λ p. once_from files holds upcase names left (suc i) (set kept rec i) p.0 p.1) lost_is
+                    ∙ ap (λ k. once_from files holds upcase names left (suc i) k later.borrow-give_up.new.nodes
+                          (spread later.borrow-give_up.new.nodes later.borrow-give_up.new.held)) (sym kept_now)
+                    ∙ ap (λ s. once_from files holds upcase names left (suc i) known.after-match-kind.kept s.nodes
+                          (spread s.nodes s.held)) (sym self_after))
+                  (subst (λ k. KeptAt files known.args.count (suc i) k known.after-match-kind.self.nodes) (sym kept_now)
+                    (subst (λ n. KeptAt files known.args.count (suc i) (set kept rec i) n)
+                      (sym (ap (λ s. s.nodes) self_after ∙ nodes_are))
+                      (kept_wins files known.args.count i rec kept nodes old keeping named_here in_kept positive older
+                        named_old at_old)))
+              | inr loses ↦
+                let lost : later.if-before.lost ≡ i = loses.lost-is ∙ loses.lost.is in
+                let kept_now : known.after-match-kind.kept ≡ kept = matched.kept-is ∙ later.kept-is ∙ loses.kept-is in
+                let lost_is : lose nodes content i (get_or holds rec 0)
+                    ≡ (later.borrow-give_up.new.nodes,
+                       spread later.borrow-give_up.new.nodes later.borrow-give_up.new.held) =
+                  ap (λ l. lose nodes content l (get_or holds rec 0)) (sym lost)
+                    ∙ ap (lose nodes content later.if-before.lost) (sym amount) ∙ gave in
+                let nodes_are : later.borrow-give_up.new.nodes ≡ set nodes i (given_up node) =
+                  sym (ap (λ p. p.0) lost_is)
+                    ∙ ap (λ p. p.0) (lose_at nodes content i (get_or holds rec 0) node found) in
+                let unfolded : after_named files holds upcase names left i kept nodes content (some rec)
+                    ≡ once_from files holds upcase names left (suc i) kept
+                        (lose nodes content i (get_or holds rec 0)).0 (lose nodes content i (get_or holds rec 0)).1 =
+                  of_some files holds upcase names left i kept nodes content rec
+                    ∙ ap (λ c. cond c (once_from files holds upcase names left (suc i) (set kept rec i) nodes content)
+                      (cond (comes_before upcase nodes names i held)
+                        (once_from files holds upcase names left (suc i) (set kept rec i)
+                          (lose nodes content held (get_or holds rec 0)).0
+                          (lose nodes content held (get_or holds rec 0)).1)
+                        (once_from files holds upcase names left (suc i) kept
+                          (lose nodes content i (get_or holds rec 0)).0 (lose nodes content i (get_or holds rec 0)).1)))
+                    not_fresh
+                    ∙ ap (λ c. cond c
+                        (once_from files holds upcase names left (suc i) (set kept rec i)
+                          (lose nodes content held (get_or holds rec 0)).0
+                          (lose nodes content held (get_or holds rec 0)).1)
+                        (once_from files holds upcase names left (suc i) kept
+                          (lose nodes content i (get_or holds rec 0)).0 (lose nodes content i (get_or holds rec 0)).1))
+                      (compared ∙ loses.if-before.is) in
+                finish known.after-match-kind.self known.after-match-kind.kept
+                  (ap (λ s. length s.nodes) self_after ∙ ap length nodes_are ∙ length-set nodes i (given_up node))
+                  (ap length kept_now)
+                  (ap (λ s. s.names) self_after ∙ names_after) (ap (λ s. s.next) self_after ∙ next_after)
+                  (after ∙ unfolded
+                    ∙ ap (λ p. once_from files holds upcase names left (suc i) kept p.0 p.1) lost_is
+                    ∙ ap (λ k. once_from files holds upcase names left (suc i) k later.borrow-give_up.new.nodes
+                          (spread later.borrow-give_up.new.nodes later.borrow-give_up.new.held)) (sym kept_now)
+                    ∙ ap (λ s. once_from files holds upcase names left (suc i) known.after-match-kind.kept s.nodes
+                          (spread s.nodes s.held)) (sym self_after))
+                  (subst (λ k. KeptAt files known.args.count (suc i) k known.after-match-kind.self.nodes) (sym kept_now)
+                    (subst (λ n. KeptAt files known.args.count (suc i) kept n)
+                      (sym (ap (λ s. s.nodes) self_after ∙ nodes_are))
+                      (kept_loses files known.args.count i rec kept nodes node keeping named_here found small taken)))
+            ]
+        ]
+      | inr skipped ↦
+        let none_named : named_file files (length kept) nodes i ≡ none =
+          elim skipped.not-then.branch [
+            | inl no_kind ↦
+              not_file files (length kept) nodes i node found
+                (elim known.matches!match-kind.branch [
+                  | inl one ↦ absurd (grind (no_kind.matches!if.is, one.value-is))
+                  | inr other-kind ↦ elim other-kind.matches!in_default.is [
+                      | inl folder ↦ ap is_a_file folder.is
+                      | inr rest ↦ elim rest [ inl link ↦ ap is_a_file link.is | inr again ↦ ap is_a_file again.is ]
+                    ]
+                ])
+            | inr more ↦ elim more [
+                | inl no_file ↦
+                  named_no files (length kept) nodes i (inr (inl ((ltb-eq-false_iff i (length files)).1
+                    (omega (no_file.if-i-len.is, no_file.len-then-matches.ensures.value)))))
+                | inr beyond ↦
+                  named_no files (length kept) nodes i (inr (inr ((ltb-eq-false_iff (get_or files i 0) (length kept)).1
+                    (omega (beyond.if-files-len.is, beyond.len-then-i-len.ensures.value,
+                      order.got files i 0 beyond.element-files.value beyond.element-files.is)))))
+              ]
+          ] in
+        let self_now : known.after-match-kind.self ≡ known.loop-i.self = skipped.self-is in
+        let kept_now : known.after-match-kind.kept ≡ kept = skipped.kept-is in
+        finish known.after-match-kind.self known.after-match-kind.kept
+          (ap (λ s. length s.nodes) self_now) (ap length kept_now)
+          (ap (λ s. s.names) self_now) (ap (λ s. s.next) self_now)
+          (ap (after_named files holds upcase names left i kept nodes content) none_named
+            ∙ of_none files holds upcase names left i kept nodes content
+            ∙ ap (λ k. once_from files holds upcase names left (suc i) k nodes content) (sym kept_now)
+            ∙ ap (λ s. once_from files holds upcase names left (suc i) known.after-match-kind.kept s.nodes
+                  (spread s.nodes s.held)) (sym self_now))
+          (subst (λ k. KeptAt files known.args.count (suc i) k known.after-match-kind.self.nodes) (sym kept_now)
+            (subst (λ s. KeptAt files known.args.count (suc i) kept s.nodes) (sym self_now)
+              (kept_skip files known.args.count i kept nodes keeping
+                (subst (λ n. named_file files n nodes i ≡ none) count none_named))))
+    ] in
+  subst (λ n. (1 ≤ n) × (n ≤ len)
+      × (once_from files holds upcase names (len - 1) 1 (replicate known.args.count 4294967295) known.args.self.old.nodes
+            (spread known.args.self.old.nodes known.args.self.old.held)
+          ≡ once_from files holds upcase names (len - n) n known.after-match-kind.kept known.after-match-kind.self.nodes
+              (spread known.after-match-kind.self.nodes known.after-match-kind.self.held))
+      × (length known.after-match-kind.self.nodes ≡ len) × (length known.after-match-kind.kept ≡ known.args.count)
+      × (known.after-match-kind.self.names ≡ names) × (known.after-match-kind.self.next ≡ known.args.self.old.next)
+      × KeptAt files known.args.count n known.after-match-kind.kept known.after-match-kind.self.nodes)
+    (sym at-next) done
+
+pub impl-Tree-once-returns-clause-done {𝓁} : impl-Tree-once-returns-clause-done-goal {𝓁}
+impl-Tree-once-returns-clause-done known =
+  let (low, high, so_far, same_length, count, _, _, _) = known.loop-i.invariant in
+  let files = known.args.files.now in
+  let holds = known.args.holds.now in
+  let upcase = known.args.upcase.now in
+  let names = known.args.self.old.names in
+  let nodes = known.loop-i.self.nodes in
+  let ended : length known.args.self.old.nodes - known.loop-i.i ≡ 0 =
+    omega (known.loop-i-test.is, known.len.ensures.value, same_length) in
+  so_far
+    ∙ ap (λ n. once_from files holds upcase names n known.loop-i.i known.loop-i.kept nodes
+          (spread nodes known.loop-i.self.held)) ended
+    ∙ sym (ap (λ s. (s.nodes, spread s.nodes s.held)) known.end-self)
+
+pub impl-Tree-once-returns-clause-one_each {𝓁} : impl-Tree-once-returns-clause-one_each-goal {𝓁}
+impl-Tree-once-returns-clause-one_each known =
+  let (low, high, _, same_length, _, _, _, (early, _)) = known.loop-i.invariant in
+  let files = known.args.files.now in
+  let nodes = known.loop-i.self.nodes in
+  let ended : length nodes ≤ known.loop-i.i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let after : known.args.self.new.nodes ≡ nodes = ap (λ s. s.nodes) known.end-self in
+  λ j k file named_j named_k positive_j positive_k.
+    let at_j : named_file files known.args.count nodes j ≡ some file =
+      subst (λ n. named_file files known.args.count n j ≡ some file) after named_j in
+    let at_k : named_file files known.args.count nodes k ≡ some file =
+      subst (λ n. named_file files known.args.count n k ≡ some file) after named_k in
+    let (node_j, found_j, _, _, _, _) = named_some files known.args.count nodes j file at_j in
+    let (node_k, found_k, _, _, _, _) = named_some files known.args.count nodes k file at_k in
+    let before_j : j < known.loop-i.i = omega (at_bound nodes j found_j, ended) in
+    let before_k : k < known.loop-i.i = omega (at_bound nodes k found_k, ended) in
+    omega (early j file positive_j before_j at_j, early k file positive_k before_k at_k)
+
+pub impl-Tree-once-returns-clause-same_rest {𝓁} : impl-Tree-once-returns-clause-same_rest-goal {𝓁}
+impl-Tree-once-returns-clause-same_rest known =
+  let (_, _, _, _, _, same_names, same_next, _) = known.loop-i.invariant in
+  ( ap (λ s. s.names) known.end-self ∙ same_names, ap (λ s. s.next) known.end-self ∙ same_next )
+
