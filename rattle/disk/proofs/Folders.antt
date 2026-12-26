@@ -295,14 +295,6 @@ set_kind at old held i node above at_i kept =
         ap (λ n. n.kind) same
     ])
 
-pub bool_true : (b : Bool) → (b ≡ false → ⊥) → b ≡ true
-bool_true true _ = refl
-bool_true false not = absurd (not refl)
-
-pub bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
-bool_cases true = inl refl
-bool_cases false = inr refl
-
 head_within : (limit : ℕ) → 0 < limit → (held : List ℕ) → ((j x : ℕ) → get_elem? held j ≡ some x → x < limit)
   → first_or_zero held < limit
 head_within _ some_room [] _ = some_room

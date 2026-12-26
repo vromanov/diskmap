@@ -16,6 +16,7 @@ pub mod Summing
 
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min, ◌/◌, ◌%◌
+from Rattle.disk.specs.Lemmas use take_all
 from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
 from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal, impl-Tree-hidden-returns-goal, are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
   impl-Tree-largest-loop-node-preserved-goal, impl-Tree-largest-returns-clause-all-goal,
@@ -74,15 +75,6 @@ are_named-loop-entry-preserved known =
   , (λ all. growing.named_tail count entry rest (subst (EntriesNamed count) is_next (known.loop-entry.invariant.1 all)))
   , omega (known.one.ensures.value, known.loop-entry.invariant.2, ap length is_next)
   )
-
-replicate_blank : (entries : List Entry) → replicate (length entries) 0 ≡ blank entries
-unfolding replicate
-replicate_blank [] = refl
-replicate_blank (_ ∷ rest) = ap (λ more. 0 ∷ more) (replicate_blank rest)
-
-blank_long : (entries : List Entry) → length (blank entries) ≡ length entries
-blank_long [] = refl
-blank_long (_ ∷ rest) = ap suc (blank_long rest)
 
 pub impl-Tree-path_into-up-init {𝓁} : impl-Tree-path_into-up-init-goal {𝓁}
 impl-Tree-path_into-up-init known =
@@ -470,7 +462,7 @@ impl-Tree-same_place-loop-left-init known =
       ∙ ap (λ front. front ++ down_names others other_names chain)
         (finding.names_root (suc folder - length chain) others other_names) in
   let is_all : take known.len-left.result chain ≡ chain =
-    ap (λ n. take n chain) is_left ∙ finding.take_all chain in
+    ap (λ n. take n chain) is_left ∙ take_all chain in
   let (node, at_root) = has_some nodes 0 (omega known.ranges.self-invariant.some_root) in
   let same : known.len-left.result * length nodes ≡ length chain * length nodes = ap (λ n. n * length nodes) is_left in
   ( omega is_left

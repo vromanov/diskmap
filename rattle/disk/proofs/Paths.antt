@@ -80,18 +80,6 @@ depth_step nodes first i node late at_i =
     ∙ ap (λ p. depth_within i nodes p + 1) (ap parent_in at_i)
     ∙ ap (λ n. n + 1) (same_depth nodes first i (suc node.parent) node.parent (first i node late at_i) omega)
 
-pub depth_root : (nodes : List Node) (i : ℕ) → i ≡ 0 → depth nodes i ≡ 0
-depth_root nodes i is_root = ap (depth nodes) is_root
-
--- A parent stands before its node, so no more folders are above a node than its number.
-pub depth_le : (nodes : List Node) → ParentsFirst nodes → (fuel i : ℕ) → i < fuel → depth_within fuel nodes i ≤ i
-depth_le _ _ zero _ below = absurd (omega only below)
-depth_le _ _ (suc _) zero _ = omega
-depth_le nodes first (suc fuel) (suc i) below =
-  let p = parent_in (get_elem? nodes (suc i)) in
-  let before = parent_before nodes first (suc i) omega in
-  omega (deeper nodes fuel (suc i) omega, depth_le nodes first fuel p (omega (before, below)), before)
-
 -- What stands in front of the name is as long as what was cut off.
 pub written : (out text : List ℕ) (start end : ℕ) → start + length text ≡ end → end ≤ length out
   → drop start ((take start (take end out) ++ text) ++ drop end out) ≡ text ++ drop end out

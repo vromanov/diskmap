@@ -3,6 +3,7 @@ mod Summing ⦃this_target : ThisTarget⦄ where
 
 -- Adding each node to its parent, and giving a small tree the totals of the whole one.
 from Prim.Native.Nat use ℕ, suc, zero, min, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.specs.Lemmas use bool_cases
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
 from Rattle.disk.specs use spread_long, HeldFrom, RolledFrom, UnderFolders, counted, folder_numbers, restored, spread
 from Rattle.disk.types use Node, Total
@@ -28,10 +29,6 @@ kept_listed : (old now : List Node) (before folders-now held : List ℕ) → Sam
   → folders-now ≡ before → folders-now ≡ folder_numbers 0 now
 kept_listed old now before folders-now held same was is =
   is ∙ was ∙ sym (folders.same_kind 0 old now held same.0 (λ k one other at_one at_other. (same.1 k one other at_one at_other).5)).0
-
-kept_spread : (old now : List Node) (held : List ℕ) → SamePlaces old now → spread now held ≡ spread old held
-kept_spread old now held same =
-  (folders.same_kind 0 old now held same.0 (λ k one other at_one at_other. (same.1 k one other at_one at_other).5)).1
 
 pub impl-Tree-roll_up-loop-i-init {𝓁} : impl-Tree-roll_up-loop-i-init-goal {𝓁}
 impl-Tree-roll_up-loop-i-init known =
@@ -275,7 +272,7 @@ impl-Tree-restore-loop-i-preserved known =
   let long-contents : length (spread now held-now) ≡ length old = spread_long now held-now ∙ same in
   -- The folder at `i` gets its content, and no content before it changes.
   let others : (k : ℕ) → k ≢ i → get_elem? (spread tree.nodes tree.held) k ≡ get_elem? (spread now held-now) k =
-    λ k not_i. elim (folders.bool_cases known.set_content.result) [
+    λ k not_i. elim (bool_cases known.set_content.result) [
       | inl set-true ↦
         ap (λ list. get_elem? list k) ((known.set_content.ensures.done set-true).1 ∙ ap (λ list. set list i total.content) unmoved)
           ∙ at_set_other (spread now held-now) i k total.content not_i
