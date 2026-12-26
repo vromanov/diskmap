@@ -1,0 +1,153 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The small map that is kept from one start to the next: each folder and file from a given size on, and the rest of each
+//! folder as a count and a sum. Its sizes and numbers of files are those of the whole tree.
+
+use disk::{Entry, Hidden, Kind, Total, Tree};
+use steps::Steps;
+
+ghost { from native.List use get_elem? as item_at };
+
+/// Entries, units of names and nodes have numbers below this.
+const LIMIT: usize = 4294967295;
+
+/// A small tree that stands for a whole one.
+#[derive(Drop)]
+pub struct Small {
+    /// Its folders have no size: `totals` has it.
+    pub tree: Tree,
+    /// For each node of the small tree, the node of the whole one.
+    pub from: Vec<u32>,
+    /// For each node of the small tree, what it is in the whole one.
+    pub totals: Vec<Total>,
+}
+
+/// The kept nodes of one folder, as a listing, and what was left out.
+#[derive(Drop)]
+struct Listing {
+    entries: Vec<Entry>,
+    names: Vec<u16>,
+    hidden: Hidden,
+}
+
+/// Sorts the children of a folder into those that are kept and the rest. A child is kept if it has at least `floor` bytes and
+/// the small tree, which has `from` nodes, is under `most`. Each kept child is added to `from` and `totals`, in the order of
+/// the whole tree.
+/// `false` if the names of the kept ones are more than a listing can hold: the lists are of no use then.
+/// The names are copied by calls of `std`, which count as no step.
+/// Memory: the listing, and a number and a total for each kept child.
+fn pick(tree: &Tree, folder: u32, floor: u64, most: usize, from: &mut Vec<u32>, totals: &mut Vec<Total>, out: &mut Listing)
+    -> (bool, Steps)
+    requires known { folder < length tree.now.nodes }
+    ensures sorted {
+        result.0 ≡ true → specs.Picked tree.now.nodes tree.now.names folder floor most from.old from.new totals.old totals.new
+            out.new.entries out.new.names out.new.hidden
+    }
+    ensures fast { result.1 ≤ specs.held_by tree.now.nodes folder }
+    ensures room {
+        specs.Short tree.now.nodes → length from.old ≤ most → most ≤ 16000000 → result.0 ≡ true
+    }
+{
+    let mut steps = Steps::none();
+    out.entries.clear();
+    out.names.clear();
+    let (first, children) = tree.children(folder);
+    let mut items: u32 = 0;
+    let mut bytes: u64 = 0;
+    let mut at = first;
+    for &child in children {
+        steps.one();
+        if child.size >= floor && from.len() < most {
+            if out.names.len() > LIMIT {
+                return (false, steps);
+            }
+            let size = match child.kind {
+                Kind::Folder => 0,
+                Kind::File => child.size,
+                Kind::Link => child.size,
+            };
+            out.entries.push(Entry { name_at: out.names.len() as u32, name_length: child.name_length, kind: child.kind, size });
+            out.names.extend_from_slice(tree.name(at));
+            from.push(at);
+            totals.push(Total { size: child.size, files: child.files, hidden: Hidden { items: 0, bytes: 0 } });
+        } else {
+            items += 1;
+            bytes = bytes.saturating_add(child.size);
+        }
+        at += 1;
+    }
+    out.hidden = Hidden { items, bytes };
+    (true, steps)
+}
+
+/// The small tree of a whole tree that was summed up. It keeps the folder that was scanned, and then, folder by folder, each
+/// child of at least `floor` bytes while it has less than `most` nodes. `None` if a tree can't hold it.
+/// The names are copied by calls of `std`, which count as no step.
+/// Memory: the small tree, and a number and a total for each of its nodes.
+pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
+    requires root { 1 ≤ most }
+    ensures bounded {
+        (small : types.Small) → result.0 ≡ Some small → (length small.tree.nodes ≤ most)
+            × (length small.from ≡ length small.tree.nodes) × (length small.totals ≡ length small.tree.nodes)
+            × (item_at small.from 0 ≡ Some 0)
+    }
+    ensures same {
+        (small : types.Small) → result.0 ≡ Some small
+            → specs.Same tree.now.nodes tree.now.names small.tree.nodes small.tree.names small.from small.totals
+    }
+    ensures under {
+        (small : types.Small) → result.0 ≡ Some small → specs.Under tree.now.nodes small.tree.nodes small.from
+    }
+    ensures whole {
+        (small : types.Small) → result.0 ≡ Some small
+            → specs.Whole tree.now.nodes floor most small.tree.nodes small.from small.totals
+    }
+    ensures fast { result.1 ≤ 3 * most + length tree.now.nodes }
+    /// A map is given for each scanned folder whose names are those of Windows, which have at most 255 units.
+    ensures given {
+        specs.Short tree.now.nodes → specs.RootFolder tree.now.nodes → most ≤ 16000000 → result.0 ≡ None → ⊥
+    }
+{
+    let mut steps = Steps::none();
+    // `len` gives the proof that there is a first node.
+    let _nodes = tree.len();
+    let root = tree.node(0);
+    match root.kind {
+        Kind::Folder => {}
+        Kind::File => return (None, steps),
+        Kind::Link => return (None, steps),
+    }
+    let Some(mut small) = Tree::new(tree.name(0)) else { return (None, steps) };
+    let mut from = Vec::new();
+    from.push(0u32);
+    let mut totals = Vec::new();
+    totals.push(Total { size: root.size, files: root.files, hidden: Hidden { items: 0, bytes: 0 } });
+    let mut out = Listing { entries: Vec::new(), names: Vec::new(), hidden: Hidden { items: 0, bytes: 0 } };
+    let mut i = 0;
+    while i < from.len() {
+        steps.one();
+        let folder = from[i];
+        let is_folder = match tree.node(folder).kind {
+            Kind::Folder => true,
+            Kind::File => false,
+            Kind::Link => false,
+        };
+        if is_folder {
+            let (fitted, picked) = pick(tree, folder, floor, most, &mut from, &mut totals, &mut out);
+            steps.add(picked);
+            if !fitted {
+                return (None, steps);
+            }
+            let total = totals[i];
+            totals[i] = Total { hidden: out.hidden, ..total };
+            let (added, more) = small.add_children(i as u32, &out.entries, &out.names);
+            steps.add(more);
+            if added.is_none() {
+                return (None, steps);
+            }
+        }
+        i += 1;
+    }
+    (Some(Small { tree: small, from, totals }), steps)
+}

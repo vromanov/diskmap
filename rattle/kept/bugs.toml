@@ -1,0 +1,83 @@
+[[bug]]
+name = "keeps_below_the_floor"
+meaning = "a child that is too small is kept"
+file = "src/lib.rt"
+old = "if child.size >= floor && from.len() < most {"
+new = "if child.size + 1 >= floor && from.len() < most {"
+
+[[bug]]
+name = "keeps_one_too_many"
+meaning = "the small tree gets one node more than the limit"
+file = "src/lib.rt"
+old = "if child.size >= floor && from.len() < most {"
+new = "if child.size >= floor && from.len() <= most {"
+
+[[bug]]
+name = "keeps_nothing"
+meaning = "the lazy answer: each folder is only its count"
+file = "src/lib.rt"
+old = "if child.size >= floor && from.len() < most {"
+new = "if child.size >= floor && from.len() < 1 {"
+
+[[bug]]
+name = "loses_a_rest"
+meaning = "a left out child is not counted"
+file = "src/lib.rt"
+old = "items += 1;\n            bytes = bytes.saturating_add(child.size);"
+new = "bytes = bytes.saturating_add(child.size);"
+
+[[bug]]
+name = "loses_the_bytes"
+meaning = "a left out child's bytes are not counted"
+file = "src/lib.rt"
+old = "bytes = bytes.saturating_add(child.size);"
+new = ""
+
+[[bug]]
+name = "wrong_size"
+meaning = "a kept file has another size"
+file = "src/lib.rt"
+old = "totals.push(Total { size: child.size, files: child.files,"
+new = "totals.push(Total { size: child.size / 2, files: child.files,"
+
+[[bug]]
+name = "one_file_each"
+meaning = "a kept folder says that it has one file"
+file = "src/lib.rt"
+old = "totals.push(Total { size: child.size, files: child.files,"
+new = "totals.push(Total { size: child.size, files: 1,"
+
+[[bug]]
+name = "wrong_parent"
+meaning = "a listing is given to the folder before"
+file = "src/lib.rt"
+old = "small.add_children(i as u32, &out.entries, &out.names)"
+new = "small.add_children((i - i / 2) as u32, &out.entries, &out.names)"
+
+[[bug]]
+name = "forgets_the_rest"
+meaning = "no folder says what it holds beside its nodes"
+file = "src/lib.rt"
+old = "totals[i] = Total { hidden: out.hidden, ..total };"
+new = "totals[i] = total;"
+
+[[bug]]
+name = "walks_twice"
+meaning = "the answer is right, but each folder is sorted two times"
+file = "src/lib.rt"
+old = "steps.add(picked);"
+new = "steps.add(picked);\n            let mut again_from = Vec::new();\n            let mut again_totals = Vec::new();\n            let mut again = Listing { entries: Vec::new(), names: Vec::new(), hidden: Hidden { items: 0, bytes: 0 } };\n            let (_, more) = pick(tree, folder, floor, most, &mut again_from, &mut again_totals, &mut again);\n            steps.add(more);"
+
+[[bug]]
+name = "name_of_the_first"
+meaning = "each kept child has the name of the scanned folder"
+file = "src/lib.rt"
+old = "out.names.extend_from_slice(tree.name(at));"
+new = "out.names.extend_from_slice(tree.name(0));"
+
+[[bug]]
+name = "no_map"
+meaning = "the lazy answer: nothing is ever kept"
+file = "src/lib.rt"
+old = "let mut steps = Steps::none();\n    // `len` gives the proof that there is a first node."
+new = "let mut steps = Steps::none();\n    if most > 0 {\n        return (None, steps);\n    }\n    // `len` gives the proof that there is a first node."

@@ -1,0 +1,491 @@
+-- The small tree after one more folder got its kept children.
+from RattleGenerated.Prelude use ThisTarget
+mod Keeping ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.specs use ChildrenInside, Families, Named, all_placed, alone, children_in, counted, first_in, held_by, name, name_in, placed
+from Rattle.disk.types use Entry, Hidden, Node, Total
+from Rattle.kept.specs use Same, Under, chosen, dropped_of, entry_in, hidden_for, joined, listed, picked, total_in,
+  totals_for, walked
+from Rattle.kept.crate.invariants use Built
+from Rattle.kept.crate.proofs.Lists use Once, cut_behind, cut_front, cut_long, cut_middle, joined_split, listed_at, listed_long,
+  picked_inside, picked_once, picked_room, placed_at, placed_long, take_front, take_gives, totals_at, totals_long,
+  walked_bound, walked_one
+from RattleGenerated.Prelude use Bool, false, true
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop, get_elem?, length, length-append, length-set, set, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Bool use cond
+
+-- What an option holds, or a value in its place.
+abbrev pub held_in : {A : Type 0} → A → Option A → A
+held_in other none = other
+held_in other (some value) = value
+
+pub same_value : {A : Type 0} (one two : A) → some one ≡ some two → one ≡ two
+same_value one two same = ap (held_in one) same
+
+bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool_cases true = inl refl
+bool_cases false = inr refl
+
+-- A place is in the front of a list or behind it.
+front_or_back : (j n : ℕ) → (j < n) ⊎ ((k : ℕ) × (j ≡ n + k))
+front_or_back j n = elim (bool_cases (ltb j n)) [
+  | inl low ↦ inl ((ltb-eq-true_iff j n).0 low)
+  | inr high ↦
+    let past : n ≤ j = (ltb-eq-false_iff j n).0 high in
+    inr (j - n, omega (past))
+]
+
+abbrev picked_of : ℕ → ℕ → ℕ → Option Node → List Node → List ℕ
+picked_of floor most have looked nodes = picked floor most have (first_in looked) (children_in nodes looked)
+
+abbrev pub ChildOf : List Node → ℕ → ℕ → Type 0
+ChildOf nodes folder y = (above : Node) × (get_elem? nodes folder ≡ some above) × (0 < y) × (y < length nodes)
+  × ((child : Node) → get_elem? nodes y ≡ some child → child.parent ≡ folder)
+
+child_of : (nodes : List Node) (floor most have folder k y : ℕ) (looked : Option Node) → get_elem? nodes folder ≡ looked
+  → ChildrenInside nodes → Families nodes → get_elem? (picked_of floor most have looked nodes) k ≡ some y
+  → ChildOf nodes folder y
+child_of nodes floor most have folder k y none is_looked inside families found = absurd (omega (at_bound [] k found))
+child_of nodes floor most have folder k y (some above) is_looked inside families found =
+  let kids = between nodes above.first_child (above.first_child + above.children) in
+  let (low, high) = picked_inside floor most have above.first_child kids k y found in
+  let room : above.first_child + above.children ≤ length nodes = inside folder above is_looked in
+  let long : length kids ≡ above.children = cut_long nodes above.first_child above.children room in
+  let top : y < above.first_child + above.children = omega (high, long) in
+  let (child, at_y) = has_some nodes y (omega (top, room)) in
+  let (late, parent) = families.1 folder y above child is_looked low top at_y in
+  (above, is_looked, late, omega (top, room), λ other at_other.
+    let is_child : other ≡ child = same_value other child (sym at_other ∙ at_y) in
+    ap (λ node. node.parent) is_child ∙ parent)
+
+-- A kept number is that of a child of the folder.
+pub chosen_child : (nodes : List Node) (floor most have folder k y : ℕ) → ChildrenInside nodes → Families nodes
+  → get_elem? (chosen nodes floor most have folder) k ≡ some y → ChildOf nodes folder y
+chosen_child nodes floor most have folder k y inside families found =
+  child_of nodes floor most have folder k y (get_elem? nodes folder) refl inside families found
+
+-- The nodes of the small tree after the folder `i` got `entries`.
+abbrev pub grown : List Node → List ℕ → ℕ → Node → List Entry → List Node
+grown small units i node entries = set small i (record {
+  size = node.size; files = node.files; parent = node.parent; first_child = length small; children = length entries;
+  name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+}) ++ all_placed i (length units) entries
+
+abbrev pub sorted_out : List Total → List Total → ℕ → Total → Hidden → List Total
+sorted_out totals more i one hidden = set (totals ++ more) i (record { size = one.size; files = one.files; hidden = hidden; })
+
+-- No node that the small tree has is picked again.
+not_again : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ) (totals : List Total)
+  (i x : ℕ) (node : Node) (y a k : ℕ) → ChildrenInside nodes → Families nodes
+  → Built nodes names floor most small units from totals i → get_elem? small i ≡ some node → get_elem? from i ≡ some x
+  → a < length small → get_elem? from a ≡ some y → get_elem? (chosen nodes floor most (length from) x) k ≡ some y → ⊥
+not_again nodes names floor most small units from totals i x node y a k inside families built at_node at_x low at_a at_pick =
+  let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
+  let (top, at_top, positive, small_enough, theirs) =
+    chosen_child nodes floor most (length from) x k y inside families at_pick in
+  let i_in : i < length small = at_bound small i at_node in
+  elim (same_or_not a 0) [
+    | inl is_root ↦
+      let is_zero : y ≡ 0 = same_value y 0 (sym at_a ∙ ap (get_elem? from) is_root ∙ root) in
+      omega (is_zero, positive)
+    | inr deeper ↦
+      let (s, at_s) = has_some small a low in
+      let late : 0 < a = omega (deeper) in
+      let holder : s.parent < i = above a s late at_s in
+      let (up, at_up) = has_some from s.parent (omega (holder, i_in, from_long)) in
+      let (origin, at_origin) = has_some nodes y small_enough in
+      let is_up : origin.parent ≡ up = under a y up origin s late at_s at_a at_origin at_up in
+      let is_x : up ≡ x = sym is_up ∙ theirs origin at_origin in
+      omega (once s.parent i x (at_up ∙ ap some is_x) at_x, holder)
+  ]
+
+pub one_folder : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
+  (totals : List Total) (i x : ℕ) (node original : Node) (one : Total)
+  → ChildrenInside nodes → Families nodes → Named nodes (length names) → Named small (length units) → ChildrenInside small
+  → Built nodes names floor most small units from totals i
+  → get_elem? small i ≡ some node → get_elem? from i ≡ some x → get_elem? nodes x ≡ some original
+  → get_elem? totals i ≡ some one → counted node.kind ≡ 0
+  → Built nodes names floor most
+      (grown small units i node (listed nodes names 0 (chosen nodes floor most (length from) x)))
+      (units ++ joined nodes names (chosen nodes floor most (length from) x))
+      (from ++ chosen nodes floor most (length from) x)
+      (sorted_out totals (totals_for nodes (chosen nodes floor most (length from) x)) i one
+        (hidden_for (dropped_of nodes floor most (length from) x)))
+      (i + 1)
+one_folder nodes names floor most small units from totals i x node original one inside families named small_named
+    small_inside built at_node at_x at_original at_total is_folder =
+  let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
+  let n = length small in
+  let picks = chosen nodes floor most (length from) x in
+  let m = length picks in
+  let entries = listed nodes names 0 picks in
+  let letters = joined nodes names picks in
+  let hidden = hidden_for (dropped_of nodes floor most (length from) x) in
+  let more = totals_for nodes picks in
+  let changed : Node = record {
+    size = node.size; files = node.files; parent = node.parent; first_child = n; children = length entries;
+    name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+  } in
+  let sorted : Total = record { size = one.size; files = one.files; hidden = hidden; } in
+  let new_small = grown small units i node entries in
+  let new_from = from ++ picks in
+  let new_totals = sorted_out totals more i one hidden in
+  let i_in : i < n = at_bound small i at_node in
+  let entries_long : length entries ≡ m = listed_long nodes names 0 picks in
+  let front_long : length (set small i changed) ≡ n = length-set small i changed in
+  let back_long : length (all_placed i (length units) entries) ≡ m =
+    placed_long i (length units) entries ∙ entries_long in
+  let small_long : length new_small ≡ n + m =
+    length-append (set small i changed) (all_placed i (length units) entries) ∙ omega (front_long, back_long) in
+  let new_from_long : length new_from ≡ n + m = length-append from picks ∙ omega (from_long) in
+  let all_totals : length (totals ++ more) ≡ n + m =
+    length-append totals more ∙ omega (totals_long_as, totals_long nodes picks) in
+  let new_totals_long : length new_totals ≡ n + m = length-set (totals ++ more) i sorted ∙ all_totals in
+  let fits : n + m ≤ most =
+    omega (picked_room floor most (length from) (first_in (get_elem? nodes x)) (children_in nodes (get_elem? nodes x))
+      (omega (from_long, room)), from_long) in
+  -- Where each list has what it had, and what was added.
+  let small_front : (j : ℕ) → j < n → get_elem? new_small j ≡ get_elem? (set small i changed) j =
+    λ j low. at_front (set small i changed) (all_placed i (length units) entries) j (omega (low, front_long)) in
+  let small_other : (j : ℕ) → j < n → j ≢ i → get_elem? new_small j ≡ get_elem? small j =
+    λ j low other. small_front j low ∙ at_set_other small i j changed other in
+  let small_here : get_elem? new_small i ≡ some changed = small_front i i_in ∙ at_set_same small i changed i_in in
+  let small_back : (k : ℕ) → get_elem? new_small (n + k) ≡ get_elem? (all_placed i (length units) entries) k =
+    λ k. at_back (set small i changed) (all_placed i (length units) entries) (n + k) k (omega (front_long)) in
+  let from_front : (j : ℕ) → j < n → get_elem? new_from j ≡ get_elem? from j =
+    λ j low. at_front from picks j (omega (low, from_long)) in
+  let from_back : (k : ℕ) → get_elem? new_from (n + k) ≡ get_elem? picks k =
+    λ k. at_back from picks (n + k) k (omega (from_long)) in
+  let totals_other : (j : ℕ) → j < n → j ≢ i → get_elem? new_totals j ≡ get_elem? totals j =
+    λ j low other. at_set_other (totals ++ more) i j sorted other ∙ at_front totals more j (omega (low, totals_long_as)) in
+  let totals_here : get_elem? new_totals i ≡ some sorted =
+    at_set_same (totals ++ more) i sorted (omega (i_in, all_totals)) in
+  let totals_back : (k : ℕ) → get_elem? new_totals (n + k) ≡ get_elem? more k =
+    λ k. at_set_other (totals ++ more) i (n + k) sorted (λ is_i. omega (is_i, i_in))
+      ∙ at_back totals more (n + k) k (omega (totals_long_as)) in
+  -- A node of the front had, before, the same place, kind, name and parent.
+  let before : (j : ℕ) (s : Node) → j < n → get_elem? new_small j ≡ some s
+      → (s0 : Node) × (get_elem? small j ≡ some s0) × (s.kind ≡ s0.kind) × (s.name_at ≡ s0.name_at)
+        × (s.name_length ≡ s0.name_length) × (s.parent ≡ s0.parent) =
+    λ j s low at_new. elim (same_or_not j i) [
+      | inl is_i ↦
+        let is_changed : s ≡ changed =
+          same_value s changed (sym at_new ∙ ap (get_elem? new_small) is_i ∙ small_here) in
+        (node, ap (get_elem? small) is_i ∙ at_node, ap (λ t. t.kind) is_changed, ap (λ t. t.name_at) is_changed,
+          ap (λ t. t.name_length) is_changed, ap (λ t. t.parent) is_changed)
+      | inr other ↦ (s, sym (small_other j low other) ∙ at_new, refl, refl, refl, refl)
+    ] in
+  -- A new node is that of a picked number, with its name behind those before it.
+  let added : (k : ℕ) (s : Node) → get_elem? new_small (n + k) ≡ some s
+      → (y : ℕ) × (get_elem? picks k ≡ some y)
+        × (s ≡ placed i (length units) (entry_in (length (joined nodes names (take k picks))) (get_elem? nodes y))) =
+    λ k s at_new.
+      let (entry, at_entry, is_node) =
+        placed_at i (length units) entries k s (sym (small_back k) ∙ at_new) in
+      let (y, at_y, is_entry) = listed_at nodes names 0 picks k entry at_entry in
+      let zeroed : zero + length (joined nodes names (take k picks)) ≡ length (joined nodes names (take k picks)) =
+        omega in
+      (y, at_y, is_node ∙ ap (placed i (length units))
+        (is_entry ∙ ap (λ at. entry_in at (get_elem? nodes y)) zeroed)) in
+  let picked_child = λ (k y : ℕ) (at_y : get_elem? picks k ≡ some y).
+    chosen_child nodes floor most (length from) x k y inside families at_y in
+  ( new_from_long ∙ sym small_long
+  , new_totals_long ∙ sym small_long
+  , omega (small_long, fits)
+  , omega (small_long, i_in)
+  , from_front 0 (omega (i_in)) ∙ root
+  , λ j y origin s total at_small at_from at_origin at_tot. elim (front_or_back j n) [
+      | inl low ↦
+        let (s0, at_s0, kind_is, at_is, long_is, parent_is) = before j s low at_small in
+        let at_y : get_elem? from j ≡ some y = sym (from_front j low) ∙ at_from in
+        let (old_total, at_old) = has_some totals j (omega (low, totals_long_as)) in
+        let kept_total : (total.size ≡ old_total.size) × (total.files ≡ old_total.files) = elim (same_or_not j i) [
+          | inl is_i ↦
+            let is_sorted : total ≡ sorted =
+              same_value total sorted (sym at_tot ∙ ap (get_elem? new_totals) is_i ∙ totals_here) in
+            let is_one : old_total ≡ one =
+              same_value old_total one (sym at_old ∙ ap (get_elem? totals) is_i ∙ at_total) in
+            (ap (λ t. t.size) is_sorted ∙ sym (ap (λ t. t.size) is_one),
+              ap (λ t. t.files) is_sorted ∙ sym (ap (λ t. t.files) is_one))
+          | inr other ↦
+            let is_old : total ≡ old_total =
+              same_value total old_total (sym at_tot ∙ totals_other j low other ∙ at_old) in
+            (ap (λ t. t.size) is_old, ap (λ t. t.files) is_old)
+        ] in
+        let (kind, spelt, size, files) = same j y origin s0 old_total at_s0 at_y at_origin at_old in
+        let ends : s0.name_at + s0.name_length ≤ length units = small_named j s0 at_s0 in
+        let cut : between (units ++ letters) s.name_at (s.name_at + s.name_length)
+            ≡ between units s0.name_at (s0.name_at + s0.name_length) =
+          ap (λ a. between (units ++ letters) a (a + s.name_length)) at_is
+            ∙ ap (λ b. between (units ++ letters) s0.name_at (s0.name_at + b)) long_is
+            ∙ cut_front units letters s0.name_at (s0.name_at + s0.name_length) ends in
+        let spelt_new : name new_small (units ++ letters) j ≡ name nodes names y =
+          ap (λ found. name_in (units ++ letters) found) at_small ∙ cut
+            ∙ sym (ap (λ found. name_in units found) at_s0) ∙ spelt in
+        (kind_is ∙ kind, spelt_new, kept_total.0 ∙ size, kept_total.1 ∙ files)
+      | inr later ↦
+        let (k, is_back) = later in
+        let at_new : get_elem? new_small (n + k) ≡ some s = ap (get_elem? new_small) (sym is_back) ∙ at_small in
+        let (z, at_z, is_placed) = added k s at_new in
+        let is_y : y ≡ z = same_value y z
+          (sym at_from ∙ ap (get_elem? new_from) is_back ∙ from_back k ∙ at_z) in
+        let at_z_origin : get_elem? nodes z ≡ some origin = ap (get_elem? nodes) (sym is_y) ∙ at_origin in
+        let off = length (joined nodes names (take k picks)) in
+        let s_is : s ≡ placed i (length units) (entry_in off (some origin)) =
+          is_placed ∙ ap (λ found. placed i (length units) (entry_in off found)) at_z_origin in
+        let word = name nodes names z in
+        let word_is : word ≡ between names origin.name_at (origin.name_at + origin.name_length) =
+          ap (λ found. name_in names found) at_z_origin in
+        let word_long : length word ≡ origin.name_length =
+          ap length word_is ∙ cut_long names origin.name_at origin.name_length (named z origin at_z_origin) in
+        let rest = joined nodes names (drop (suc k) picks) in
+        let lead = joined nodes names (take k picks) in
+        let split : units ++ letters ≡ (units ++ lead) ++ (word ++ rest) =
+          ap (λ list. units ++ list) (joined_split nodes names picks k z at_z)
+            ∙ sym (append_assoc units lead (word ++ rest)) in
+        let begins : length units + off ≡ length (units ++ lead) = sym (length-append units lead) in
+        let ends : length units + off + origin.name_length ≡ length (units ++ lead) + length word =
+          omega (begins, word_long) in
+        let at_is : s.name_at ≡ length units + off = ap (λ t. t.name_at) s_is in
+        let long_is : s.name_length ≡ origin.name_length = ap (λ t. t.name_length) s_is in
+        let spelt_new : name new_small (units ++ letters) j ≡ name nodes names y =
+          ap (λ found. name_in (units ++ letters) found) at_small
+            ∙ ap (λ a. between (units ++ letters) a (a + s.name_length)) at_is
+            ∙ ap (λ b. between (units ++ letters) (length units + off) (length units + off + b)) long_is
+            ∙ ap (λ list. between list (length units + off) (length units + off + origin.name_length)) split
+            ∙ cut_middle (units ++ lead) word rest (length units + off) (length units + off + origin.name_length) begins ends
+            ∙ ap (name nodes names) (sym is_y) in
+        let total_is : total ≡ total_in (some origin) =
+          let (w, at_w, is_total) = totals_at nodes picks k total
+            (sym (totals_back k) ∙ ap (get_elem? new_totals) (sym is_back) ∙ at_tot) in
+          let is_z : w ≡ z = same_value w z (sym at_w ∙ at_z) in
+          is_total ∙ ap (λ n2. total_in (get_elem? nodes n2)) is_z ∙ ap total_in at_z_origin in
+        ( ap (λ t. t.kind) s_is
+        , spelt_new
+        , ap (λ t. t.size) total_is
+        , ap (λ t. t.files) total_is
+        )
+    ]
+  , λ j y up origin s late at_small at_from at_origin at_up. elim (front_or_back j n) [
+      | inl low ↦
+        let (s0, at_s0, kind_is, at_is, long_is, parent_is) = before j s low at_small in
+        let at_y : get_elem? from j ≡ some y = sym (from_front j low) ∙ at_from in
+        let holder : s0.parent < i = above j s0 late at_s0 in
+        let at_old_up : get_elem? from s0.parent ≡ some up =
+          sym (from_front s0.parent (omega (holder, i_in))) ∙ ap (get_elem? new_from) (sym parent_is) ∙ at_up in
+        under j y up origin s0 late at_s0 at_y at_origin at_old_up
+      | inr later ↦
+        let (k, is_back) = later in
+        let at_new : get_elem? new_small (n + k) ≡ some s = ap (get_elem? new_small) (sym is_back) ∙ at_small in
+        let (z, at_z, is_placed) = added k s at_new in
+        let is_y : y ≡ z = same_value y z
+          (sym at_from ∙ ap (get_elem? new_from) is_back ∙ from_back k ∙ at_z) in
+        let holder : s.parent ≡ i = ap (λ t. t.parent) is_placed in
+        let is_x : up ≡ x = same_value up x
+          (sym at_up ∙ ap (get_elem? new_from) holder ∙ from_front i i_in ∙ at_x) in
+        let (top, at_top, positive, small_enough, theirs) = picked_child k z at_z in
+        theirs origin (ap (get_elem? nodes) (sym is_y) ∙ at_origin) ∙ sym is_x
+    ]
+  , λ j s y total low at_small folder at_from at_tot. elim (same_or_not j i) [
+      | inl is_i ↦
+        let is_changed : s ≡ changed =
+          same_value s changed (sym at_small ∙ ap (get_elem? new_small) is_i ∙ small_here) in
+        let is_x : y ≡ x = same_value y x
+          (sym at_from ∙ ap (get_elem? new_from) is_i ∙ from_front i i_in ∙ at_x) in
+        let is_sorted : total ≡ sorted =
+          same_value total sorted (sym at_tot ∙ ap (get_elem? new_totals) is_i ∙ totals_here) in
+        let first : s.first_child ≡ n = ap (λ t. t.first_child) is_changed in
+        let many : s.children ≡ m = ap (λ t. t.children) is_changed ∙ entries_long in
+        let cut : between new_from s.first_child (s.first_child + s.children) ≡ picks =
+          ap (λ a. between new_from a (a + s.children)) first
+            ∙ ap (λ b. between new_from n (n + b)) many
+            ∙ cut_behind from picks n (n + m) (sym from_long) (omega (from_long)) in
+        let same_picks : chosen nodes floor most s.first_child y ≡ picks =
+          ap (λ a. chosen nodes floor most a y) first ∙ ap (λ a. chosen nodes floor most a y) (sym from_long)
+            ∙ ap (chosen nodes floor most (length from)) is_x in
+        let same_hidden : hidden_for (dropped_of nodes floor most s.first_child y) ≡ hidden =
+          ap (λ a. hidden_for (dropped_of nodes floor most a y)) first
+            ∙ ap (λ a. hidden_for (dropped_of nodes floor most a y)) (sym from_long)
+            ∙ ap (λ a. hidden_for (dropped_of nodes floor most (length from) a)) is_x in
+        (cut ∙ sym same_picks, ap (λ t. t.hidden) is_sorted ∙ sym same_hidden)
+      | inr other ↦
+        let j_low : j < i = omega (low, other) in
+        let j_in : j < n = omega (j_low, i_in) in
+        let at_s : get_elem? small j ≡ some s = sym (small_other j j_in other) ∙ at_small in
+        let at_y : get_elem? from j ≡ some y = sym (from_front j j_in) ∙ at_from in
+        let at_old : get_elem? totals j ≡ some total = sym (totals_other j j_in other) ∙ at_tot in
+        let (cut, hid) = whole j s y total j_low at_s folder at_y at_old in
+        let ends : s.first_child + s.children ≤ length from = omega (small_inside j s at_s, from_long) in
+        (cut_front from picks s.first_child (s.first_child + s.children) ends ∙ cut, hid)
+    ]
+  , λ j s later at_small. elim (front_or_back j n) [
+      | inl low ↦
+        let other : j ≢ i = λ is_i. omega (is_i, later) in
+        leaves j s (omega (later)) (sym (small_other j low other) ∙ at_small)
+      | inr behind_it ↦
+        let (k, is_back) = behind_it in
+        let at_new : get_elem? new_small (n + k) ≡ some s = ap (get_elem? new_small) (sym is_back) ∙ at_small in
+        let (z, at_z, is_placed) = added k s at_new in
+        ap (λ t. t.children) is_placed
+    ]
+  , λ a b y at_a at_b. elim (front_or_back a n) [
+      | inl a_low ↦ elim (front_or_back b n) [
+          | inl b_low ↦ once a b y (sym (from_front a a_low) ∙ at_a) (sym (from_front b b_low) ∙ at_b)
+          | inr b_later ↦
+            let (k, is_back) = b_later in
+            let at_pick : get_elem? picks k ≡ some y = sym (from_back k) ∙ ap (get_elem? new_from) (sym is_back) ∙ at_b in
+            let bad : ⊥ = not_again nodes names floor most small units from totals i x node y a k inside families built at_node at_x
+              a_low (sym (from_front a a_low) ∙ at_a) at_pick in
+            absurd bad
+        ]
+      | inr a_later ↦
+        let (k, a_back) = a_later in
+        let a_pick : get_elem? picks k ≡ some y = sym (from_back k) ∙ ap (get_elem? new_from) (sym a_back) ∙ at_a in
+        elim (front_or_back b n) [
+          | inl b_low ↦
+            let bad : ⊥ = not_again nodes names floor most small units from totals i x node y b k inside families built at_node at_x
+              b_low (sym (from_front b b_low) ∙ at_b) a_pick in
+            absurd bad
+          | inr b_later ↦
+            let (l, b_back) = b_later in
+            let b_pick : get_elem? picks l ≡ some y = sym (from_back l) ∙ ap (get_elem? new_from) (sym b_back) ∙ at_b in
+            omega (a_back, b_back, picked_once floor most (length from) (first_in (get_elem? nodes x))
+              (children_in nodes (get_elem? nodes x)) k l y a_pick b_pick)
+        ]
+    ]
+  , λ j s late at_small. elim (front_or_back j n) [
+      | inl low ↦
+        let (s0, at_s0, kind_is, at_is, long_is, parent_is) = before j s low at_small in
+        omega (parent_is, above j s0 late at_s0)
+      | inr later ↦
+        let (k, is_back) = later in
+        let at_new : get_elem? new_small (n + k) ≡ some s = ap (get_elem? new_small) (sym is_back) ∙ at_small in
+        let (z, at_z, is_placed) = added k s at_new in
+        let holder : s.parent ≡ i = ap (λ t. t.parent) is_placed in
+        omega (holder)
+    ]
+  , λ a y at_a. elim (front_or_back a n) [
+      | inl low ↦ real a y (sym (from_front a low) ∙ at_a)
+      | inr later ↦
+        let (k, is_back) = later in
+        let at_pick : get_elem? picks k ≡ some y = sym (from_back k) ∙ ap (get_elem? new_from) (sym is_back) ∙ at_a in
+        let (top, at_top, positive, small_enough, theirs) = picked_child k y at_pick in
+        small_enough
+    ]
+  )
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The start, a node that is no folder, and the count of the steps
+
+single : {A : Type 0} (only : A) (j : ℕ) (found : A) → get_elem? (only ∷ []) j ≡ some found → (j ≡ 0) × (found ≡ only)
+single only zero found at_j = (refl, same_value found only (sym at_j))
+single only (suc j) found at_j = absurd (omega (at_bound [] j at_j))
+
+pub start_built : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
+  (totals : List Total) (root : Node) (total : Total)
+  → get_elem? nodes 0 ≡ some root → root.kind ≡ Rattle.disk.types.Folder → 1 ≤ most
+  → units ≡ name nodes names 0 → small ≡ [ alone (length units) ] → from ≡ [ 0 ]
+  → totals ≡ [ total ] → total.size ≡ root.size → total.files ≡ root.files
+  → Built nodes names floor most small units from totals 0
+start_built nodes names floor most small units from totals root total at_root is_folder one units_are small_is from_is
+    totals_is size files =
+  let s0 = alone (length units) in
+  let s_long : length small ≡ 1 = ap length small_is in
+  let f_long : length from ≡ 1 = ap length from_is in
+  let t_long : length totals ≡ 1 = ap length totals_is in
+  let in_s : (j : ℕ) (s : Node) → get_elem? small j ≡ some s → (j ≡ 0) × (s ≡ s0) =
+    λ j s at_j. single s0 j s (sym (ap (λ list. get_elem? list j) small_is) ∙ at_j) in
+  let in_f : (j y : ℕ) → get_elem? from j ≡ some y → (j ≡ 0) × (y ≡ 0) =
+    λ j y at_j. single 0 j y (sym (ap (λ list. get_elem? list j) from_is) ∙ at_j) in
+  ( omega (f_long, s_long)
+  , omega (t_long, s_long)
+  , omega (s_long, one)
+  , omega (s_long)
+  , ap (λ list. get_elem? list 0) from_is
+  , λ j y origin s other at_small at_from at_origin at_total.
+      let (j_zero, s_is) = in_s j s at_small in
+      let (_, y_zero) = in_f j y at_from in
+      let origin_is : origin ≡ root =
+        same_value origin root (sym at_origin ∙ ap (get_elem? nodes) y_zero ∙ at_root) in
+      let other_is : other ≡ total = (single total j other
+        (sym (ap (λ list. get_elem? list j) totals_is) ∙ at_total)).1 in
+      let whole_name : between units 0 (0 + length units) ≡ units =
+        cut_behind [] units 0 (0 + length units) refl refl in
+      let spelt : name small units j ≡ name nodes names y =
+        ap (name small units) j_zero
+          ∙ ap (λ list. name_in units (get_elem? list 0)) small_is ∙ whole_name ∙ units_are
+          ∙ ap (name nodes names) (sym y_zero) in
+      ( ap (λ t. t.kind) s_is ∙ sym (ap (λ t. t.kind) origin_is ∙ is_folder)
+      , spelt
+      , ap (λ t. t.size) other_is ∙ size ∙ sym (ap (λ t. t.size) origin_is)
+      , ap (λ t. t.files) other_is ∙ files ∙ sym (ap (λ t. t.files) origin_is)
+      )
+  , λ j y above origin s late at_small at_from at_origin at_above. absurd (omega (late, (in_s j s at_small).0))
+  , λ j s y other low. absurd (omega (low))
+  , λ j s _ at_small. ap (λ t. t.children) (in_s j s at_small).1
+  , λ a b y at_a at_b. omega ((in_f a y at_a).0, (in_f b y at_b).0)
+  , λ j s late at_small. absurd (omega (late, (in_s j s at_small).0))
+  , λ a y at_a. omega ((in_f a y at_a).1, at_bound nodes 0 at_root)
+  )
+
+pub skip_built : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
+  (totals : List Total) (i : ℕ) (node : Node)
+  → Built nodes names floor most small units from totals i → get_elem? small i ≡ some node → (counted node.kind ≡ 0 → ⊥)
+  → Built nodes names floor most small units from totals (i + 1)
+skip_built nodes names floor most small units from totals i node built at_node no_folder =
+  let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
+  let i_in : i < length small = at_bound small i at_node in
+  ( from_long, totals_long_as, room, omega (i_in), root, same, under
+  , λ j one y total low at_small folder at_from at_total. elim (same_or_not j i) [
+      | inl is_i ↦
+        let is_node : one ≡ node = same_value one node (sym at_small ∙ ap (get_elem? small) is_i ∙ at_node) in
+        absurd (no_folder (sym (ap (λ t. counted t.kind) is_node) ∙ folder))
+      | inr other ↦ whole j one y total (omega (low, other)) at_small folder at_from at_total
+    ]
+  , λ j one up at_small. leaves j one (omega (up)) at_small
+  , once
+  , λ j one late at_small. omega (above j one late at_small)
+  , real
+  )
+
+pub moved_to : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small other : List Node) (units letters from more : List ℕ)
+  (totals sums : List Total) (i : ℕ)
+  → Built nodes names floor most small units from totals i
+  → small ≡ other → units ≡ letters → from ≡ more → totals ≡ sums
+  → Built nodes names floor most other letters more sums i
+moved_to nodes names floor most small other units letters from more totals sums i built s u f t =
+  subst (λ x. Built nodes names floor most x letters more sums i) s
+    (subst (λ x. Built nodes names floor most small x more sums i) u
+      (subst (λ x. Built nodes names floor most small units x sums i) f
+        (subst (λ x. Built nodes names floor most small units from x i) t built)))
+
+-- The folders that were walked and the next one hold no more than the tree has.
+pub walked_upto : (nodes : List Node) (from : List ℕ) (i x : ℕ) → Once from → get_elem? from i ≡ some x
+  → walked nodes (take i from) + held_by nodes x ≤ length nodes
+walked_upto nodes from i x once at_i =
+  let short : Once (take (suc i) from) = λ a b y one other.
+    once a b y (take_gives from (suc i) a y one) (take_gives from (suc i) b y other) in
+  omega (walked_one nodes from i x at_i, walked_bound nodes (take (suc i) from) short)
+
+pub walked_so_far : (nodes : List Node) (from : List ℕ) (i : ℕ) → Once from → walked nodes (take i from) ≤ length nodes
+walked_so_far nodes from i once =
+  let short : Once (take i from) = λ a b y one other.
+    once a b y (take_gives from i a y one) (take_gives from i b y other) in
+  walked_bound nodes (take i from) short
+
+pub some_when_not_none : (found : Option ℕ) → elim found [ | some _ ↦ false | none ↦ true ] ≡ false
+  → (value : ℕ) × (found ≡ some value)
+some_when_not_none (some value) _ = (value, refl)
+some_when_not_none none wrong =
+  let impossible : zero ≡ suc zero = ap (λ b. cond b zero (suc zero)) wrong in
+  let bad : ⊥ = omega (impossible) in
+  absurd bad
