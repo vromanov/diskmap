@@ -14,6 +14,7 @@ ghost { from Prim.Native.Nat use min };
 ghost { from std.Option use none, some };
 ghost { from Rattle.disk.types use Tree as DiskTree, Node as DiskNode, Entry as DiskEntry, Kind as DiskKind };
 ghost { from Rattle.disk.specs use Families, Named, ParentsFirst, ChildrenInside };
+ghost { from Rattle.disk.specs use all_takes as taken_list, all_holds as held_list };
 
 /// A file reference is a record number in the low 48 bits, below a sequence number.
 const REF_SPAN: u64 = 1u64 << 48;
@@ -1214,20 +1215,20 @@ fn children_table(parts: &[Part], count: usize) -> (Option<(Vec<u32>, Vec<(u16, 
 /// there was room for the name.
 /// Memory: the entry, its owner and the name.
 fn take_name(
-    parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], spot: (u16, u32),
+    parts: &[Part], values: &[u64], big: &[(u64, u64)], kinds: &[u8], spot: (u16, u32),
     seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>, content: &mut u64,
 ) -> bool
     ensures kept {
-        result ≡ true → let listed = specs.taken parts.now sizes.now kinds.now seen.old spot in
+        result ≡ true → let listed = specs.taken parts.now (taken_list values.now big.now) kinds.now seen.old spot in
         (seen.new ≡ listed.1) × (entries.new ≡ entries.old ++ specs.entries_for (length names.old) listed.0)
         × (names.new ≡ names.old ++ specs.texts listed.0) × (owners.new ≡ owners.old ++ specs.owners_of listed.0)
     }
     ensures summed {
-        result ≡ true → content.new ≡ specs.summed content.old (specs.taken_hold parts.now sizes.now holds.now kinds.now seen.old spot)
+        result ≡ true → content.new ≡ specs.summed content.old (specs.taken_hold parts.now (taken_list values.now big.now) (held_list values.now big.now) kinds.now seen.old spot)
     }
     ensures refused {
         result ≡ false → specs.Resolves parts.now spot
-        → specs.Roomy (length entries.old) (length names.old) (specs.taken parts.now sizes.now kinds.now seen.old spot).0
+        → specs.Roomy (length entries.old) (length names.old) (specs.taken parts.now (taken_list values.now big.now) kinds.now seen.old spot).0
         → ⊥
     }
 {
@@ -1235,7 +1236,7 @@ fn take_name(
     let Some(part) = parts.get(part_index as usize) else { return false };
     let Some(link) = part.links.get(link_index as usize).copied() else { return false };
     let owner = link.rec as usize;
-    if owner >= kinds.len() || owner >= sizes.len() || owner >= seen.len() {
+    if owner >= kinds.len() || owner >= values.len() || owner >= seen.len() {
         return true;
     }
     let kind_bits = kinds[owner];
@@ -1261,12 +1262,12 @@ fn take_name(
     } else {
         Kind::File
     };
-    let size = if is_folder || kind_bits & 4 != 0 { 0 } else { sizes[owner] };
+    let size = if is_folder || kind_bits & 4 != 0 { 0 } else { disk::taken_of(values[owner], big) };
     entries.push(Entry {
         name_at: names.len() as u32, name_length: name_length as u16, kind, size,
     });
     let held = match kind {
-        Kind::File => if owner < holds.len() { holds[owner] } else { 0 },
+        Kind::File => disk::held_of(values[owner], big),
         Kind::Folder => 0,
         Kind::Link => 0,
         Kind::Again => 0,
@@ -1281,26 +1282,26 @@ fn take_name(
 }
 
 /// Adds what one folder holds, in the order of the table. Says whether there was room for it. `content` gets the bytes that the
-/// files hold, from `holds`, which has them by record. `sizes` has what each record takes on the disk.
+/// files hold. `values` has for each record what its file takes and holds, as `disk::taken_of` reads it, with `big`.
 /// Steps: one for each name of the folder.
 /// Memory: the listing.
 fn take_names(
-    parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], spots: &[(u16, u32)],
+    parts: &[Part], values: &[u64], big: &[(u64, u64)], kinds: &[u8], spots: &[(u16, u32)],
     seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>, content: &mut u64,
 ) -> (bool, Steps)
     ensures kept {
-        result.0 ≡ true → let listed = specs.collected parts.now sizes.now kinds.now seen.old spots.now in
+        result.0 ≡ true → let listed = specs.collected parts.now (taken_list values.now big.now) kinds.now seen.old spots.now in
         (seen.new ≡ listed.1) × (entries.new ≡ entries.old ++ specs.entries_for (length names.old) listed.0)
         × (names.new ≡ names.old ++ specs.texts listed.0) × (owners.new ≡ owners.old ++ specs.owners_of listed.0)
     }
     ensures summed {
         result.0 ≡ true → content.new
-            ≡ specs.summed content.old (specs.collected_hold parts.now sizes.now holds.now kinds.now seen.old spots.now)
+            ≡ specs.summed content.old (specs.collected_hold parts.now (taken_list values.now big.now) (held_list values.now big.now) kinds.now seen.old spots.now)
     }
     ensures refused {
         result.0 ≡ false → specs.AllResolve parts.now spots.now
         → specs.Roomy (length entries.old) (length names.old)
-            (specs.collected parts.now sizes.now kinds.now seen.old spots.now).0
+            (specs.collected parts.now (taken_list values.now big.now) kinds.now seen.old spots.now).0
         → ⊥
     }
     ensures fast { result.1 ≤ length spots.now }
@@ -1308,7 +1309,7 @@ fn take_names(
     let mut steps = Steps::none();
     for &spot in spots {
         steps.one();
-        if !take_name(parts, sizes, holds, kinds, spot, seen, entries, names, owners, content) {
+        if !take_name(parts, values, big, kinds, spot, seen, entries, names, owners, content) {
             return (false, steps);
         }
     }
@@ -1337,22 +1338,22 @@ fn name_units(parts: &[Part]) -> (usize, Steps)
 /// each folder that is read. The bound is reached where each usable name is a folder of its own.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
 pub fn tree_from_parts(
-    parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], root_name: &[u16], records: &mut Vec<u32>,
+    parts: &[Part], values: &[u64], big: &[(u64, u64)], kinds: &[u8], root_name: &[u16], records: &mut Vec<u32>,
 ) -> (Option<Tree>, Steps)
     ensures built {
         (tree : DiskTree) → result.0 ≡ some tree
         → specs.shown_nodes tree.names tree.nodes
-            ≡ specs.shown_lines (specs.listing parts.now sizes.now kinds.now root_name.now)
+            ≡ specs.shown_lines (specs.listing parts.now (taken_list values.now big.now) kinds.now root_name.now)
     }
     ensures recorded {
         (tree : DiskTree) → result.0 ≡ some tree
-        → records.new ≡ specs.line_owners (specs.listing parts.now sizes.now kinds.now root_name.now)
+        → records.new ≡ specs.line_owners (specs.listing parts.now (taken_list values.now big.now) kinds.now root_name.now)
     }
-    ensures refused { result.0 ≡ none → specs.Listable parts.now sizes.now kinds.now root_name.now → ⊥ }
+    ensures refused { result.0 ≡ none → specs.Listable parts.now (taken_list values.now big.now) kinds.now root_name.now → ⊥ }
     ensures fast {
         result.1 ≤ 4 * length parts.now + 2 * specs.links_of parts.now
-            + 4 * specs.used_by (length sizes.now) parts.now + length sizes.now
-            + min (length sizes.now) (specs.used_by (length sizes.now) parts.now + 2) + 1
+            + 4 * specs.used_by (length (taken_list values.now big.now)) parts.now + length (taken_list values.now big.now)
+            + min (length (taken_list values.now big.now)) (specs.used_by (length (taken_list values.now big.now)) parts.now + 2) + 1
     }
 {
     let mut steps = Steps::none();
@@ -1361,7 +1362,7 @@ pub fn tree_from_parts(
     if valid.is_err() {
         return (None, steps);
     }
-    let count = sizes.len();
+    let count = values.len();
     if count <= 5 || count > LIMIT || kinds.len() != count || count > usize::MAX - 2 {
         return (None, steps);
     }
@@ -1405,7 +1406,7 @@ pub fn tree_from_parts(
         let mut entry_owners = Vec::new();
         let mut content = 0;
         let (fits, more) = take_names(
-            parts, sizes, holds, kinds, &kids[first..last], &mut seen, &mut entries, &mut names, &mut entry_owners, &mut content,
+            parts, values, big, kinds, &kids[first..last], &mut seen, &mut entries, &mut names, &mut entry_owners, &mut content,
         );
         steps.add(more);
         if !fits {

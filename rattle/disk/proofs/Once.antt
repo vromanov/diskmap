@@ -4,7 +4,7 @@ mod Once ⦃this_target : ThisTarget⦄ where
 -- Each file of the tree has its bytes under one name.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, has_some
-from Rattle.disk.specs use ChildrenInside, Families, FileAt, KeptAt, Named, OneEach, ParentsFirst, UnderFolders, chain_of,
+from Rattle.disk.specs use held_of, all_holds, at_all_holds, length_all_holds, ChildrenInside, Families, FileAt, KeptAt, Named, OneEach, ParentsFirst, UnderFolders, chain_of,
   comes_before, counted, folder_numbers, given_up, is_a_file, is_folder, kind_at, lose, named_file, once_from, places,
   spread
 from Rattle.disk.types use Again, File, Folder, Kind, Link, Node
@@ -500,7 +500,7 @@ impl-Tree-once-loop-i-init known =
     equal_copies (replicate count 4294967295) kept known.vec!from_elem-kept.ensures.elements in
   let some-root = known.ranges.self-invariant.some_root in
   ( omega, omega (some-root)
-  , ap (λ k. once_from known.args.files.now known.args.holds.now known.args.upcase.now known.args.self.old.names
+  , ap (λ k. once_from known.args.files.now (all_holds known.args.values.now known.args.big.now) known.args.upcase.now known.args.self.old.names
         (length nodes - 1) 1 k nodes (spread nodes known.args.self.old.held)) (sym fresh)
   , refl, known.vec!from_elem-kept.ensures.len, refl, refl
   , ( (λ j file positive low _. absurd (omega (positive, low)))
@@ -620,7 +620,7 @@ pub impl-Tree-once-loop-i-preserved {𝓁} : impl-Tree-once-loop-i-preserved-goa
 impl-Tree-once-loop-i-preserved known =
   let (low, high, so_far, same_length, count, same_names, same_next, keeping) = known.loop-i.invariant in
   let files = known.args.files.now in
-  let holds = known.args.holds.now in
+  let holds = (all_holds known.args.values.now known.args.big.now) in
   let upcase = known.args.upcase.now in
   let names = known.args.self.old.names in
   let len = length known.args.self.old.nodes in
@@ -732,10 +732,13 @@ impl-Tree-once-loop-i-preserved known =
             let amount : later.if-record-len.content ≡ get_or holds rec 0 =
               elim later.if-record-len.branch [
                 | inl there ↦
-                  there.content-is ∙ sym (order.got holds rec 0 there.element-holds.value there.element-holds.is)
+                  there.content-is ∙ there.held_of-content.ensures.value
+                    ∙ sym (order.got holds rec 0 (held_of there.element-values.value known.args.big.now)
+                      (at_all_holds known.args.values.now known.args.big.now rec there.element-values.value there.element-values.is))
                 | inr beyond ↦
                   beyond.content-is ∙ sym (order.past holds rec 0
-                    (omega (beyond.if-record-len.is, later.len-else-held-eq4294967295.ensures.value)))
+                    (omega (beyond.if-record-len.is, later.len-else-held-eq4294967295.ensures.value,
+                      length_all_holds known.args.values.now known.args.big.now)))
               ] in
             let self_after : known.after-match-kind.self ≡ later.borrow-give_up.new = matched.self-is ∙ later.self-is in
             let gave : lose nodes content later.if-before.lost later.if-record-len.content
@@ -898,7 +901,7 @@ pub impl-Tree-once-returns-clause-done {𝓁} : impl-Tree-once-returns-clause-do
 impl-Tree-once-returns-clause-done known =
   let (low, high, so_far, same_length, count, _, _, _) = known.loop-i.invariant in
   let files = known.args.files.now in
-  let holds = known.args.holds.now in
+  let holds = (all_holds known.args.values.now known.args.big.now) in
   let upcase = known.args.upcase.now in
   let names = known.args.self.old.names in
   let nodes = known.loop-i.self.nodes in

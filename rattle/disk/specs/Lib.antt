@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.types use Again, Child, Entry, File, Folder, Hidden, Kind, Link, Node, Space, Total
 from native.Bool use eqb, leb, ltb, ltb-eq-true_iff
@@ -310,6 +310,54 @@ IsChild nodes folder child = (node : Node) × (get_elem? nodes child.node ≡ so
 
 abbrev pub large_of : List Node → ℕ → ℕ → List Child
 large_of nodes folder least = large_from least (first_in (get_elem? nodes folder)) (children_in nodes (get_elem? nodes folder))
+
+-- What the number of a record says that its file takes, and holds.
+abbrev pub pair_at : Option (ℕ × ℕ) → ℕ × ℕ
+pair_at none = (0, 0)
+pair_at (some pair) = pair
+
+abbrev pub taken_of : ℕ → List (ℕ × ℕ) → ℕ
+taken_of value big = cond (ltb value 9223372036854775808) (value / 4294967296)
+  (pair_at (get_elem? big (value - 9223372036854775808))).0
+
+abbrev pub held_of : ℕ → List (ℕ × ℕ) → ℕ
+held_of value big = cond (ltb value 9223372036854775808) (value % 4294967296)
+  (pair_at (get_elem? big (value - 9223372036854775808))).1
+
+-- A number that was made of two gives both back. None is made only if one of them is too large for its half.
+abbrev pub Unpacks : Option ℕ → ℕ → ℕ → Type 0
+Unpacks (some value) takes holds = (taken_of value [] ≡ takes) × (held_of value [] ≡ holds)
+Unpacks none takes holds = takes < 2147483648 → holds < 4294967296 → false ≡ true
+
+-- The same for each record.
+abbrev pub all_takes : List ℕ → List (ℕ × ℕ) → List ℕ
+all_takes [] big = []
+all_takes (value ∷ values) big = taken_of value big ∷ all_takes values big
+
+abbrev pub all_holds : List ℕ → List (ℕ × ℕ) → List ℕ
+all_holds [] big = []
+all_holds (value ∷ values) big = held_of value big ∷ all_holds values big
+
+-- Each list of them has one number for each record, that of its value.
+pub at_all_takes : (values : List ℕ) (big : List (ℕ × ℕ)) (i v : ℕ) → get_elem? values i ≡ some v
+  → get_elem? (all_takes values big) i ≡ some (taken_of v big)
+at_all_takes [] _ _ _ found = absurd (grind only found)
+at_all_takes (w ∷ _) big zero v found = ap (λ x. some (taken_of x big)) (let same : w ≡ v = grind only found in same)
+at_all_takes (_ ∷ rest) big (suc i) v found = at_all_takes rest big i v found
+
+pub at_all_holds : (values : List ℕ) (big : List (ℕ × ℕ)) (i v : ℕ) → get_elem? values i ≡ some v
+  → get_elem? (all_holds values big) i ≡ some (held_of v big)
+at_all_holds [] _ _ _ found = absurd (grind only found)
+at_all_holds (w ∷ _) big zero v found = ap (λ x. some (held_of x big)) (let same : w ≡ v = grind only found in same)
+at_all_holds (_ ∷ rest) big (suc i) v found = at_all_holds rest big i v found
+
+pub length_all_takes : (values : List ℕ) (big : List (ℕ × ℕ)) → length (all_takes values big) ≡ length values
+length_all_takes [] _ = refl
+length_all_takes (_ ∷ rest) big = ap suc (length_all_takes rest big)
+
+pub length_all_holds : (values : List ℕ) (big : List (ℕ × ℕ)) → length (all_holds values big) ≡ length values
+length_all_holds [] _ = refl
+length_all_holds (_ ∷ rest) big = ap suc (length_all_holds rest big)
 
 -- The first `most` of those of 0 bytes, when the list starts at the node `at`.
 abbrev pub empty_from : (most at : ℕ) → List Node → List Child

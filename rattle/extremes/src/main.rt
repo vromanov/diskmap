@@ -340,13 +340,14 @@ fn ntfs_tree(shape: &str, n: usize) {
         part.links.push(Link { parent: (count - 1) as u32, rec: 16, at: 0, len: 1 });
     }
     let parts = vec![part];
-    let sizes = vec![1u64; count];
+    // Each file takes one byte and holds none.
+    let values = vec![1u64 << 32; count];
     let kinds = vec![if shape == "flat" { 1u8 } else { 3u8 }; count];
     let mut records = Vec::new();
-    let tree = forget(tree_from_parts(&parts, &sizes, &sizes, &kinds, &[67], &mut records));
+    let tree = forget(tree_from_parts(&parts, &values, &[], &kinds, &[67], &mut records));
     assert!(tree.unwrap().len() == n + 1);
     // The allocator's reserve for the flat tree grows for more than five rounds. After thirty it holds still.
-    probe::measure_rounds(30, 1, || { black_box(forget(tree_from_parts(black_box(&parts), &sizes, &sizes, &kinds, &[67], &mut records))); });
+    probe::measure_rounds(30, 1, || { black_box(forget(tree_from_parts(black_box(&parts), &values, &[], &kinds, &[67], &mut records))); });
 }
 
 #[unconfined]

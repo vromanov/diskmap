@@ -13,7 +13,7 @@ from Rattle.ntfs.specs use takes_from, units_of, counted_at, used_in, used_by, l
 from Rattle.ntfs.types use Run, Link, Part
 from Rattle.ntfs.specs use Item, Spot, collected, collected_hold, summed, texts, owners_of, entries_for, Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners, is_a_folder
 from Rattle.disk.types use Node
-from Rattle.disk.specs use Named
+from Rattle.disk.specs use Named, all_takes, all_holds
 from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight
 from Rattle.ntfs.crate.proofs.Table use before
 from std.Bool use true
@@ -209,9 +209,9 @@ children_table = record {
 abbrev pub tree_from_parts {𝓁} : tree_from_parts-given {𝓁, _}
 tree_from_parts = record {
   loop-remaining = λ now. (lines : List Line) × (examined : ℕ)
-    × (walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.count 0 [ root_line now.args.root_name.now ]
+    × (walk now.args.parts.now (all_takes now.args.values.now now.args.big.now) now.args.kinds.now now.count 0 [ root_line now.args.root_name.now ]
           (only_root now.count)
-        ≡ walk now.args.parts.now now.args.sizes.now now.args.kinds.now now.remaining now.tree.next lines now.seen)
+        ≡ walk now.args.parts.now (all_takes now.args.values.now now.args.big.now) now.args.kinds.now now.remaining now.tree.next lines now.seen)
     × (shown_nodes now.tree.names now.tree.nodes ≡ shown_lines lines)
     × (now.tree.names ≡ line_texts lines)
     × (now.owners ≡ line_owners lines)
@@ -237,16 +237,16 @@ tree_from_parts = record {
 abbrev pub take_names {𝓁} : take_names-given {𝓁, _}
 take_names = record {
   loop-spot = λ now. (done : List Spot) × (items : List Item) × (now.args.spots.now ≡ done ++ now.spot-iterator)
-    × (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.args.seen.old now.args.spots.now
-        ≡ (items ++ (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.seen.old
+    × (collected now.args.parts.now (all_takes now.args.values.now now.args.big.now) now.args.kinds.now now.args.seen.old now.args.spots.now
+        ≡ (items ++ (collected now.args.parts.now (all_takes now.args.values.now now.args.big.now) now.args.kinds.now now.seen.old
                       now.spot-iterator).0,
-           (collected now.args.parts.now now.args.sizes.now now.args.kinds.now now.seen.old now.spot-iterator).1))
+           (collected now.args.parts.now (all_takes now.args.values.now now.args.big.now) now.args.kinds.now now.seen.old now.spot-iterator).1))
     × (now.entries.old ≡ now.args.entries.old ++ entries_for (length now.args.names.old) items)
     × (now.names.old ≡ now.args.names.old ++ texts items)
     × (now.owners.old ≡ now.args.owners.old ++ owners_of items)
-    × (summed now.args.content.old (collected_hold now.args.parts.now now.args.sizes.now now.args.holds.now
+    × (summed now.args.content.old (collected_hold now.args.parts.now (all_takes now.args.values.now now.args.big.now) (all_holds now.args.values.now now.args.big.now)
           now.args.kinds.now now.args.seen.old now.args.spots.now)
-        ≡ summed now.content.old (collected_hold now.args.parts.now now.args.sizes.now now.args.holds.now
+        ≡ summed now.content.old (collected_hold now.args.parts.now (all_takes now.args.values.now now.args.big.now) (all_holds now.args.values.now now.args.big.now)
           now.args.kinds.now now.seen.old now.spot-iterator))
     × (now.steps ≡ length done);
 }

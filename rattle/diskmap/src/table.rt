@@ -7,6 +7,7 @@ use ntfs::{self, Boot, Job, MftLayout, OpenAnswer, Part, Run, Way};
 use scan::Scan;
 use steps::Steps;
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Instant;
 use volume::{file_system, open, Reader, VolumeHandle};
@@ -15,6 +16,8 @@ use volume::{file_system, open, Reader, VolumeHandle};
 const THREAD_CUTS: u32 = 4;
 /// The table is read in at most this many pieces. A thread that is done takes the next one, so none waits for a slow one.
 const PIECES: usize = 1024;
+/// A number of a record from here on is a place in the list of large files: see `disk::taken_of`.
+const IN_BIG: u64 = 1 << 63;
 
 pub struct TableScan {
     pub scan: Scan,
@@ -78,10 +81,11 @@ struct Table<'a> {
     boot: Boot,
     bitmap: &'a [u8],
     count: u32,
-    /// What each record takes on the disk: the sum over the records that say something of its streams.
-    sizes: &'a [AtomicU64],
-    /// The bytes that each record holds: the length of its stream without a name.
-    holds: &'a [AtomicU64],
+    /// What each record's file takes on the disk and what it holds, in 8 bytes: see `disk::packed`. It takes the sum over
+    /// the records that say something of its streams, and holds the length of its stream without a name.
+    values: &'a [AtomicU64],
+    /// The two numbers of each file that is too large for that.
+    big: &'a Mutex<Vec<(u64, u64)>>,
     kinds: &'a [AtomicU8],
     pieces: Vec<&'a [Job]>,
     next: AtomicUsize,
@@ -105,11 +109,8 @@ impl<'a> Table<'a> {
                     if let Some(update) = forget(ntfs::parse_record(
                         &mut bytes[at..at + record_size], number as u32, self.count, &mut part,
                     )) {
-                        if update.disk != 0 {
-                            self.sizes[update.owner as usize].fetch_add(update.disk, Ordering::Relaxed);
-                        }
-                        if let Some(size) = update.size {
-                            self.holds[update.owner as usize].store(size, Ordering::Relaxed);
+                        if update.disk != 0 || update.size.is_some() {
+                            self.add(update.owner as usize, update.disk, update.size)?;
                         }
                         if update.kind != 0 {
                             self.kinds[update.owner as usize].fetch_or(update.kind, Ordering::Relaxed);
@@ -119,10 +120,46 @@ impl<'a> Table<'a> {
                 at += record_size;
             }
         }
-        // The lists grew by doubling. All parts stay until the tree is built, so their unused room is given back.
-        part.links.shrink_to_fit();
-        part.names.shrink_to_fit();
         Some(part)
+    }
+
+    /// Adds to a file what one record says of it. Only a file that does not fit in its 8 bytes needs the lock.
+    fn add(&self, owner: usize, takes: u64, holds: Option<u64>) -> Option<()> {
+        let value = &self.values[owner];
+        let mut old = value.load(Ordering::Relaxed);
+        while old < IN_BIG {
+            let sum = disk::taken_of(old, &[]).saturating_add(takes);
+            let length = holds.unwrap_or_else(|| disk::held_of(old, &[]));
+            let Some(new) = disk::packed(sum, length) else { break };
+            match value.compare_exchange(old, new, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Some(()),
+                Err(now) => old = now,
+            }
+        }
+        self.add_big(owner, takes, holds)
+    }
+
+    fn add_big(&self, owner: usize, takes: u64, holds: Option<u64>) -> Option<()> {
+        let value = &self.values[owner];
+        let mut big = self.big.lock().ok()?;
+        let mut old = value.load(Ordering::Relaxed);
+        // The file gets its place in the list, unless another thread gave it one.
+        while old < IN_BIG {
+            let entry = (disk::taken_of(old, &[]), disk::held_of(old, &[]));
+            match value.compare_exchange(old, IN_BIG + big.len() as u64, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => {
+                    old = IN_BIG + big.len() as u64;
+                    big.push(entry);
+                }
+                Err(now) => old = now,
+            }
+        }
+        let entry = &mut big[(old - IN_BIG) as usize];
+        entry.0 = entry.0.saturating_add(takes);
+        if let Some(length) = holds {
+            entry.1 = length;
+        }
+        Some(())
     }
 
     fn take_pieces(&self) -> Option<Vec<(usize, Part)>> {
@@ -216,8 +253,8 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
         bitmap = vec![255; count as usize / 8 + 1];
     }
     let jobs = at_step("job list", forget(ntfs::make_jobs(&layout.data, boot, &bitmap, count)))?;
-    let sizes: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
-    let holds: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
+    let values: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
+    let big = Mutex::new(Vec::new());
     let kinds: Vec<AtomicU8> = (0..count as usize).map(|_| AtomicU8::new(0)).collect();
     let pieces: Vec<&[Job]> = jobs.chunks(jobs.len().div_ceil(PIECES).max(1)).collect();
     shared.table_has(pieces.len() as u32);
@@ -226,14 +263,14 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
     let parts = at_step(
         "record read",
         parse_all(&Table {
-            handle, boot, bitmap: &bitmap, count, sizes: &sizes, holds: &holds, kinds: &kinds,
+            handle, boot, bitmap: &bitmap, count, values: &values, big: &big, kinds: &kinds,
             pieces, next: AtomicUsize::new(0), shared,
         }),
     )?;
     let read_us = read_start.elapsed().as_micros();
     let tree_start = Instant::now();
-    let sizes: Vec<u64> = sizes.into_iter().map(|value| value.into_inner()).collect();
-    let holds: Vec<u64> = holds.into_iter().map(|value| value.into_inner()).collect();
+    let values: Vec<u64> = values.into_iter().map(|value| value.into_inner()).collect();
+    let big = at_step("record read", big.into_inner().ok())?;
     let kinds: Vec<u8> = kinds.into_iter().map(|value| value.into_inner()).collect();
     let mut unreadable = 0u64;
     for part in &parts {
@@ -247,16 +284,14 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
     }
     let upcase = at_step("case table", read_upcase(handle, &layout.data, boot))?;
     let mut records = Vec::new();
-    let mut tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &holds, &kinds, root, &mut records)))?;
+    let mut tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &values, &big, &kinds, root, &mut records)))?;
     // What only the building needed is dropped before the next step takes its memory.
     drop(parts);
-    drop(sizes);
     drop(kinds);
-    std::alloc::release_kept();
     // Each file keeps its bytes under one name.
-    tree.once(&records, &holds, count as usize, &upcase).forget();
+    tree.once(&records, &values, &big, count as usize, &upcase).forget();
     let tree_us = tree_start.elapsed().as_micros();
-    drop(holds);
+    drop(values);
     Ok(TableScan {
         scan: Scan { tree, unreadable }, head_us, read_us, tree_us,
     })

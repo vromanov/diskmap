@@ -6,7 +6,7 @@ from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, 
   impl-Tree-empties-given,
   impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given,
   lexical-given, impl-Tree-comes_before-given, impl-Tree-once-given
-from Rattle.disk.specs use KeptAt, chain_of, is_yes, lexical as specs-lexical, named_file, once_from, path_order
+from Rattle.disk.specs use KeptAt, all_holds, chain_of, is_yes, lexical as specs-lexical, named_file, once_from, path_order
 from Rattle.disk.specs use counted, empty_from, folder_numbers, spread, EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
 from native.List use drop, length, replicate, take
 from std.List use List, ◌++◌
@@ -171,10 +171,10 @@ impl-Tree-comes_before = record {
 abbrev pub impl-Tree-once {𝓁} : impl-Tree-once-given {𝓁, _}
 impl-Tree-once = record {
   loop-i = λ now. (1 ≤ now.i) × (now.i ≤ length now.args.self.old.nodes)
-    × (once_from now.files.now now.holds.now now.upcase.now now.args.self.old.names
+    × (once_from now.files.now (all_holds now.values.now now.big.now) now.upcase.now now.args.self.old.names
           (length now.args.self.old.nodes - 1) 1 (replicate now.count 4294967295) now.args.self.old.nodes
           (spread now.args.self.old.nodes now.args.self.old.held)
-        ≡ once_from now.files.now now.holds.now now.upcase.now now.args.self.old.names
+        ≡ once_from now.files.now (all_holds now.values.now now.big.now) now.upcase.now now.args.self.old.names
             (length now.args.self.old.nodes - now.i) now.i now.kept now.self.old.nodes
             (spread now.self.old.nodes now.self.old.held))
     × (length now.self.old.nodes ≡ length now.args.self.old.nodes) × (length now.kept ≡ now.count)

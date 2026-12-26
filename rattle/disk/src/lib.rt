@@ -157,6 +157,49 @@ fn name_order(upcase: &[u16], one: &[u16], other: &[u16]) -> (Option<bool>, Step
     (own, steps)
 }
 
+/// The two numbers of a record's file in 8 bytes, as `taken_of` and `held_of` read them back. `None` if what it takes is
+/// 2^31 bytes or more, or what it holds is 2^32 or more: such a file has its place in `big`.
+/// Steps: constant.
+/// Memory: none.
+pub fn packed(takes: u64, holds: u64) -> Option<u64>
+    ensures { specs.Unpacks result takes holds }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if takes >= 2147483648 || holds >= 4294967296 {
+        return None;
+    }
+    Some(takes * 4294967296 + holds)
+}
+
+/// What a record's file takes on the disk, from the number that the reading of a file table keeps for the record. Below 2^63
+/// it is the upper half of the number. Else the rest of the number is a place in `big`, for a file too large for that.
+/// Steps: constant.
+/// Memory: none.
+pub fn taken_of(value: u64, big: &[(u64, u64)]) -> u64
+    ensures { result ≡ specs.taken_of value big.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if value < 9223372036854775808 {
+        return value / 4294967296;
+    }
+    let at = (value - 9223372036854775808) as usize;
+    if at < big.len() { big[at].0 } else { 0 }
+}
+
+/// The bytes that a record's file holds, from the same number: its lower half, or the second of its place in `big`.
+/// Steps: constant.
+/// Memory: none.
+pub fn held_of(value: u64, big: &[(u64, u64)]) -> u64
+    ensures { result ≡ specs.held_of value big.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if value < 9223372036854775808 {
+        return value % 4294967296;
+    }
+    let at = (value - 9223372036854775808) as usize;
+    if at < big.len() { big[at].1 } else { 0 }
+}
+
 /// A child of a folder that is large enough to be shown.
 #[derive(Clone, Copy)]
 pub struct Child {
@@ -537,10 +580,10 @@ impl Tree {
     /// `comes_before` puts first. Each other one gets the kind `Again`, takes nothing, and its content leaves its folder.
     /// Steps: one for each node, and those of the comparisons.
     /// Memory: 4 bytes for each of `count`, while it runs.
-    pub fn once(&mut self, files: &[u32], holds: &[u64], count: usize, upcase: &[u16]) -> Steps
+    pub fn once(&mut self, files: &[u32], values: &[u64], big: &[(u64, u64)], count: usize, upcase: &[u16]) -> Steps
         requires small { count < 4294967295 }
         ensures done {
-            specs.once_from files.now holds.now upcase.now self.old.names (length self.old.nodes - 1) 1
+            specs.once_from files.now (specs.all_holds values.now big.now) upcase.now self.old.names (length self.old.nodes - 1) 1
                 (replicate count 4294967295) self.old.nodes (specs.spread self.old.nodes self.old.held)
               ≡ (self.new.nodes, specs.spread self.new.nodes self.new.held)
         }
@@ -566,7 +609,7 @@ impl Tree {
                     } else {
                         i as u32
                     };
-                    let content = if record < holds.len() { holds[record] } else { 0 };
+                    let content = if record < values.len() { held_of(values[record], big) } else { 0 };
                     self.give_up(lost, content);
                 }
             }
