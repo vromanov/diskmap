@@ -299,6 +299,23 @@ impl Tree {
         steps
     }
 
+    /// The nodes that a folder holds itself, in the order of its listing, and the number of the first of them.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn children(&self, folder: u32) -> (u32, &[Node])
+        requires { folder < length self.now.nodes }
+        ensures first { result.0 ≡ specs.first_in (item_at self.now.nodes folder) }
+        ensures listed { result.1.now ≡ specs.children_in self.now.nodes (item_at self.now.nodes folder) }
+        ensures inside { result.0 + length result.1.now ≤ length self.now.nodes }
+        ensures theirs { specs.Theirs self.now.nodes folder result.0 (length result.1.now) }
+        ensures counted { length result.1.now ≤ specs.held_by self.now.nodes folder }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let node = self.nodes[folder as usize];
+        let first = node.first_child as usize;
+        (node.first_child, &self.nodes[first..first + node.children as usize])
+    }
+
     /// What the folder holds beside its nodes. Nothing in a tree that wasn't restored.
     /// Steps: constant.
     /// Memory: none.

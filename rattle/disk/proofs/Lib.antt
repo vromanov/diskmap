@@ -10,7 +10,7 @@ pub mod Rolling
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
 from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
-from Rattle.disk.crate.needs use impl-Tree-hidden-returns-goal, impl-Tree-restore-loop-i-preserved-goal,
+from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal, impl-Tree-hidden-returns-goal, impl-Tree-restore-loop-i-preserved-goal,
   impl-Tree-restore-invariant_of-self-goal, impl-Tree-restore-returns-clause-done-goal, are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal,
   impl-Tree-add_children-invariant_of-self-goal, impl-Tree-add_children-loop-entry-preserved-goal, impl-Tree-add_children-overflow_add-base-goal,
   impl-Tree-add_children-returns-clause-added-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
@@ -24,6 +24,7 @@ use Rattle.disk.crate.proofs.Largest as largest
 use Rattle.disk.crate.proofs.Paths as paths
 use Rattle.disk.crate.proofs.Rolling as rolling
 use Rattle.disk.crate.proofs.Restoring as restoring
+from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
 from Rattle.disk.types use Child, Entry, Node, Total
 from native.List use drop, get_elem?, length, length-append, length-drop, length-set, set, take
@@ -521,3 +522,17 @@ impl-Tree-restore-returns-clause-done known _ =
       ap (λ list. get_elem? list k) hidden-new
         ∙ said k total (omega (at_bound known.args.totals.now k at_total, long, all)) at_total)
   )
+
+pub impl-Tree-children-returns-clause-counted {𝓁} : impl-Tree-children-returns-clause-counted-goal {𝓁}
+impl-Tree-children-returns-clause-counted known =
+  let nodes = known.args.self.now.nodes in
+  let node = known.element-value.value in
+  let at_folder : get_elem? nodes known.args.folder ≡ some node =
+    ap (λ list. get_elem? list known.args.folder) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  let was = known.ranges.self-invariant in
+  let inside = was.children_inside known.args.folder node at_folder in
+  let listed : known.index.result.now ≡ between nodes node.first_child (node.first_child + node.children) =
+    grind (default_tactic, known.index.ensures.value, known.deref.ensures.value, known.first.is) in
+  omega (ap length listed, restoring.cut_long nodes node.first_child node.children inside,
+    restoring.range_held nodes known.args.folder node.first_child node.children inside
+      (λ k child low high at_k. (was.families.1 known.args.folder k node child at_folder low high at_k).1))

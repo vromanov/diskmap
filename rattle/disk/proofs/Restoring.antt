@@ -1,14 +1,18 @@
 -- Giving a small tree the totals of the whole one.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, has_some, same_or_not
-from Rattle.disk.specs use SamePlace, hidden_at, hidden_in, restored
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.specs use SamePlace, held, hidden_at, hidden_in, restored
 from Rattle.disk.types use Hidden, Node, Total
 from Rattle.disk.crate.proofs.Rolling use SamePlaces
-from native.List use get_elem?, get_elem?-eq-none, length, set
+from native.List use get_elem?, get_elem?-eq-none, length, length-drop, length-take, set
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Bool use cond
+from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from native.Bool use eqb, eqb-eq-true_iff
 
 -- An index that is in the list finds what stands there, and one past its end finds nothing.
 pub found : (hidden : List Hidden) (i : ℕ) (value : Hidden) → get_elem? hidden i ≡ some value → hidden_at hidden i ≡ value
@@ -78,3 +82,28 @@ same_places old now totals i same long done left =
         (sym at_new ∙ left k high ∙ at_old) in
       subst (SamePlace one) (sym is_it) (refl, refl, refl, refl, refl, refl)
   ])
+
+-- A range of nodes that all have this parent is not longer than the number of nodes that have it.
+pub range_held : (nodes : List Node) (folder first count : ℕ) → first + count ≤ length nodes
+  → ((k : ℕ) (child : Node) → first ≤ k → k < first + count → get_elem? nodes k ≡ some child → child.parent ≡ folder)
+  → count ≤ held (λ _. 1) folder nodes
+range_held [] folder first count inside theirs = omega (inside)
+range_held (node ∷ rest) folder first zero inside theirs = omega (inside)
+range_held (node ∷ rest) folder zero (suc count) inside theirs =
+  let is_theirs : node.parent ≡ folder = theirs 0 node (omega (inside)) (omega (inside)) refl in
+  let more : held (λ _. 1) folder (node ∷ rest) ≡ 1 + held (λ _. 1) folder rest =
+    ap (λ yes. cond yes 1 0 + held (λ _. 1) folder rest) ((eqb-eq-true_iff node.parent folder).1 is_theirs) in
+  let others = range_held rest folder 0 count (omega (inside))
+    (λ k child low high at_k. theirs (suc k) child (omega (low)) (omega (high)) at_k) in
+  omega (more, others)
+range_held (node ∷ rest) folder (suc first) (suc count) inside theirs =
+  let later = range_held rest folder first (suc count) (omega (inside))
+    (λ k child low high at_k. theirs (suc k) child (omega (low)) (omega (high)) at_k) in
+  let value : held (λ _. 1) folder (node ∷ rest) ≡ cond (eqb node.parent folder) 1 0 + held (λ _. 1) folder rest = refl in
+  omega (later, value)
+
+-- A slice that lies inside has the length that it was asked for.
+pub cut_long : (nodes : List Node) (first count : ℕ) → first + count ≤ length nodes
+  → length (between nodes first (first + count)) ≡ count
+unfolding between
+cut_long nodes first count inside = grind (default_tactic, length-take, length-drop)

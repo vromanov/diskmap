@@ -56,6 +56,15 @@ Families nodes = ((k : ℕ) (child : Node) → 0 < k → get_elem? nodes k ≡ s
   × ((i k : ℕ) (folder child : Node) → get_elem? nodes i ≡ some folder → folder.first_child ≤ k
     → k < folder.first_child + folder.children → get_elem? nodes k ≡ some child → (0 < k) × (child.parent ≡ i))
 
+-- Each node from `first` on, `count` of them, is a child of the folder, and none is the root.
+abbrev pub Theirs : List Node → ℕ → ℕ → ℕ → Type 0
+Theirs nodes folder first count = (k : ℕ) (child : Node) → first ≤ k → k < first + count → get_elem? nodes k ≡ some child
+  → (0 < k) × (child.parent ≡ folder)
+
+-- How many nodes have this folder as their parent.
+abbrev pub held_by : List Node → ℕ → ℕ
+held_by nodes folder = held (λ _. 1) folder nodes
+
 -- A node with the size and the number of files of its total.
 abbrev pub restored : Node → Total → Node
 restored node total = record {

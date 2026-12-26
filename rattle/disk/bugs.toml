@@ -184,3 +184,10 @@ meaning = "what was hidden before stays, so the items move"
 file = "src/lib.rt"
 old = "self.hidden.clear();"
 new = ""
+
+[[bug]]
+name = "children_skip_the_first"
+meaning = "the first child of a folder is left out"
+file = "src/lib.rt"
+old = "&self.nodes[first..first + node.children as usize]"
+new = "&self.nodes[first + node.children as usize / 2..first + node.children as usize]"
