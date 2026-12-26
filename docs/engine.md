@@ -99,7 +99,7 @@ from 1200 x 700 to 2220 x 1160, for the gallery and for the disk map of a small 
 - The title bar still moves the window in Windows' loop, which keeps the snapping to the sides. Meanwhile the news wait.
 - Lost with the loop: a top or bottom border dragged to the screen's edge no longer snaps to the whole height. A double click
   on it still does.
-- "Size" chosen in the window's menu, where Windows sends it and doesn't queue it, still runs Windows' loop.
+- Not tried: "Size" chosen in the window's menu by a person. If Windows sends that command and doesn't queue it, its own loop runs.
 - `theme` is a message of our own, `WM_CHOOSE_COLOURS`, that every window of the engine understands.
 
 What a hidden desktop can't show:
