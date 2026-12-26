@@ -1,4 +1,4 @@
 # Where `//crates/NAME` is looked for when it isn't beside: the crates of other repositories, which lie beside this one.
-../../rattle-base/rattle
-../../rattle-gui/rattle
-../../gui-hands/rattle
+../../rattle-base/crates
+../../rattle-gui/crates
+../../gui-hands/crates
