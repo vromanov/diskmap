@@ -337,8 +337,8 @@ fn main() -> u8 {
         return 6;
     }
 
-    // 22,000,000 nodes, the size of a large volume, take 4.5 GB, and `check run` gives 3 GB: it swaps and the times mean
-    // nothing. Measure that size with the built program outside of the sandbox.
+    // 22,000,000 nodes, the size of a large volume, take 4.5 GB. A run with less memory swaps, and its times mean
+    // nothing.
     measure(1000000)
 }
 

@@ -269,11 +269,15 @@ fn main() {
     for numbered in [true, false] {
     println!("== class {}", if numbered { 19 } else { 14 });
     let checking = Checking { numbered, ..Checking::default() };
+    // The drive of the given folders, such as `E:`.
+    let drive: String = empty.chars().take(2).collect();
+    let protected = format!("{drive}\\System Volume Information");
+    let missing = format!("{drive}\\no-such-folder-5d1e");
     let cases = [
         ("an empty folder", empty.as_str(), true),
         ("a path of more than 511 units", long.as_str(), true),
-        ("a folder without rights", "D:\\System Volume Information", false),
-        ("a missing folder", "D:\\no-such-folder-5d1e", false),
+        ("a folder without rights", protected.as_str(), false),
+        ("a missing folder", missing.as_str(), false),
         ("a path that is a file", file.as_str(), false),
         ("a network path that does not exist", "\\\\host.invalid\\share", false),
     ];
@@ -305,7 +309,9 @@ fn main() {
     let unchanged = Count::default();
     let closes = Count::default();
     let a_file = format!("\\\\?\\{file}");
-    for path in ["\\\\?\\D:\\", "\\\\?\\D:\\no-such-folder-5d1e", a_file.as_str()] {
+    let drive: String = empty.chars().take(2).collect();
+    let (root, gone) = (format!(r"\\?\{drive}\"), format!(r"\\?\{drive}\no-such-folder-5d1e"));
+    for path in [root.as_str(), gone.as_str(), a_file.as_str()] {
         for _ in 0..1000 {
             let mut name = Path { units: [0x5a5a; 512] };
             for (at, unit) in path.encode_utf16().chain([0]).enumerate() {

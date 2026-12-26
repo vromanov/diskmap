@@ -1,7 +1,7 @@
 //! Shows what fills a disk.
 //!
 //! diskmap [FOLDER]                 opens the map, of C:\ by default
-//! diskmap --scan FOLDER [CUTS]     prints totals and times. 2^CUTS threads read, 64 by default
+//! diskmap --scan FOLDER [CUTS]     prints totals and times. 2^CUTS threads read, 8 by default, at most 64
 //! diskmap --made SEED FILES [FOLDERS]  opens the map of a made drive, for tests. It reads no disk
 //! diskmap --made-table SEED FILES [FOLDERS]  the same, read by the made drive's file table
 //! diskmap --made-check SEED FILES [FOLDERS]  reads a made drive both ways and compares with what it states
@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use windows::wide;
 
-/// 8 threads. More of them cost processor time and win nothing: `docs/handoff.md` has the measured times.
+/// 8 threads. More of them cost processor time and win nothing: `docs/design/reading-a-disk.md` has the measured times.
 const CUTS: u32 = 3;
 
 /// The most cuts that `--scan` takes, for measuring: 64 threads.

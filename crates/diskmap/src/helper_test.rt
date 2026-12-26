@@ -269,15 +269,15 @@ fn same_tree(first: &Tree, second: &Tree) -> bool {
 }
 
 /// The arguments that the process with the rights refuses or can't use, on the program of the disk map itself.
-fn shipped(tally: &mut Tally, diskmap: &str) {
+fn shipped(tally: &mut Tally, diskmap: &str, drive: &str) {
     let program = wide(diskmap);
     let number = new_number();
     let word = String::from_utf16_lossy(&number);
     let cases = [
-        ("a path for the volume", format!("--hand-over {word} D:\\Windows"), helper::BAD_COMMAND),
-        ("a word behind the volume", format!("--hand-over {word} D: D:\\out.bin"), helper::BAD_COMMAND),
-        ("a path for the number", "--hand-over ..\\..\\x D:".to_string(), helper::BAD_COMMAND),
-        ("no window's pipe", format!("--hand-over {word} D:"), helper::NO_PIPE),
+        ("a path for the volume", format!("--hand-over {word} {drive}\\Windows"), helper::BAD_COMMAND),
+        ("a word behind the volume", format!("--hand-over {word} {drive} {drive}\\out.bin"), helper::BAD_COMMAND),
+        ("a path for the number", format!("--hand-over ..\\..\\x {drive}"), helper::BAD_COMMAND),
+        ("no window's pipe", format!("--hand-over {word} {drive}"), helper::NO_PIPE),
     ];
     for (label, line, wanted) in cases {
         let code = end_of(&start(&program, &wide(&line)));
@@ -285,7 +285,7 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
     }
     // A pipe that another program made, under the very name.
     let mut server = Server::open(&rights::pipe_name(&number)).unwrap_or_else(|error| panic!("no pipe, error {error}"));
-    let process = start(&program, &wide(&format!("--hand-over {word} D:")));
+    let process = start(&program, &wide(&format!("--hand-over {word} {drive}")));
     let mut bytes = 0;
     let began = Instant::now();
     while !server.connected(100) && began.elapsed() < Duration::from_secs(20) {}
@@ -306,12 +306,12 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
 }
 
 /// Windows names the used and the free bytes of a drive for its root, and for no folder. It only reads counters.
-fn drive(tally: &mut Tally) {
+fn drive(tally: &mut Tally, drive: &str) {
     let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
-    let root = disk_lent::drive_space(&units(r"\\?\D:\"));
+    let root = disk_lent::drive_space(&units(&format!(r"\\?\{drive}\")));
     let sane = matches!(root, Some((used, free)) if used > 0 && free > 0);
     tally.check("the drive's used space", sane, format!("{root:?}"));
-    let folder = disk_lent::drive_space(&units(r"\\?\D:\no-such-folder"));
+    let folder = disk_lent::drive_space(&units(&format!(r"\\?\{drive}\no-such-folder")));
     tally.check("no used space for a folder", folder.is_none(), format!("{folder:?}"));
     // The path alone is built: nothing of the drive is read.
     let files = Files::open();
@@ -321,7 +321,14 @@ fn drive(tally: &mut Tally) {
     }
 }
 
+/// The drive that holds the test's image, such as `E:`. Some cases name paths on it that aren't there.
+fn drive_of(image: &str) -> String {
+    let long = String::from_utf16_lossy(&long_path(&Files::open(), &wide(image)));
+    long.chars().skip(4).take(2).collect()
+}
+
 fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
+    let on = drive_of(image);
     let mut tally = Tally { failed: 0, all: 0 };
 
     // The tree of the image, read here, is what the process has to hand over.
@@ -352,7 +359,7 @@ fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
     );
 
     let (outcome, _) = helper::ask(
-        "open", &wide("D:\\no\\such\\program.exe"), |number| parameters("never", number, ""), &AtomicBool::new(false), |_| {},
+        "open", &wide(&format!("{on}\\no\\such\\program.exe")), |number| parameters("never", number, ""), &AtomicBool::new(false), |_| {},
     );
     tally.check("Windows starts nothing", matches!(outcome, Outcome::Ordinary(Why::NotStarted(2))), said(&outcome));
 
@@ -362,7 +369,7 @@ fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
     expect_why(&mut tally, "ends in the middle of the tree", case("half", "", None), ended, &[helper::DONE]);
     expect_why(&mut tally, "sends a reason", case("reason", "", None), |why| matches!(why, Why::Reason(7)), &[helper::DONE]);
     expect_why(
-        &mut tally, "can't read the table", case("table", "D:\\no\\such\\image", None),
+        &mut tally, "can't read the table", case("table", &format!("{on}\\no\\such\\image"), None),
         |why| matches!(why, Why::Reason(rights::NO_TABLE)), &[helper::DONE],
     );
     expect_why(
@@ -407,8 +414,8 @@ fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
         format!("the process ended with {ours:?}, the other program saw {theirs:?} (0: no byte)"),
     );
 
-    shipped(&mut tally, diskmap);
-    drive(&mut tally);
+    shipped(&mut tally, diskmap, &on);
+    drive(&mut tally, &on);
     println!("{} of {} cases as expected", tally.all - tally.failed as u32, tally.all);
     tally.failed
 }

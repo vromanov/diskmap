@@ -52,13 +52,13 @@ fn front(kind: Kind, style: Style, number: u32) -> ([u16; 8], usize)
             // d-
             ([100, 45, 0, 0, 0, 0, 0, 0], 2)
         } else {
-            // Папка-
+            // "Folder" in Russian, and a dash.
             ([1055, 1072, 1087, 1082, 1072, 45, 0, 0], 6)
         },
         Kind::File | Kind::Link | Kind::Again => match style {
             // file-
             Style::Plain => ([102, 105, 108, 101, 45, 0, 0, 0], 5),
-            // Файл-
+            // "File" in Russian, and a dash.
             Style::Cyrillic => ([1060, 1072, 1081, 1083, 45, 0, 0, 0], 5),
             // ß€𝔘-, whose third letter takes two units.
             Style::Foreign => ([223, 8364, 55349, 56600, 45, 0, 0, 0], 5),

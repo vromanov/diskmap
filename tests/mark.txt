@@ -1,0 +1,21 @@
+# F5 with nothing changed keeps the mark of a file. Run it from the root of the repository, with `hands` of gui-hands:
+#   ../gui-hands/out/hands.exe tests/mark.txt
+# `bugs.toml` of `map` is a file with a tile of its own, and Tab marks it.
+run out/diskmap.exe crates/map
+size 1000 700
+theme dark
+still
+key Tab
+key Tab
+key Tab
+key Tab
+still
+picture open
+key F5
+still
+still
+still
+still
+still
+picture after
+same after open
