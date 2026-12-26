@@ -7,7 +7,7 @@ from Rattle.disk.specs use counted
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.kept.crate.given use keep-given, pick-given
 from Rattle.kept.specs use Same, Short, Under, bytes_of, chosen, dropped_of, hidden_for, joined, left, listed, picked, totals_for
-from native.List use get_elem?, length, take
+from native.List use drop, get_elem?, length, take
 from Rattle.kept.specs use walked
 from std.List use List, ◌++◌
 from std.Option use some
@@ -70,3 +70,37 @@ keep = record {
     × (Short now.tree.now.nodes → length now.small.names ≤ 255 * length now.small.nodes);
   loop-i-measure = λ now. now.args.most - now.i;
 }
+
+mod _ where
+
+  from Rattle.kept.crate.given use file-sum-given, file-decode-given, file-encode-given
+  from Rattle.kept.specs use Begun, mark, sum_of
+  from Rattle.handover.specs use le64, rest
+  from Prim.Native.Nat use zero
+
+  -- What is summed so far goes on to the sum of all.
+  abbrev pub file-sum {𝓁} : file-sum-given {𝓁, _}
+  file-sum = record {
+    loop-i = λ now.
+      (now.i ≤ now.count) × (now.count ≤ length now.data.now)
+      × (sum_of now.total (drop now.i (take now.count now.data.now)) ≡ sum_of 0 (take now.count now.data.now))
+      × (now.steps ≡ now.i);
+    loop-i-measure = λ now. now.count - now.i;
+  }
+
+  abbrev pub file-decode {𝓁} : file-decode-given {𝓁, _}
+  file-decode = record {
+    loop-i = λ now. (now.i ≤ now.count) × (now.row ≤ now.rows) × (length now.totals ≡ now.i);
+    loop-i-measure = λ now. now.count - now.i;
+  }
+
+  abbrev pub file-encode {𝓁} : file-encode-given {𝓁, _}
+  file-encode = record {
+    loop-i = λ now. (now.i ≤ now.count) × (now.rows ≤ now.i);
+    loop-i-measure = λ now. now.count - now.i;
+    loop-byte = λ now. now.out.old ++ now.byte-iterator ≡ mark;
+    loop-i-2 = λ now. (now.i ≤ now.count) × Begun now.out.old now.serial now.time;
+    loop-i-2-measure = λ now. now.count - now.i;
+    loop-block = λ now. Begun now.out.old now.serial now.time;
+    loop-block-measure = λ now. length (rest now.sender now.tree.nodes now.tree.names);
+  }

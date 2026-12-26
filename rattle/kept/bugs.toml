@@ -81,3 +81,45 @@ meaning = "the lazy answer: nothing is ever kept"
 file = "src/lib.rt"
 old = "let mut steps = Steps::none();\n    // `len` gives the proof that there is a first node."
 new = "let mut steps = Steps::none();\n    if most > 0 {\n        return (None, steps);\n    }\n    // `len` gives the proof that there is a first node."
+
+[[bug]]
+name = "any_volume"
+meaning = "a file of another volume gives a map"
+file = "src/file.rt"
+old = "if handover::u64_at(data, 9) != serial {"
+new = "if handover::u64_at(data, 9) != serial && serial == 0 {"
+
+[[bug]]
+name = "any_sum"
+meaning = "a changed file gives a map"
+file = "src/file.rt"
+old = "(handover::u64_at(data, end) == total, steps)"
+new = "(handover::u64_at(data, end) == total || total != 0, steps)"
+
+[[bug]]
+name = "any_version"
+meaning = "a file of another version gives a map"
+file = "src/file.rt"
+old = "if data[..9] != MARK[..] {"
+new = "if data[..8] != MARK[..8] {"
+
+[[bug]]
+name = "wrong_time"
+meaning = "the header says another time than the file has"
+file = "src/file.rt"
+old = "let time = handover::u64_at(data, 17);"
+new = "let time = handover::u64_at(data, 9);"
+
+[[bug]]
+name = "writes_no_time"
+meaning = "the time is not written"
+file = "src/file.rt"
+old = "handover::put64(out, time);"
+new = "handover::put64(out, serial);"
+
+[[bug]]
+name = "sum_of_a_part"
+meaning = "the sum leaves out the last byte"
+file = "src/file.rt"
+old = "let (total, summed) = sum(out, out.len());"
+new = "let (total, summed) = sum(out, out.len() - 1);"

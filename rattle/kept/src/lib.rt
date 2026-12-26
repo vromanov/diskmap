@@ -9,6 +9,8 @@ use steps::Steps;
 
 ghost { from native.List use get_elem? as item_at };
 
+pub mod file;
+
 /// Entries, units of names and nodes have numbers below this.
 const LIMIT: usize = 4294967295;
 

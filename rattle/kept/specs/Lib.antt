@@ -1,13 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod specs ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌-◌
+from Prim.Native.Nat use ℕ, min, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌-◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use children_in, counted, first_in, name
+from Rattle.handover.specs use le64, u64_of
 from Rattle.disk.types use Entry, File, Folder, Hidden, Kind, Link, Node, Total
 from native.Bool use leb, ltb
 from RattleGenerated.Prelude use Bool, false
-from native.List use get_elem?, length
+from native.List use get_elem?, length, take
 from std.Bool use cond
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -122,3 +123,26 @@ RootFolder nodes = (node : Node) → get_elem? nodes 0 ≡ some node → node.ki
 abbrev pub walked : List Node → List ℕ → ℕ
 walked nodes [] = 0
 walked nodes (folder ∷ rest) = held_by nodes folder + walked nodes rest
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The file
+
+abbrev pub sum_of : ℕ → List ℕ → ℕ
+sum_of total [] = total
+sum_of total (byte ∷ rest) = sum_of ((total * 1099511628211 % 2 ^ 64 + byte) % 2 ^ 64) rest
+
+-- The mark `DMKEPTMP`, and the version 1.
+abbrev pub mark : List ℕ
+mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 1 ]
+
+-- A whole file of this version for this volume. Its last eight bytes are the sum of all before them.
+abbrev pub Framed : List ℕ → ℕ → Type 0
+Framed bytes serial = (37 ≤ length bytes) × (take 9 bytes ≡ mark) × (u64_of bytes 9 ≡ serial)
+  × (u64_of bytes (length bytes - 8) ≡ sum_of 0 (take (length bytes - 8) bytes))
+
+-- A file that was started: the mark, the serial number, the time and at least the number of rows.
+abbrev pub Begun : List ℕ → ℕ → ℕ → Type 0
+Begun bytes serial time = (tail : List ℕ) × (4 ≤ length tail) × (bytes ≡ mark ++ (le64 serial ++ (le64 time ++ tail)))
+
+abbrev pub time_in : List ℕ → ℕ
+time_in bytes = u64_of bytes 17

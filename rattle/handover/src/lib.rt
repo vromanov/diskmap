@@ -40,7 +40,7 @@ fn put16(out: &mut Vec<u8>, value: u16)
 
 /// Steps: constant.
 /// Memory: the four bytes in `out`.
-fn put32(out: &mut Vec<u8>, value: u32)
+pub fn put32(out: &mut Vec<u8>, value: u32)
     ensures { out.new ≡ out.old ++ specs.le32 value }
 {
     put16(out, (value % 65536) as u16);
@@ -49,7 +49,7 @@ fn put32(out: &mut Vec<u8>, value: u32)
 
 /// Steps: constant.
 /// Memory: the eight bytes in `out`.
-fn put64(out: &mut Vec<u8>, value: u64)
+pub fn put64(out: &mut Vec<u8>, value: u64)
     ensures { out.new ≡ out.old ++ specs.le64 value }
 {
     put32(out, (value % 4294967296) as u32);
@@ -81,7 +81,7 @@ fn u16_at(group: &[u8], at: usize) -> u16
 
 /// Steps: constant.
 /// Memory: none.
-fn u32_at(group: &[u8], at: usize) -> u32
+pub fn u32_at(group: &[u8], at: usize) -> u32
     requires { at + 4 ≤ length group.now }
     ensures { result ≡ specs.u32_of group.now at }
 {
@@ -90,7 +90,7 @@ fn u32_at(group: &[u8], at: usize) -> u32
 
 /// Steps: constant.
 /// Memory: none.
-fn u64_at(group: &[u8], at: usize) -> u64
+pub fn u64_at(group: &[u8], at: usize) -> u64
     requires { at + 8 ≤ length group.now }
     ensures { result ≡ specs.u64_of group.now at }
 {

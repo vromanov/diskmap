@@ -3,9 +3,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
+pub mod Filing
 pub mod Keeping
 pub mod Lists
-from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from RattleGenerated.Prelude use false, true
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
@@ -15,13 +16,19 @@ from Rattle.disk.types use Entry, Node, Total
 from Rattle.disk.specs use alone, EntriesNamed
 from Rattle.kept.specs use totals_for
 from Rattle.kept.crate.invariants use Built
+from Rattle.kept.crate.proofs.Filing use begun_more, framed_of, one_byte
+from Rattle.kept.specs use Begun, mark
+from Rattle.handover.specs use head, le32, le64
+from Rattle.kept.specs use sum_of
 from Rattle.kept.crate.proofs.Keeping use grown, same_value, sorted_out
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, has_some
 from native.List use set
 from Rattle.kept.crate.needs use pick-loop-child-init-goal, pick-name-requires-goal, pick-loop-child-preserved-goal,
   pick-returns-clause-sorted-goal, keep-loop-i-init-goal, keep-loop-i-preserved-goal,
   keep-returns-clause-fast-goal, keep-returns-then-not-fitted-clause-fast-goal,
-  keep-returns-then-is_none-clause-fast-goal, keep-returns-then-is_none-clause-given-goal
+  keep-returns-then-is_none-clause-fast-goal, keep-returns-then-is_none-clause-given-goal, file-sum-loop-i-preserved-goal, file-encode-loop-byte-preserved-goal,
+  file-encode-loop-i-2-init-goal, file-encode-loop-i-2-preserved-goal, file-encode-loop-block-init-goal,
+  file-encode-loop-block-preserved-goal, file-encode-returns-clause-framed-goal
 from Rattle.kept.crate.proofs.Lists use joined_short, listed_long, listed_named, name_long, name_short, picked_room, take_all, take_front, take_gives, walked_one
 from Rattle.kept.crate.proofs.Keeping use moved_to, one_folder, skip_built, some_when_not_none, start_built, walked_so_far, walked_upto
 from Rattle.disk.specs use counted, held_by
@@ -613,3 +620,97 @@ keep-returns-then-is_none-clause-given known short rooted most_small _ =
     none_when known.add_children-added.result.0 (sym known.is_none.ensures.value ∙ known.if-is_none.is) in
   (known.add_children-added.ensures.refused nothing).1
     (nodes_fit, names_fit, inside, (s, at_s, is_folder, leaves i s (omega) at_s))
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The file
+
+pub file-sum-loop-i-preserved {𝓁} : file-sum-loop-i-preserved-goal {𝓁}
+file-sum-loop-i-preserved known =
+  let bytes = known.args.data.now in
+  let count = known.args.count in
+  let i = known.loop-i.i in
+  let (below, inside, so_far, counted) = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let value : known.wrapping_add-total.result
+      ≡ (known.loop-i.total * 1099511628211 % 2 ^ 64 + known.element-data.value) % 2 ^ 64 =
+    grind (default_tactic, known.wrapping_mul.ensures.value, known.wrapping_add-total.ensures.value) in
+  let step = one_byte bytes count i known.loop-i.total known.element-data.value known.wrapping_add-total.result
+    known.loop-i-test.is known.element-data.is value in
+  ( omega (next, known.loop-i-test.is)
+  , inside
+  , let one_on : known.i.result ≡ suc i = omega (next) in
+    ap (λ n. sum_of known.wrapping_add-total.result (drop n (take count bytes))) one_on ∙ step ∙ so_far
+  , omega (known.one.ensures.value, counted, next)
+  )
+
+pub file-encode-loop-byte-preserved {𝓁} : file-encode-loop-byte-preserved-goal {𝓁}
+file-encode-loop-byte-preserved known =
+  let byte = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let out = known.loop-byte.out in
+  let is_next : known.loop-byte.byte-iterator ≡ (byte ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  ap (λ list. list ++ rest) known.push.ensures.value ∙ append_assoc out [ byte ] rest
+    ∙ ap (λ list. out ++ list) (sym is_next) ∙ known.loop-byte.invariant
+
+pub file-encode-loop-i-2-init {𝓁} : file-encode-loop-i-2-init-goal {𝓁}
+file-encode-loop-i-2-init known =
+  let out = known.loop-byte.out in
+  let done : known.loop-byte.byte-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let marked : out ≡ mark = sym (append-nil out) ∙ ap (λ list. out ++ list) (sym done) ∙ known.loop-byte.invariant in
+  let serial = known.args.serial in
+  let time = known.args.time in
+  let rows = le32 known.loop-i.rows in
+  let four : length rows ≡ 4 = refl in
+  let spelt : known.borrow-put32.new ≡ mark ++ (le64 serial ++ (le64 time ++ rows)) =
+    known.put32.ensures.value ∙ ap (λ list. list ++ rows) known.put64-2.ensures.value
+      ∙ ap (λ list. (list ++ le64 time) ++ rows) known.put64.ensures.value
+      ∙ ap (λ list. ((list ++ le64 serial) ++ le64 time) ++ rows) marked
+      ∙ append_assoc (mark ++ le64 serial) (le64 time) rows
+      ∙ append_assoc mark (le64 serial) (le64 time ++ rows) in
+  (omega, (rows, omega (four), spelt))
+
+pub file-encode-loop-i-2-preserved {𝓁} : file-encode-loop-i-2-preserved-goal {𝓁}
+file-encode-loop-i-2-preserved known =
+  let serial = known.args.serial in
+  let time = known.args.time in
+  let (below, begun) = known.loop-i-2.invariant in
+  let next : known.i.result ≡ known.loop-i-2.i + 1 = known.i.is in
+  ( omega (next, known.loop-i-2-test.is)
+  , elim known.match-kind-2.branch [
+      | inl way ↦
+        let first = begun_more serial time known.loop-i-2.out (le64 way.element-value.value.size)
+          way.borrow-put64-in-Folder.new begun way.put64-in-Folder.ensures.value in
+        let second = begun_more serial time way.borrow-put64-in-Folder.new (le32 way.element-value.value.files)
+          way.borrow-put32-in-Folder.new first way.put32-in-Folder.ensures.value in
+        let third = begun_more serial time way.borrow-put32-in-Folder.new (le32 way.element-value.value.hidden.items)
+          way.borrow-put32-in-Folder-2.new second way.put32-in-Folder-2.ensures.value in
+        let fourth = begun_more serial time way.borrow-put32-in-Folder-2.new (le64 way.element-value.value.hidden.bytes)
+          way.borrow-put64-in-Folder-2.new third way.put64-in-Folder-2.ensures.value in
+        subst (λ list. Begun list serial time) (sym way.out-is) fourth
+      | inr way ↦ subst (λ list. Begun list serial time) (sym way.out-is) begun
+    ]
+  )
+
+pub file-encode-loop-block-init {𝓁} : file-encode-loop-block-init-goal {𝓁}
+file-encode-loop-block-init known =
+  let (below, begun) = known.loop-i-2.invariant in
+  begun_more known.args.serial known.args.time known.loop-i-2.out head known.borrow-start.new begun known.start.ensures.value
+
+pub file-encode-loop-block-preserved {𝓁} : file-encode-loop-block-preserved-goal {𝓁}
+file-encode-loop-block-preserved known =
+  begun_more known.args.serial known.args.time known.loop-block.out known.deref.result.now
+    known.borrow-extend_from_slice.new known.loop-block.invariant (equal_appends known.extend_from_slice.ensures.value)
+
+pub file-encode-returns-clause-framed {𝓁} : file-encode-returns-clause-framed-goal {𝓁}
+file-encode-returns-clause-framed known _ =
+  let out = known.loop-block.out in
+  let total = known.sum-total.result.0 in
+  let elements : known.deref-2.result.now ≡ out = known.deref-2.ensures.value in
+  let summed : total ≡ sum_of 0 out =
+    known.sum-total.ensures.value
+      ∙ ap (λ n. sum_of 0 (take n known.deref-2.result.now)) (known.len-2.ensures.value)
+      ∙ ap (λ list. sum_of 0 (take (length out) list)) elements
+      ∙ ap (sum_of 0) (take_all out) in
+  framed_of known.args.serial known.args.time total out known.args.out.new known.loop-block.invariant summed
+    known.put64-3.ensures.value

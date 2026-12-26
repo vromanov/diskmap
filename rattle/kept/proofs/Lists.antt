@@ -43,7 +43,7 @@ behind (first ∷ rest) back =
   ap (λ n. drop (suc (length rest)) (take n (first ∷ (rest ++ back)))) (one_more (length rest) (length back))
     ∙ behind rest back
 
-take_first : {A : Type 0} (b c : List A) → take (length b) (b ++ c) ≡ b
+pub take_first : {A : Type 0} (b c : List A) → take (length b) (b ++ c) ≡ b
 take_first [] c = refl
 take_first (first ∷ rest) c = ap (λ list. first ∷ list) (take_first rest c)
 
