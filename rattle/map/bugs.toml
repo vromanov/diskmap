@@ -407,7 +407,7 @@ new = "Stage::Shown(_) => (false, Steps::none()),"
 name = "extra_empty_tile"
 meaning = "a map without any tile gets one with no pixels, and nothing that a folder holds"
 old = "        level += 1;\n    }\n    steps\n}\n"
-new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };\n        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0, other: 0 });\n    }\n    steps\n}\n"
+new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };\n        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0, other: 0, empties: false });\n    }\n    steps\n}\n"
 
 [[bug]]
 name = "move_changes_the_dpi"
@@ -942,8 +942,8 @@ new = "let mut steps = if true {"
 
 [[bug]]
 name = "further_name_not_said"
-meaning = "a further name of a file does not say that it is counted at another name"
-old = "Kind::Again => out.say(b\"0 bytes, counted at another name\"),"
+meaning = "a further name of a file does not say that it is counted under another name"
+old = "Kind::Again => out.say(b\"0 bytes, this file is counted under another name\"),"
 new = "Kind::Again => out.say(b\"0 bytes\"),"
 
 [[bug]]
@@ -952,3 +952,9 @@ meaning = "an input that the map doesn't know draws all again"
 file = "src/program.rt"
 old = "_ => (nothing(), Steps::none()),"
 new = "_ => (self.changed(Animate::Nothing), Steps::none()),"
+
+[[bug]]
+name = "strip_count_says_plus"
+meaning = "the tile of many items of 0 bytes says only a plus and their number"
+old = "if tile.empties {"
+new = "if false {"

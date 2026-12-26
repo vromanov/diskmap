@@ -47,6 +47,8 @@ pub struct Tile {
     pub colour: u32,
     /// The bytes of what the drive uses beyond the files, for the tile that stands for it. 0 for every other tile.
     pub other: u64,
+    /// It is the one tile of the items of 0 bytes that have no tiles of their own.
+    pub empties: bool,
 }
 
 /// Where the content of a folder goes.
@@ -124,7 +126,7 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, at: usize, place: Place, 
         let colour = mixed(OTHER, 45);
         return Tile {
             node: None, inside: place.folder, items: 0, area, depth: place.depth, holder: place.holder, base: OTHER, colour,
-            other: place.other,
+            other: place.other, empties: false,
         };
     }
     let base = if place.depth == 0 { base_colour(i) } else { place.base };
@@ -132,7 +134,7 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, at: usize, place: Place, 
         let colour = mixed(base, 25);
         return Tile {
             node: None, inside: place.folder, items: others, area, depth: place.depth, holder: place.holder, base, colour,
-            other: 0,
+            other: 0, empties: false,
         };
     }
     let node = large[i].node;
@@ -143,7 +145,10 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, at: usize, place: Place, 
         Kind::Again => 85,
     };
     let colour = mixed(base, percent);
-    Tile { node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour, other: 0 }
+    Tile {
+        node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour,
+        other: 0, empties: false,
+    }
 }
 
 /// Splits a folder's place into a part for what has bytes and a strip for the `count` items of 0 bytes, in this order. The
@@ -197,7 +202,7 @@ fn strip_tile(items: &[Child], count: u32, place: Place, area: Rect, i: usize, c
     let (node, stands_for) = if i < items.len() { (Some(items[i].node), 1) } else { (None, count) };
     Tile {
         node, inside: place.folder, items: stands_for, area, depth: place.depth, holder: place.holder, base: OTHER,
-        colour: mixed(OTHER, 45), other: 0,
+        colour: mixed(OTHER, 45), other: 0, empties: node.is_none(),
     }
 }
 
@@ -476,7 +481,7 @@ fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture) -> Steps
     requires { specs.IsKnown tree.now.nodes tile }
     requires room { length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile ≤ out.old.texts.capacity }
     ensures commands { out.new.commands.items ≡ out.old.commands.items }
-    ensures texts { specs.Captioned tree.now.nodes tree.now.names tile.other wide tile.items tile.node out.old.texts.items out.new.texts.items }
+    ensures texts { specs.Captioned tree.now.nodes tree.now.names tile.other tile.empties wide tile.items tile.node out.old.texts.items out.new.texts.items }
     ensures capacity {
         (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
     }
@@ -491,6 +496,16 @@ fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture) -> Steps
                 let gap = out.say(b"   ");
                 steps.add(gap);
                 let size = out.say_size(tile.other);
+                steps.add(size);
+            }
+            return steps;
+        }
+        if tile.empties {
+            let mut steps = out.say_count(tile.items as u64);
+            let word = say_for(out, tile.items as u64, b" item", b" items");
+            steps.add(word);
+            if wide {
+                let size = out.say(b"   0 B");
                 steps.add(size);
             }
             return steps;
@@ -856,7 +871,7 @@ impl Map {
         match tile.node {
             Some(node) => {
                 let (units, steps) = path_units(&self.tree, node, room);
-                (units.checked_add(35), steps)
+                (units.checked_add(51), steps)
             }
             None => {
                 if tile.other > 0 {
@@ -918,7 +933,7 @@ impl Map {
         for &tile in &self.tiles {
             steps.one();
             let caption = match tile.node {
-                None => if tile.other > 0 { 45 } else { 27 },
+                None => 45,
                 Some(node) => {
                     let Some(caption) = self.tree.name(node).len().checked_add(29) else { return (None, steps) };
                     caption
@@ -1136,7 +1151,7 @@ impl Map {
                     out.say_size(item.size)
                 } else {
                     match item.kind {
-                        Kind::Again => out.say(b"0 bytes, counted at another name"),
+                        Kind::Again => out.say(b"0 bytes, this file is counted under another name"),
                         Kind::Folder => out.say(b"0 bytes"),
                         Kind::File => out.say(b"0 bytes"),
                         Kind::Link => out.say(b"0 bytes"),

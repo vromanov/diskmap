@@ -139,4 +139,4 @@ arrange_steps = 2 + 53 + 5 + 33
 -- reading line once, then the four later inputs, of which one arranges the map and three look at five tiles at most.
 -- The last frame needs a round for each of those and for the path of the root, then draws 28 units for each, and the header.
 abbrev pub show_steps : ℕ
-show_steps = 2 + reading_steps + (4 + arrange_steps + 3 * 5) + 6 + (5 * 43 + 2 + total_steps + length click_hint) + 2 * 160
+show_steps = 2 + reading_steps + (4 + arrange_steps + 3 * 5) + 6 + (5 * 53 + 2 + total_steps + length click_hint) + 2 * 160

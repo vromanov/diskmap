@@ -215,12 +215,12 @@ captions nodes names short (tile ∷ tiles) known =
   let rest = captions nodes names short tiles (λ k t at_k. known (suc k) t at_k) in
   let head : caption_units nodes names tile ≤ 45 = elim (known 0 tile refl) [
     | inl nothing ↦
-      let is : caption_units nodes names tile ≡ cond (eqb tile.other 0) 27 45 =
-        ap (Rattle.map.specs.caption_units_node nodes names tile.other) nothing in
+      let is : caption_units nodes names tile ≡ 45 =
+        ap (Rattle.map.specs.caption_units_node nodes names) nothing in
       grind only is
     | inr (n, is_n, _, _) ↦
       let is : caption_units nodes names tile ≡ length (name nodes names n) + 29 =
-        ap (Rattle.map.specs.caption_units_node nodes names tile.other) is_n in
+        ap (Rattle.map.specs.caption_units_node nodes names) is_n in
       omega (is, short n)
   ] in
   omega (head, rest)

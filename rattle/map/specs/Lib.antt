@@ -63,19 +63,19 @@ moved area cut = record { x = area.x + cut.x; y = area.y + cut.y; width = cut.wi
 abbrev pub tile_of : List Node → Place → (others i : ℕ) → Rect → Option Child → Tile
 tile_of nodes place others i cut none = record {
   node = none; inside = place.folder; items = others; area = moved place.area cut; depth = place.depth;
-  holder = place.holder; base = base_in place i; colour = mixed (base_in place i) 25; other = 0;
+  holder = place.holder; base = base_in place i; colour = mixed (base_in place i) 25; other = 0; empties = false;
 }
 tile_of nodes place others i cut (some child) = record {
   node = some child.node; inside = place.folder; items = 1; area = moved place.area cut; depth = place.depth;
   holder = place.holder; base = base_in place i;
-  colour = mixed (base_in place i) (percent_of place.depth (get_elem? nodes child.node)); other = 0;
+  colour = mixed (base_in place i) (percent_of place.depth (get_elem? nodes child.node)); other = 0; empties = false;
 }
 
 -- The tile for what the drive uses beyond the files, in grey. It stands for no item.
 abbrev pub other_tile : Place → ℕ → Rect → Tile
 other_tile place i cut = record {
   node = none; inside = place.folder; items = 0; area = moved place.area cut; depth = place.depth;
-  holder = place.holder; base = 8421504; colour = mixed 8421504 45; other = place.other;
+  holder = place.holder; base = 8421504; colour = mixed 8421504 45; other = place.other; empties = false;
 }
 
 -- The tile for item `i`: a large child, behind the last one all others together, and as item `at` the drive's other used space.
@@ -176,11 +176,11 @@ pieces_for strip count slots listed = cond (eqb strip.width 0 || eqb strip.heigh
 abbrev pub strip_made : Place → (area : Rect) → (count : ℕ) → Option Child → Rect → Tile
 strip_made place area count none cut = record {
   node = none; inside = place.folder; items = count; area = moved area cut; depth = place.depth;
-  holder = place.holder; base = 8421504; colour = mixed 8421504 45; other = 0;
+  holder = place.holder; base = 8421504; colour = mixed 8421504 45; other = 0; empties = true;
 }
 strip_made place area count (some child) cut = record {
   node = some child.node; inside = place.folder; items = 1; area = moved area cut; depth = place.depth;
-  holder = place.holder; base = 8421504; colour = mixed 8421504 45; other = 0;
+  holder = place.holder; base = 8421504; colour = mixed 8421504 45; other = 0; empties = false;
 }
 
 -- The tile for part `i` of the strip, in grey: an item of 0 bytes, or all of them together.
@@ -440,21 +440,30 @@ abbrev pub other_word : List ℕ
 other_word =
   [ 79, 116, 104, 101, 114, 32, 117, 115, 101, 100, 32, 115, 112, 97, 99, 101 ]
 
-abbrev pub Captioned : List Node → (names : List ℕ) → (other : ℕ) → (wide : Bool) → (items : ℕ) → Option ℕ → List ℕ → List ℕ → Type 0
-Captioned nodes names zero wide items none old new = AddsCount items (old ++ [ 43 ]) new
-Captioned nodes names (suc _) false items none old new = new ≡ old ++ other_word
-Captioned nodes names (suc bytes) true items none old new = AddsSize (suc bytes) ((old ++ other_word) ++ [ 32, 32, 32 ]) new
-Captioned nodes names _ false items (some node) old new = new ≡ old ++ name nodes names node
-Captioned nodes names _ true items (some node) old new =
+-- " item" or " items"
+abbrev pub item_words : ℕ → List ℕ
+item_words items = cond (eqb items 1) [ 32, 105, 116, 101, 109 ] [ 32, 105, 116, 101, 109, 115 ]
+
+abbrev pub Captioned : List Node → (names : List ℕ) → (other : ℕ) → (empties : Bool) → (wide : Bool) → (items : ℕ) → Option ℕ
+  → List ℕ → List ℕ → Type 0
+Captioned nodes names zero false wide items none old new = AddsCount items (old ++ [ 43 ]) new
+Captioned nodes names zero true false items none old new = (number : List ℕ) × AddsCount items old number
+  × (new ≡ number ++ item_words items)
+Captioned nodes names zero true true items none old new = (number : List ℕ) × AddsCount items old number
+  × (new ≡ (number ++ item_words items) ++ [ 32, 32, 32, 48, 32, 66 ])
+Captioned nodes names (suc _) _ false items none old new = new ≡ old ++ other_word
+Captioned nodes names (suc bytes) _ true items none old new = AddsSize (suc bytes) ((old ++ other_word) ++ [ 32, 32, 32 ]) new
+Captioned nodes names _ _ false items (some node) old new = new ≡ old ++ name nodes names node
+Captioned nodes names _ _ true items (some node) old new =
   AddsSize (size_in (get_elem? nodes node)) ((old ++ name nodes names node) ++ [ 32, 32, 32 ]) new
 
 -- The most text units that a caption can add. A count needs at most 26 units, and so does a size.
-abbrev pub caption_units_node : List Node → List ℕ → (other : ℕ) → Option ℕ → ℕ
-caption_units_node nodes names other none = cond (eqb other 0) 27 45
-caption_units_node nodes names other (some node) = length (name nodes names node) + 29
+abbrev pub caption_units_node : List Node → List ℕ → Option ℕ → ℕ
+caption_units_node nodes names none = 45
+caption_units_node nodes names (some node) = length (name nodes names node) + 29
 
 abbrev pub caption_units : List Node → List ℕ → Tile → ℕ
-caption_units nodes names tile = caption_units_node nodes names tile.other tile.node
+caption_units nodes names tile = caption_units_node nodes names tile.node
 
 -- The most text units that all tile captions can add.
 abbrev pub tiles_units : List Node → List ℕ → List Tile → ℕ
@@ -468,7 +477,7 @@ DrawsTile nodes names label hovered tile old new =
     [ written (caption_area label tile.area) Caption (length old.texts.items) (length new.texts.items) ] [])
   × (has_caption label tile.area ≡ false → new.texts.items ≡ old.texts.items)
   × (has_caption label tile.area ≡ true
-     → Captioned nodes names tile.other (ltb (label * 7) tile.area.width) tile.items tile.node old.texts.items new.texts.items)
+     → Captioned nodes names tile.other tile.empties (ltb (label * 7) tile.area.width) tile.items tile.node old.texts.items new.texts.items)
 
 abbrev pub in_word : List ℕ
 in_word =
@@ -651,9 +660,9 @@ UnnamedText zero about nodes names tile old new = (number : List ℕ) × AddsCou
 UnnamedText (suc bytes) about nodes names tile old new = (size : List ℕ) × AddsSize (suc bytes) old size × (new ≡ size ++ about)
 
 -- The size and the path of a node, or what a tile without one says.
--- "0 bytes", and for a further name of a file ", counted at another name"
+-- "0 bytes", and for a further name of a file ", this file is counted under another name"
 abbrev pub zero_words : Kind → List ℕ
-zero_words Again = [ 48, 32, 98, 121, 116, 101, 115, 44, 32, 99, 111, 117, 110, 116, 101, 100, 32, 97, 116, 32, 97, 110, 111, 116, 104, 101, 114, 32, 110, 97, 109, 101 ]
+zero_words Again = [ 48, 32, 98, 121, 116, 101, 115, 44, 32, 116, 104, 105, 115, 32, 102, 105, 108, 101, 32, 105, 115, 32, 99, 111, 117, 110, 116, 101, 100, 32, 117, 110, 100, 101, 114, 32, 97, 110, 111, 116, 104, 101, 114, 32, 110, 97, 109, 101 ]
 zero_words File = [ 48, 32, 98, 121, 116, 101, 115 ]
 zero_words Folder = [ 48, 32, 98, 121, 116, 101, 115 ]
 zero_words Link = [ 48, 32, 98, 121, 116, 101, 115 ]
@@ -809,7 +818,7 @@ abbrev pub hint_units_node : Map → Tile → Option ℕ → ℕ
 hint_units_node map tile none =
   cond (eqb tile.other 0) (26 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside))
     (26 + length (rest_about map.unreadable))
-hint_units_node map tile (some node) = 32 + 3 + length (path_text map.tree.nodes map.tree.names node)
+hint_units_node map tile (some node) = 48 + 3 + length (path_text map.tree.nodes map.tree.names node)
 
 abbrev pub hint_units_tile : Map → Option Tile → ℕ
 hint_units_tile map none = 0
@@ -1644,12 +1653,13 @@ abbrev pub path_steps : List Node → (names : List ℕ) → ℕ → ℕ
 path_steps nodes names node = depth nodes node + 1 + length (path_text nodes names node)
 
 -- A name, three spaces and a size. Or a plus and a number of at most 10 digits.
-abbrev pub caption_steps_node : List Node → List ℕ → (other : ℕ) → Option ℕ → ℕ
-caption_steps_node nodes names other none = cond (eqb other 0) 41 42
-caption_steps_node nodes names other (some node) = length (name nodes names node) + 26
+abbrev pub caption_steps_node : List Node → List ℕ → (other : ℕ) → (empties : Bool) → Option ℕ → ℕ
+caption_steps_node nodes names other false none = cond (eqb other 0) 41 42
+caption_steps_node nodes names other true none = 52
+caption_steps_node nodes names other _ (some node) = length (name nodes names node) + 26
 
 abbrev pub caption_steps : List Node → List ℕ → Tile → ℕ
-caption_steps nodes names tile = caption_steps_node nodes names tile.other tile.node
+caption_steps nodes names tile = caption_steps_node nodes names tile.other tile.empties tile.node
 
 -- A round for each tile and its caption.
 abbrev pub drawing : List Node → List ℕ → List Tile → ℕ
@@ -1664,7 +1674,7 @@ abbrev pub hint_steps_node : Map → Tile → Option ℕ → ℕ
 hint_steps_node map tile none =
   cond (eqb tile.other 0) (40 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside)
     (23 + length (rest_about map.unreadable))
-hint_steps_node map tile (some node) = 35 + path_steps map.tree.nodes map.tree.names node
+hint_steps_node map tile (some node) = 51 + path_steps map.tree.nodes map.tree.names node
 
 abbrev pub hint_steps_tile : Map → Option Tile → ℕ
 hint_steps_tile map none = 0

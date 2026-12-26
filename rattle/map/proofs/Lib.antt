@@ -938,21 +938,13 @@ impl-Map-text_room-loop-tile-preserved known =
   let all = subst (AllTilesIn nodes place) is_next known.loop-tile.invariant.1 in
   let caption_is : known.match-node.caption ≡ caption_units nodes names tile = elim known.match-node.branch [
       | inl way ↦
-        let by_other : way.if-other-gt0.caption ≡ cond (eqb tile.other 0) 27 45 = elim way.if-other-gt0.branch [
-            | inl drive ↦
-              let some_other : eqb tile.other 0 ≡ false = (eqb-eq-false_iff tile.other 0).1 (λ e. omega (e, drive.if-other-gt0.is)) in
-              drive.caption-is ∙ sym (ap (λ yes. cond yes 27 45) some_other)
-            | inr plain ↦
-              let no_other : eqb tile.other 0 ≡ true = (eqb-eq-true_iff tile.other 0).1 (omega plain.if-other-gt0.is) in
-              plain.caption-is ∙ sym (ap (λ yes. cond yes 27 45) no_other)
-          ] in
-        way.caption-is ∙ by_other ∙ sym (ap (caption_units_node nodes names tile.other) way.in-None-node.is)
+        way.caption-is ∙ sym (ap (caption_units_node nodes names) way.in-None-node.is)
       | inr way ↦
         let node = way.in-Some-node.field-0 in
         let added : way.in-Some-checked_add-3.field-0 ≡ length (name nodes names node) + 29 =
           grind (default_tactic, way.checked_add-caption.ensures.value, way.in-Some-checked_add-3.is, way.len-in-Some.ensures.value,
             way.name.ensures.value) in
-        way.caption-is ∙ added ∙ sym (ap (caption_units_node nodes names tile.other) way.in-Some-node.is)
+        way.caption-is ∙ added ∙ sym (ap (caption_units_node nodes names) way.in-Some-node.is)
     ] in
   let sum : known.in-Some-checked_add-4.field-0 ≡ known.loop-tile.units + known.match-node.caption =
     grind (default_tactic, known.checked_add-more.ensures.value, known.in-Some-checked_add-4.is) in
