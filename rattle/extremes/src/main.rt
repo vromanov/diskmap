@@ -1,3 +1,4 @@
+#![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 //! The worst inputs of each library, for `check extremes`.

@@ -1,3 +1,5 @@
+#![dialect(Rust)]
+
 //! Measures one piece of work for `check extremes`: its time, the memory it takes, and the memory it keeps.
 
 use std::time::Instant;
