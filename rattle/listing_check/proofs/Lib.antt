@@ -6,6 +6,7 @@ from Rattle.listing_check.crate.needs use made_up-impl-Kernel-Folder-for-Disk-in
 from Rattle.translate.specs use Chain
 from RattleGenerated.Prelude use List, refl, ℕ, ◌≡◌, [], inl, inr, ◌≤◌, ◌<◌, ◌-◌
 from native.List use length, lengths, replicate
+from std.Bool use false
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto)
@@ -14,7 +15,7 @@ holds-a-header : 34 ≤ length {A = ℕ} (replicate 8192 0)
 holds-a-header = grind (lengths)
 
 -- A buffer of zeros is a chain of one entry: no next one, and no name.
-zeros-chain : Chain (replicate 8192 0) [] 0
+zeros-chain : Chain false (replicate 8192 0) [] 0
 unfolding replicate
 zeros-chain = ((holds-a-header, refl, refl, omega, inl refl, holds-a-header), refl, refl)
 
@@ -30,7 +31,7 @@ made_up-impl-Kernel-Folder-for-Disk-information-returns known =
     | inr way ↦ record
         { gave = tt
         ; chain = λ _.
-            ([], 0, subst (λ units. Chain units [] 0)
+            ([], 0, subst (λ units. Chain false units [] 0)
               (sym (ap (λ buffer. buffer.units) known.end-buffer ∙ way.buffer-units-is)) zeros-chain)
         ; marked = λ failed. absurd omega
         ; nearer = λ _ _.

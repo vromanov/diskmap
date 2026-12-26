@@ -17,6 +17,8 @@ use steps::Steps;
 use std::cell::Cell;
 use windows::Library;
 
+ghost { from std.Bool use Bool };
+
 /// The bytes that stand behind the buffer and behind a path, and have to stay.
 const GUARD: u64 = 0x5a5a_5a5a_5a5a_5a5a;
 
@@ -59,6 +61,8 @@ impl Count {
 /// Windows, with each contract checked on each call.
 #[derive(Default)]
 struct Checking {
+    /// Whether to ask Windows for the file numbers, so for class 19 and not 14.
+    numbered: bool,
     created: Cell<u64>,
     closed: Cell<u64>,
     chain: Count,
@@ -74,23 +78,23 @@ fn unit(buffer: &[u16], at: usize) -> usize {
     buffer[at] as usize + 65536 * buffer[at + 1] as usize
 }
 
-/// What `Chain` of `translate` says: entries from the start of the buffer, each inside of it and behind the name before it, up to
+/// What `Chain` of `translate` says, with `head` units before each name: entries from the start of the buffer, each inside of it and behind the name before it, up to
 /// one with no next one.
-fn is_chain(buffer: &[u16]) -> bool {
+fn is_chain(buffer: &[u16], head: usize) -> bool {
     let mut at = 0;
     loop {
-        if at + 52 > buffer.len() {
+        if at + head > buffer.len() {
             return false;
         }
         let (next, name_bytes) = (unit(buffer, at), unit(buffer, at + 30));
-        if next % 2 != 0 || name_bytes % 2 != 0 || name_bytes / 2 >= 65536 || at + 52 + name_bytes / 2 > buffer.len() {
+        if next % 2 != 0 || name_bytes % 2 != 0 || name_bytes / 2 >= 65536 || at + head + name_bytes / 2 > buffer.len() {
             return false;
         }
         if next == 0 {
             return true;
         }
         let following = at + next / 2;
-        if following < at + 52 + name_bytes / 2 || following >= buffer.len() {
+        if following < at + head + name_bytes / 2 || following >= buffer.len() {
             return false;
         }
         at = following;
@@ -98,6 +102,7 @@ fn is_chain(buffer: &[u16]) -> bool {
 }
 
 impl Kernel<Search> for Checking {
+    ghost numbers = { λ _. Bool.false };
     ghost Refused = { λ _ _. ⊤ };
     ghost Created = { λ _ _ _. ⊤ };
     ghost Gave = { λ _ _ _ _ _. ⊤ };
@@ -108,8 +113,12 @@ impl Kernel<Search> for Checking {
     ghost most = { 0 };
     ghost opening = { λ _ path. length path };
 
+    fn numbered(&self) -> bool {
+        self.numbered
+    }
+
     fn create(&self, path: &[u16], thread: &mut Thread) -> (Option<Search>, Steps) {
-        let (folder, steps) = Windows.create(path, thread);
+        let (folder, steps) = Windows { numbered: self.numbered }.create(path, thread);
         if folder.is_some() {
             self.created.set(self.created.get() + 1);
         }
@@ -118,17 +127,17 @@ impl Kernel<Search> for Checking {
 
     fn information(&self, folder: &mut Search, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
         let mut guarded = Guarded { buffer: Buffer { align: [], units: [0; 8192] }, after: [GUARD; 512] };
-        let answer = Windows.information(folder, &mut guarded.buffer, thread);
+        let answer = Windows { numbered: self.numbered }.information(folder, &mut guarded.buffer, thread);
         self.past_the_buffer.check(guarded.after.iter().all(|&word| word == GUARD));
         if answer != 0 {
-            self.chain.check(is_chain(&guarded.buffer.units));
+            self.chain.check(is_chain(&guarded.buffer.units, if self.numbered { 44 } else { 34 }));
         }
         buffer.units = guarded.buffer.units;
         answer
     }
 
     fn last_error(&self, folder: &Search, thread: &Thread) -> u32 {
-        let error = Windows.last_error(folder, thread);
+        let error = Windows { numbered: self.numbered }.last_error(folder, thread);
         let count = match error {
             18 => &self.ended,
             2 => &self.no_file,
@@ -143,7 +152,7 @@ impl Kernel<Search> for Checking {
 
     fn close(&self, folder: Search, thread: &mut Thread) {
         self.closed.set(self.closed.get() + 1);
-        Windows.close(folder, thread);
+        Windows { numbered: self.numbered }.close(folder, thread);
     }
 }
 
@@ -162,10 +171,15 @@ fn whole(path: &str) -> Vec<u16> {
 
 /// Prints what the listing of a folder says of each entry: its name, kind, bytes on the disk, bytes of content and file.
 fn print_ids(folder: &str) {
-    let (listing, steps) = listing::list(&Windows, &whole(folder));
+    let path = whole(folder);
+    let (extended, steps) = listing::list(&Windows { numbered: true }, &path);
     steps.forget();
-    println!("== {folder}: read {}, {} entries, {} ids, content {}, numbers name files: {}", listing.is_read, listing.entries.len(),
-             listing.ids.len(), listing.content, listing::numbers_name_files(&whole(folder)));
+    let (full, steps) = listing::list(&Windows { numbered: false }, &path);
+    steps.forget();
+    println!("== {folder}: class 19 read {} with {} entries, class 14 read {} with {}, numbers name files: {}", extended.is_read,
+             extended.entries.len(), full.is_read, full.entries.len(), listing::numbers_name_files(&path));
+    let (listing, steps) = listing::list_either(&Windows { numbered: true }, &Windows { numbered: false }, &path);
+    steps.forget();
     for (entry, id) in listing.entries.iter().zip(&listing.ids) {
         let start = entry.name_at as usize;
         let name = String::from_utf16_lossy(&listing.names[start..start + entry.name_length as usize]);
@@ -244,15 +258,17 @@ fn main() {
     // The check of a chain has to refuse what is none.
     let mut broken = [0u16; 8192];
     broken[1] = 16;
-    // Two units of name from unit 52 on, and the next entry at unit 53.
+    // Two units of name from unit 44 on, and the next entry at unit 45.
     let mut overlapping = [0u16; 8192];
-    overlapping[0] = 106;
+    overlapping[0] = 90;
     overlapping[30] = 4;
     println!("the check of a chain accepts a buffer of zeros: {}, an entry that leaves the buffer: {}, and names that overlap: {}",
-             is_chain(&[0u16; 8192]), is_chain(&broken), is_chain(&overlapping));
+             is_chain(&[0u16; 8192], 44), is_chain(&broken, 44), is_chain(&overlapping, 44));
 
     let before = handles();
-    let checking = Checking::default();
+    for numbered in [true, false] {
+    println!("== class {}", if numbered { 19 } else { 14 });
+    let checking = Checking { numbered, ..Checking::default() };
     let cases = [
         ("a big folder", "C:\\Windows\\System32", true),
         ("an empty folder", empty.as_str(), true),
@@ -276,7 +292,16 @@ fn main() {
         println!("walked {root}: {read} folders read, {unread} not");
     }
     one_each.print("a read listing has one file for each entry");
-    unnamed.print("a file has a number");
+    if numbered {
+        unnamed.print("a file has a number");
+    }
+
+    checking.chain.print("GetFileInformationByHandleEx, success: the buffer starts with a chain");
+    checking.past_the_buffer.print("GetFileInformationByHandleEx writes nothing past the 16384 bytes");
+    println!("GetLastError after a call that failed on an open folder: 18 {} times, 2 {} times, other {} times (last {})",
+             checking.ended.get(), checking.no_file.get(), checking.other.get(), checking.last_other.get());
+    println!("folders opened {}, closed {}", checking.created.get(), checking.closed.get());
+    }
 
     let unchanged = Count::default();
     let closes = Count::default();
@@ -294,14 +319,7 @@ fn main() {
             }
         }
     }
-    let after = handles();
-
     unchanged.print("CreateFileW leaves the path as it was");
-    checking.chain.print("GetFileInformationByHandleEx, success: the buffer starts with a chain");
-    checking.past_the_buffer.print("GetFileInformationByHandleEx writes nothing past the 16384 bytes");
     closes.print("CloseHandle gives nonzero for an open handle");
-    println!("GetLastError after a call that failed on an open folder: 18 {} times, 2 {} times, other {} times (last {})",
-             checking.ended.get(), checking.no_file.get(), checking.other.get(), checking.last_other.get());
-    println!("folders opened {}, closed {}. Handles of the process: {before} before, {after} after",
-             checking.created.get(), checking.closed.get());
+    println!("handles of the process: {before} before, {} after", handles());
 }

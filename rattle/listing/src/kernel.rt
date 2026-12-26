@@ -49,12 +49,15 @@ unsafe extern "C" {
         ensures asked { specs.Opened name.now.units result.value };
 
     // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex
-    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_both_dir_info
-    // Class 10 is `FileIdBothDirectoryInfo`: each entry has the file's ID. `bytes` is the size of the buffer. A `BOOL` is 32 bits.
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_extd_dir_info
+    // Class 14 is `FileFullDirectoryInfo`, and class 19 `FileIdExtdDirectoryInfo`, whose entries have the file's ID too. `bytes`
+    // is the size of the buffer. A `BOOL` is 32 bits.
     safe fn GetFileInformationByHandleEx(handle: usize, class: u32, buffer: &mut Buffer, bytes: u32, thread: &mut Thread, position: &mut Position) -> u32
         requires open { handle ≢ 18446744073709551615 }
-        requires fits { (class ≡ 10) × (bytes ≤ 16384) }
-        ensures chain { result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.new.units done at }
+        requires fits { ((class ≡ 14) ⊎ (class ≡ 19)) × (bytes ≤ 16384) }
+        ensures full { class ≡ 14 → result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain Bool.false buffer.new.units done at }
+        ensures extended { class ≡ 19 → result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain Bool.true buffer.new.units done at }
         ensures asked { specs.Answered handle position.old.calls result buffer.new.units position.new.calls };
 
     // https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror
@@ -90,6 +93,7 @@ unsafe extern "C" {
 
 ghost { from native.List use get_elem? };
 ghost { from std.List use List };
+ghost { from std.Bool use Bool };
 
 /// A folder that is being listed. Only `close` can end it.
 pub struct Search {
@@ -100,7 +104,10 @@ pub struct Search {
 
 /// Windows.
 #[derive(Clone, Copy)]
-pub struct Windows;
+pub struct Windows {
+    /// Whether to ask for the number of each file.
+    pub numbered: bool,
+}
 
 /// `INVALID_HANDLE_VALUE`, which `CreateFileW` gives when it fails.
 fn opened(handle: Handle) -> Option<Search>
@@ -191,6 +198,7 @@ fn has_zero(path: &[u16]) -> (bool, Steps)
 }
 
 impl Kernel<Search> for Windows {
+    ghost numbers = { λ windows. windows.numbered };
     ghost Refused = { λ _ path. specs.Refusal path };
     ghost Created = { λ _ path folder. specs.Asked path folder.handle.value };
     ghost Gave = {
@@ -205,6 +213,10 @@ impl Kernel<Search> for Windows {
     ghost left = { λ _ _. 0 };
     ghost most = { 0 };
     ghost opening = { λ _ path. length path };
+
+    fn numbered(&self) -> bool {
+        self.numbered
+    }
 
     /// A path with a zero inside would open another folder, so it is refused, as one that Windows finds too long.
     fn create(&self, path: &[u16], thread: &mut Thread) -> (Option<Search>, Steps) {
@@ -222,7 +234,8 @@ impl Kernel<Search> for Windows {
     }
 
     fn information(&self, folder: &mut Search, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
-        let answer = GetFileInformationByHandleEx(folder.handle.value, 10, buffer, 16384, thread, &mut folder.position);
+        let class = if self.numbered { 19 } else { 14 };
+        let answer = GetFileInformationByHandleEx(folder.handle.value, class, buffer, 16384, thread, &mut folder.position);
         thread.failed = if answer == 0 { 1 } else { 0 };
         answer
     }

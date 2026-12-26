@@ -15,7 +15,7 @@ abbrev pub list {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → (ge
 list generics = record {
   calls = λ now.
     (opened : _) × generics.K-Kernel.Created now.kernel.now now.path.now opened
-      × (buffers : List (List ℕ)) × Calls (generics.K-Kernel.Gave now.kernel.now) opened buffers now.folder now.listing
+      × (buffers : List (List ℕ)) × Calls (generics.K-Kernel.numbers now.kernel.now) (generics.K-Kernel.Gave now.kernel.now) opened buffers now.folder now.listing
       × now.first ≡ is_first buffers × now.listing.is_read ≡ false
       × (((folder : _) → generics.K-Kernel.Created now.kernel.now now.path.now folder
             → generics.K-Kernel.Ends now.kernel.now folder × (generics.K-Kernel.left now.kernel.now folder ≤ generics.K-Kernel.most))

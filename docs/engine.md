@@ -106,7 +106,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Tree through a pipe | any bytes give the tree that `rattle/handover/specs` says, or its reason. The tree is built with `Tree::new`, `take_folder` and `add_children` only | proved in `rattle/handover` |
 | Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/draw` |
 | Edge | a found file is the right entry, and a link is never followed | proved in `rattle/translate` |
-| Edge | one `FileIdBothDirectoryInfo` buffer adds exactly its valid chain, in order, and accepts it when names have room. Each entry gets the number of its file: the low 48 bits of the file ID, or 0 for a folder, a link or a number over 32 bits | proved in `rattle/translate` |
+| Edge | one buffer of `FileFullDirectoryInfo` or `FileIdExtdDirectoryInfo` entries adds exactly its valid chain, in order, and accepts it when names have room. With file numbers each entry gets the number of its file: the low 48 bits of the file ID, or 0 for a folder, a link or a number over 32 bits. Without them each gets 0 | proved in `rattle/translate` |
 | Picture of commands | room grows and never shrinks, and a picture that is large enough stays as it is. A text of a command is a part of the texts | proved in `rattle/draw` |
 | Colours | a fill without a mark keeps the theme's colour at every strength | proved for `fill_colour` in `rattle/draw` |
 | Driver | each input reaches the program exactly once, and a list of inputs in its order | proved for `step` and `feed` in `rattle/engine`, for any program |
@@ -121,7 +121,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Disk map | another folder comes with a zoom out of its own tile, also when the click or Enter was on a file in it. Back zooms into the tile of the folder that was left, and without one there is no zoom | proved for `update` and `keyboard` in `rattle/map` |
 | Messages | a message of Windows is the right input | proved for `input_of` and `class_of` in `rattle/engine` |
 | Disk map's program | what each input changes, when a move is animated, what is drawn while the disk is read and after, and that the picture has room | proved in `rattle/map`, for `Browser` |
-| Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic | proved in `rattle/listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
+| Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic. A folder that the listing with file numbers doesn't read is listed without them, so numbers never turn it into an unread or an empty one | proved in `rattle/listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
 | Pipe to the process with rights | the pipe is made for this computer only, with one place, only if no other has its name, and only for reading. Its client can't let the server act in its name. The numbers and program names that trust is decided on are answers of named calls | proved in `rattle/pipe`, if Windows keeps the contracts below |
 | Pipe to the process with rights | a read gives the bytes that the wait for it counted, from the start of a buffer of 1 MB, never more. No read starts while one goes on, and dropping the server cancels it and waits. A write that says yes wrote all. No handle stays open, and no panic | proved in `rattle/pipe`, if Windows keeps the contracts below |
 | Reading a volume | a piece of the asked length, which is the reader's block at the asked offset's place after reads that each started where the one before ended, or a reason: the error of a call that failed, a read that gave too little or too much, or a piece out of range. No read asks for more than the block has room for, and no handle or event stays open. No panic | proved in `rattle/volume`, if Windows keeps the contracts below. That a function ends isn't proved, as no contract says that a call of Windows returns |
@@ -211,8 +211,8 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Frame of the disk map | `make_room` takes one step for each tile, and one for each folder on the two paths of the header. `draw` takes one for each tile and those of its caption, then those of the header | proved in `rattle/map` |
 | Driver | a list of inputs takes one step for each, and those of the program's `update`. A frame takes those of `make_room` and `view` | proved in `rattle/engine`, for any program |
 | Reading the disk | the calls of the disk are at most the folders of the tree, so each is listed once. The work of the scan itself is at most two steps for each node, four for each folder, the depth of each folder and two for each listed entry | proved in `rattle/scan`, and counted on all made-up disks of up to 6 nodes |
-| Listing a folder | `add_listing` takes one step for each entry and each unit of its name: for any buffer at least 51 less than its length, as a chain whose names overlap is refused | proved in `rattle/translate` |
-| Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most 8,142 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `rattle/listing` |
+| Listing a folder | `add_listing` takes one step for each entry and each unit of its name: for any buffer at least 33 less than its length, as a chain whose names overlap is refused | proved in `rattle/translate` |
+| Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most 8,160 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `rattle/listing` |
 | Pipe to the process with rights | `write` takes at most one call for each byte and one more. Every other function makes a fixed number of calls | proved in `rattle/pipe`. A call of Windows counts as nothing |
 | Reading a volume | at most one read for each byte from the piece's page to its end: at most the piece's length and 4,095 | proved in `rattle/volume`. A call of Windows counts as nothing |
 | Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most four for each byte, the reads at most one for each run and two for each record, the tree at most three for each part, two for each link, four for each usable name, one for each record and one for each folder that is read | proved in `rattle/ntfs` |
@@ -256,7 +256,7 @@ about that program on Linux, and it says what has to hold on Windows. One false 
 | Function | A call has to have | Taken for granted afterwards | From |
 |---|---|---|---|
 | `CreateFileW` | a zero in the path. Only listing, shared, an existing folder, `FILE_FLAG_BACKUP_SEMANTICS` | only `Opened`: this name gave this handle | [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) |
-| `GetFileInformationByHandleEx` | a handle that isn't `INVALID_HANDLE_VALUE`, class 10, at most the 16,384 bytes of a buffer that is aligned to 8 | a result other than 0: the buffer starts with a chain of entries that stay inside of it, each name ending before the next entry. `Answered`: this call gave this answer | [the function](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_ID_BOTH_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_both_dir_info) |
+| `GetFileInformationByHandleEx` | a handle that isn't `INVALID_HANDLE_VALUE`, class 14 or 19, at most the 16,384 bytes of a buffer that is aligned to 8 | a result other than 0: the buffer starts with a chain of entries that stay inside of it, each name ending before the next entry. `Answered`: this call gave this answer | [the function](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_FULL_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info), [FILE_ID_EXTD_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_extd_dir_info) |
 | `GetLastError` | a call that failed directly before it | only `LastError`: this is what it gave | [GetLastError](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) |
 | `CloseHandle` | a handle that isn't `INVALID_HANDLE_VALUE` | only `Closed`: this handle was given to it | [CloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle) |
 | `GetFinalPathNameByHandleW` | an open handle, at most 32,768 units | only `Resolved`: this handle gave this answer | [the function](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew) |
@@ -276,25 +276,28 @@ about that program on Linux, and it says what has to hold on Windows. One false 
 - `GetFileInformationByHandleEx` also gets the address of the folder's position, which it doesn't read either. So an answer stands for
   one call: asking twice and passing on the second answer is refused.
 
-`out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes. It only reads. Build it with
-`rattle/build.sh listing_probe`. Measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, all of `C:/Windows` and
-`C:/Program Files`:
+`out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes, with class 19 and then with class 14. It only
+reads. Build it with `rattle/build.sh listing_probe`. Measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, all of
+`C:/Windows` and `C:/Program Files`:
 
-| Checked | Kept in |
-|---|---|
-| `CreateFileW` leaves the path as it was | 3,000 of 3,000 calls |
-| `GetFileInformationByHandleEx`, class 10, a result other than 0: the buffer starts with a chain whose names don't overlap | 195,697 of 195,697 calls |
-| `GetFileInformationByHandleEx` writes nothing past the 16,384 bytes | 387,308 of 387,308 calls |
-| `CloseHandle` gives a result other than 0. Not part of the contract | 2,000 of 2,000 calls |
-| Each opened folder is closed, and the process has as many handles after as before | 191,611 of 191,611 folders, 77 handles |
-| A read listing has one file number for each entry, and a file's number is not 0. Not part of the contract | 191,607 listings, 470,910 files |
+| Checked | Class 19, with file numbers | Class 14 |
+|---|---|---|
+| `GetFileInformationByHandleEx`, a result other than 0: the buffer starts with a chain whose names don't overlap | 195,315 of 195,315 calls | 195,156 of 195,156 calls |
+| `GetFileInformationByHandleEx` writes nothing past the 16,384 bytes | 386,926 of 386,926 calls | 386,767 of 386,767 calls |
+| Each opened folder is closed | 191,611 of 191,611 folders | 191,611 of 191,611 folders |
+| A read listing has one entry of `ids` for each entry. Not part of the contract | 191,607 listings | 191,607 listings |
+| A file's number is not 0. Not part of the contract | 470,910 of 470,910 files | no numbers |
 
+- `CreateFileW` left the path as it was in 3,000 of 3,000 calls, `CloseHandle` gave a result other than 0 in 2,000 of 2,000, and
+  the process had 78 handles before and after.
 - A call that failed on an open folder left error 18 in 191,610 cases and 87 once, for the path that was a file.
 - A big folder, an empty one and a path of 674 units were read. A folder without rights, a missing one, a file and a network path that
   doesn't exist were unread.
-- `listing_probe --ids FOLDER` prints each entry's sizes and file number. On a folder with a file in its record, a compressed, a
-  sparse, a packed and a hard-linked file, the numbers are those of `fsutil file queryfileid`, and both names of the link have one.
-  Through `\\localhost\C$` the same numbers came. A 9P folder (`\\wsl.localhost`) gave numbers too.
+- `listing_probe --ids FOLDER` says which class reads a folder, and prints each entry's sizes and file number. On a folder with a
+  file in its record, a compressed, a sparse, a packed and a hard-linked file, the numbers are those of `fsutil file queryfileid`,
+  and both names of the link have one. Through `\\localhost\C$` the same numbers came.
+- A 9P folder (`\\wsl.localhost`) refuses class 19 and is read with class 14. Microsoft's page of `FILE_ID_EXTD_DIR_INFO` names no
+  client Windows that supports class 19, but Windows 10.0.26300 answered it on NTFS. So a volume that refuses it falls back.
 - So the listing is proved, if these functions keep these contracts, and they kept them in these calls.
 - Not checked: a network folder of another computer, FAT and exFAT, a folder that changes while it is listed, and what
   `GetLastError` and `CloseHandle` leave untouched.

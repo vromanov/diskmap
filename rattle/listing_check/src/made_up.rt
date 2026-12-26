@@ -5,6 +5,8 @@ use listing::{Buffer, Kernel, Thread};
 use scan::Listing;
 use steps::Steps;
 
+ghost { from std.Bool use Bool };
+
 #[derive(Clone, Copy)]
 pub struct Disk;
 
@@ -14,6 +16,7 @@ pub struct Folder {
 }
 
 impl Kernel<Folder> for Disk {
+    ghost numbers = { λ _. Bool.false };
     ghost Refused = { λ _ _. ⊤ };
     ghost Created = { λ _ _ folder. folder.left ≤ 2 };
     ghost Gave = { λ _ _ _ _ _. ⊤ };
@@ -23,6 +26,11 @@ impl Kernel<Folder> for Disk {
     ghost left = { λ _ folder. folder.left };
     ghost most = { 2 };
     ghost opening = { λ _ _. 0 };
+
+    #[total]
+    fn numbered(&self) -> bool {
+        false
+    }
 
     #[total]
     fn create(&self, path: &[u16], _thread: &mut Thread) -> (Option<Folder>, Steps) {

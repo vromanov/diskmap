@@ -165,15 +165,27 @@ fn long_word(buffer: &[u16], at: usize) -> u64
     word(buffer, at) as u64 + word(buffer, at + 2) as u64 * 4294967296
 }
 
-/// Whether one `FILE_ID_BOTH_DIR_INFO` entry is inside `buffer`, and the next one, if there is one, begins behind its name.
+/// The units of an entry before its name. A buffer with file numbers holds `FILE_ID_EXTD_DIR_INFO` entries, and one without
+/// holds `FILE_FULL_DIR_INFO` entries. Both are alike up to the numbers.
 /// Steps: constant.
 /// Memory: none.
-fn valid_entry(buffer: &[u16], at: usize) -> bool
-    ensures valid { result ≡ true → specs.ValidEntry buffer.now at }
-    ensures invalid { specs.ValidEntry buffer.now at → result ≡ true }
-    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+fn head_of(numbered: bool) -> usize
+    ensures { result ≡ specs.head numbered }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
-    if at >= buffer.len() || buffer.len() - at < 52 {
+    if numbered { 44 } else { 34 }
+}
+
+/// Whether one entry is inside `buffer`, and the next one, if there is one, begins behind its name.
+/// Steps: constant.
+/// Memory: none.
+fn valid_entry(buffer: &[u16], at: usize, numbered: bool) -> bool
+    ensures valid { result ≡ true → specs.ValidEntry numbered buffer.now at }
+    ensures invalid { specs.ValidEntry numbered buffer.now at → result ≡ true }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let head = head_of(numbered);
+    if at >= buffer.len() || buffer.len() - at < head {
         return false;
     }
     let next_bytes = word(buffer, at);
@@ -181,7 +193,7 @@ fn valid_entry(buffer: &[u16], at: usize) -> bool
     if next_bytes % 2 != 0 || name_bytes % 2 != 0 {
         return false;
     }
-    let name_start = at + 52;
+    let name_start = at + head;
     let name_length = (name_bytes / 2) as usize;
     if name_length >= 65536 || name_length > buffer.len() - name_start {
         return false;
@@ -195,49 +207,50 @@ fn valid_entry(buffer: &[u16], at: usize) -> bool
 
 /// Adds the entry at `at`, using the promise of `add_found` for one name.
 /// Memory: an entry and its name.
-fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> (bool, Steps)
-    requires { specs.ValidEntry buffer.now at }
-    ensures added { result.0 ≡ true → specs.AddsAt buffer.now at listing.old listing.new }
+fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize, numbered: bool) -> (bool, Steps)
+    requires { specs.ValidEntry numbered buffer.now at }
+    ensures added { result.0 ≡ true → specs.AddsAt numbered buffer.now at listing.old listing.new }
     ensures refused { result.0 ≡ false → listing.new ≡ listing.old }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
     ensures room { specs.Room listing.old (specs.name_units buffer.now at) → result.0 ≡ true }
     ensures fast { result.1 ≤ specs.name_units buffer.now at }
-    spec { λ run. limited_to (λ _ _ _ _. any_effects) this-clauses run }
+    spec { λ run. limited_to (λ _ _ _ _ _. any_effects) this-clauses run }
 {
     let next_bytes = word(buffer, at);
     let content = long_word(buffer, at + 20);
     let size = long_word(buffer, at + 24);
     let attributes = word(buffer, at + 28);
     let name_bytes = word(buffer, at + 30);
-    let number = long_word(buffer, at + 48);
-    let name_start = at + 52;
+    let number = if numbered { long_word(buffer, at + 36) } else { 0 };
+    let name_start = at + head_of(numbered);
     let name_length = (name_bytes / 2) as usize;
     let name_end = name_start + name_length;
     add_found(listing, attributes, size, content, number, &buffer[name_start..name_end])
 }
 
-/// Adds every entry of one buffer's chain. A malformed chain or a full listing gives `false`.
-/// The entries of a chain don't overlap, so all of them together take less than the buffer is long: 51 units of each header
+/// Adds every entry of one buffer's chain. A malformed chain or a full listing gives `false`. `numbered` says which layout the
+/// buffer has: see `head_of`.
+/// The entries of a chain don't overlap, so all of them together take less than the buffer is long: 33 units of each header
 /// are counted as no step, and one as the step of its entry.
 /// Memory: entries and names.
-pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> (bool, Steps)
-    ensures added { result.0 ≡ true → specs.AddsChain buffer.now listing.old listing.new }
+pub fn add_listing(listing: &mut Listing, buffer: &[u16], numbered: bool) -> (bool, Steps)
+    ensures added { result.0 ≡ true → specs.AddsChain numbered buffer.now listing.old listing.new }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
     ensures chain {
-        result.0 ≡ true → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.now done at
+        result.0 ≡ true → (done : List ℕ) × (at : ℕ) × specs.Chain numbered buffer.now done at
     }
-    ensures complete { specs.RoomChain buffer.now listing.old → result.0 ≡ true }
-    ensures fast { result.1 ≤ length buffer.now - 51 }
-    spec { λ run. limited_to (λ _ _ _. any_effects) this-clauses run }
+    ensures complete { specs.RoomChain numbered buffer.now listing.old → result.0 ≡ true }
+    ensures fast { result.1 ≤ length buffer.now - 33 }
+    spec { λ run. limited_to (λ _ _ _ _. any_effects) this-clauses run }
 {
     let mut steps = Steps::none();
-    if !valid_entry(buffer, 0) {
+    if !valid_entry(buffer, 0, numbered) {
         return (false, steps);
     }
     let mut at = 0;
     while at < buffer.len() {
         steps.one();
-        let (added, named) = add_buffer_entry(listing, buffer, at);
+        let (added, named) = add_buffer_entry(listing, buffer, at, numbered);
         steps.add(named);
         if !added {
             return (false, steps);
@@ -247,7 +260,7 @@ pub fn add_listing(listing: &mut Listing, buffer: &[u16]) -> (bool, Steps)
             return (true, steps);
         }
         let next = at + (next_bytes / 2) as usize;
-        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {
+        if next <= at || next >= buffer.len() || !valid_entry(buffer, next, numbered) {
             return (false, steps);
         }
         at = next;

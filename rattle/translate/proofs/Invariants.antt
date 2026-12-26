@@ -21,10 +21,10 @@ abbrev pub add_listing {𝓁} : add_listing-given {𝓁, _}
 add_listing = record {
   loop-at = λ now.
     (now.at ≤ length now.buffer.now)
-    × ValidEntry now.buffer.now now.at
+    × ValidEntry now.args.numbered now.buffer.now now.at
     × (done : List ℕ) ×
-      Applied now.buffer.now done now.args.listing.old now.listing.old
-      × ChainPrefix now.buffer.now done now.at × ChainStart done now.at
+      Applied now.args.numbered now.buffer.now done now.args.listing.old now.listing.old
+      × ChainPrefix now.args.numbered now.buffer.now done now.at × ChainStart done now.at
       × (now.steps ≤ now.at);
   loop-at-measure = λ now. length now.buffer - now.at;
 }

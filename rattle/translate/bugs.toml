@@ -87,8 +87,8 @@ new = "let name_length = name_bytes as usize;\n    let name_end = name_start + n
 [[bug]]
 name = "chain_never_moves"
 meaning = "a valid chain is refused because its next offset does not move"
-old = "        if next_bytes == 0 {\n            return (true, steps);\n        }\n        let next = at + (next_bytes / 2) as usize;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return (false, steps);\n        }\n        at = next;"
-new = "        if next_bytes == 0 {\n            return (false, steps);\n        }\n        let next = at + 0;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {\n            return (false, steps);\n        }\n        at = next;"
+old = "        if next_bytes == 0 {\n            return (true, steps);\n        }\n        let next = at + (next_bytes / 2) as usize;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next, numbered) {\n            return (false, steps);\n        }\n        at = next;"
+new = "        if next_bytes == 0 {\n            return (false, steps);\n        }\n        let next = at + 0;\n        if next <= at || next >= buffer.len() || !valid_entry(buffer, next, numbered) {\n            return (false, steps);\n        }\n        at = next;"
 
 [[bug]]
 name = "name_past_buffer"
@@ -99,8 +99,8 @@ new = "let name_end = name_start + name_length + 1;"
 [[bug]]
 name = "malformed_chain_accepted"
 meaning = "a malformed next entry is accepted without validation"
-old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
-new = "if next <= at || next >= buffer.len() || !valid_entry(buffer, at) {"
+old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next, numbered) {"
+new = "if next <= at || next >= buffer.len() || !valid_entry(buffer, at, numbered) {"
 
 [[bug]]
 name = "odd_next_offset"
@@ -123,13 +123,13 @@ new = "else if error == 2 {"
 [[bug]]
 name = "missing_next_movement"
 meaning = "a chain can repeat an entry without moving on"
-old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next) {"
-new = "if next >= buffer.len() || !valid_entry(buffer, next) {"
+old = "if next <= at || next >= buffer.len() || !valid_entry(buffer, next, numbered) {"
+new = "if next >= buffer.len() || !valid_entry(buffer, next, numbered) {"
 
 [[bug]]
 name = "always_false_chain"
 meaning = "a valid chain with room is refused"
-old = "    if !valid_entry(buffer, 0) {\n        return (false, steps);\n    }"
+old = "    if !valid_entry(buffer, 0, numbered) {\n        return (false, steps);\n    }"
 new = "    if true {\n        return (false, steps);\n    }"
 
 [[bug]]
@@ -153,8 +153,8 @@ new = "next <= at"
 [[bug]]
 name = "entry_read_twice"
 meaning = "the listing is right, but each entry of the buffer is read a second time"
-old = "        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
-new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
+old = "        let (added, named) = add_buffer_entry(listing, buffer, at, numbered);\n"
+new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at, numbered);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at, numbered);\n"
 
 [[bug]]
 name = "the_size_is_the_content"
@@ -183,8 +183,8 @@ new = "low as u32"
 [[bug]]
 name = "the_number_is_the_size"
 meaning = "the file ID is read from another place of the entry"
-old = "let number = long_word(buffer, at + 48);"
-new = "let number = long_word(buffer, at + 24);"
+old = "let number = if numbered { long_word(buffer, at + 36) } else { 0 };"
+new = "let number = if numbered { long_word(buffer, at + 24) } else { 0 };"
 
 [[bug]]
 name = "a_folder_has_a_record"
@@ -221,3 +221,15 @@ name = "a_longer_name_is_ntfs"
 meaning = "a file system whose name starts with NTFS is taken for it"
 old = "system[3] == 83 && system[4] == 0"
 new = "system[3] == 83"
+
+[[bug]]
+name = "a_number_from_the_name"
+meaning = "a buffer without file numbers gives each entry a number out of its name"
+old = "let number = if numbered { long_word(buffer, at + 36) } else { 0 };"
+new = "let number = long_word(buffer, at + 36);"
+
+[[bug]]
+name = "one_header_for_both"
+meaning = "names of a buffer without numbers are read ten units late"
+old = "if numbered { 44 } else { 34 }"
+new = "44"

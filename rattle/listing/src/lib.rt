@@ -10,6 +10,7 @@ use translate::{add_listing, listing_error};
 pub mod kernel;
 
 ghost { from std.List use List };
+ghost { from std.Bool use Bool };
 
 /// The calling thread, as far as `GetLastError` goes. Every function of Windows takes it, after its own arguments and
 /// without reading it, so that a proof forgets the mark after any call.
@@ -31,6 +32,8 @@ pub struct Buffer {
 /// The functions of Windows that list a folder. `H` is an open folder. It has no `Drop` here, so whoever holds one has to
 /// give it to `close`, and can do that only once.
 pub trait Kernel<H> {
+    /// Whether the buffers hold the number of each file.
+    ghost numbers: { Self → Bool };
     /// Opening this path gave no folder.
     ghost Refused: { Self → List ℕ → Type 0 };
     /// Opening this path gave this folder.
@@ -50,6 +53,11 @@ pub trait Kernel<H> {
     /// The steps that `create` takes for a path, at most.
     ghost opening: { Self → List ℕ → ℕ };
 
+    /// Whether the buffers hold the number of each file, so which layout `information` fills: see `translate::add_listing`.
+    /// Steps: constant.
+    fn numbered(&self) -> bool
+        ensures { result ≡ numbers self.now };
+
     /// Opens a folder for listing.
     fn create(&self, path: &[u16], thread: &mut Thread) -> (Option<H>, Steps)
         ensures opened { (folder : _) → result.0 ≡ Some folder → Created self.now path.now folder }
@@ -59,7 +67,7 @@ pub trait Kernel<H> {
     /// Fills the buffer with the next entries. Zero: the call failed. Steps: its own.
     fn information(&self, folder: &mut H, buffer: &mut Buffer, thread: &mut Thread) -> u32
         ensures gave { Gave self.now folder.old result buffer.new.units folder.new }
-        ensures chain { result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.new.units done at }
+        ensures chain { result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain (numbers self.now) buffer.new.units done at }
         ensures marked { result ≡ 0 → thread.new.failed ≡ 1 }
         ensures nearer {
             Ends self.now folder.old → result ≢ 0
@@ -83,12 +91,48 @@ fn unread() -> Listing
     Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() }
 }
 
+/// The listing of a folder by `first`, and by `other` if `first` doesn't read it. So a volume that refuses the file numbers is
+/// listed without them, where each name counts, and no folder is given up for them.
+/// Memory: that of `list`.
+pub fn list_either<H, K: Kernel<H>>(first: &K, other: &K, path: &[u16]) -> (Listing, Steps)
+    ensures read {
+        result.0.is_read ≡ true
+            → ((opened : _) × K-Kernel.Created first.now path.now opened
+                × specs.Whole (K-Kernel.numbers first.now) (K-Kernel.Gave first.now) (K-Kernel.Said first.now) opened
+                    (record { is_read = false; entries = result.0.entries; names = result.0.names; content = result.0.content; ids = result.0.ids }))
+            ⊎ ((opened : _) × K-Kernel.Created other.now path.now opened
+                × specs.Whole (K-Kernel.numbers other.now) (K-Kernel.Gave other.now) (K-Kernel.Said other.now) opened
+                    (record { is_read = false; entries = result.0.entries; names = result.0.names; content = result.0.content; ids = result.0.ids }))
+    }
+    ensures unread {
+        result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ []) × (result.0.content ≡ 0) × (result.0.ids ≡ [])
+            × (K-Kernel.Refused other.now path.now
+                ⊎ (opened : _) × K-Kernel.Created other.now path.now opened
+                    × specs.Unreadable (K-Kernel.numbers other.now) (K-Kernel.Gave other.now) (K-Kernel.Said other.now) opened)
+    }
+    panics_only_if {
+        ((call : _) × (self : _) × (p : _) × (thread : _) × K-Kernel.create-allows call self p thread panic)
+            ⊎ ((call : _) × (self : _) × (folder : _) × (buffer : _) × (thread : _) × K-Kernel.information-allows call self folder buffer thread panic)
+            ⊎ ((call : _) × (self : _) × (folder : _) × (thread : _) × K-Kernel.last_error-allows call self folder thread panic)
+            ⊎ ((call : _) × (self : _) × (folder : _) × (thread : _) × K-Kernel.close-allows call self folder thread panic)
+            ⊎ ((call : _) × (self : _) × K-Kernel.numbered-allows call self panic)
+    }
+{
+    let (listing, mut steps) = list(first, path);
+    if listing.is_read {
+        return (listing, steps);
+    }
+    let (listing, more) = list(other, path);
+    steps.add(more);
+    (listing, steps)
+}
+
 /// Whether the file numbers that `list` gives for this folder and those below it name files: `translate::numbers_name_files`
 /// of what Windows says of its volume. `false` if Windows doesn't say.
 /// Memory: 128 KB of the stack.
 pub fn numbers_name_files(path: &[u16]) -> bool {
     let mut thread = Thread { failed: 0 };
-    let windows = kernel::Windows;
+    let windows = kernel::Windows { numbered: false };
     let (opened, steps) = windows.create(path, &mut thread);
     steps.forget();
     let Some(folder) = opened else { return false };
@@ -106,14 +150,14 @@ pub fn numbers_name_files(path: &[u16]) -> bool {
 pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
     ensures read {
         result.0.is_read ≡ true → (opened : _) × K-Kernel.Created kernel.now path.now opened
-            × specs.Whole (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened
+            × specs.Whole (K-Kernel.numbers kernel.now) (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened
                 (record { is_read = false; entries = result.0.entries; names = result.0.names; content = result.0.content; ids = result.0.ids })
     }
     ensures unread {
         result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ []) × (result.0.content ≡ 0) × (result.0.ids ≡ [])
             × (K-Kernel.Refused kernel.now path.now
                 ⊎ (opened : _) × K-Kernel.Created kernel.now path.now opened
-                    × specs.Unreadable (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened)
+                    × specs.Unreadable (K-Kernel.numbers kernel.now) (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened)
     }
     ensures fast {
         (result.1 ≤ K-Kernel.opening kernel.now path.now)
@@ -128,17 +172,20 @@ pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
             × ((call : _) (self : _) (folder : _) (buffer : _) (thread : _) → K-Kernel.information-total_if call self folder buffer thread)
             × ((call : _) (self : _) (folder : _) (thread : _) → K-Kernel.last_error-total_if call self folder thread)
             × ((call : _) (self : _) (folder : _) (thread : _) → K-Kernel.close-total_if call self folder thread)
+            × ((call : _) (self : _) → K-Kernel.numbered-total_if call self)
     }
     panics_only_if {
         ((call : _) × (self : _) × (p : _) × (thread : _) × K-Kernel.create-allows call self p thread panic)
             ⊎ ((call : _) × (self : _) × (folder : _) × (buffer : _) × (thread : _) × K-Kernel.information-allows call self folder buffer thread panic)
             ⊎ ((call : _) × (self : _) × (folder : _) × (thread : _) × K-Kernel.last_error-allows call self folder thread panic)
             ⊎ ((call : _) × (self : _) × (folder : _) × (thread : _) × K-Kernel.close-allows call self folder thread panic)
+            ⊎ ((call : _) × (self : _) × K-Kernel.numbered-allows call self panic)
     }
 {
     let mut thread = Thread { failed: 0 };
     let (opened, mut steps) = kernel.create(path, &mut thread);
     let Some(mut folder) = opened else { return (unread(), steps) };
+    let numbered = kernel.numbered();
     let mut buffer = Buffer { align: [], units: [0; 8192] };
     let mut listing = unread();
     let mut first = true;
@@ -149,14 +196,16 @@ pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
         if answer == 0 {
             let error = kernel.last_error(&folder, &thread);
             kernel.close(folder, &mut thread);
-            if listing_error(error, first).is_some() {
+            // An entry says that it is empty by an error of its first call. A volume that can't give numbers may fail the same
+            // way, so with numbers that is no end.
+            if listing_error(error, first && !numbered).is_some() {
                 listing.is_read = true;
                 return (listing, steps);
             }
             return (unread(), steps);
         }
         first = false;
-        let (added, walked) = add_listing(&mut listing, &buffer.units);
+        let (added, walked) = add_listing(&mut listing, &buffer.units, numbered);
         steps.add(walked);
         if !added {
             kernel.close(folder, &mut thread);

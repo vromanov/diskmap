@@ -7,7 +7,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.translate.crate.needs use before_zero-returns-goal
 from native.List use get_elem?, get_or, length, get_elem?-eq-get_or, take, length-append, length-take, length-drop
 from native.Bool use eqb
-from std.Bool use cond
+from std.Bool use Bool, cond, false, true
 from Rattle.scan.types use Listing
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌
@@ -26,7 +26,7 @@ from Rattle.translate.crate.needs use
     add_listing-loop-at-preserved-goal, add_buffer_entry-returns-clause-fast-goal
 from Rattle.translate.contracts use add_listing-ensures-same, add_listing-ensures-added
 from Rattle.translate.specs use Applied, Chain, ChainPrefix, ChainStart, AddsAt, AddsChain, ValidEntry, word, next_bytes, next_at, next_of,
-    Room, RoomChain, ChainUnits, Adds, EndsAt, entry_name, name_units, name_bytes_at, is_dots, before_zero
+    Room, RoomChain, ChainUnits, Adds, head, EndsAt, entry_name, name_units, name_bytes_at, is_dots, before_zero
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -88,147 +88,156 @@ before_zero-returns known =
   , before_zero_eq name length inside ends
   )
 
-pub applied_same : (buffer done : List ℕ) (old new : Listing) → Applied buffer done old new → new.is_read ≡ old.is_read
-applied_same buffer [] old new same = ap (λ listing. listing.is_read) same
-applied_same buffer (at ∷ rest) old new (middle, (_, _, _, same), later) =
-  grind only (same, applied_same buffer rest middle new later)
+pub applied_same : (numbered : Bool) (buffer done : List ℕ) (old new : Listing) → Applied numbered buffer done old new → new.is_read ≡ old.is_read
+applied_same numbered buffer [] old new same = ap (λ listing. listing.is_read) same
+applied_same numbered buffer (at ∷ rest) old new (middle, (_, _, _, same), later) =
+  grind only (same, applied_same numbered buffer rest middle new later)
 
 pub next_of_append : (rest : List ℕ) (at next : ℕ) → next_of (rest ++ [ at ]) next ≡ next_of rest at
 next_of_append [] at next = refl
 next_of_append (first ∷ rest) at next = refl
 
-pub applied_snoc : (buffer done : List ℕ) (at : ℕ) (old middle new : Listing)
-  → Applied buffer done old middle → AddsAt buffer at middle new
-  → Applied buffer (done ++ [ at ]) old new
-applied_snoc buffer [] at old middle new same one =
+pub applied_snoc : (numbered : Bool) (buffer done : List ℕ) (at : ℕ) (old middle new : Listing)
+  → Applied numbered buffer done old middle → AddsAt numbered buffer at middle new
+  → Applied numbered buffer (done ++ [ at ]) old new
+applied_snoc numbered buffer [] at old middle new same one =
   (new, grind only (same, one), refl)
-applied_snoc buffer (next ∷ rest) at old middle new (middle1, one_next, later) one =
-  (middle1, one_next, applied_snoc buffer rest at middle1 middle new later one)
+applied_snoc numbered buffer (next ∷ rest) at old middle new (middle1, one_next, later) one =
+  (middle1, one_next, applied_snoc numbered buffer rest at middle1 middle new later one)
 
-pub chain_prefix_snoc : (buffer done : List ℕ) (at next : ℕ)
-  → ChainPrefix buffer done at → next_bytes buffer at ≢ 0 → next_at buffer at ≡ next → ValidEntry buffer next
-  → ChainPrefix buffer (done ++ [ at ]) next
-chain_prefix_snoc buffer [] at next valid nonzero link next_valid =
+pub chain_prefix_snoc : (numbered : Bool) (buffer done : List ℕ) (at next : ℕ)
+  → ChainPrefix numbered buffer done at → next_bytes buffer at ≢ 0 → next_at buffer at ≡ next → ValidEntry numbered buffer next
+  → ChainPrefix numbered buffer (done ++ [ at ]) next
+chain_prefix_snoc numbered buffer [] at next valid nonzero link next_valid =
   (valid, nonzero, link, next_valid)
-chain_prefix_snoc buffer (first ∷ rest) at next (valid, nonzero, link, later) nonzero_at link_at next_valid =
-  let later' = chain_prefix_snoc buffer rest at next later nonzero_at link_at next_valid in
+chain_prefix_snoc numbered buffer (first ∷ rest) at next (valid, nonzero, link, later) nonzero_at link_at next_valid =
+  let later' = chain_prefix_snoc numbered buffer rest at next later nonzero_at link_at next_valid in
   let same_next : next_of (rest ++ [ at ]) next ≡ next_of rest at = next_of_append rest at next in
   (valid, nonzero, grind only (same_next, link), later')
 
 pub add_listing-returns-then-not-added-clause-same {𝓁} : add_listing-returns-then-not-added-clause-same-goal {𝓁}
 add_listing-returns-then-not-added-clause-same known =
+  let numbered = known.args.numbered in
   let (_, _, done, applied, _, _, _) = known.loop-at.invariant in
-  let same = applied_same known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
+  let same = applied_same numbered known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
   grind only (same, known.add_buffer_entry-added.ensures.same, known.end-listing)
 
 pub add_listing-returns-then-next_bytes-eq0-clause-added {𝓁} : add_listing-returns-then-next_bytes-eq0-clause-added-goal {𝓁}
 add_listing-returns-then-next_bytes-eq0-clause-added known =
+  let numbered = known.args.numbered in
   let (_, _, done, applied, chain, start, spent) = known.loop-at.invariant in
   let one = known.add_buffer_entry-added.ensures.added known.if-not-added.is in
   let ended : next_bytes known.args.buffer.now known.loop-at.at ≡ 0 =
     grind only (known.word-next_bytes.ensures.value, known.if-next_bytes-eq0.is) in
-  let all = applied_snoc known.args.buffer.now done known.loop-at.at known.args.listing.old
+  let all = applied_snoc numbered known.args.buffer.now done known.loop-at.at known.args.listing.old
     known.loop-at.listing known.borrow-add_buffer_entry.new applied one in
-  let all_final : Applied known.args.buffer.now (done ++ [ known.loop-at.at ]) known.args.listing.old known.args.listing.new =
-    subst (λ listing. Applied known.args.buffer.now (done ++ [ known.loop-at.at ]) known.args.listing.old listing)
+  let all_final : Applied numbered known.args.buffer.now (done ++ [ known.loop-at.at ]) known.args.listing.old known.args.listing.new =
+    subst (λ listing. Applied numbered known.args.buffer.now (done ++ [ known.loop-at.at ]) known.args.listing.old listing)
       (sym known.end-listing) all in
-  let answer : AddsChain known.args.buffer.now known.args.listing.old known.args.listing.new =
+  let answer : AddsChain numbered known.args.buffer.now known.args.listing.old known.args.listing.new =
     (done, known.loop-at.at, (chain, ended, start), all_final) in
   grind only (answer, known.end-listing)
 
 pub add_listing-returns-then-next_bytes-eq0-clause-same {𝓁} : add_listing-returns-then-next_bytes-eq0-clause-same-goal {𝓁}
 add_listing-returns-then-next_bytes-eq0-clause-same known =
+  let numbered = known.args.numbered in
   let (_, _, done, applied, _, _, _) = known.loop-at.invariant in
-  let same = applied_same known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
+  let same = applied_same numbered known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
   grind only (same, known.add_buffer_entry-added.ensures.same, known.end-listing)
 
 pub add_listing-returns-then-not-valid_entry-2-clause-same {𝓁} : add_listing-returns-then-not-valid_entry-2-clause-same-goal {𝓁}
 add_listing-returns-then-not-valid_entry-2-clause-same known =
+  let numbered = known.args.numbered in
   let (_, _, done, applied, _, _, _) = known.loop-at.invariant in
-  let same = applied_same known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
+  let same = applied_same numbered known.args.buffer.now done known.args.listing.old known.loop-at.listing applied in
   grind only (same, known.add_buffer_entry-added.ensures.same, known.end-listing)
+
+pub head_least : (numbered : Bool) → 34 ≤ head numbered
+head_least true = omega
+head_least false = omega
 
 pub add_listing-loop-at-preserved {𝓁} : add_listing-loop-at-preserved-goal {𝓁}
 add_listing-loop-at-preserved known =
+  let numbered = known.args.numbered in
   let (_, _, done, applied, chain, start, spent) = known.loop-at.invariant in
   let one = known.add_buffer_entry-added.ensures.added known.if-not-added.is in
-  let all = applied_snoc known.args.buffer.now done known.loop-at.at known.args.listing.old
+  let all = applied_snoc numbered known.args.buffer.now done known.loop-at.at known.args.listing.old
     known.loop-at.listing known.borrow-add_buffer_entry.new applied one in
   let valid_next = known.valid_entry-else-next-len.ensures.valid known.if-not-valid_entry-else-next-len.is in
   let nonzero : next_bytes known.args.buffer.now known.loop-at.at ≢ 0 =
     grind only (known.word-next_bytes.ensures.value, known.if-next_bytes-eq0.is) in
   let link : next_at known.args.buffer.now known.loop-at.at ≡ known.next.result =
     grind only (known.word-next_bytes.ensures.value, known.next.is) in
-  let links = chain_prefix_snoc known.args.buffer.now done known.loop-at.at known.next.result chain nonzero link valid_next in
+  let links = chain_prefix_snoc numbered known.args.buffer.now done known.loop-at.at known.next.result chain nonzero link valid_next in
   let bound : known.next.result ≤ length known.args.buffer.now =
     omega (known.len-else-next-at.ensures.value, known.if-next-len.is) in
   let start_next : ChainStart (done ++ [ known.loop-at.at ]) known.next.result =
     grind only (start, next_of_append done known.loop-at.at known.next.result) in
   let names = known.args.buffer.now in
   let (_, _, _, _, apart, _) = known.loop-at.invariant.1 in
-  let behind : known.loop-at.at + 52 + name_units names known.loop-at.at ≤ known.next.result = elim apart [
+  let behind : known.loop-at.at + head numbered + name_units names known.loop-at.at ≤ known.next.result = elim apart [
       | inl last ↦ absurd (nonzero last)
       | inr more ↦ omega (more.0, link)
     ] in
   (bound, valid_next, done ++ [ known.loop-at.at ], all, links, start_next,
-    omega (spent, behind, known.one.ensures.value, known.add.ensures.value, known.add_buffer_entry-added.ensures.fast))
+    omega (spent, behind, head_least numbered, known.one.ensures.value, known.add.ensures.value, known.add_buffer_entry-added.ensures.fast))
 
-pub chain_prefix_next_of_valid : (buffer done : List ℕ) (at : ℕ) →
-  ChainPrefix buffer done at → ValidEntry buffer (next_of done at)
+pub chain_prefix_next_of_valid : (numbered : Bool) (buffer done : List ℕ) (at : ℕ) →
+  ChainPrefix numbered buffer done at → ValidEntry numbered buffer (next_of done at)
 unfolding ChainPrefix
-chain_prefix_next_of_valid buffer [] at prefix = prefix
-chain_prefix_next_of_valid buffer (d ∷ ds) at (valid, nonzero, link, later) = valid
+chain_prefix_next_of_valid numbered buffer [] at prefix = prefix
+chain_prefix_next_of_valid numbered buffer (d ∷ ds) at (valid, nonzero, link, later) = valid
 
-pub chain_prefix_next_valid : (buffer : List ℕ) (done full_done : List ℕ) (at full_at next : ℕ) →
-  ChainPrefix buffer full_done full_at → next_bytes buffer full_at ≡ 0 → ChainPrefix buffer done at →
+pub chain_prefix_next_valid : (numbered : Bool) (buffer : List ℕ) (done full_done : List ℕ) (at full_at next : ℕ) →
+  ChainPrefix numbered buffer full_done full_at → next_bytes buffer full_at ≡ 0 → ChainPrefix numbered buffer done at →
   next_bytes buffer at ≢ 0 → next_at buffer at ≡ next →
-  next_of done at ≡ next_of full_done full_at → ValidEntry buffer next
+  next_of done at ≡ next_of full_done full_at → ValidEntry numbered buffer next
 unfolding ChainPrefix
-chain_prefix_next_valid buffer [] [] at full_at next full_prefix full_end prefix nonzero link same =
+chain_prefix_next_valid numbered buffer [] [] at full_at next full_prefix full_end prefix nonzero link same =
   absurd (grind only (full_end, nonzero, same))
-chain_prefix_next_valid buffer [] (first ∷ frest) at full_at next full_prefix full_end prefix nonzero link same =
+chain_prefix_next_valid numbered buffer [] (first ∷ frest) at full_at next full_prefix full_end prefix nonzero link same =
   let (first_valid, first_nonzero, first_link, later_full) = full_prefix in
-  let valid_next_of = chain_prefix_next_of_valid buffer frest full_at later_full in
+  let valid_next_of = chain_prefix_next_of_valid numbered buffer frest full_at later_full in
   let same_next : next ≡ next_of frest full_at = grind only (same, link, first_link) in
-  subst (λ offset. ValidEntry buffer offset) (sym same_next) valid_next_of
-chain_prefix_next_valid buffer (d ∷ ds) [] at full_at next full_prefix full_end prefix nonzero link same =
+  subst (λ offset. ValidEntry numbered buffer offset) (sym same_next) valid_next_of
+chain_prefix_next_valid numbered buffer (d ∷ ds) [] at full_at next full_prefix full_end prefix nonzero link same =
   let (valid, nonzero_previous, previous_link, later_prefix) = prefix in
   absurd (grind only (full_end, nonzero_previous, same))
-chain_prefix_next_valid buffer (d ∷ ds) (first ∷ frest) at full_at next full_prefix full_end prefix nonzero link same =
+chain_prefix_next_valid numbered buffer (d ∷ ds) (first ∷ frest) at full_at next full_prefix full_end prefix nonzero link same =
   let (first_valid, first_nonzero, first_link, later_full) = full_prefix in
   let (valid, nonzero_previous, previous_link, later_prefix) = prefix in
   let same_next : next_of ds at ≡ next_of frest full_at =
     grind only (same, previous_link, first_link) in
-  chain_prefix_next_valid buffer ds frest at full_at next later_full full_end later_prefix nonzero link same_next
+  chain_prefix_next_valid numbered buffer ds frest at full_at next later_full full_end later_prefix nonzero link same_next
 
-pub chain_prefix_list : (buffer : List ℕ) (done full_done : List ℕ) (at full_at : ℕ) →
-  ChainPrefix buffer full_done full_at → next_bytes buffer full_at ≡ 0 → ChainPrefix buffer done at →
+pub chain_prefix_list : (numbered : Bool) (buffer : List ℕ) (done full_done : List ℕ) (at full_at : ℕ) →
+  ChainPrefix numbered buffer full_done full_at → next_bytes buffer full_at ≡ 0 → ChainPrefix numbered buffer done at →
   next_of done at ≡ next_of full_done full_at →
   (rest : List ℕ) × (full_done ++ [ full_at ] ≡ done ++ [ at ] ++ rest)
 unfolding ChainPrefix
-chain_prefix_list buffer [] [] at full_at full_prefix full_end prefix same =
+chain_prefix_list numbered buffer [] [] at full_at full_prefix full_end prefix same =
   ([], grind only (same))
-chain_prefix_list buffer [] (first ∷ rest) at full_at full_prefix full_end prefix same =
+chain_prefix_list numbered buffer [] (first ∷ rest) at full_at full_prefix full_end prefix same =
   (rest ++ [ full_at ], grind only (same))
-chain_prefix_list buffer (d ∷ ds) [] at full_at full_prefix full_end prefix same =
+chain_prefix_list numbered buffer (d ∷ ds) [] at full_at full_prefix full_end prefix same =
   absurd (grind only (full_end, prefix, same))
-chain_prefix_list buffer (d ∷ ds) (first ∷ frest) at full_at full_prefix full_end prefix same =
+chain_prefix_list numbered buffer (d ∷ ds) (first ∷ frest) at full_at full_prefix full_end prefix same =
   let (first_valid, first_nonzero, first_link, later_full) = full_prefix in
   let (valid, nonzero, link, later_prefix) = prefix in
   let same_next : next_of ds at ≡ next_of frest full_at =
     grind only (same, link, first_link) in
-  let (rest, later_same) = chain_prefix_list buffer ds frest at full_at later_full full_end later_prefix same_next in
+  let (rest, later_same) = chain_prefix_list numbered buffer ds frest at full_at later_full full_end later_prefix same_next in
   (rest, grind only (same, later_same))
 
-pub applied_units_bound : (buffer offsets : List ℕ) (old new : Listing) →
-  Applied buffer offsets old new → length new.names ≤ length old.names + ChainUnits buffer offsets
+pub applied_units_bound : (numbered : Bool) (buffer offsets : List ℕ) (old new : Listing) →
+  Applied numbered buffer offsets old new → length new.names ≤ length old.names + ChainUnits buffer offsets
 unfolding ChainUnits entry_name
-applied_units_bound buffer [] old new same =
+applied_units_bound numbered buffer [] old new same =
   let names : new.names ≡ old.names = ap (λ listing. listing.names) same in
   let lengths : length new.names ≡ length old.names = ap length names in
   omega (lengths)
-applied_units_bound buffer (at ∷ rest) old new (middle, one, later) =
-  let later_bound = applied_units_bound buffer rest middle new later in
+applied_units_bound numbered buffer (at ∷ rest) old new (middle, one, later) =
+  let later_bound = applied_units_bound numbered buffer rest middle new later in
   let one_bound : length middle.names ≤ length old.names + name_units buffer at =
     grind (default_tactic, one, length-append, length-take, length-drop) in
   omega (one_bound, later_bound)
@@ -240,17 +249,17 @@ chain_units_append buffer (at ∷ first) second =
   let later = chain_units_append buffer first second in
   omega (later)
 
-pub room_chain_entry : (buffer : List ℕ) (done : List ℕ) (at : ℕ) (initial current : Listing) →
-  RoomChain buffer initial → ChainPrefix buffer done at → Applied buffer done initial current →
+pub room_chain_entry : (numbered : Bool) (buffer : List ℕ) (done : List ℕ) (at : ℕ) (initial current : Listing) →
+  RoomChain numbered buffer initial → ChainPrefix numbered buffer done at → Applied numbered buffer done initial current →
   ChainStart done at → Room current (name_units buffer at)
 unfolding RoomChain ChainUnits Chain ChainPrefix Room
-room_chain_entry buffer done at initial current room prefix applied start =
+room_chain_entry numbered buffer done at initial current room prefix applied start =
   let (full_done, full_at, full_chain, full_bound) = room in
   let (full_prefix, full_end, full_start) = full_chain in
   let same_start : next_of done at ≡ next_of full_done full_at =
     grind only (start, full_start) in
-  let (rest, list_same) = chain_prefix_list buffer done full_done at full_at full_prefix full_end prefix same_start in
-  let current_bound = applied_units_bound buffer done initial current applied in
+  let (rest, list_same) = chain_prefix_list numbered buffer done full_done at full_at full_prefix full_end prefix same_start in
+  let current_bound = applied_units_bound numbered buffer done initial current applied in
   let append = chain_units_append buffer (done ++ [ at ]) rest in
   let same_units : ChainUnits buffer (full_done ++ [ full_at ]) ≡
       ChainUnits buffer ((done ++ [ at ]) ++ rest) = ap (ChainUnits buffer) list_same in
@@ -278,14 +287,16 @@ add_listing-returns-then-not-valid_entry-clause-complete known = grind_qf
 pub add_listing-returns-then-not-added-clause-complete {𝓁} : add_listing-returns-then-not-added-clause-complete-goal {𝓁}
 unfolding RoomChain ChainUnits Chain ChainPrefix ValidEntry Applied AddsAt Adds EndsAt Room entry_name name_units is_dots
 add_listing-returns-then-not-added-clause-complete known room =
+  let numbered = known.args.numbered in
   let (_, _, done, applied, prefix, start, _) = known.loop-at.invariant in
-  let entry_room = room_chain_entry known.args.buffer.now done known.loop-at.at
+  let entry_room = room_chain_entry numbered known.args.buffer.now done known.loop-at.at
     known.args.listing.old known.loop-at.listing room prefix applied start in
   grind (entry_room, known.add_buffer_entry-added.ensures.room, known.if-not-added.is)
 
 pub add_listing-returns-then-not-valid_entry-2-clause-complete {𝓁} : add_listing-returns-then-not-valid_entry-2-clause-complete-goal {𝓁}
 unfolding RoomChain ChainUnits Chain ChainPrefix ValidEntry Applied AddsAt Adds EndsAt Room entry_name name_units is_dots
 add_listing-returns-then-not-valid_entry-2-clause-complete known room =
+  let numbered = known.args.numbered in
   let (_, _, done, applied, current_prefix, start, _) = known.loop-at.invariant in
   let (full_done, full_at, full_chain, full_bound) = room in
   let (full_prefix, full_end, full_start) = full_chain in
@@ -301,7 +312,7 @@ add_listing-returns-then-not-valid_entry-2-clause-complete known room =
         | inr nested ↦ absurd (grind (room, known.loop-at.invariant, nested.if-next-at, nested.if-next-len, nested.len-else-next-at.ensures.value))
       ]
     | inr way ↦
-      let valid_next = chain_prefix_next_valid known.args.buffer.now done full_done known.loop-at.at full_at
+      let valid_next = chain_prefix_next_valid numbered known.args.buffer.now done full_done known.loop-at.at full_at
         known.next.result full_prefix full_end current_prefix nonzero link same_start in
       absurd (grind (valid_next, way.valid_entry-else-next-len.ensures.invalid, way.if-not-valid_entry-else-next-len.is))
   ]

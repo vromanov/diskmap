@@ -74,7 +74,14 @@ static int slot(uint64_t handle) {
 
 uint32_t GetFileInformationByHandleEx(uint64_t handle, uint32_t class_, uint8_t *buffer, uint32_t bytes) {
     int i = slot(handle);
-    if (class_ != 14 || bytes > 16384 || (uintptr_t)buffer % 8) broken("class 14 into an aligned buffer of its size");
+    if ((class_ != 14 && class_ != 19) || bytes > 16384 || (uintptr_t)buffer % 8) broken("class 14 or 19 into an aligned buffer of its size");
+    // A volume that can't give file numbers. 'v' says so, and 'w' answers as for an empty folder.
+    if (class_ == 19) {
+        if (handles[i].what == 'v') return fail(87);
+        if (handles[i].what == 'w') return fail(2);
+        if (handles[i].what == 'd') return fail(5);
+        broken("class 19 only for a folder that refuses it here");
+    }
     int call = handles[i].calls++;
     switch (handles[i].what) {
     case 'e': return fail(18);                  // an empty folder that ends at once
@@ -103,6 +110,20 @@ uint32_t GetFileInformationByHandleEx(uint64_t handle, uint32_t class_, uint8_t 
 }
 
 uint32_t GetLastError(void) { return last_error; }
+
+// What `numbers_name_files` asks. No case asks it, so each gives no answer.
+uint32_t GetFinalPathNameByHandleW(uint64_t handle, uint16_t *path, uint32_t size, uint32_t flags) {
+    slot(handle);
+    return 0;
+}
+
+uint32_t GetVolumeInformationByHandleW(uint64_t handle, uintptr_t volume, uint32_t volume_size, uintptr_t serial, uintptr_t longest,
+                                       uintptr_t flags, uint16_t *name, uint32_t size) {
+    slot(handle);
+    return 0;
+}
+
+uint32_t GetDriveTypeW(const uint16_t *root) { return 0; }
 
 uint32_t CloseHandle(uint64_t handle) {
     handles[slot(handle)].is_open = 0;

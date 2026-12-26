@@ -9,7 +9,14 @@ use listing::kernel::Windows;
 
 /// Whether the folder that `letter` picks gives this answer.
 fn answers(letter: u16, is_read: bool, entries: usize) -> bool {
-    let (listing, steps) = listing::list(&Windows, &[letter]);
+    let (listing, steps) = listing::list(&Windows { numbered: false }, &[letter]);
+    steps.forget();
+    listing.is_read == is_read && listing.entries.len() == entries
+}
+
+/// The same for a listing that asks for file numbers first.
+fn falls_back(letter: u16, is_read: bool, entries: usize) -> bool {
+    let (listing, steps) = listing::list_either(&Windows { numbered: true }, &Windows { numbered: false }, &[letter]);
     steps.forget();
     listing.is_read == is_read && listing.entries.len() == entries
 }
@@ -17,7 +24,7 @@ fn answers(letter: u16, is_read: bool, entries: usize) -> bool {
 /// The number of the first answer that is wrong, or zero.
 fn first_wrong() -> u8 {
     let long = [108u16; 1000];
-    let (through_long, long_steps) = listing::list(&Windows, &long);
+    let (through_long, long_steps) = listing::list(&Windows { numbered: false }, &long);
     long_steps.forget();
     if !answers(102, true, 2) {
         1
@@ -37,6 +44,12 @@ fn first_wrong() -> u8 {
         8
     } else if made_up::listed(&[97]).entries.len() != 2 || made_up::listed(&[]).is_read {
         9
+    } else if !falls_back(118, true, 2) {
+        10
+    } else if !falls_back(119, true, 2) {
+        11
+    } else if !falls_back(100, false, 0) {
+        12
     } else {
         0
     }

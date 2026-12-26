@@ -148,11 +148,13 @@ impl Folders for Reader {
             return (None, once);
         }
         self.shared.listed.fetch_add(1, Ordering::Relaxed);
-        let (mut listing, walked) = listing::list(&Windows, path);
+        let plain = Windows { numbered: false };
+        let (listing, walked) = if self.merges {
+            listing::list_either(&Windows { numbered: true }, &plain, path)
+        } else {
+            listing::list(&plain, path)
+        };
         walked.forget();
-        if !self.merges {
-            listing.ids = Vec::new();
-        }
         if listing.is_read {
             let mut progress = self.shared.progress.lock().unwrap();
             let (now, heard_steps) = heard(*progress, &listing);

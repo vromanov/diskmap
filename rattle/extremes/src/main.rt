@@ -255,17 +255,17 @@ impl Folders for Disk {
     }
 }
 
-/// A valid chain with `n` visible entries and a terminal dot entry. Each entry is 53 units long.
+/// A valid chain with `n` visible entries and a terminal dot entry. Each entry is 45 units long.
 fn listing_chain(n: usize) -> Vec<u16> {
     let count = n + 1;
-    let mut buffer = vec![0u16; count * 53];
+    let mut buffer = vec![0u16; count * 45];
     for i in 0..count {
-        let at = i * 53;
+        let at = i * 45;
         if i + 1 < count {
-            buffer[at] = 106;
+            buffer[at] = 90;
         }
         buffer[at + 30] = 2;
-        buffer[at + 52] = if i == n { 46 } else { 97 };
+        buffer[at + 44] = if i == n { 46 } else { 97 };
     }
     buffer
 }
@@ -733,34 +733,34 @@ fn main() -> u8 {
             if shape == "chain" {
                 let buffer = listing_chain(n);
                 let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };
-                let (added, steps) = add_listing(&mut listing, &buffer);
+                let (added, steps) = add_listing(&mut listing, &buffer, true);
                 steps.forget();
                 assert!(added);
                 assert!(listing.entries.len() == n);
                 probe::measure(1, || {
                     let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };
-                    let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer));
+                    let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer), true);
                     steps.forget();
                     black_box(added);
                 });
             } else {
-                let mut buffer = vec![0u16; n + 52];
+                let mut buffer = vec![0u16; n + 44];
                 if shape == "overlapping" {
                     // The longest name that an entry can have, and a next entry one unit behind the header, so inside of the name.
                     let name_bytes = 2 * n.min(65535);
-                    buffer[0] = 106;
+                    buffer[0] = 90;
                     buffer[30] = (name_bytes % 65536) as u16;
                     buffer[31] = (name_bytes / 65536) as u16;
                 } else {
                     buffer[0] = 1;
                 }
                 let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };
-                let (added, steps) = add_listing(&mut listing, &buffer);
+                let (added, steps) = add_listing(&mut listing, &buffer, true);
                 steps.forget();
                 assert!(!added);
                 probe::measure(1, || {
                     let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };
-                    let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer));
+                    let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer), true);
                     steps.forget();
                     black_box(added);
                 });

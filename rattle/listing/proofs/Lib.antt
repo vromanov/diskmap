@@ -9,10 +9,10 @@ from std.Path use ap, subst, sym, ◌∙◌
 from std.List use ◌++◌
 from std.Option use some
 from native.List use get_elem?, length, set, take
-from Rattle.listing.specs use Named, Opened
+from Rattle.listing.specs use AddsChain, Named, Opened
 from Rattle.steps.contracts use Steps-read-Hidden
 from Rattle.listing.crate.needs use kernel-has_zero-returns-clause-none-goal, list-calls-preserved-goal,
-    list-create-opened-allowed-goal, list-information-answer-allowed-goal, list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-added-allowed-goal,
+    list-create-opened-allowed-goal, list-information-answer-allowed-goal, list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-added-allowed-goal, list-numbered-numbered-allowed-goal,
     kernel-open_short-create_short-requires-clause-ends-goal, kernel-open_short-returns-clause-given-goal, kernel-open_short-returns-clause-refused-goal, kernel-open_long-create_long-requires-clause-ends-goal, kernel-open_long-returns-clause-given-goal, kernel-open_long-returns-clause-refused-goal
 
 pub ruleset default_tactic = (auto)
@@ -102,7 +102,9 @@ list-calls-preserved generics known =
   , created
   , known.borrow-information-2.new.units ∷ buffers
   , ( known.calls.folder, known.information-answer.result, known.calls.listing, run, known.if-answer-eq0.is
-    , known.information-answer.ensures.gave, known.add_listing-added.ensures.added known.if-not-added.is )
+    , known.information-answer.ensures.gave
+    , subst (λ numbered. AddsChain numbered known.borrow-information-2.new.units known.calls.listing known.borrow-add_listing.new)
+        known.numbered-numbered.ensures.value (known.add_listing-added.ensures.added known.if-not-added.is) )
   , refl
   , known.add_listing-added.ensures.same ∙ unmarked
   , λ every.
@@ -129,10 +131,13 @@ pub list-last_error-error-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden
 list-last_error-error-allowed generics known allows = inr (inr (inl (known.this-call, _, _, _, allows)))
 
 pub list-close-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-close-allowed-goal {𝓁}
-list-close-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
+list-close-allowed generics known allows = inr (inr (inr (inl (known.this-call, _, _, _, allows))))
 
 pub list-close-then-not-added-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-close-then-not-added-allowed-goal {𝓁}
-list-close-then-not-added-allowed generics known allows = inr (inr (inr (known.this-call, _, _, _, allows)))
+list-close-then-not-added-allowed generics known allows = inr (inr (inr (inl (known.this-call, _, _, _, allows))))
+
+pub list-numbered-numbered-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-numbered-numbered-allowed-goal {𝓁}
+list-numbered-numbered-allowed generics known allows = inr (inr (inr (inr (known.this-call, _, allows))))
 
 -- A unit that is found stands before the end, which the loop has passed.
 pub kernel-has_zero-returns-clause-none {𝓁} : kernel-has_zero-returns-clause-none-goal {𝓁}
