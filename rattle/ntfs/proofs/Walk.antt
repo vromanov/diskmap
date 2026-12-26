@@ -85,7 +85,7 @@ shown_item part link sizes f = record {
   text = between part.names link.at (link.at + link.len);
   sort = sort_of f;
   bytes = bytes_of f (get_or sizes link.rec 0);
-  owner = cond (a_folder f) link.rec 4294967295;
+  owner = link.rec;
 }
 
 pub shown : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool) (f : ℕ)
@@ -771,7 +771,7 @@ counted_name parts part link sizes kinds seen sized =
         (counted_item parts count seen link.rec item (a_folder f) below_count below_seen
           (λ yes_it. unseen_before (a_folder f) (get_or seen link.rec false) yes_it fresh)
           (sort_is f)
-          (λ yes_it. ap (λ x. cond x link.rec 4294967295) yes_it))
+          (λ _. refl))
   ]
 
 abbrev on_hit : List ℕ → List ℕ → List Bool → Option (Part × Link) → List Item × List Bool

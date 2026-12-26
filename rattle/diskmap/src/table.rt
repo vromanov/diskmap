@@ -160,6 +160,22 @@ fn parse_all(table: &Table) -> Option<Vec<Part>> {
     Some(parts.into_iter().map(|(_, part)| part).collect())
 }
 
+/// The record that holds the volume's table of capitals, by which NTFS orders the names of a folder.
+const UPCASE: u64 = 10;
+
+/// What each unit of a name counts as when this volume orders names: the table of record 10.
+fn read_upcase(handle: &VolumeHandle, table: &[Run], boot: Boot) -> Option<Vec<u16>> {
+    let logical = UPCASE.checked_mul(boot.record_size as u64)?;
+    let offset = forget(ntfs::position(table, logical, boot.cluster_size))?;
+    let mut raw = forget(handle.read_at(offset, boot.record_size)).ok()?;
+    if !forget(ntfs::repair_record(&mut raw)) {
+        return None;
+    }
+    let layout = forget(ntfs::mft_layout(&raw))?;
+    let bytes = read_runs(handle, &layout.data, boot.cluster_size, layout.size)?;
+    Some(bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect())
+}
+
 fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<TableScan, String> {
     let head_start = Instant::now();
     let header = at_step("head read", forget(handle.read_at(0, 512)).ok())?;
@@ -226,7 +242,11 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
     if let Err(error) = forget(ntfs::validate_parts(&parts)) {
         return Err(format!("tree: {}", error.reason()));
     }
-    let tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &holds, &kinds, root)))?;
+    let upcase = at_step("case table", read_upcase(handle, &layout.data, boot))?;
+    let mut records = Vec::new();
+    let mut tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &holds, &kinds, root, &mut records)))?;
+    // Each file keeps its bytes under one name.
+    tree.once(&records, &holds, count as usize, &upcase).forget();
     let tree_us = tree_start.elapsed().as_micros();
     drop(parts);
     drop(sizes);

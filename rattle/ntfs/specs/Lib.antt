@@ -960,7 +960,7 @@ one_name part link sizes kinds seen =
           text = between part.names link.at (link.at + link.len);
           sort = sort_of (get_or kinds link.rec 0);
           bytes = bytes_of (get_or kinds link.rec 0) (get_or sizes link.rec 0);
-          owner = cond (a_folder (get_or kinds link.rec 0)) link.rec 4294967295;
+          owner = link.rec;
         } ],
         cond (a_folder (get_or kinds link.rec 0)) (set seen link.rec true) seen))))
 

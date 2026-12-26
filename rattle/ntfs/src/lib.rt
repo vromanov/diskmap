@@ -1273,7 +1273,7 @@ fn take_name(
     };
     *content = content.saturating_add(held);
     names.extend_from_slice(&part.names[name_start..name_start + name_length]);
-    owners.push(if is_folder { link.rec } else { u32::MAX });
+    owners.push(link.rec);
     if is_folder {
         seen[owner] = true;
     }
@@ -1336,11 +1336,17 @@ fn name_units(parts: &[Part]) -> (usize, Steps)
 /// Steps: four for each part, two for each link, four for each usable name, one for each record and one for
 /// each folder that is read. The bound is reached where each usable name is a folder of its own.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
-pub fn tree_from_parts(parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], root_name: &[u16]) -> (Option<Tree>, Steps)
+pub fn tree_from_parts(
+    parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], root_name: &[u16], records: &mut Vec<u32>,
+) -> (Option<Tree>, Steps)
     ensures built {
         (tree : DiskTree) → result.0 ≡ some tree
         → specs.shown_nodes tree.names tree.nodes
             ≡ specs.shown_lines (specs.listing parts.now sizes.now kinds.now root_name.now)
+    }
+    ensures recorded {
+        (tree : DiskTree) → result.0 ≡ some tree
+        → records.new ≡ specs.line_owners (specs.listing parts.now sizes.now kinds.now root_name.now)
     }
     ensures refused { result.0 ≡ none → specs.Listable parts.now sizes.now kinds.now root_name.now → ⊥ }
     ensures fast {
@@ -1420,5 +1426,6 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8
     if left.is_some() {
         return (None, steps);
     }
+    *records = owners;
     (Some(tree), steps)
 }

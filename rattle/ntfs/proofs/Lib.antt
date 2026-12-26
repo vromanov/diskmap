@@ -124,7 +124,7 @@ from Rattle.ntfs.crate.needs use tree_from_parts-loop-remaining-init-goal,
   tree_from_parts-returns-in-None-clause-refused-goal,
   tree_from_parts-returns-in-None-clause-fast-goal,
   tree_from_parts-loop-remaining-preserved-2-goal,
-  tree_from_parts-returns-clause-built-goal,
+  tree_from_parts-returns-clause-built-goal, tree_from_parts-returns-clause-recorded-goal,
   tree_from_parts-returns-clause-fast-goal
 from Rattle.ntfs.crate.proofs.Table use before_used, before_next
 from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight, Owned, start_shown, start_nodes, start_owned,
@@ -3358,22 +3358,15 @@ take_name-returns-clause-kept known =
             (sym folder_is ∙ way.if-is_folder-2.is) way.if-kind_bits-ne0-else-is_folder.is ∙ held)
     ] in
   let marked : known.args.seen.new ≡ after =
-    elim known.if-is_folder-4.branch [
+    elim known.if-is_folder-3.branch [
       | inl way ↦
-        let yes_folder : a_folder f ≡ true = sym folder_is ∙ way.if-is_folder-4.is in
+        let yes_folder : a_folder f ≡ true = sym folder_is ∙ way.if-is_folder-3.is in
         let written : known.args.seen.new ≡ set known.args.seen.old link.rec true =
           grind (way.deref_mut.ensures.before, way.deref_mut.ensures.after, way.end-value, known.owner.is) in
         written ∙ sym (ap (λ x. cond x (set known.args.seen.old link.rec true) known.args.seen.old) yes_folder)
       | inr way ↦
-        let no_folder : a_folder f ≡ false = sym folder_is ∙ way.if-is_folder-4.is in
+        let no_folder : a_folder f ≡ false = sym folder_is ∙ way.if-is_folder-3.is in
         way.end-seen ∙ sym (ap (λ x. cond x (set known.args.seen.old link.rec true) known.args.seen.old) no_folder)
-    ] in
-  let held_by : known.if-is_folder-3.value ≡ cond (a_folder f) link.rec 4294967295 =
-    elim known.if-is_folder-3.branch [
-      | inl way ↦ way.value-is
-          ∙ sym (ap (λ x. cond x link.rec 4294967295) (sym folder_is ∙ way.if-is_folder-3.is))
-      | inr way ↦ way.value-is
-          ∙ sym (ap (λ x. cond x link.rec 4294967295) (sym folder_is ∙ way.if-is_folder-3.is))
     ] in
   let copied : known.index.result.now ≡ text =
     grind (known.index.ensures.value, known.deref-2.ensures.value, known.name_start.is, known.name_length.is) in
@@ -3386,14 +3379,14 @@ take_name-returns-clause-kept known =
             ++ [ record { name_at = length known.args.names.old; name_length = length text; kind = sort_of f;
                           size = bytes_of f (get_or known.args.sizes.now link.rec 0); } ])
         × (known.args.names.new ≡ known.args.names.old ++ (text ++ []))
-        × (known.args.owners.new ≡ known.args.owners.old ++ [ cond (a_folder f) link.rec 4294967295 ]) =
+        × (known.args.owners.new ≡ known.args.owners.old ++ [ link.rec ]) =
       (marked,
        known.push.ensures.value ∙ ap (λ x. known.args.entries.old ++ x)
          (one_entry known.len-3.result (length known.args.names.old) known.name_length.result (length text)
            known.if-kind_bits-ne0-2.kind (sort_of f) known.after-if-is_folder-2.size
            (bytes_of f (get_or known.args.sizes.now link.rec 0)) known.len-3.ensures.value units sorted sized),
        named_on ∙ ap (λ x. known.args.names.old ++ x) (sym (append-nil text)),
-       known.push-2.ensures.value ∙ ap (λ x. known.args.owners.old ++ [ x ]) held_by) in
+       known.push-2.ensures.value) in
     subst (λ found. (known.args.seen.new ≡ found.1)
         × (known.args.entries.new ≡ known.args.entries.old ++ entries_for (length known.args.names.old) found.0)
         × (known.args.names.new ≡ known.args.names.old ++ texts found.0)
@@ -4478,6 +4471,43 @@ tree_from_parts-returns-clause-built known =
   let names_made : made.names ≡ tree.names = sym (ap (λ t. t.names) same_made) ∙ last_names ∙ names_end in
   ap (shown_nodes made.names) nodes_made ∙ ap (λ n. shown_nodes n tree.nodes) names_made ∙ shown_ok
     ∙ ap shown_lines (sym listed_end)
+
+pub tree_from_parts-returns-clause-recorded {𝓁} : tree_from_parts-returns-clause-recorded-goal {𝓁}
+tree_from_parts-returns-clause-recorded known =
+  let parts = known.args.parts.now in
+  let sizes = known.args.sizes.now in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value in
+  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
+    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  let after = known.after-loop-remaining.tree in
+  let (last_nodes, last_names) = known.take_folder-left.ensures.same in
+  let ended : (after.nodes ≡ tree.nodes) × (after.names ≡ tree.names)
+      × (walk parts sizes kinds count 0 [ root_line root ] (only_root count) ≡ lines) =
+    elim known.after-loop-remaining.branch [
+      | inl way ↦
+        let (none_left, at_end) = way.take_folder-next.ensures.none way.in-None-next.is in
+        let (same_nodes, same_names) = way.take_folder-next.ensures.same in
+        let after_is : after ≡ way.borrow-take_folder.new = way.tree-is in
+        (ap (λ t. t.nodes) after_is ∙ same_nodes, ap (λ t. t.names) after_is ∙ same_names,
+         whole ∙ walk_done parts sizes kinds left tree.next lines seen
+           (nothing_left tree.names tree.nodes lines tree.next shown_ok none_left))
+      | inr way ↦
+        let after_is : after ≡ tree = way.tree-is in
+        let none_left : left ≡ 0 = omega (way.loop-remaining-test.is) in
+        (ap (λ t. t.nodes) after_is, ap (λ t. t.names) after_is,
+         whole ∙ ap (λ f. walk parts sizes kinds f tree.next lines seen) none_left
+           ∙ walk_zero parts sizes kinds tree.next lines seen)
+    ] in
+  let (nodes_end, names_end, walk_end) = ended in
+  let listed_end : listing parts sizes kinds root ≡ lines =
+    ap (λ c. walk parts sizes kinds c 0 [ root_line root ] (only_root c)) (sym count_is) ∙ walk_end in
+  λ _. λ _. known.end-records ∙ owners_ok ∙ ap line_owners (sym listed_end)
 
 pub tree_from_parts-returns-then-folder_index-len-clause-fast {𝓁} : tree_from_parts-returns-then-folder_index-len-clause-fast-goal {𝓁}
 tree_from_parts-returns-then-folder_index-len-clause-fast known =
