@@ -26,10 +26,23 @@ nothing of the disk map.
 
 What comes after that, with what each step has to give, is in [todo.md](todo.md).
 
+## Ready parts and the gallery
+
+A ready part is a proved library in the way of `rattle/switch`. The program puts it to a place that `flow` gives, passes it the events that
+are its own, and lets it draw with its labels. A part says whether it has to be drawn again, and if it says no, it is exactly as before:
+`self.new ≡ self.old`, not only what one sees of it. So a program that holds parts can promise the same of itself. The program decides
+which part hears a key, and it moves the focus from part to part.
+
+`rattle/gallery` is the second program on the engine, `out/gallery.exe` (`rattle/build.sh gallery`, with `dark` or `light` for the colours).
+It shows each ready part in each state: the first sample can be used, the others stand still.
+
 ## Promises
 
 | Part | Promise | State |
 |---|---|---|
+| Gallery | a click, Tab, Enter and Space reach the one switch that can be used, and nothing else changes. Past its last half Tab starts again. A new size places all parts anew, each inside the window. "Draw again" is said exactly when something changed | proved in `rattle/gallery` |
+| Gallery | a picture is the background, each title and caption, each switch and the line about the keys, each at its place and in this order. A frame takes no new memory | proved for `view` in `rattle/gallery`, for the area of each command. Which words stand in an area isn't promised |
+| Switch between two | if it says that it needn't be drawn again, it is as before. A drawing adds at most six commands and no more text than its two labels | proved in `rattle/switch` |
 | Layout | rectangles stay in the window, none overlap, and they leave no gap | proved |
 | Layout | they keep the items' order, and each cut gives space by weight | proved |
 | Layout | the item under the mouse is the right one | proved |
