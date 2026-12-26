@@ -346,3 +346,52 @@ Followed nodes names at (wanted ∷ rest) found =
 abbrev pub down_names : List Node → List ℕ → List ℕ → List (List ℕ)
 down_names nodes names [] = []
 down_names nodes names (c ∷ rest) = down_names nodes names rest ++ [ name nodes names c ]
+
+-- The unit that is compared in place of `unit`: `get_or` gives the unit itself behind the table.
+abbrev pub folded : List ℕ → ℕ → ℕ
+folded upcase unit = get_or upcase unit unit
+
+-- Whether the first name stands before the second, unit by unit through the table, the shorter one first.
+abbrev pub lexical : List ℕ → List ℕ → List ℕ → Option Bool
+lexical upcase [] [] = none
+lexical upcase [] (_ ∷ _) = some true
+lexical upcase (_ ∷ _) [] = some false
+lexical upcase (a ∷ one) (b ∷ other) =
+  cond (eqb (folded upcase a) (folded upcase b)) (lexical upcase one other) (some (ltb (folded upcase a) (folded upcase b)))
+
+-- Names that are alike through the table go by their own units.
+abbrev pub name_order : List ℕ → List ℕ → List ℕ → Option Bool
+name_order upcase one other = elim (lexical upcase one other) [ none ↦ lexical [] one other | some less ↦ some less ]
+
+abbrev pub parent_of : List Node → ℕ → ℕ
+parent_of nodes i = elim (get_elem? nodes i) [ none ↦ 0 | some node ↦ node.parent ]
+
+-- The names from the folder that was scanned down to node `i`, without the first one. `fuel` is at least `i`.
+abbrev pub chain : ℕ → List Node → List ℕ → ℕ → List (List ℕ)
+chain zero nodes names i = []
+chain (suc fuel) nodes names i =
+  cond (eqb i 0) [] (chain fuel nodes names (parent_of nodes i) ++ [ name nodes names i ])
+
+-- Two paths of the same length go by their names from the top.
+abbrev pub path_order : List ℕ → List (List ℕ) → List (List ℕ) → Option Bool
+path_order upcase [] _ = none
+path_order upcase (_ ∷ _) [] = none
+path_order upcase (a ∷ one) (b ∷ other) =
+  elim (name_order upcase a b) [ none ↦ path_order upcase one other | some less ↦ some less ]
+
+abbrev pub is_yes : Option Bool → Bool
+is_yes none = false
+is_yes (some less) = less
+
+-- Fewer folders above, or as many and first by path.
+abbrev pub path_before : List ℕ → List (List ℕ) → List (List ℕ) → Bool
+path_before upcase one other =
+  cond (ltb (length one) (length other)) true
+    (cond (ltb (length other) (length one)) false (is_yes (path_order upcase one other)))
+
+abbrev pub chain_of : List Node → List ℕ → ℕ → List (List ℕ)
+chain_of nodes names i = chain i nodes names i
+
+abbrev pub comes_before : List ℕ → List Node → List ℕ → ℕ → ℕ → Bool
+comes_before upcase nodes names one other = path_before upcase (chain_of nodes names one) (chain_of nodes names other)
+

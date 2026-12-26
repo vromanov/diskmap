@@ -3,10 +3,12 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, min, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
-  impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
+  impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given,
+  lexical-given, impl-Tree-comes_before-given
+from Rattle.disk.specs use chain_of, is_yes, lexical as specs-lexical, path_order
 from Rattle.disk.specs use counted, folder_numbers, spread, EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
 from native.List use drop, length, take
-from std.List use ◌++◌
+from std.List use List, ◌++◌
 from Rattle.disk.crate.proofs.Folders use zeros
 from std.Option use some
 from native.List use get_elem?
@@ -132,3 +134,26 @@ impl-Tree-same_place = record {
     × (now.steps + now.left * length now.self.now.nodes ≤ length now.chain + length now.chain * length now.self.now.nodes);
   loop-left-measure = λ now. now.left;
 }
+
+-- The units before `at` are alike.
+abbrev pub lexical {𝓁} : lexical-given {𝓁, _}
+lexical = record {
+  loop-at = λ now. (specs-lexical now.upcase.now now.one.now now.other.now
+      ≡ specs-lexical now.upcase.now (drop now.at now.one.now) (drop now.at now.other.now))
+    × (now.at ≤ length now.one.now) × (now.at ≤ length now.other.now) × (now.steps ≡ now.at);
+  loop-at-measure = λ now. length now.one - now.at;
+}
+
+-- The paths were cut into the part that is still to climb and the part that was compared.
+abbrev pub impl-Tree-comes_before {𝓁} : impl-Tree-comes_before-given {𝓁, _}
+impl-Tree-comes_before = record {
+  loop-one = λ now. (now.one < length now.self.now.nodes) × (now.other < length now.self.now.nodes)
+    × ((rest : List (List ℕ)) × (beside : List (List ℕ))
+      × (chain_of now.self.now.nodes now.self.now.names now.args.one
+          ≡ chain_of now.self.now.nodes now.self.now.names now.one ++ rest)
+      × (chain_of now.self.now.nodes now.self.now.names now.args.other
+          ≡ chain_of now.self.now.nodes now.self.now.names now.other ++ beside)
+      × (length rest ≡ length beside) × (now.first ≡ is_yes (path_order now.upcase.now rest beside)));
+  loop-one-measure = λ now. now.one;
+}
+

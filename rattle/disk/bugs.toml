@@ -284,3 +284,37 @@ name = "further_name_taken_for_a_folder"
 meaning = "a further name of a file counts as no file, as a folder does"
 old = "Kind::Again => 1,"
 new = "Kind::Again => 0,"
+
+[[bug]]
+name = "deeper_name_first"
+meaning = "of two names, the one with more folders above it comes first"
+old = "if one == other { (first, steps) } else { (one == 0, steps) }"
+new = "if one == other { (first, steps) } else { (other == 0, steps) }"
+
+[[bug]]
+name = "lowest_folder_decides"
+meaning = "two paths are ordered by the names nearest to the file, not by those at the top"
+old = """if let Some(less) = order {
+                first = less;
+            }"""
+new = """if let Some(less) = order {
+                if first == false && one > other { first = less; }
+            }"""
+
+[[bug]]
+name = "case_counted"
+meaning = "names are ordered by their own units, not through the table of the volume"
+old = "let (order, mut steps) = lexical(upcase, one, other);"
+new = "let (order, mut steps) = lexical(&[], one, other);"
+
+[[bug]]
+name = "longer_name_first"
+meaning = "a name that another one begins with comes behind it"
+old = "(Some(one.len() < other.len()), steps)"
+new = "(Some(one.len() > other.len()), steps)"
+
+[[bug]]
+name = "table_not_used_past_ascii"
+meaning = "the table of the volume is asked only for the first 128 units"
+old = "if at < upcase.len() { upcase[at] } else { unit }"
+new = "if at < 128 && at < upcase.len() { upcase[at] } else { unit }"

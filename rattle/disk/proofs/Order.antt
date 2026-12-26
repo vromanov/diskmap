@@ -1,0 +1,415 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Order ⦃this_target : ThisTarget⦄ where
+
+-- Which of two names comes first: fewer folders above it, or as many and first by path.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at, has_some
+from Rattle.disk.specs use ParentsFirst, chain, chain_of, comes_before, folded, is_yes, lexical as specs-lexical, name,
+  name_order, parent_of, path_before, path_order
+from Rattle.disk.types use Node
+from Rattle.disk.crate.needs use folded-returns-goal, lexical-returns-then-a-b-goal, lexical-loop-at-preserved-goal,
+  lexical-returns-goal, impl-Tree-comes_before-loop-one-init-goal, impl-Tree-comes_before-loop-one-preserved-goal,
+  impl-Tree-comes_before-returns-goal
+from native.Bool use eqb, ltb, eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop, get_elem?, get_or, length, length-append
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌, append_assoc, append-nil
+from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub got : (list : List ℕ) (i d v : ℕ) → get_elem? list i ≡ some v → get_or list i d ≡ v
+got [] zero d v found = absurd (grind (found))
+got [] (suc i) d v found = absurd (grind (found))
+got (x ∷ rest) zero d v found = grind (found)
+got (x ∷ rest) (suc i) d v found = got rest i d v found
+
+pub past : (list : List ℕ) (i d : ℕ) → length list ≤ i → get_or list i d ≡ d
+past [] zero d _ = refl
+past [] (suc i) d _ = refl
+past (x ∷ rest) zero d short = absurd (grind (short))
+past (x ∷ rest) (suc i) d short = past rest i d (omega (short))
+
+pub folded-returns {𝓁} : folded-returns-goal {𝓁}
+folded-returns known =
+  let upcase = known.args.upcase.now in
+  let unit = known.args.unit in
+  elim known.if-at-len.branch [
+    | inl way ↦
+      let found : get_elem? upcase unit ≡ some way.element-upcase.value =
+        ap (get_elem? upcase) (sym known.at.is) ∙ way.element-upcase.is in
+      way.value-is ∙ sym (got upcase unit unit way.element-upcase.value found)
+    | inr way ↦
+      way.value-is ∙ sym (past upcase unit unit (omega (way.if-at-len.is, known.len.ensures.value, known.at.is)))
+  ]
+
+-- The list behind a place inside it starts with what stands there.
+behind : (list : List ℕ) (at : ℕ) → at < length list
+  → (x : ℕ) × (get_elem? list at ≡ some x) × (drop at list ≡ x ∷ drop (suc at) list)
+behind list at inside =
+  let (x, found) = has_some list at inside in
+  (x, found, drop_at list at found)
+
+drop_all : (list : List ℕ) (at : ℕ) → length list ≤ at → drop at list ≡ []
+drop_all [] zero _ = refl
+drop_all [] (suc at) _ = refl
+drop_all (x ∷ rest) zero short = absurd (grind (short))
+drop_all (x ∷ rest) (suc at) short = drop_all rest at (omega (short))
+
+-- What both lists hold at `at`, folded.
+step : (upcase one other : List ℕ) (at a b : ℕ) → at < length one → at < length other → get_elem? one at ≡ some a
+  → get_elem? other at ≡ some b
+  → specs-lexical upcase (drop at one) (drop at other)
+      ≡ cond (eqb (folded upcase a) (folded upcase b)) (specs-lexical upcase (drop (suc at) one) (drop (suc at) other))
+          (some (ltb (folded upcase a) (folded upcase b)))
+step upcase one other at a b short_one short_other at_one at_other =
+  ap (λ l. specs-lexical upcase l (drop at other)) (drop_at one at at_one)
+    ∙ ap (λ l. specs-lexical upcase (a ∷ drop (suc at) one) l) (drop_at other at at_other)
+
+pub lexical-returns-then-a-b {𝓁} : lexical-returns-then-a-b-goal {𝓁}
+lexical-returns-then-a-b known =
+  let upcase = known.args.upcase.now in
+  let one = known.args.one.now in
+  let other = known.args.other.now in
+  let at = known.loop-at.at in
+  let a = known.element-one.value in
+  let b = known.element-other.value in
+  let (same, _, _, _) = known.loop-at.invariant in
+  let short_one : at < length one = omega (known.if-at-len.is, known.len.ensures.value) in
+  let short_other : at < length other = omega (known.if-at-len-then-at-len.is, known.len-then-at-len.ensures.value) in
+  let apart : eqb (folded upcase a) (folded upcase b) ≡ false =
+    (eqb-eq-false_iff (folded upcase a) (folded upcase b)).1 (λ alike. known.if-a-b.is
+      (known.folded-a.ensures.value ∙ alike ∙ sym known.folded-b.ensures.value)) in
+  let answer : ltb known.folded-a.result known.folded-b.result ≡ ltb (folded upcase a) (folded upcase b) =
+    ap (λ x. ltb x known.folded-b.result) known.folded-a.ensures.value
+      ∙ ap (λ x. ltb (folded upcase a) x) known.folded-b.ensures.value in
+  ap (λ x. some x) answer
+    ∙ sym (same ∙ step upcase one other at a b short_one short_other known.element-one.is known.element-other.is
+        ∙ ap (λ c. cond c (specs-lexical upcase (drop (suc at) one) (drop (suc at) other))
+              (some (ltb (folded upcase a) (folded upcase b)))) apart)
+
+pub lexical-loop-at-preserved {𝓁} : lexical-loop-at-preserved-goal {𝓁}
+lexical-loop-at-preserved known =
+  let upcase = known.args.upcase.now in
+  let one = known.args.one.now in
+  let other = known.args.other.now in
+  let at = known.loop-at.at in
+  let a = known.element-one.value in
+  let b = known.element-other.value in
+  let (same, low, beside, counted) = known.loop-at.invariant in
+  let short_one : at < length one = omega (known.if-at-len.is, known.len.ensures.value) in
+  let short_other : at < length other = omega (known.if-at-len-then-at-len.is, known.len-then-at-len.ensures.value) in
+  let alike : eqb (folded upcase a) (folded upcase b) ≡ true =
+    (eqb-eq-true_iff (folded upcase a) (folded upcase b)).1
+      (sym known.folded-a.ensures.value ∙ known.if-a-b.is ∙ known.folded-b.ensures.value) in
+  let next : suc at ≡ known.at.result = omega (known.at.is) in
+  (same ∙ step upcase one other at a b short_one short_other known.element-one.is known.element-other.is
+      ∙ ap (λ c. cond c (specs-lexical upcase (drop (suc at) one) (drop (suc at) other))
+            (some (ltb (folded upcase a) (folded upcase b)))) alike
+      ∙ ap (λ n. specs-lexical upcase (drop n one) (drop n other)) next,
+    omega (short_one, known.at.is),
+    omega (short_other, known.at.is),
+    omega (counted, known.one.ensures.value, known.at.is))
+
+near : (a b : ℕ) → a ≤ b → (a ≡ b) ⊎ (a < b)
+near zero zero _ = inl refl
+near zero (suc b) _ = inr omega
+near (suc a) zero low = absurd (omega (low))
+near (suc a) (suc b) low = elim (near a b (omega (low))) [ inl e ↦ inl (ap suc e) | inr s ↦ inr (omega (s)) ]
+
+-- One list has ended at `at`.
+ended : (upcase one other : List ℕ) (at : ℕ) → at ≤ length one → at ≤ length other
+  → (length one ≤ at) ⊎ (length other ≤ at)
+  → specs-lexical upcase (drop at one) (drop at other)
+      ≡ cond (eqb (length one) (length other)) none (some (ltb (length one) (length other)))
+ended upcase one other at low beside (inl done) =
+  let one_at : length one ≡ at = omega (low, done) in
+  let no_one : drop at one ≡ [] = drop_all one at done in
+  elim (near at (length other) beside) [
+    | inl same ↦
+      let both : length one ≡ length other = one_at ∙ same in
+      ap (λ l. specs-lexical upcase l (drop at other)) no_one
+        ∙ ap (λ l. specs-lexical upcase [] l) (drop_all other at (omega (same)))
+        ∙ sym (ap (λ c. cond c none (some (ltb (length one) (length other))))
+            ((eqb-eq-true_iff (length one) (length other)).1 both))
+    | inr short ↦
+      let (x, _, more) = behind other at short in
+      let less : ltb (length one) (length other) ≡ true =
+        (ltb-eq-true_iff (length one) (length other)).1 (omega (one_at, short)) in
+      ap (λ l. specs-lexical upcase l (drop at other)) no_one ∙ ap (λ l. specs-lexical upcase [] l) more
+        ∙ sym (ap (λ c. cond c none (some (ltb (length one) (length other))))
+              ((eqb-eq-false_iff (length one) (length other)).1 (λ both. absurd (omega (both, one_at, short))))
+            ∙ ap (λ c. some c) less)
+  ]
+ended upcase one other at low beside (inr done) =
+  let other_at : length other ≡ at = omega (beside, done) in
+  let no_other : drop at other ≡ [] = drop_all other at done in
+  elim (near at (length one) low) [
+    | inl same ↦
+      let both : length one ≡ length other = sym same ∙ sym other_at in
+      ap (λ l. specs-lexical upcase l (drop at other)) (drop_all one at (omega (same)))
+        ∙ ap (λ l. specs-lexical upcase [] l) no_other
+        ∙ sym (ap (λ c. cond c none (some (ltb (length one) (length other))))
+            ((eqb-eq-true_iff (length one) (length other)).1 both))
+    | inr short ↦
+      let (x, _, more) = behind one at short in
+      let not_less : ltb (length one) (length other) ≡ false =
+        (ltb-eq-false_iff (length one) (length other)).1 (omega (other_at, short)) in
+      ap (λ l. specs-lexical upcase l (drop at other)) more ∙ ap (λ l. specs-lexical upcase (x ∷ drop (suc at) one) l) no_other
+        ∙ sym (ap (λ c. cond c none (some (ltb (length one) (length other))))
+              ((eqb-eq-false_iff (length one) (length other)).1 (λ both. absurd (omega (both, other_at, short))))
+            ∙ ap (λ c. some c) not_less)
+  ]
+
+pub lexical-returns {𝓁} : lexical-returns-goal {𝓁}
+lexical-returns known =
+  let upcase = known.args.upcase.now in
+  let one = known.args.one.now in
+  let other = known.args.other.now in
+  let at = known.loop-at.at in
+  let (same, low, beside, counted) = known.loop-at.invariant in
+  let done : (length one ≤ at) ⊎ (length other ≤ at) =
+    elim known.not-then-at-len.branch [
+      | inl way ↦ inl (omega (way.if-at-len.is, known.len.ensures.value))
+      | inr way ↦ inr (omega (way.if-at-len-then-at-len.is, way.len-then-at-len.ensures.value))
+    ] in
+  let whole : specs-lexical upcase one other
+      ≡ cond (eqb (length one) (length other)) none (some (ltb (length one) (length other))) =
+    same ∙ ended upcase one other at low beside done in
+  elim known.if-len-len.branch [
+    | inl way ↦
+      let both : length one ≡ length other =
+        omega (way.if-len-len.is, known.len-2.ensures.value, known.len-3.ensures.value) in
+      ap (λ x. x.0) way.value-is
+        ∙ sym (whole ∙ ap (λ c. cond c none (some (ltb (length one) (length other))))
+            ((eqb-eq-true_iff (length one) (length other)).1 both))
+    | inr way ↦
+      let apart : eqb (length one) (length other) ≡ false =
+        (eqb-eq-false_iff (length one) (length other)).1 (λ both. way.if-len-len.is
+          (known.len-2.ensures.value ∙ both ∙ sym known.len-3.ensures.value)) in
+      let lengths : ltb way.len-else-len-len.result way.len-else-len-len-2.result ≡ ltb (length one) (length other) =
+        ap (λ x. ltb x way.len-else-len-len-2.result) way.len-else-len-len.ensures.value
+          ∙ ap (λ x. ltb (length one) x) way.len-else-len-len-2.ensures.value in
+      ap (λ x. x.0) way.value-is ∙ ap (λ x. some x) lengths
+        ∙ sym (whole ∙ ap (λ c. cond c none (some (ltb (length one) (length other)))) apart)
+  ]
+
+zero_or_not : (n : ℕ) → (n ≡ 0) ⊎ (n ≢ 0)
+zero_or_not zero = inl refl
+zero_or_not (suc n) = inr (λ no. absurd (omega (no)))
+
+-- A folder stands before what it holds.
+below_found : (found : Option Node) (i : ℕ) → 0 < i → ((node : Node) → found ≡ some node → node.parent < i)
+  → elim found [ | none ↦ 0 | some node ↦ node.parent ] < i
+below_found none i positive _ = positive
+below_found (some node) i _ all = all node refl
+
+parent_before : (nodes : List Node) (i : ℕ) → ParentsFirst nodes → 0 < i → parent_of nodes i < i
+parent_before nodes i first positive =
+  below_found (get_elem? nodes i) i positive (λ node found. first i node positive found)
+
+one_step : (nodes : List Node) (names : List ℕ) (fuel i : ℕ) → i ≢ 0
+  → chain (suc fuel) nodes names i ≡ chain fuel nodes names (parent_of nodes i) ++ [ name nodes names i ]
+one_step nodes names fuel i positive =
+  ap (λ c. cond c [] (chain fuel nodes names (parent_of nodes i) ++ [ name nodes names i ]))
+    ((eqb-eq-false_iff i 0).1 positive)
+
+-- Any fuel of at least `i` gives the same path.
+same_chain : (nodes : List Node) (names : List ℕ) → ParentsFirst nodes → (f g i : ℕ) → i ≤ f → i ≤ g
+  → chain f nodes names i ≡ chain g nodes names i
+same_chain nodes names first zero zero i _ _ = refl
+same_chain nodes names first zero (suc g) i low _ =
+  let zeroed : i ≡ 0 = omega (low) in
+  sym (ap (λ k. chain (suc g) nodes names k) zeroed)
+same_chain nodes names first (suc f) zero i _ low =
+  let zeroed : i ≡ 0 = omega (low) in
+  ap (λ k. chain (suc f) nodes names k) zeroed
+same_chain nodes names first (suc f) (suc g) zero _ _ = refl
+same_chain nodes names first (suc f) (suc g) (suc i) low high =
+  let below : parent_of nodes (suc i) < suc i = parent_before nodes (suc i) first omega in
+  let positive : suc i ≢ 0 = λ no. absurd (omega (no)) in
+  one_step nodes names f (suc i) positive
+    ∙ ap (λ l. l ++ [ name nodes names (suc i) ])
+        (same_chain nodes names first f g (parent_of nodes (suc i)) (omega (below, low)) (omega (below, high)))
+    ∙ sym (one_step nodes names g (suc i) positive)
+
+-- The path of a node is that of its folder and its own name.
+climbed : (nodes : List Node) (names : List ℕ) → ParentsFirst nodes → (i : ℕ) → i ≢ 0
+  → chain_of nodes names i ≡ chain_of nodes names (parent_of nodes i) ++ [ name nodes names i ]
+climbed nodes names first zero positive = absurd (positive refl)
+climbed nodes names first (suc i) positive =
+  let below : parent_of nodes (suc i) < suc i = parent_before nodes (suc i) first omega in
+  one_step nodes names i (suc i) positive
+    ∙ ap (λ l. l ++ [ name nodes names (suc i) ])
+        (same_chain nodes names first i (parent_of nodes (suc i)) (parent_of nodes (suc i)) (omega (below)) omega)
+
+deep : (nodes : List Node) (names : List ℕ) → ParentsFirst nodes → (i : ℕ) → i ≢ 0 → 0 < length (chain_of nodes names i)
+deep nodes names first i positive =
+  let long : length (chain_of nodes names i) ≡ length (chain_of nodes names (parent_of nodes i)) + 1 =
+    ap length (climbed nodes names first i positive)
+      ∙ length-append (chain_of nodes names (parent_of nodes i)) [ name nodes names i ] in
+  omega (long)
+
+alike : (upcase a : List ℕ) → specs-lexical upcase a a ≡ none
+alike upcase [] = refl
+alike upcase (x ∷ rest) =
+  ap (λ c. cond c (specs-lexical upcase rest rest) (some (ltb (folded upcase x) (folded upcase x))))
+    ((eqb-eq-true_iff (folded upcase x) (folded upcase x)).1 refl) ∙ alike upcase rest
+
+same_name : (upcase a : List ℕ) → name_order upcase a a ≡ none
+same_name upcase a =
+  ap (λ o. elim o [ | none ↦ specs-lexical [] a a | some less ↦ some less ]) (alike upcase a) ∙ alike [] a
+
+-- The names that two paths share at the front don't count.
+shared : (upcase : List ℕ) (front one other : List (List ℕ))
+  → path_order upcase (front ++ one) (front ++ other) ≡ path_order upcase one other
+shared upcase [] one other = refl
+shared upcase (a ∷ front) one other =
+  ap (λ o. elim o [ | none ↦ path_order upcase (front ++ one) (front ++ other) | some less ↦ some less ])
+    (same_name upcase a) ∙ shared upcase front one other
+
+behind_shared : (upcase : List ℕ) (front one other : List (List ℕ)) → length one ≡ length other
+  → path_before upcase (front ++ one) (front ++ other) ≡ is_yes (path_order upcase one other)
+behind_shared upcase front one other long =
+  let both : length (front ++ one) ≡ length (front ++ other) =
+    length-append front one ∙ ap (λ n. length front + n) long ∙ sym (length-append front other) in
+  let no_way : ltb (length (front ++ one)) (length (front ++ other)) ≡ false =
+    (ltb-eq-false_iff (length (front ++ one)) (length (front ++ other))).1 (omega (both)) in
+  let no_way_back : ltb (length (front ++ other)) (length (front ++ one)) ≡ false =
+    (ltb-eq-false_iff (length (front ++ other)) (length (front ++ one))).1 (omega (both)) in
+  ap (λ c. cond c true (cond (ltb (length (front ++ other)) (length (front ++ one))) false
+        (is_yes (path_order upcase (front ++ one) (front ++ other))))) no_way
+    ∙ ap (λ c. cond c false (is_yes (path_order upcase (front ++ one) (front ++ other)))) no_way_back
+    ∙ ap is_yes (shared upcase front one other)
+
+shorter : (upcase : List ℕ) (one other : List (List ℕ)) → length one < length other → path_before upcase one other ≡ true
+shorter upcase one other short =
+  let yes : ltb (length one) (length other) ≡ true = (ltb-eq-true_iff (length one) (length other)).1 short in
+  ap (λ c. cond c true (cond (ltb (length other) (length one)) false (is_yes (path_order upcase one other)))) yes
+
+longer : (upcase : List ℕ) (one other : List (List ℕ)) → length other < length one → path_before upcase one other ≡ false
+longer upcase one other long =
+  let no : ltb (length one) (length other) ≡ false = (ltb-eq-false_iff (length one) (length other)).1 (omega (long)) in
+  let yes : ltb (length other) (length one) ≡ true = (ltb-eq-true_iff (length other) (length one)).1 long in
+  ap (λ c. cond c true (cond (ltb (length other) (length one)) false (is_yes (path_order upcase one other)))) no
+    ∙ ap (λ c. cond c false (is_yes (path_order upcase one other))) yes
+
+pub impl-Tree-comes_before-loop-one-init {𝓁} : impl-Tree-comes_before-loop-one-init-goal {𝓁}
+impl-Tree-comes_before-loop-one-init known =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let (low, high) = known.requires.known in
+  (low, high,
+    ([], [], sym (append-nil (chain_of nodes names known.args.one)),
+      sym (append-nil (chain_of nodes names known.args.other)), refl, refl))
+
+pub impl-Tree-comes_before-loop-one-preserved {𝓁} : impl-Tree-comes_before-loop-one-preserved-goal {𝓁}
+impl-Tree-comes_before-loop-one-preserved known =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let upcase = known.args.upcase.now in
+  let first = known.ranges.self-invariant.parents_first in
+  let one = known.loop-one.one in
+  let other = known.loop-one.other in
+  let (low, high, parts) = known.loop-one.invariant in
+  let (rest, beside, path_one, path_other, long, so_far) = parts in
+  let one_up : known.element-value.value.parent ≡ parent_of nodes one =
+    let found : get_elem? nodes one ≡ some known.element-value.value =
+      ap (λ l. get_elem? l one) (sym (grind (known.deref-one.ensures.value))) ∙ known.element-value.is in
+    sym (ap (λ x. elim x [ | none ↦ 0 | some node ↦ node.parent ]) found) in
+  let other_up : known.element-value-2.value.parent ≡ parent_of nodes other =
+    let found : get_elem? nodes other ≡ some known.element-value-2.value =
+      ap (λ l. get_elem? l other) (sym (grind (known.deref-other.ensures.value))) ∙ known.element-value-2.is in
+    sym (ap (λ x. elim x [ | none ↦ 0 | some node ↦ node.parent ]) found) in
+  let one_below : parent_of nodes one < one = parent_before nodes one first (omega (known.if-one-ne0.is)) in
+  let other_below : parent_of nodes other < other = parent_before nodes other first (omega (known.if-other-ne0.is)) in
+  let a = name nodes names one in
+  let b = name nodes names other in
+  let ordered : known.name_order-order.result.0 ≡ name_order upcase a b =
+    known.name_order-order.ensures.value
+      ∙ ap (λ x. name_order upcase x known.name-then-other-ne0.result.now) known.name.ensures.value
+      ∙ ap (λ y. name_order upcase a y) known.name-then-other-ne0.ensures.value in
+  let now_first : known.after-match-order.first ≡ is_yes (path_order upcase (a ∷ rest) (b ∷ beside)) =
+    elim known.after-match-order.branch [
+      | inl way ↦
+        let found : name_order upcase a b ≡ some way.in-Some.field-0 = sym ordered ∙ way.in-Some.is in
+        way.first-is ∙ sym (ap (λ o. is_yes (elim o [ | none ↦ path_order upcase rest beside
+                                                    | some less ↦ some less ])) found)
+      | inr way ↦
+        let none_found : name_order upcase a b ≡ none = sym ordered ∙ way.in-None.is in
+        way.first-is ∙ so_far ∙ sym (ap (λ o. is_yes (elim o [ | none ↦ path_order upcase rest beside
+                                                             | some less ↦ some less ])) none_found)
+    ] in
+  let path_one_now : chain_of nodes names known.args.one
+      ≡ chain_of nodes names known.element-value.value.parent ++ (a ∷ rest) =
+    path_one ∙ ap (λ l. l ++ rest) (climbed nodes names first one known.if-one-ne0.is)
+      ∙ append_assoc (chain_of nodes names (parent_of nodes one)) [ a ] rest
+      ∙ ap (λ p. chain_of nodes names p ++ (a ∷ rest)) (sym one_up) in
+  let path_other_now : chain_of nodes names known.args.other
+      ≡ chain_of nodes names known.element-value-2.value.parent ++ (b ∷ beside) =
+    path_other ∙ ap (λ l. l ++ beside) (climbed nodes names first other known.if-other-ne0.is)
+      ∙ append_assoc (chain_of nodes names (parent_of nodes other)) [ b ] beside
+      ∙ ap (λ p. chain_of nodes names p ++ (b ∷ beside)) (sym other_up) in
+  (omega (one_up, one_below, low),
+    omega (other_up, other_below, high),
+    (a ∷ rest, b ∷ beside, path_one_now, path_other_now, ap suc long, now_first))
+
+pub impl-Tree-comes_before-returns {𝓁} : impl-Tree-comes_before-returns-goal {𝓁}
+impl-Tree-comes_before-returns known =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let upcase = known.args.upcase.now in
+  let first = known.ranges.self-invariant.parents_first in
+  let one = known.loop-one.one in
+  let other = known.loop-one.other in
+  let (low, high, parts) = known.loop-one.invariant in
+  let (rest, beside, path_one, path_other, long, so_far) = parts in
+  let goal : known.if-one-other-2.value.0 ≡ path_before upcase (chain_of nodes names one ++ rest)
+      (chain_of nodes names other ++ beside) =
+    elim known.if-one-other-2.branch [
+      | inl way ↦
+        ap (λ x. x.0) way.value-is ∙ so_far
+          ∙ sym (behind_shared upcase (chain_of nodes names one) rest beside long
+              ∙ refl)
+          ∙ ap (λ o. path_before upcase (chain_of nodes names one ++ rest) (chain_of nodes names o ++ beside))
+              way.if-one-other-2.is
+      | inr way ↦
+        elim (zero_or_not one) [
+          | inl top ↦
+            let under : other ≢ 0 = λ zeroed. way.if-one-other-2.is (top ∙ sym zeroed) in
+            let empty : chain_of nodes names one ≡ [] = ap (chain_of nodes names) top in
+            let short : length (chain_of nodes names one ++ rest) < length (chain_of nodes names other ++ beside) =
+              let l1 : length (chain_of nodes names one ++ rest) ≡ length rest = ap (λ p. length (p ++ rest)) empty in
+              let l2 : length (chain_of nodes names other ++ beside)
+                  ≡ length (chain_of nodes names other) + length beside =
+                length-append (chain_of nodes names other) beside in
+              omega (l1, l2, long, deep nodes names first other under) in
+            ap (λ x. x.0) way.value-is ∙ (eqb-eq-true_iff one 0).1 top
+              ∙ sym (shorter upcase (chain_of nodes names one ++ rest) (chain_of nodes names other ++ beside) short)
+          | inr under ↦
+            let top : other ≡ 0 = elim (zero_or_not other) [
+                | inl zeroed ↦ zeroed
+                | inr above ↦ absurd (elim known.not-then-one-other.branch [
+                    | inl same ↦ way.if-one-other-2.is same.if-one-other.is
+                    | inr ends ↦ elim ends [
+                        | inl gone ↦ under gone.if-one-ne0.is
+                        | inr three ↦ above three.if-other-ne0.is
+                      ]
+                  ])
+              ] in
+            let empty : chain_of nodes names other ≡ [] = ap (chain_of nodes names) top in
+            let short : length (chain_of nodes names other ++ beside) < length (chain_of nodes names one ++ rest) =
+              let l1 : length (chain_of nodes names other ++ beside) ≡ length beside =
+                ap (λ p. length (p ++ beside)) empty in
+              let l2 : length (chain_of nodes names one ++ rest) ≡ length (chain_of nodes names one) + length rest =
+                length-append (chain_of nodes names one) rest in
+              omega (l1, l2, long, deep nodes names first one under) in
+            ap (λ x. x.0) way.value-is ∙ (eqb-eq-false_iff one 0).1 under
+              ∙ sym (longer upcase (chain_of nodes names one ++ rest) (chain_of nodes names other ++ beside) short)
+        ]
+    ] in
+  goal ∙ ap (λ p. path_before upcase p (chain_of nodes names other ++ beside)) (sym path_one)
+    ∙ ap (λ q. path_before upcase (chain_of nodes names known.args.one) q) (sym path_other)
+

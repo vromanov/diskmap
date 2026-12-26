@@ -93,6 +93,60 @@ pub struct Tree {
     ghost families: { specs.Families nodes },
 }
 
+/// The unit that a file system compares in place of `unit`: that of its table, or the unit itself without one.
+/// Steps: constant.
+/// Memory: none.
+fn folded(upcase: &[u16], unit: u16) -> u16
+    ensures { result ≡ specs.folded upcase.now unit }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let at = unit as usize;
+    if at < upcase.len() { upcase[at] } else { unit }
+}
+
+/// Whether `one` stands before `other`, unit by unit through `upcase`, the shorter one first. `None` if neither does.
+/// Steps: one for each unit that both have.
+/// Memory: none.
+fn lexical(upcase: &[u16], one: &[u16], other: &[u16]) -> (Option<bool>, Steps)
+    ensures value { result.0 ≡ specs.lexical upcase.now one.now other.now }
+    ensures fast { result.1 ≤ length one.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut at = 0;
+    let mut steps = Steps::none();
+    while at < one.len() && at < other.len() {
+        steps.one();
+        let a = folded(upcase, one[at]);
+        let b = folded(upcase, other[at]);
+        if a != b {
+            return (Some(a < b), steps);
+        }
+        at += 1;
+    }
+    if one.len() == other.len() {
+        (None, steps)
+    } else {
+        (Some(one.len() < other.len()), steps)
+    }
+}
+
+/// As `lexical`, and two names that are alike through the table go by their own units, as NTFS orders a folder.
+/// Steps: at most two for each unit of `one`.
+/// Memory: none.
+fn name_order(upcase: &[u16], one: &[u16], other: &[u16]) -> (Option<bool>, Steps)
+    ensures value { result.0 ≡ specs.name_order upcase.now one.now other.now }
+    ensures fast { result.1 ≤ 2 * length one.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let (order, mut steps) = lexical(upcase, one, other);
+    if order.is_some() {
+        return (order, steps);
+    }
+    let (own, more) = lexical(&[], one, other);
+    steps.add(more);
+    (own, steps)
+}
+
 /// A child of a folder that is large enough to be shown.
 #[derive(Clone, Copy)]
 pub struct Child {
@@ -387,6 +441,32 @@ impl Tree {
         }
         let at = self.place(i);
         self.held[at]
+    }
+
+    /// Whether node `one` comes before node `other`: it has fewer folders above it, or as many and comes first by path, the
+    /// names compared from the top through `upcase`. A file with several names counts under the one that comes first.
+    /// Steps: one for each folder above `one`, and those of comparing the names.
+    /// Memory: none.
+    pub fn comes_before(&self, one: u32, other: u32, upcase: &[u16]) -> (bool, Steps)
+        requires known { (one < length self.now.nodes) × (other < length self.now.nodes) }
+        ensures value { result.0 ≡ specs.comes_before upcase.now self.now.nodes self.now.names one other }
+        spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+    {
+        let mut steps = Steps::none();
+        let mut one = one;
+        let mut other = other;
+        let mut first = false;
+        while one != other && one != 0 && other != 0 {
+            steps.one();
+            let (order, compared) = name_order(upcase, self.name(one), self.name(other));
+            steps.add(compared);
+            if let Some(less) = order {
+                first = less;
+            }
+            one = self.nodes[one as usize].parent;
+            other = self.nodes[other as usize].parent;
+        }
+        if one == other { (first, steps) } else { (one == 0, steps) }
     }
 
     /// What the folder holds beside its nodes. Nothing in a tree that wasn't restored.
