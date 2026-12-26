@@ -12,9 +12,9 @@ from std.Option use some
 from native.List use get_elem?, length, take, drop, replicate, drop-replicate, drop-take, length-take_of_le, take-length
 from Rattle.volume.specs use Opened, Told, Read, Filled, Named, flags
 from Rattle.volume.crate.needs use open-CreateFileW-handle-requires-clause-ends-goal, open-returns-clause-given-goal,
-    open-returns-clause-refused-goal, fill-loop-done-init-goal, fill-loop-done-preserved-goal,
-    impl-VolumeHandle-read_into-returns-clause-whole-goal, file_system-GetVolumeInformationW-requires-clause-ends-goal,
-    file_system-returns-then-GetVolumeInformationW-eq0-clause-none-goal, file_system-returns-clause-named-goal
+  open-returns-clause-refused-goal, fill-loop-done-preserved-goal,
+  impl-VolumeHandle-read_into-returns-clause-whole-goal, file_system-GetVolumeInformationW-requires-clause-ends-goal,
+  file_system-returns-then-GetVolumeInformationW-eq0-clause-none-goal, file_system-returns-clause-named-goal
 
 pub ruleset default_tactic = (auto)
 
@@ -54,11 +54,6 @@ cut path text n text-is long (inr (zero, one-more)) =
   inr ( ap (λ m. take m path) long ∙ sym text-is
       , ap (λ m. get_elem? path m) long ∙ zero
       , one-more ∙ ap (λ m. m + 1) (sym long) )
-
--- How `fill`'s loop goes on: one more read, which starts where the ones before it ended.
-pub fill-loop-done-init {𝓁} : fill-loop-done-init-goal {𝓁}
-fill-loop-done-init known =
-  ( [], refl, omega, grind (known.none-steps.ensures.value), grind (known.none-steps.ensures.value), refl )
 
 pub fill-loop-done-preserved {𝓁} : fill-loop-done-preserved-goal {𝓁}
 fill-loop-done-preserved known =
