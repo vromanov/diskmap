@@ -2,6 +2,7 @@
 //!
 //! diskmap [FOLDER]                 opens the map, of C:\ by default
 //! diskmap --scan FOLDER [CUTS]     prints totals and times. 2^CUTS threads read, 64 by default
+//! diskmap --made SEED FILES [FOLDERS]  opens the map of a made drive, for tests. It reads no disk
 //! diskmap --table PATH             reads an NTFS volume or image from its master file table
 //! diskmap --ask C:                 asks for the rights and reads the volume in a process of its own
 //! diskmap --hand-over NUMBER C:    that process. Only a window starts it
@@ -21,6 +22,7 @@ mod window;
 
 use disk::{Kind, Tree};
 use lent::Files;
+use made::Drive;
 use reader::{Shared, long_path, read_all};
 use std::sync::Arc;
 use std::time::Instant;
@@ -47,7 +49,7 @@ fn print_scan(folder: &str, cuts: u32) {
     let shared = Arc::new(Shared::new());
     let start = Instant::now();
     let root = long_path(&files, &wide(folder));
-    let mut done = read_all(files, &shared, &root, cuts).expect("nothing stops this scan");
+    let mut done = read_all(files, &shared, &root, cuts, None).expect("nothing stops this scan");
     let read = start.elapsed().as_micros();
     let start = Instant::now();
     done.tree.roll_up().forget();
@@ -123,6 +125,20 @@ fn main() {
                 None => CUTS,
             };
             print_scan(folder, cuts)
+        }
+        Some(word) if word == "--made" => {
+            let number = |at: usize| words.get(at).and_then(|word| word.parse::<u32>().ok());
+            let folders = match words.get(3) {
+                Some(_) => number(3),
+                None => number(2).map(|files| files / 100 + 1),
+            };
+            match (number(1), number(2), folders) {
+                (Some(seed), Some(files), Some(folders)) => window::show_made(Drive::new(seed as u64, files, folders), CUTS),
+                _ => {
+                    eprintln!("--made: write it as `diskmap --made SEED FILES [FOLDERS]`, with whole numbers, such as `--made 1 100000`");
+                    std::process::exit(2);
+                }
+            }
         }
         Some(word) => window::show(word, CUTS),
         None => window::show("C:\\", CUTS),

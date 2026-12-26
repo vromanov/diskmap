@@ -30,14 +30,22 @@ abbrev pub count : Drive → ℕ → ℕ
 count d k = d.bulk / d.folders + cond (ltb k (d.bulk % d.folders)) 1 0 + cond (eqb k d.wide) d.extra 0
 
 abbrev pub parent : Drive → ℕ → ℕ
-parent d k = cond (leb k d.deep) (k - 1) ((k - d.deep - 1) / 8)
+parent d k = cond (leb k d.deep) (k - 1)
+  (cond (ltb (k - d.deep - 1) 8) 0 (d.deep + (k - d.deep - 1) / 8))
 
 abbrev pub beyond : (folders first : ℕ) → ℕ
 beyond folders first = cond (leb folders first) 0 (cond (ltb 8 (folders - first)) 8 (folders - first))
 
+-- Where the folders in `p` begin, and how many of the later folders it has: none for one of the chain.
+abbrev pub first : Drive → ℕ → ℕ
+first d p = d.deep + 1 + 8 * cond (ltb d.deep p) (p - d.deep) 0
+
+abbrev pub branched : Drive → ℕ → ℕ
+branched d p = cond (eqb p 0 || ltb d.deep p) (beyond d.folders (first d p)) 0
+
 abbrev pub children : Drive → ℕ → Children
 children d p = record {
-  chain = ltb p d.deep; first = d.deep + 1 + 8 * p; many = beyond d.folders (d.deep + 1 + 8 * p);
+  chain = ltb p d.deep; first = first d p; many = branched d p;
 }
 
 -- Folder `c` is one of those that the listing of folder `p` holds.
@@ -49,7 +57,7 @@ readable d k = not (d.locked && ltb 0 k && eqb k (d.folders - 1))
 
 -- How many folders the listing of folder `k` starts with.
 abbrev pub held : Drive → ℕ → ℕ
-held d k = cond (ltb k d.deep) 1 0 + beyond d.folders (d.deep + 1 + 8 * k)
+held d k = cond (ltb k d.deep) 1 0 + branched d k
 
 abbrev pub len : Drive → ℕ → ℕ
 len d k = cond (readable d k) (held d k + count d k) 0
@@ -141,7 +149,7 @@ folder number = record {
 
 -- The number of the folder that stands at place `n` of the listing of folder `k`.
 abbrev pub child : Drive → ℕ → ℕ → ℕ
-child d k n = cond (ltb n (cond (ltb k d.deep) 1 0)) (k + 1) (d.deep + 1 + 8 * k + (n - cond (ltb k d.deep) 1 0))
+child d k n = cond (ltb n (cond (ltb k d.deep) 1 0)) (k + 1) (first d k + (n - cond (ltb k d.deep) 1 0))
 
 -- The item at place `n` of the listing of folder `k`: its folders stand first, and then its files.
 abbrev pub item : Drive → ℕ → ℕ → Item

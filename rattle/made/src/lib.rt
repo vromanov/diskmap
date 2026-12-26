@@ -4,8 +4,9 @@
 //! A made drive: a tree of folders and files that is a pure function of a seed. Nothing of it is held: each item is made
 //! when it is asked for, so a drive of 20 million files takes as little memory as one of 20.
 //!
-//! The folders are numbered from 0, the drive itself. The folders `1..=deep` are a chain, each in the one before it. Each
-//! later folder `k` is in the folder `(k - deep - 1) / 8`. The files are numbered too, and those of each folder follow each
+//! The folders are numbered from 0, the drive itself. The folders `1..=deep` are a chain, each in the one before it. The
+//! later ones are a tree of their own below the drive: the first 8 of them are in the drive, the next 64 in those 8, and so
+//! on. The files are numbered too, and those of each folder follow each
 //! other: folder `k` has `bulk / folders` of them, one more if `k < bulk % folders`, and the wide folder has `extra` more.
 
 use disk::Kind;
@@ -202,7 +203,13 @@ impl Drive {
         ensures above { result < k }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        if k <= self.deep { k - 1 } else { (k - self.deep - 1) / 8 }
+        if k <= self.deep {
+            k - 1
+        } else {
+            // Its place among the later folders.
+            let place = k - self.deep - 1;
+            if place < 8 { 0 } else { self.deep + place / 8 }
+        }
     }
 
     /// The folders in folder `p`: exactly those whose parent it is, each once.
@@ -217,8 +224,17 @@ impl Drive {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let chain = p < self.deep;
-        let first = self.deep + 1 + 8 * p;
-        let many = if first >= self.folders { 0 } else if self.folders - first > 8 { 8 } else { self.folders - first };
+        // The later folders stand in the drive and in each other, and not in the chain.
+        let branches = p == 0 || p > self.deep;
+        let turn = if p > self.deep { p - self.deep } else { 0 };
+        let first = self.deep + 1 + 8 * turn;
+        let many = if !branches || first >= self.folders {
+            0
+        } else if self.folders - first > 8 {
+            8
+        } else {
+            self.folders - first
+        };
         Children { chain, first, many }
     }
 

@@ -594,3 +594,7 @@ or an error. That an entry says what the item is, no promise says. `made_check` 
 It scans the made drive and compares the tree with the stated totals. It ends with 1 if they differ. Measured on 2026-12-26,
 with two other programs on the computer: 20,000,000 files, totals in 69 ms, the scan in 2.5 s, the same to the byte.
 
+The disk map opens a made drive with `out/diskmap-rattle.exe --made SEED FILES [FOLDERS]`, such as `--made 1 100000`, and
+`--made 1 20000000` for a large one. It reads by the ordinary way only, keeps no map, and says that a fifth of the drive is
+free. Without `FOLDERS` there is one folder for each 100 files.
+
