@@ -11,6 +11,17 @@ pub mod Frame
 pub mod Marks
 pub mod Opening
 
+from Rattle.map.crate.needs use program-impl-Browser-again-returns-clause-does-goal
+from Rattle.map.crate.needs use program-impl-Browser-done-returns-clause-does-goal
+from Rattle.map.specs use MarkKept, Replaces, HearsDone, after, shown_map, shows_old, drops, Full, beside_root, under_header, scaled
+from Rattle.disk.specs use last_kind
+from Rattle.disk.types use Tree
+from Rattle.map.types use program-Gone
+from Rattle.map.types use Unread
+from Rattle.rights.types use Way
+from Rattle.map.crate.needs use program-impl-Browser-done-returns-clause-does-goal
+from Rattle.map.specs use Coarser, HearsAgain
+from Rattle.engine.types use Answer, Nothing as Still
 from Prim.Native.Nat use suc, zero, ℕ, min, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use Followed, name, names_to, path, rest_of
@@ -60,7 +71,7 @@ from Rattle.map.types use Event, Stamp, Tile
 from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use drop, get_elem?, get_elem?-eq-none, get_or, length, length-append
-from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
 from std.Option use Option, none, some
@@ -1557,3 +1568,158 @@ impl-Map-draw_header-write-3-requires-clause-unnamed-2 known =
   let new = known.borrow-say_hint.new.texts.items in
   let (led, lead, about) = known.say_hint-hint.ensures.texts in
   omega (lead_grows map.last old led lead, about_grows map map.hovered led new about, known.len-start-3.ensures.value)
+
+-- A tree that is shown: the map that takes the place of the one from the last time.
+replaced : (old new : program-Browser) (answer : Answer) (map : Map) (way : Way) (tree : Tree) (coarse : Option Tree) (unreadable : Unread) (stage : program-Stage)
+  → old.stage ≡ stage → shows_old stage ≡ true → map.tree ≡ tree → map.unreadable ≡ unreadable → map.last ≡ none
+  → MarkKept old.stage map map.hovered
+  → ((before : Map) → old.stage ≡ program-Stage.Shown before
+     → Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) (last_kind (get_elem? before.tree.nodes before.folder)) map.folder)
+  → Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space map.folder) map.folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+  → new ≡ record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; small = coarse; gone = after old.aside (after (shown_map old.stage) old.gone); }
+  → answer ≡ drawn_anew old.width old.height Still
+  → Replaces way tree coarse unreadable old new answer
+replaced old new answer map way tree coarse unreadable (program-Stage.Shown before) same is is_tree is_unread is_read marks followed full ends drawn =
+  subst (λ state. Replaces way tree coarse unreadable state new answer) (sym (ap (λ stage. record old { stage = stage; }) same))
+    (let moved = ends ∙ ap (λ stage. record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; small = coarse; gone = after old.aside (after (shown_map stage) old.gone); }) same in
+     let kept = subst (λ stage. MarkKept stage map map.hovered) same marks in
+     let heard : Replaces way tree coarse unreadable (record old { stage = program-Stage.Shown before; }) new answer =
+       (map, is_tree, is_unread, is_read, kept, followed before same, full, moved, drawn) in
+     heard)
+replaced old new answer map way tree coarse unreadable (program-Stage.Waiting files folders bytes) same is is_tree is_unread is_read marks followed full ends drawn =
+  absurd (grind (default_tactic, is))
+replaced old new answer map way tree coarse unreadable (program-Stage.Table percent) same is is_tree is_unread is_read marks followed full ends drawn =
+  absurd (grind (default_tactic, is))
+replaced old new answer map way tree coarse unreadable program-Stage.Building same is is_tree is_unread is_read marks followed full ends drawn =
+  absurd (grind (default_tactic, is))
+
+pub program-impl-Browser-done-returns-clause-does {𝓁} : program-impl-Browser-done-returns-clause-does-goal {𝓁}
+program-impl-Browser-done-returns-clause-does known =
+  let old = known.args.self.old in
+  let map = known.replacing-map.result.0 in
+  let made = known.replacing-map.ensures.value in
+  let ends : known.args.self.new ≡ record old { stage = program-Stage.Shown map; made = known.args.way; opened = not (eqb map.folder 0); asked = false; aside = none; small = known.args.coarse; gone = after old.aside (after (shown_map old.stage) old.gone); } =
+    known.end-self
+    ∙ ap (λ state. record state { made = known.args.way; opened = not (eqb known.match-stage-2.value-field-0 0); asked = false; small = known.args.coarse; }) known.swap_in.ensures.kept
+    ∙ ap (λ folder. record old { stage = program-Stage.Shown map; made = known.args.way; opened = not (eqb folder 0); asked = false; aside = none; small = known.args.coarse; gone = after old.aside (after (shown_map old.stage) old.gone); }) (sym made.2) in
+  let drawn : known.changed-2.result ≡ drawn_anew old.width old.height Still =
+    known.changed-2.ensures.value ∙ ap (λ state. drawn_anew state.width state.height Still) known.swap_in.ensures.kept in
+  let followed : shows_old old.stage ≡ true → (before : Map) → old.stage ≡ program-Stage.Shown before
+      → Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) (last_kind (get_elem? before.tree.nodes before.folder)) map.folder =
+    λ is before same. elim known.match-stage-2.branch [
+      | inl way ↦
+        let is_before : way.in-Shown-stage.field-0 ≡ before = grind (default_tactic, way.in-Shown-stage.is, same) in
+        elim way.match-last.branch [
+          | inl deep ↦
+            let folder_is : map.folder ≡ deep.same_place-folder.result.0 = made.2 ∙ way.value-field-0-is ∙ deep.value-field-0-is in
+            let found = deep.same_place-folder.ensures.followed in
+            let at_map = subst (λ tree. Followed tree.nodes tree.names 0 (names_to (suc way.in-Shown-stage.field-0.folder) way.in-Shown-stage.field-0.tree.nodes way.in-Shown-stage.field-0.tree.names way.in-Shown-stage.field-0.folder) (last_kind (get_elem? way.in-Shown-stage.field-0.tree.nodes way.in-Shown-stage.field-0.folder)) deep.same_place-folder.result.0) (sym made.0) found in
+            let at_folder = subst (λ folder. Followed map.tree.nodes map.tree.names 0 (names_to (suc way.in-Shown-stage.field-0.folder) way.in-Shown-stage.field-0.tree.nodes way.in-Shown-stage.field-0.tree.names way.in-Shown-stage.field-0.folder) (last_kind (get_elem? way.in-Shown-stage.field-0.tree.nodes way.in-Shown-stage.field-0.folder)) folder) (sym folder_is) at_map in
+            subst (λ shown. Followed map.tree.nodes map.tree.names 0 (names_to (suc shown.folder) shown.tree.nodes shown.tree.names shown.folder) (last_kind (get_elem? shown.tree.nodes shown.folder)) map.folder) is_before at_folder
+          | inr deep ↦ absurd (grind (default_tactic, is, same, deep.in-None.is, is_before))
+        ]
+      | inr way ↦ absurd (grind (default_tactic, is, way.in_default-stage.is))
+    ] in
+  let at_top : shows_old old.stage ≡ false → map.folder ≡ 0 =
+    λ is. elim known.match-stage-2.branch [
+      | inl way ↦ elim way.match-last.branch [
+          | inl deep ↦ absurd (grind (default_tactic, is, way.in-Shown-stage.is, deep.in-Some.is))
+          | inr deep ↦ made.2 ∙ way.value-field-0-is ∙ deep.value-field-0-is
+        ]
+      | inr way ↦ made.2 ∙ way.value-field-0-is
+    ] in
+  let kept_off : shows_old old.stage ≡ false → drops old known.args.way ≡ true → ⊥ =
+    λ is dropped. elim known.if-not-shows_last.branch [
+      | inl way ↦ elim way.after-match-stage.branch [
+          | inl shown ↦ elim shown.not-then-not-asked.branch [
+              | inl asked ↦ grind (default_tactic, dropped, asked.if-not-asked.is)
+              | inr other ↦ grind (default_tactic, dropped, other.if-not-asked.is, other.if-opened.is, other.if-is_same_way.is, other.is_same_way.ensures.value)
+            ]
+          | inr other ↦ grind (default_tactic, dropped, other.in_default.is)
+        ]
+      | inr way ↦ grind (default_tactic, is, way.if-not-shows_last.is, known.shows_last.ensures.value)
+    ] in
+  let full = known.replacing-map.ensures.tiles in
+  let placed = subst (λ folder. Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space folder) folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles) (sym made.2) in
+  let tree_is : map.tree ≡ known.args.tree = made.0 in
+  let new = known.args.self.new in
+  let answer = known.changed-2.result in
+  (λ is. replaced old new answer map known.args.way known.args.tree known.args.coarse known.args.unreadable old.stage refl is made.0 made.1 made.6 known.replacing-map.ensures.marks (followed is) (placed full) ends drawn,
+   λ is dropped. absurd (kept_off is dropped),
+   λ is no_. (map, made.0, made.1, at_top is, known.replacing-map.ensures.unmarked_else is, made.6,
+     subst (λ folder. Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space folder) folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles) (at_top is) (placed full),
+     ends ∙ ap (λ folder. record old { stage = program-Stage.Shown map; made = known.args.way; opened = not (eqb folder 0); asked = false; aside = none; small = known.args.coarse; gone = after old.aside (after (shown_map old.stage) old.gone); }) (at_top is),
+     drawn))
+
+-- What F5 brings when the coarse tree is there: it takes the place of the whole one, which waits to be freed.
+coarsened : (old new : program-Browser) (answer : Answer) (before next : Map) (small : Tree)
+  → old.stage ≡ program-Stage.Shown before → before.last ≡ none → old.small ≡ some small
+  → Coarser before small old.width old.height old.dpi next
+  → new ≡ record old { stage = program-Stage.Shown next; aside = none; small = none; gone = after old.aside (old.gone ++ [ program-Gone.OfMap before ]); }
+  → answer ≡ drawn_anew old.width old.height Still
+  → HearsAgain old new answer
+coarsened old new answer before next small stage unread held made moved drawn =
+  let same : record before { last = none; } ≡ before = ap (λ last. record before { last = last; }) (sym unread) in
+  let shaped : old ≡ record old { stage = program-Stage.Shown (record before { last = none; }); small = some small; } =
+    ap (λ stage. record old { stage = stage; }) (stage ∙ ap (λ map. program-Stage.Shown map) (sym same))
+    ∙ ap (λ small. record old { stage = program-Stage.Shown (record before { last = none; }); small = small; }) held in
+  subst (λ state. HearsAgain state new answer) (sym shaped)
+    (let heard : HearsAgain (record old { stage = program-Stage.Shown (record before { last = none; }); small = some small; }) new answer =
+       (next, drawn, (made, moved ∙ ap (λ map. record old { stage = program-Stage.Shown next; aside = none; small = none; gone = after old.aside (old.gone ++ [ program-Gone.OfMap map ]); }) (sym same))) in
+     heard)
+
+-- What it brings without one: the map only says that the disk is read anew.
+marked_anew : (old new : program-Browser) (answer : Answer) (before next : Map)
+  → old.stage ≡ program-Stage.Shown before → before.last ≡ none → old.small ≡ none
+  → next ≡ record before { last = some (record { when = none; percent = 0; }); }
+  → new ≡ record old { stage = program-Stage.Shown next; }
+  → answer ≡ drawn_anew old.width old.height Still
+  → HearsAgain old new answer
+marked_anew old new answer before next stage unread held marked moved drawn =
+  let same : record before { last = none; } ≡ before = ap (λ last. record before { last = last; }) (sym unread) in
+  let shaped : old ≡ record old { stage = program-Stage.Shown (record before { last = none; }); small = none; } =
+    ap (λ stage. record old { stage = stage; }) (stage ∙ ap (λ map. program-Stage.Shown map) (sym same))
+    ∙ ap (λ small. record old { stage = program-Stage.Shown (record before { last = none; }); small = small; }) held in
+  subst (λ state. HearsAgain state new answer) (sym shaped)
+    (let heard : HearsAgain (record old { stage = program-Stage.Shown (record before { last = none; }); small = none; }) new answer =
+       (next, drawn, (marked, moved ∙ ap (λ small. record old { stage = program-Stage.Shown next; small = small; }) held)) in
+     heard)
+
+pub program-impl-Browser-again-returns-clause-does {𝓁} : program-impl-Browser-again-returns-clause-does-goal {𝓁}
+program-impl-Browser-again-returns-clause-does known =
+  let before = known.in-Shown.field-0 in
+  let old = known.args.self.old in
+  let new = known.args.self.new in
+  let answer = known.changed.result in
+  let dropped : known.borrow-replace.new ≡ none = known.replace.ensures.unnamed-2 in
+  elim known.match-replace.branch [
+    | inl way ↦
+      let small = way.in-Some-replace.field-0 in
+      let next = way.coarser-next.result.0 in
+      let held : old.small ≡ some small = sym known.replace.ensures.value ∙ way.in-Some-replace.is in
+      let is_before : way.in-Shown-stage.field-0 ≡ before = grind (default_tactic, way.in-Shown-stage.is, known.in-Shown.is) in
+      let made = subst (λ shown. Coarser shown small old.width old.height old.dpi next) is_before way.coarser-next.ensures.made in
+      let final : known.match-replace.self ≡ record old { stage = program-Stage.Shown next; aside = none; small = none; gone = after old.aside (old.gone ++ [ program-Gone.OfMap before ]); } =
+        way.self-is ∙ way.swap_in.ensures.kept
+        ∙ ap (λ small. record old { stage = program-Stage.Shown next; aside = none; small = small; gone = after old.aside (after (shown_map old.stage) old.gone); }) dropped
+        ∙ ap (λ stage. record old { stage = program-Stage.Shown next; aside = none; small = none; gone = after old.aside (after (shown_map stage) old.gone); }) known.in-Shown.is in
+      coarsened old new answer before next small known.in-Shown.is known.in-None.is held made (known.end-self ∙ final)
+        (known.changed.ensures.value ∙ ap (λ state. drawn_anew state.width state.height Still) final)
+    | inr way ↦
+      let held : old.small ≡ none = sym known.replace.ensures.value ∙ way.in-None-replace.is in
+      elim way.after-match-stage-in-None.branch [
+        | inl deep ↦
+          let same : deep.in-Shown-stage-2.field-0 ≡ before = grind (default_tactic, deep.in-Shown-stage-2.is, known.in-Shown.is) in
+          let next = deep.borrow-map.new in
+          let marked : next ≡ record before { last = some (record { when = none; percent = 0; }); } =
+            deep.end-map ∙ ap (λ map. record map { last = some (record { when = none; percent = 0; }); }) same in
+          let final : known.match-replace.self ≡ record old { stage = program-Stage.Shown next; } =
+            way.self-is
+            ∙ ap (λ stage. record old { stage = stage; small = known.borrow-replace.new; }) deep.end-value
+            ∙ ap (λ small. record old { stage = program-Stage.Shown next; small = small; }) (dropped ∙ sym held) in
+          marked_anew old new answer before next known.in-Shown.is known.in-None.is held marked (known.end-self ∙ final)
+            (known.changed.ensures.value ∙ ap (λ state. drawn_anew state.width state.height Still) final)
+        | inr deep ↦ absurd (grind (default_tactic, known.in-Shown.is, deep.in_default-stage-2.is))
+      ]
+  ]
+

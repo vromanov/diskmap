@@ -723,7 +723,8 @@ fn same(folder: &str, maps: &str, width: u32, height: u32, dpi: u32) -> u8 {
     };
     let (nodes, small) = (done.tree.len(), loaded.tree.len());
     let when = map::Stamp { month: 1, day: 1, hour: 0, minute: 0 };
-    let whole = drawn(map::program::News::Done { way: done.way, tree: done.tree, unreadable: done.unread }, width, height, dpi);
+    let news = map::program::News::Done { way: done.way, tree: done.tree, coarse: done.coarse, unreadable: done.unread };
+    let whole = drawn(news, width, height, dpi);
     let last = drawn(map::program::News::Last { tree: loaded.tree, when }, width, height, dpi);
     let differ = whole.iter().zip(&last).filter(|(one, other)| one != other).count() + whole.len().abs_diff(last.len());
     println!("{width}x{height} at {dpi} dpi: {nodes} nodes, {small} kept, {} and {} commands, {differ} differ", whole.len(), last.len());

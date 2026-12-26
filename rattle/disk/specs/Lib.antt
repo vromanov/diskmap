@@ -380,10 +380,10 @@ Descending children = (i j : ℕ) (one other : Child) → i < j → get_elem? ch
   → (other.size < one.size) ⊎ ((other.size ≡ one.size) × (one.node ≤ other.node))
 
 -- The node `c` is a child of `at`, a folder, and has this name.
-abbrev pub FolderNamedIn : List Node → (names : List ℕ) → (at : ℕ) → (wanted : List ℕ) → (c : ℕ) → Type 0
-FolderNamedIn nodes names at wanted c = (first_in (get_elem? nodes at) ≤ c)
+abbrev pub NamedIn : List Node → (names : List ℕ) → (at : ℕ) → (wanted : List ℕ) → Kind → (c : ℕ) → Type 0
+NamedIn nodes names at wanted kind c = (first_in (get_elem? nodes at) ≤ c)
   × (c < first_in (get_elem? nodes at) + length (children_in nodes (get_elem? nodes at)))
-  × ((node : Node) × (get_elem? nodes c ≡ some node) × (node.kind ≡ Folder))
+  × ((node : Node) × (get_elem? nodes c ≡ some node) × (node.kind ≡ kind))
   × (name nodes names c ≡ wanted)
 
 -- The names from the scanned folder down to a node, without that of the scanned folder.
@@ -392,12 +392,23 @@ names_to zero _ _ _ = []
 names_to (suc fuel) nodes names i =
   cond (eqb i 0) [] (names_to fuel nodes names (parent_in (get_elem? nodes i)) ++ [ name nodes names i ])
 
--- Folder by folder the next name is followed, and the walk ends where no folder has it.
-abbrev pub Followed : List Node → (names : List ℕ) → (at : ℕ) → List (List ℕ) → (found : ℕ) → Type 0
-Followed nodes names at [] found = found ≡ at
-Followed nodes names at (wanted ∷ rest) found =
-  ((c : ℕ) × FolderNamedIn nodes names at wanted c × Followed nodes names c rest found)
-  ⊎ (((c : ℕ) → FolderNamedIn nodes names at wanted c → ⊥) × (found ≡ at))
+-- The kind that the next name wants: folders above, and `last` for the last one.
+abbrev pub wanted_kind : List (List ℕ) → Kind → Kind
+wanted_kind [] last = last
+wanted_kind (_ ∷ _) last = Folder
+
+-- The kind of the node that is followed to. A node that isn't there counts as a folder.
+abbrev pub last_kind : Option Node → Kind
+last_kind none = Folder
+last_kind (some node) = node.kind
+
+-- Name by name the next one is followed, and the walk ends where no child has it: a folder for each name above, and
+-- whatever is of the kind `last` for the last name.
+abbrev pub Followed : List Node → (names : List ℕ) → (at : ℕ) → List (List ℕ) → (last : Kind) → (found : ℕ) → Type 0
+Followed nodes names at [] last found = found ≡ at
+Followed nodes names at (wanted ∷ rest) last found =
+  ((c : ℕ) × NamedIn nodes names at wanted (wanted_kind rest last) c × Followed nodes names c rest last found)
+  ⊎ (((c : ℕ) → NamedIn nodes names at wanted (wanted_kind rest last) c → ⊥) × (found ≡ at))
 
 -- The names of the nodes of a chain that was walked from a node up, from the top down.
 abbrev pub down_names : List Node → List ℕ → List ℕ → List (List ℕ)

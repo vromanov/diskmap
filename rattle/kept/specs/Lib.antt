@@ -3,11 +3,11 @@ from Rattle.disk.specs use spread
 from RattleGenerated.Prelude use ThisTarget, ⊤
 mod specs ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, min, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌-◌
+from Prim.Native.Nat use ℕ, min, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, ◌-◌
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.specs use children_in, counted, first_in, name
+from Rattle.disk.specs use Restored, children_in, counted, first_in, name
 from Rattle.handover.specs use le32, le64, u32_of, u64_of
-from Rattle.disk.types use Again, Entry, File, Folder, Hidden, Kind, Link, Node, Space, Total
+from Rattle.disk.types use Again, Entry, File, Folder, Hidden, Kind, Link, Node, Space, Total, Tree
 from native.Bool use eqb, leb, ltb
 from RattleGenerated.Prelude use Bool, false
 from native.List use get_or, get_elem?, length, take
@@ -165,3 +165,13 @@ Begun bytes serial time space = (tail : List ℕ) × (4 ≤ length tail)
 
 abbrev pub time_in : List ℕ → ℕ
 time_in bytes = u64_of bytes 17
+
+-- A small tree in place of a whole one: the nodes of the kept map, with the sizes of the whole tree.
+abbrev pub Coarse : Tree → Tree → Type 0
+Coarse whole small = (root : Node) × (nodes : List Node) × (from : List ℕ) × (totals : List Total)
+  × (get_elem? whole.nodes 0 ≡ some root)
+  × Same whole.nodes (spread whole.nodes whole.held) whole.names nodes small.names from totals
+  × Whole whole.nodes (root.size / 691200) 200000 nodes from totals
+  × Restored totals nodes small.nodes
+  × (length small.nodes ≤ 200000)
+  × (small.space ≡ whole.space)

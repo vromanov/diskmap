@@ -37,7 +37,7 @@ nothing_placed width height dpi = refl
 -- Before the thread has told anything, another size changes only the size.
 pub sized : (old middle : program-Browser) → Fresh old → (first : Answer) → Browses (Window-sized 640 480 96) old middle first
   → At unread 640 480 96 middle × (middle.aside ≡ none)
-sized old middle (nothing_read, no_width, _, _, bare, _, _, _, nothing_aside) first resizing =
+sized old middle (nothing_read, no_width, _, _, bare, _, _, _, nothing_aside, _, _) first resizing =
   let start : old ≡ record old { stage = unread; } = ap (λ s. record old { stage = s; }) nothing_read in
   let resized = subst (λ b. Browses (Window-sized 640 480 96) b middle first) start resizing in
   elim resized [
@@ -131,7 +131,7 @@ Through tree width one two three new = (map : Map) × (last : Map)
 
 pub through : (tree : Tree) (files folders bytes width : ℕ) (start one two three new : program-Browser)
   → At (program-Stage.Waiting files folders bytes) width 600 96 start → (first second third fourth : Answer)
-  → Browses (News-of (program-News.Done ByFolders tree (Folders 0))) start one first
+  → Browses (News-of (program-News.Done ByFolders tree none (Folders 0))) start one first
   → Browses (Key Escape) one two second
   → Browses (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) two three third
   → Browses (Tick 15) three new fourth
@@ -331,7 +331,7 @@ pub seen : (tree : Tree) (files folders bytes width : ℕ) (start middle shown e
   → (one : program-Browser) × Passed start (Window-sized 640 480 96) one
       × ((two : program-Browser) × Passed one (News-of (program-News.Found files folders bytes)) two × (two ≡ middle))
   → (answer : Answer) → Browses (Window-sized width 600 96) middle shown answer
-  → (three : program-Browser) × Passed shown (News-of (program-News.Done ByFolders tree (Folders 0))) three
+  → (three : program-Browser) × Passed shown (News-of (program-News.Done ByFolders tree none (Folders 0))) three
       × ((four : program-Browser) × Passed three (Key Escape) four
         × ((five : program-Browser) × Passed four (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) five
           × ((six : program-Browser) × Passed five (Tick 15) six × (six ≡ end))))

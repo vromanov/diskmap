@@ -173,3 +173,27 @@ pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
     small.measured(tree.space());
     (Some(Small { tree: small, from, totals }), steps)
 }
+
+/// The tree of the kept map in place of a whole one, with the sizes of the whole one: what the window shows while the disk
+/// is read anew, so that it holds no whole tree beside the one that is made. `None` only for a tree that no scan gives.
+/// Memory: the small tree. The other lists of `keep` are given back.
+pub fn coarse(tree: &Tree) -> (Option<Tree>, Steps)
+    ensures stands { (t : _) → result.0 ≡ Some t → specs.Coarse tree.now t }
+    /// A map is given for each scanned folder whose names are those of Windows.
+    ensures given { specs.Short tree.now.nodes → specs.RootFolder tree.now.nodes → result.0 ≡ None → ⊥ }
+    ensures fast { result.1 ≤ 800000 + length tree.now.nodes }
+{
+    // `len` gives the proof that there is a first node.
+    let _nodes = tree.len();
+    let total = tree.node(0).size;
+    let (small, mut steps) = keep(tree, floor(total), MOST);
+    let Some(small) = small else { return (None, steps) };
+    let Small { tree: mut coarse, from: _, totals } = small;
+    let (restored, changed) = coarse.restore(&totals);
+    steps.add(changed);
+    if !restored {
+        return (None, steps);
+    }
+    coarse.measured(tree.space());
+    (Some(coarse), steps)
+}

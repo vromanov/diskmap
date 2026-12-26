@@ -14,8 +14,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use children_in, first_in, name
 from Rattle.disk.types use Entry, Node, Space, Total
-from Rattle.disk.specs use alone, EntriesNamed
-from Rattle.kept.specs use totals_for
+from Rattle.disk.specs use alone, EntriesNamed, Restored
+from Rattle.kept.crate.needs use coarse-returns-clause-stands-goal
+from Rattle.kept.specs use Same, Whole, totals_for
 from Rattle.kept.crate.invariants use Built
 from Rattle.kept.crate.proofs.Filing use begun_more, framed_of, one_byte
 from Rattle.kept.specs use Begun, SpaceFits, mark, spaced
@@ -798,3 +799,28 @@ file-encode-returns-clause-framed known _ =
       ∙ ap (sum_of 0) (take_all out) in
   framed_of known.args.serial known.args.time total known.args.small.now.tree.space out known.args.out.new known.loop-block.invariant summed
     known.put64-5.ensures.value
+
+-- The coarse tree has the nodes and names of the kept map, the sizes of the whole tree, and its numbers of the drive.
+pub coarse-returns-clause-stands {𝓁} : coarse-returns-clause-stands-goal {𝓁}
+coarse-returns-clause-stands known = λ t is.
+  let small = known.in-Some.field-0 in
+  let found = known.in-Some.is in
+  let bounded = known.keep-small.ensures.bounded small found in
+  let same_nodes = known.keep-small.ensures.same small found in
+  let whole = known.keep-small.ensures.whole small found in
+  let done = known.restore-restored.ensures.done known.if-not-restored.is in
+  let measured : known.borrow-measured.new ≡ t = grind (default_tactic, is) in
+  let kept_nodes : t.nodes ≡ known.borrow-restore.new.nodes = grind (default_tactic, measured, known.measured.ensures.tree.0) in
+  let kept_names : t.names ≡ small.tree.names =
+    grind (default_tactic, measured, known.measured.ensures.tree.1, known.restore-restored.ensures.same_rest.0) in
+  let sizes : Restored small.totals small.tree.nodes t.nodes =
+    subst (λ list. Restored list small.tree.nodes t.nodes) (grind (default_tactic, known.deref.ensures.value))
+      (subst (Restored known.deref.result.now small.tree.nodes) (sym kept_nodes) done.1) in
+  let space : t.space ≡ known.args.tree.now.space =
+    grind (default_tactic, measured, known.measured.ensures.said, known.space.ensures.value) in
+  let few : length t.nodes ≤ 200000 = omega (sizes.0, bounded.0) in
+  (known.node-total.result, small.tree.nodes, small.from, small.totals, known.node-total.ensures.value,
+    subst (λ units. Same known.args.tree.now.nodes (spread known.args.tree.now.nodes known.args.tree.now.held) known.args.tree.now.names
+      small.tree.nodes units small.from small.totals) (sym kept_names) same_nodes,
+    subst (λ floor. Whole known.args.tree.now.nodes floor 200000 small.tree.nodes small.from small.totals) known.floor.ensures.rule whole,
+    sizes, few, space)

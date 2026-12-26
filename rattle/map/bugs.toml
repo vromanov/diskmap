@@ -688,7 +688,7 @@ new = ""
 name = "map_not_put_aside"
 meaning = "the map from before is lost while the other scan runs"
 file = "src/program.rt"
-old = "let old = core::mem::replace(&mut self.stage, next);\n        if let Stage::Shown(map) = old {\n            self.aside = Some(map);"
+old = "let old = core::mem::replace(&mut self.stage, next);\n        if let Stage::Shown(map) = old {\n            self.put_aside(map);"
 new = "let old = core::mem::replace(&mut self.stage, next);\n        if let Stage::Shown(map) = old {\n            let _ = map;"
 
 [[bug]]
@@ -737,7 +737,7 @@ new = "            self.header.step(back);\n            if false {"
 name = "map_dropped_at_the_first_count"
 meaning = "the first folders counted after a turn throw away the map that was shown"
 file = "src/program.rt"
-old = "bytes: size });\n        if let Stage::Shown(map) = old {\n            self.aside = Some(map);"
+old = "bytes: size });\n        if let Stage::Shown(map) = old {\n            self.put_aside(map);"
 new = "bytes: size });\n        if let Stage::Shown(map) = old {\n            let _ = map;"
 
 [[bug]]
@@ -976,15 +976,17 @@ new = ''''''
 name = "reading_anew_is_not_said"
 meaning = "a reading that F5 started changes nothing on the screen"
 file = "src/program.rt"
-old = '''map.last = Some(LastTime { when: None, percent: 0 });'''
-new = ''''''
+old = '''    map.last = Some(LastTime { when: None, percent: 0 });
+    (map, steps)'''
+new = '''    (map, steps)'''
 
 [[bug]]
 name = "focus_is_lost"
 meaning = "a map that was read anew has no tile marked"
 file = "src/program.rt"
-old = '''map.hovered = mark;'''
-new = ''''''
+old = '''    map.hovered = mark;
+    map.last = Some'''
+new = '''    map.last = Some'''
 
 [[bug]]
 name = "anew_as_a_first_reading"
@@ -992,3 +994,81 @@ meaning = "a map that is read anew is said to be a new reading of another kind"
 file = "src/lib.rt"
 old = '''let mut steps = out.say(b"Reading anew: ");'''
 new = '''let mut steps = out.say(b"Reading: ");'''
+
+[[bug]]
+name = "f5_keeps_the_whole_tree"
+meaning = "the whole old tree stays while the disk is read anew"
+file = "src/program.rt"
+old = '''                self.swap_in(next);'''
+new = '''                let _ = next;'''
+
+[[bug]]
+name = "f5_goes_to_the_top"
+meaning = "F5 shows the top folder and not the one that was open"
+file = "src/program.rt"
+old = '''Map::at(tree, before.unreadable, folder, width, height, dpi);
+    steps.add(built);
+    let (mark, looked)'''
+new = '''Map::at(tree, before.unreadable, 0, width, height, dpi);
+    steps.add(built);
+    let (mark, looked)'''
+
+[[bug]]
+name = "f5_forgets_the_coarse_tree"
+meaning = "the coarse tree that came with the whole one is thrown away, so F5 has none"
+file = "src/program.rt"
+old = '''        self.small = coarse;'''
+new = '''        drop(coarse);'''
+
+[[bug]]
+name = "old_map_freed_in_place"
+meaning = "the window's thread frees the whole tree that gives way"
+file = "src/program.rt"
+old = '''            self.let_go(Some(before));'''
+new = '''            drop(before);'''
+
+[[bug]]
+name = "aside_freed_in_place"
+meaning = "the window's thread frees the map that was put aside"
+file = "src/program.rt"
+old = '''        self.let_go(aside);'''
+new = '''        drop(aside);'''
+
+[[bug]]
+name = "unshown_tree_freed_in_place"
+meaning = "the window's thread frees a tree that it doesn't show"
+file = "src/program.rt"
+old = '''                    self.gone.push(Gone::Unshown(tree));
+                    return (self.changed(Animate::Nothing), Steps::none());'''
+new = '''                    return (nothing(), Steps::none());'''
+
+[[bug]]
+name = "put_aside_frees_another"
+meaning = "a map that is put aside frees the one that was there"
+file = "src/program.rt"
+old = '''        let before = core::mem::replace(&mut self.aside, Some(map));
+        self.let_go(before);'''
+new = '''        self.aside = Some(map);'''
+
+[[bug]]
+name = "brought_back_frees"
+meaning = "a map that doesn't come back is freed by the window's thread"
+file = "src/program.rt"
+old = '''                self.let_go(Some(map));
+            } else {'''
+new = '''                drop(map);
+            } else {'''
+
+[[bug]]
+name = "gone_trees_are_not_given"
+meaning = "the edge gets no tree to free, and they pile up"
+file = "src/program.rt"
+old = '''        core::mem::replace(&mut self.gone, Vec::new())'''
+new = '''        Vec::new()'''
+
+[[bug]]
+name = "mark_of_a_file_is_lost"
+meaning = "the mark of a file moves to its folder when the map is read anew"
+file = "src/lib.rt"
+old = '''        let (found, mut steps) = self.tree.same_place(&before.tree, node);'''
+new = '''        let (found, mut steps) = self.tree.same_place(&before.tree, before.tree.node(node).parent);'''

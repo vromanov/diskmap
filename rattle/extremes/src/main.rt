@@ -810,7 +810,7 @@ fn main() -> u8 {
             let mut browser = Browser::new();
             let (_, steps) = browser.update(Input::Sized { width: 60000, height: 60000, dpi: 96 });
             steps.forget();
-            let (_, steps) = browser.update(Input::News(News::Done { way: Way::ByFolders, tree, unreadable: Unread::Folders(0) }));
+            let (_, steps) = browser.update(Input::News(News::Done { way: Way::ByFolders, tree, coarse: None, unreadable: Unread::Folders(0) }));
             steps.forget();
             // This point is in the header, so no tile is there and all are looked at.
             probe::measure(1, || {

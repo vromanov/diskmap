@@ -2,7 +2,7 @@ pub from Rattle.disk.specs use spread
 from Rattle.disk.specs use spread
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
-from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, empties_of, hidden_at, large_of, name, other_used, others_of, path, rest_of
+from Rattle.disk.specs use Followed, last_kind, names_to, Descending, IsChild, children_of, counted, empties_of, hidden_at, large_of, name, other_used, others_of, path, rest_of
 from Rattle.disk.types use Child, Hidden, Node, Space, Tree, Kind, File, Folder, Link, Again
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
@@ -15,7 +15,7 @@ from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Palette, Picture, Style, Title, TitleRight, Write
 from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, F5, Input, Key-Type, Tab
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
-from Rattle.map.types use LastTime, Stamp, Unread, Folders, FoldersEachName, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
+from Rattle.map.types use LastTime, Stamp, Unread, Folders, FoldersEachName, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile, program-Gone
 from Rattle.map.types use header-Header, header-Note, program-Browser, program-News, program-Stage
 from Rattle.words.specs use AddsCount, AddsNumber, AddsSize, Measures
 from RattleGenerated.Prelude use ⊤
@@ -1279,6 +1279,31 @@ Placed part width height dpi = (header part).switch.area ≡ switch_place (heade
 abbrev pub Fresh : program-Browser → Type 0
 Fresh state = (state.stage ≡ unread) × (state.width ≡ 0) × (state.height ≡ 0) × (state.dpi ≡ 96) × (header state.header ≡ no_header)
   × (state.made ≡ ByFolders) × (state.opened ≡ false) × (state.asked ≡ false) × (state.aside ≡ none)
+  × (state.small ≡ none) × (state.gone ≡ [])
+
+-- The trees that wait to be freed, once a map that may be there is let go of.
+abbrev pub after : Option Map → List program-Gone → List program-Gone
+after none gone = gone
+after (some map) gone = gone ++ [ program-Gone.OfMap map ]
+
+abbrev pub shown_map : program-Stage → Option Map
+shown_map (program-Stage.Shown map) = some map
+shown_map _ = none
+
+-- A map is let go of: it waits to be freed, and nothing else changes.
+abbrev pub LetsGo : Option Map → program-Browser → program-Browser → Type 0
+LetsGo map old new = (new ≡ record old { gone = after map old.gone; })
+
+-- The map is put aside. One that was aside already is let go of.
+abbrev pub PutsAside : Map → program-Browser → program-Browser → Type 0
+PutsAside map old new = (new ≡ record old { aside = some map; gone = after old.aside old.gone; })
+
+-- The map takes the screen. One that had it is let go of, and so is one that was aside.
+abbrev pub SwapsIn : Map → program-Browser → program-Browser → Type 0
+SwapsIn map old new = (new ≡ record old { stage = program-Stage.Shown map; aside = none; gone = after old.aside (after (shown_map old.stage) old.gone); })
+
+abbrev pub Emptied : program-Browser → program-Browser → Type 0
+Emptied old new = (new ≡ record old { gone = []; })
 
 abbrev pub SameSizes : program-Browser → program-Browser → Type 0
 SameSizes old new = (new.width ≡ old.width) × (new.height ≡ old.height) × (new.dpi ≡ old.dpi)
@@ -1339,6 +1364,14 @@ put_aside state = Aside state.stage
     Aside : program-Stage → Option Map
     Aside (program-Stage.Shown map) = some map
     Aside stage = state.aside
+
+-- The map that was aside gives way to the shown one, and waits to be freed.
+abbrev pub pushed_out : program-Browser → List program-Gone
+pushed_out state = Out state.stage
+  where
+    Out : program-Stage → List program-Gone
+    Out (program-Stage.Shown _) = after state.aside state.gone
+    Out _ = state.gone
 
 abbrev pub is_folders : Way → Bool
 is_folders ByFolders = true
@@ -1514,12 +1547,12 @@ marked_node map = Of map.hovered
     Of none = none
     Of (some i) = Node (get_elem? map.tiles i)
 
--- The mark of `before` is on `map`: on the tile of the same names, or of the nearest folder above it that is still there.
--- Nothing is marked where nothing was, or where only the shown folder is left of it.
+-- The mark of `before` is on `map`: on the tile of the same names and kind, be it a folder or a file. Where the tree has no
+-- such item, the nearest folder above it that is still there is looked for, and it has the mark if it has a tile.
 abbrev pub MarkedAs : Map → Map → Option ℕ → Option ℕ → Type 0
 MarkedAs before map none mark = mark ≡ none
 MarkedAs before map (some node) mark = (found : ℕ)
-  × Followed map.tree.nodes map.tree.names 0 (names_to (suc node) before.tree.nodes before.tree.names node) found
+  × Followed map.tree.nodes map.tree.names 0 (names_to (suc node) before.tree.nodes before.tree.names node) (last_kind (get_elem? before.tree.nodes node)) found
   × TileOf map.tiles found mark
 
 -- `mark` is the tile of `map` for what had the focus on `before`.
@@ -1546,6 +1579,17 @@ abbrev pub keep_steps : program-Stage → Map → ℕ
 keep_steps (program-Stage.Shown before) map = cond (is_some before.last) (mark_steps before map) 0
 keep_steps _ map = 0
 
+-- The map of the coarse tree `small` in place of `before`'s: in its folder or the nearest one above it, with its mark, and as
+-- a map from the last time that is read anew.
+abbrev pub Coarser : Map → Tree → ℕ → ℕ → ℕ → Map → Type 0
+Coarser before small width height dpi next =
+  (next.tree ≡ small) × (next.unreadable ≡ before.unreadable)
+    × (next.last ≡ some (record { when = none; percent = 0; }))
+    × (next.width ≡ width) × (next.height ≡ height) × (next.dpi ≡ dpi)
+    × Followed next.tree.nodes next.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) (last_kind (get_elem? before.tree.nodes before.folder)) next.folder
+    × MarkedTile before next next.hovered
+    × Full next.tree.nodes next.tree.hidden (beside_root next.tree.nodes next.tree.space next.folder) next.folder (under_header width height dpi) (scaled 20 dpi) (length next.tiles) next.tiles
+
 -- On a map from the last time the reading's percentage grows, and never falls. Nothing else changes.
 abbrev pub ReadOn : (now : ℕ) → program-Browser → program-Browser → Answer → Type 0
 ReadOn now old new answer = At old.stage
@@ -1563,15 +1607,15 @@ ReadOn now old new answer = At old.stage
 
 -- The finished map takes the place of the one from the last time, whichever way made it, and whether a folder was open or
 -- not. It shows the folder that was open there, or the nearest one above it that is still there.
-abbrev pub Replaces : Way → Tree → Unread → program-Browser → program-Browser → Answer → Type 0
-Replaces way tree unreadable old new answer = At old.stage
+abbrev pub Replaces : Way → Tree → Option Tree → Unread → program-Browser → program-Browser → Answer → Type 0
+Replaces way tree coarse unreadable old new answer = At old.stage
   where
     At : program-Stage → Type 0
     At (program-Stage.Shown before) = (map : Map)
       × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.last ≡ none) × MarkKept old.stage map map.hovered
-      × Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) map.folder
+      × Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) (last_kind (get_elem? before.tree.nodes before.folder)) map.folder
       × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space map.folder) map.folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
-      × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; })
+      × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; small = coarse; gone = after old.aside (old.gone ++ [ program-Gone.OfMap before ]); })
       × (answer ≡ drawn_anew old.width old.height Nothing)
     At _ = ⊥
 
@@ -1592,7 +1636,7 @@ Hears news old new answer = Heard news
   where
     Turns : program-Stage → Type 0
     Turns next = ((next ≡ old.stage) × (new ≡ old) × (answer ≡ quiet))
-      ⊎ ((next ≡ old.stage → ⊥) × (new ≡ record old { stage = next; aside = put_aside old; })
+      ⊎ ((next ≡ old.stage → ⊥) × (new ≡ record old { stage = next; aside = put_aside old; gone = pushed_out old; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
     -- The map that was put aside comes back, at the size that the window has now. One that has this size already is the same.
     Back : Option Map → program-Stage → program-Stage → Type 0
@@ -1609,19 +1653,20 @@ Hears news old new answer = Heard news
          → ((old.stage ≡ program-Stage.Waiting found seen size) × (new ≡ old) × (answer ≡ quiet))
            ⊎ (((old.stage ≡ program-Stage.Waiting found seen size) → ⊥)
               × (shows_old old.stage ≡ true
-                 ⊎ ((new ≡ record old { stage = program-Stage.Waiting found seen size; aside = put_aside old; })
+                 ⊎ ((new ≡ record old { stage = program-Stage.Waiting found seen size; aside = put_aside old; gone = pushed_out old; })
                     × (answer ≡ drawn_anew old.width old.height Nothing)))))
     Heard (program-News.Table read pieces) =
       (shows_old old.stage ≡ true → ReadOn (or_all (percent_read read pieces)) old new answer)
       × (shows_old old.stage ≡ false → ignores_table old ≡ true → (new ≡ old) × (answer ≡ quiet))
       × (shows_old old.stage ≡ false → ignores_table old ≡ false → Turns (on_table old.stage (percent_read read pieces)))
-    Heard (program-News.Done way tree unreadable) =
-      (shows_old old.stage ≡ true → Replaces way tree unreadable old new answer)
-      × (shows_old old.stage ≡ false → drops old way ≡ true → (new ≡ old) × (answer ≡ quiet))
+    Heard (program-News.Done way tree coarse unreadable) =
+      (shows_old old.stage ≡ true → Replaces way tree coarse unreadable old new answer)
+      × (shows_old old.stage ≡ false → drops old way ≡ true
+         → (new ≡ record old { gone = old.gone ++ [ program-Gone.Unshown tree ]; }) × (answer ≡ drawn_anew old.width old.height Nothing))
       × (shows_old old.stage ≡ false → drops old way ≡ false → (map : Map)
          × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none) × (map.last ≡ none)
          × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
-         × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = false; asked = false; aside = none; })
+         × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = false; asked = false; aside = none; small = coarse; gone = after old.aside (after (shown_map old.stage) old.gone); })
          × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard (program-News.Last tree when) =
       (is_shown_stage old.stage ≡ true → (new ≡ old) × (answer ≡ quiet))
@@ -1629,12 +1674,13 @@ Hears news old new answer = Heard news
          × (map.tree ≡ tree) × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
          × (map.last ≡ some (record { when = some when; percent = read_so_far old.stage (size_in (get_elem? tree.nodes 0)); }))
          × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
-         × (new ≡ record old { stage = program-Stage.Shown map; opened = false; asked = false; aside = none; })
+         × (new ≡ record old { stage = program-Stage.Shown map; opened = false; asked = false; aside = none; small = none; gone = after old.aside old.gone; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard program-News.Kept =
       (is_waiting old ≡ false → (new ≡ old) × (answer ≡ quiet))
       × (is_waiting old ≡ true → SameSizes old new × (new.header ≡ old.header) × (new.made ≡ old.made) × (new.opened ≡ old.opened)
          × (new.asked ≡ false) × (new.aside ≡ none) × Back old.aside old.stage new.stage
+         × (new.small ≡ old.small) × (new.gone ≡ pushed_out old)
          × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard program-News.Again = Reread old.stage
       where
@@ -1642,8 +1688,14 @@ Hears news old new answer = Heard news
         Reread (program-Stage.Shown map) = Of map.last
           where
             Of : Option LastTime → Type 0
-            Of none = (new ≡ record old { stage = program-Stage.Shown (record map { last = some (record { when = none; percent = 0; }); }); })
-              × (answer ≡ drawn_anew old.width old.height Nothing)
+            Of none = (next : Map) × (answer ≡ drawn_anew old.width old.height Nothing) × Small next old.small
+              where
+                Small : Map → Option Tree → Type 0
+                -- The coarse map takes the place of the whole one, which waits to be freed.
+                Small next (some small) = Coarser map small old.width old.height old.dpi next
+                  × (new ≡ record old { stage = program-Stage.Shown next; aside = none; small = none; gone = after old.aside (old.gone ++ [ program-Gone.OfMap map ]); })
+                Small next none = (next ≡ record map { last = some (record { when = none; percent = 0; }); })
+                  × (new ≡ record old { stage = program-Stage.Shown next; })
             Of (some _) = (new ≡ old) × (answer ≡ quiet)
         Reread _ = (new ≡ old) × (answer ≡ quiet)
     Heard (program-News.Ways chosen lost) =
@@ -1657,8 +1709,8 @@ HearsFound found seen size old new answer = Hears (program-News.Found found seen
 abbrev pub HearsTable : (read pieces : ℕ) → program-Browser → program-Browser → Answer → Type 0
 HearsTable read pieces old new answer = Hears (program-News.Table read pieces) old new answer
 
-abbrev pub HearsDone : Way → Tree → Unread → program-Browser → program-Browser → Answer → Type 0
-HearsDone way tree unreadable old new answer = Hears (program-News.Done way tree unreadable) old new answer
+abbrev pub HearsDone : Way → Tree → Option Tree → Unread → program-Browser → program-Browser → Answer → Type 0
+HearsDone way tree coarse unreadable old new answer = Hears (program-News.Done way tree coarse unreadable) old new answer
 
 abbrev pub HearsAgain : program-Browser → program-Browser → Answer → Type 0
 HearsAgain old new answer = Hears program-News.Again old new answer
@@ -1859,6 +1911,15 @@ browsing _ _ = 0
 
 -- What news costs. A new tree is arranged for the window. A map that comes back from aside is arranged for the window too,
 -- if that has another size now. Every other input costs what `browsing` says.
+-- The steps of making the coarse map in place of `before`. The coarse tree is there already.
+abbrev pub coarser_steps : Map → Map → ℕ
+coarser_steps before next =
+  (depth before.tree.nodes before.folder + 1) * (length next.tree.nodes + 1) + arranging_of next + mark_steps before next
+
+abbrev pub anew : program-Stage → program-Stage → ℕ
+anew (program-Stage.Shown before) (program-Stage.Shown next) = cond (is_some before.last) 0 (coarser_steps before next)
+anew _ _ = 0
+
 abbrev pub built : program-Stage → ℕ
 built (program-Stage.Shown map) = arranging_of map
 built _ = 0
@@ -1871,8 +1932,9 @@ brought old new = browsing old.stage new.stage + Restored old.aside new.stage
     Restored _ _ = 0
 
 abbrev pub hear_cost : program-News → program-Browser → program-Browser → ℕ
-hear_cost (program-News.Done way tree unreadable) old new = built new.stage + finding tree old.stage new.stage
+hear_cost (program-News.Done way tree coarse unreadable) old new = built new.stage + finding tree old.stage new.stage
 hear_cost (program-News.Last tree when) old new = built new.stage
+hear_cost program-News.Again old new = anew old.stage new.stage
 hear_cost _ old new = brought old new
 
 abbrev pub spent : Input program-News → program-Browser → program-Browser → ℕ

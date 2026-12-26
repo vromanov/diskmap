@@ -42,13 +42,16 @@ pub struct Setup {
 pub struct Done {
     pub way: Way,
     pub tree: Tree,
+    /// What F5 shows of the tree while the disk is read anew.
+    pub coarse: Option<Tree>,
     pub unread: Unread,
 }
 
 /// What a thread of the fast way says. The number is that of its run.
 enum Said {
     Accepted(u32),
-    Ended(u32, Outcome),
+    /// With the coarse tree of the outcome's, if it is a tree.
+    Ended(u32, Outcome, Option<Tree>),
 }
 
 /// The ordinary run.
@@ -98,6 +101,13 @@ fn give_back() {
     std::alloc::release_kept();
 }
 
+/// The coarse tree of `tree`. It is made by the thread that read, as it takes too long for the window's.
+fn coarse(tree: &Tree) -> Option<Tree> {
+    let (coarse, steps) = kept::coarse(tree);
+    steps.forget();
+    coarse
+}
+
 /// The ordinary scan. Where the table is no way of its own, this one still takes it if it can be read without asking.
 fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
     let listed = || read_all(Files::open(), shared, &setup.root, setup.cuts).map(|scan| {
@@ -128,7 +138,8 @@ fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
         scan.tree.roll_up().forget();
         measure(&mut scan.tree, &setup.root);
         kept = keeper.pack(&scan.tree);
-        shared.finish(scan, unread);
+        let coarse = coarse(&scan.tree);
+        shared.finish(scan, unread, coarse);
     }
     shared.end();
     // The map is shown before the disk is asked to take the file.
@@ -158,17 +169,19 @@ fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &
         .0
     };
     let mut kept = None;
+    let mut small = None;
     let outcome = match outcome {
         Outcome::Tree(mut received) => {
             give_back();
             received.tree.roll_up().forget();
             measure(&mut received.tree, &setup.root);
             kept = keeper.pack(&received.tree);
+            small = coarse(&received.tree);
             Outcome::Tree(received)
         }
         other => other,
     };
-    say(Said::Ended(turn, outcome));
+    say(Said::Ended(turn, outcome, small));
     keeper.write(kept);
 }
 
@@ -267,23 +280,23 @@ impl Runner {
             match next {
                 None => break,
                 Some(Said::Accepted(turn)) => self.take(Happened::Accepted(turn)),
-                Some(Said::Ended(turn, Outcome::Ordinary(why))) => self.take(Happened::Failed { turn, why }),
-                Some(Said::Ended(_, Outcome::Left)) => {}
-                Some(Said::Ended(turn, Outcome::Tree(received))) => {
+                Some(Said::Ended(turn, Outcome::Ordinary(why), _)) => self.take(Happened::Failed { turn, why }),
+                Some(Said::Ended(_, Outcome::Left, _)) => {}
+                Some(Said::Ended(turn, Outcome::Tree(received), coarse)) => {
                     let is_current = self.ways.current(Happened::Arrived(turn));
                     self.take(Happened::Arrived(turn));
                     if is_current {
                         let unread = Unread::Records(received.unreadable as u64);
-                        return Some(Done { way: Way::ByTable, tree: received.tree, unread });
+                        return Some(Done { way: Way::ByTable, tree: received.tree, coarse, unread });
                     }
                 }
             }
         }
-        let (scan, unread) = self.walk.shared.take()?;
+        let (scan, unread, coarse) = self.walk.shared.take()?;
         let finished = Happened::Finished(self.walk.turn);
         let is_current = self.ways.current(finished);
         self.take(finished);
-        if is_current { Some(Done { way: Way::ByFolders, tree: scan.tree, unread }) } else { None }
+        if is_current { Some(Done { way: Way::ByFolders, tree: scan.tree, coarse, unread }) } else { None }
     }
 
     pub fn view(&self) -> View {
