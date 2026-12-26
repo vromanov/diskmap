@@ -6,7 +6,7 @@ from Rattle.handover.types use
 from Rattle.rights.types use
     BadBytes, Connected, Declined, Ended, Event, Exited, Leave, Next, NotStarted, Ordinary, PipeEnded, Reason, Request, Show,
     Silent, StartFailed, Stranger, Tick, Took, Wait, Watch, Why,
-    Accepted, Arrived, Asking, Begin, ByFolders, ByTable, Failed, Finished, Happened, Keep, Lost, MapOf, NotWalking, Opened, Order, Orders,
+    Accepted, Again, Arrived, Asking, Begin, ByFolders, ByTable, Failed, Finished, Happened, Keep, Lost, MapOf, NotWalking, Opened, Order, Orders,
     Pause, Paused, ProgressOf, Reading, Resume, Stop, Table, Tabled, Turned, Unasked, View, Walk, Walked, Walking, Way, Ways
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
@@ -226,7 +226,29 @@ turned s = cond s.both
   ])
   s
 
--- News of a run that isn't the latest one, or that was stopped.
+abbrev pub is_walking : Walk → Bool
+is_walking walk = elim walk [ | NotWalking ↦ false | Walking ↦ true | Paused ↦ false | Walked ↦ false ]
+
+-- A run reads the disk now. A scan that waits doesn't.
+abbrev pub is_reading : State → Bool
+is_reading s = is_walking s.walk || at_work s.table
+
+-- What the fast way is when the disk is read again with this way chosen.
+abbrev pub table_again : Way → Table → Table
+table_again chosen table = elim chosen [
+  | ByTable ↦ Asking
+  | ByFolders ↦ elim table [ | Unasked ↦ Unasked | Asking ↦ Unasked | Reading ↦ Unasked | Tabled ↦ Unasked | Lost why ↦ Lost why ]
+]
+
+-- The chosen way starts again, as at the start of the window: the ordinary scan from the first moment, and the fast one too
+-- if it is the chosen one.
+abbrev pub again : State → State
+again s = record {
+  both = s.both; chosen = s.chosen; walk = Walking; table = table_again s.chosen s.table; walk_turn = next_turn s.walk_turn;
+  table_turn = elim s.chosen [ | ByTable ↦ next_turn s.table_turn | ByFolders ↦ s.table_turn ];
+}
+
+-- News of a run that isn't the latest one, or that was stopped. To read again is no news while a run reads.
 abbrev pub stale : State → Happened → Bool
 stale s event = elim event [
   | Turned ↦ false
@@ -235,6 +257,7 @@ stale s event = elim event [
   | Failed turn why ↦ cond (eqb turn s.table_turn && at_work s.table) false true
   | Finished turn ↦ cond (eqb turn s.walk_turn && under_way s.walk) false true
   | Opened ↦ false
+  | Again ↦ is_reading s
 ]
 
 -- Whether the fast map is what the person looks at.
@@ -272,6 +295,7 @@ taken s event = elim event [
       walk_turn = s.walk_turn; table_turn = s.table_turn;
     }
   | Opened ↦ opened s
+  | Again ↦ again s
 ]
 
 abbrev pub after : State → Happened → State
@@ -286,6 +310,7 @@ counts s event = not (stale s event) && elim event [
   | Failed turn why ↦ true
   | Finished turn ↦ not (shows_fast s)
   | Opened ↦ true
+  | Again ↦ true
 ]
 
 -- What turns the old ordinary run into the new one.
@@ -323,6 +348,7 @@ to_remember old event new = elim event [
   | Failed turn why ↦ cond (stale old (Failed turn why)) none (cond (is_declined why) (some ByFolders) none)
   | Finished turn ↦ none
   | Opened ↦ none
+  | Again ↦ none
 ]
 
 abbrev pub orders : State → Happened → State → Orders
