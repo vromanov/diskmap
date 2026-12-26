@@ -236,6 +236,13 @@ A zoom keeps two bitmaps as large as the window, at 4 bytes a pixel: 7.7 MB at 1
 
 Counting a file with several names once costs memory on the ordinary way: each entry carries the number of its file, and the scan keeps one bit for each number. On `C:/Windows` (numbers up to 22 million) the peak is 123.4 MB against 111.8 MB without the numbers, 10% more, and the time is 2% more (measured 2026-12-26, medians, 30 pairs of runs in turns). About 11 MB of the peak are the listings of one round. Smaller rounds give 6 MB of them back, but take 5 to 7% longer, so the rounds stay at 4,096. The set of numbers is reserved at the start, so it is never held twice while it grows.
 
+The ordinary scan of a whole real `C:`, 19.7 million files, without rights, warm, one program after the other (measured 2026-12-26 at `abc7871`, one run each). Windows said 3,690 GB used before and 3,699 GB after. 537 folders could not be read.
+
+| | time | peak | near the end | sum of the files |
+|---|---|---|---|---|
+| before (`35e025a`) | 85.3 s | 2,017 MB | 1,506 MB | 4,498 GB, about 800 GB more than the disk uses |
+| with sizes on the disk, each file once | 84.7 s | 2,022 MB | 1,510 MB | 3,637 GB on the disk, holds 3,672 GB: 53 to 62 GB less than the disk uses |
+
 `no_effects` also bans panics, system calls and threads. It can't bound the stack, so the depth of the tree gets its own limit.
 
 ## Renderer
