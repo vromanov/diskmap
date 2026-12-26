@@ -1,0 +1,23 @@
+mod Lemmas where
+
+-- Plain facts about lists and truth values, for the proofs of this library and of those above it.
+from Prim.Native.Nat use ℕ, suc, zero
+from native.List use get_elem?, get_or, length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, ◌≡◌
+
+pub take_all : {A : Type 0} (list : List A) → take (length list) list ≡ list
+take_all [] = refl
+take_all (first ∷ rest) = ap (λ list. first ∷ list) (take_all rest)
+
+pub bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool_cases true = inl refl
+bool_cases false = inr refl
+
+pub got-or : (items : List ℕ) (at value : ℕ) → get_elem? items at ≡ some value → get_or items at 0 ≡ value
+got-or [] at value found = absurd (grind (found))
+got-or (item ∷ rest) zero value found = grind (found)
+got-or (item ∷ rest) (suc at) value found = got-or rest at value found

@@ -1,3 +1,4 @@
+-- These check the promises on sample bytes. Nothing uses them, on purpose.
 -- Examples of the definitions on small inputs with each rare shape. The same bytes give the same answers in the code.
 from RattleGenerated.Prelude use ThisTarget
 mod examples ⦃this_target : ThisTarget⦄ where

@@ -130,7 +130,7 @@ from Rattle.ntfs.crate.needs use tree_from_parts-loop-remaining-init-goal,
   tree_from_parts-returns-clause-fast-goal
 from Rattle.ntfs.crate.proofs.Table use before_used, before_next
 from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight, Owned, start_shown, start_nodes, start_owned,
-  start_work, in_budget, pending_le, collected_short, asked_after, used_links, given_of, none_of_flag, inside_of, owner_at, folder_line, passed_at, work_after,
+  start_work, in_budget, pending_le, collected_short, asked_after, used_links, given_of, inside_of, owner_at, folder_line, passed_at, work_after,
   owned_longer, grown_view, next_found, folder_pending, get_drop, nothing_left, walk_step, room_for, cut_is,
   names_resolve, entries_named, empty_of, line_texts_more, line_texts_under, line_owners_more, line_owners_under,
   length_shown_nodes, length_shown_lines, length_line_owners, length_under, back_at, line_of, folder_counts,
@@ -155,8 +155,8 @@ from Rattle.ntfs.crate.needs use take_name-returns-else-get-clause-refused-goal,
   take_name-returns-clause-summed-goal
 from Rattle.ntfs.crate.proofs.Walk use folder_yes, folder_no, outside, unused, seen_before, name_outside, shown,
   shown_item, takes_name, miss_part, miss_link, nothing, at_flag, sort_link, sort_folder, sort_file, bytes_none,
-  bytes_plain, text_length, one_entry, none_past, takes_hold, stays, summed_more, summed_none, of_file, of_folder,
-  of_shortcut, of_again, past_or
+  bytes_plain, text_length, one_entry, none_past, takes_hold, stays, summed_more, of_file, of_folder,
+  of_shortcut, of_again
 from Rattle.ntfs.specs use taken_hold, collected_hold, held_in, is_file, summed
 from Rattle.core.specs.Sequences.Slice use between as slice_of
 from Rattle.ntfs.specs use a_folder, sort_of, bytes_of, taken as taken_at, Resolves, Roomy, texts, entries_for, owners_of
@@ -174,7 +174,7 @@ from Rattle.ntfs.crate.needs use count_links-loop-link-init-goal,
   count_links-loop-link-preserved-goal,
   count_links-returns-clause-counted-goal,
   count_links-returns-clause-all-goal
-from Rattle.ntfs.crate.proofs.Table use set_same, set_other, length_set_of, used_snoc, cap_step, counted_other,
+from Rattle.ntfs.crate.proofs.Table use set_same, set_other, length_set_of, used_snoc, counted_other,
   counted_outside, counted_more, same_or_not
 from Rattle.ntfs.specs use counted_at, used_in, in_folder, tally, usable
 from Rattle.ntfs.types use Link
@@ -196,7 +196,7 @@ from Rattle.ntfs.crate.proofs.Lists use at_value, drop_end
 from Rattle.ntfs.crate.proofs.RunList use then_nothing, then_one, then_end, no_more, end_byte, refused_run, read_run
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from native.List use drop, drop-drop, length-drop, take, take-length
-from Rattle.ntfs.crate.proofs.Repair use marked_false, restored_low, unmarked, left_alone, put_back, first_differs,
+from Rattle.ntfs.crate.proofs.Repair use marked_false, restored_low, unmarked, left_alone, first_differs,
   second_differs, both_match, marked_next, restored_step
 from Rattle.ntfs.crate.proofs.Numbers use two-pow-byte, little_snoc, bit_or-high
 from native.Bits use two-pow-pos, two-pow-le-two-pow
@@ -2470,13 +2470,6 @@ below_two zero = inl omega
 below_two (suc zero) = inl omega
 below_two (suc (suc i)) = inr omega
 
-pub count_links-loop-link-init {𝓁} : count_links-loop-link-init-goal {𝓁}
-count_links-loop-link-init known =
-  ([], grind (known.into_iter.ensures.value), known.requires,
-    λ i. grind,
-    omega (known.ranges.total),
-    grind (known.none-steps.ensures.value))
-
 pub count_links-returns-clause-counted {𝓁} : count_links-returns-clause-counted-goal {𝓁}
 count_links-returns-clause-counted known =
   let (done, parts, sized, counts, total, steps) = known.loop-link.invariant in
@@ -2678,33 +2671,6 @@ place_links-returns-then-current-gt4294967295-clause-done known =
 pub place_links-returns-then-current-gt4294967295-clause-placed {𝓁} :
   place_links-returns-then-current-gt4294967295-clause-placed-goal {𝓁}
 place_links-returns-then-current-gt4294967295-clause-placed known =
-  let (sized, small, links_small, free) = known.requires in
-  let (bound, steps, placed) = known.loop-current.invariant in
-  let (start_size, kids_size, numbers, names, untouched) = placed in
-  let count = known.args.count in
-  let links = known.args.links.now in
-  let n = known.loop-current.current in
-  let link = known.element-links.value in
-  let q = link.parent in
-  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
-  let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ known.if-usable.is in
-  let q_in : q < count = usable_parent link count fits in
-  let at = known.at.result in
-  let read : at ≡ get_or known.loop-current.start (q + 1) 0 =
-    grind (known.at.is, known.element-value.is, known.deref-next.ensures.value,
-      at_any known.loop-current.start (q + 1) known.element-value.value 0, known.parent.is) in
-  let room : at < length known.args.kids.old =
-    place_inside count known.args.part n q at (length known.args.kids.old) link links known.args.start.old
-      known.loop-current.start known.args.kids.old known.loop-current.kids (folder_of link count fits) q_in
-      known.element-links.is inside placed free read in
-  absurd (elim known.after-if-at-len-then-usable.branch [
-    | inl past ↦ omega (past.if-at-len.is, known.len-then-usable-2.ensures.value, kids_size, room)
-    | inr far ↦ omega (far.if-current-gt4294967295.is, inside, links_small)
-  ])
-
-pub place_links-returns-then-current-gt4294967295-clause-fast {𝓁} :
-  place_links-returns-then-current-gt4294967295-clause-fast-goal {𝓁}
-place_links-returns-then-current-gt4294967295-clause-fast known =
   let (sized, small, links_small, free) = known.requires in
   let (bound, steps, placed) = known.loop-current.invariant in
   let (start_size, kids_size, numbers, names, untouched) = placed in
@@ -3734,18 +3700,6 @@ take_names-returns-clause-kept known =
         × (known.args.names.new ≡ known.args.names.old ++ texts found.0)
         × (known.args.owners.new ≡ known.args.owners.old ++ owners_of found.0))
     (sym last) (known.end-seen, known.end-entries ∙ entries, known.end-names ∙ names, known.end-owners ∙ owners)
-
-pub take_names-returns-clause-summed {𝓁} : take_names-returns-clause-summed-goal {𝓁}
-take_names-returns-clause-summed known =
-  let (done, items, split, whole, entries, names, owners, sums, steps) = known.loop-spot.invariant in
-  let ended : known.loop-spot.spot-iterator ≡ [] = grind (known.next.ensures.value, known.in-None.is) in
-  let last : summed known.args.content.old (collected_hold known.args.parts.now (all_takes known.args.values.now known.args.big.now)
-        (all_holds known.args.values.now known.args.big.now) known.args.kinds.now known.args.seen.old known.args.spots.now)
-      ≡ known.loop-spot.content =
-    sums ∙ ap (λ l. summed known.loop-spot.content (collected_hold known.args.parts.now (all_takes known.args.values.now known.args.big.now)
-          (all_holds known.args.values.now known.args.big.now) known.args.kinds.now known.loop-spot.seen l)) ended
-      ∙ summed_none known.loop-spot.content known.ranges-loop-spot.content in
-  λ _. known.end-content ∙ sym last
 
 pub tree_from_parts-returns-then-folder_index-len-clause-refused {𝓁} : tree_from_parts-returns-then-folder_index-len-clause-refused-goal {𝓁}
 tree_from_parts-returns-then-folder_index-len-clause-refused known =

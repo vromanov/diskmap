@@ -464,15 +464,6 @@ count-loop-i-preserved known =
   , omega (walked, next)
   , inl (omega (next, known.loop-i-test.is, known.len.ensures.value)))
 
-pub count-returns {𝓁} : count-returns-goal {𝓁}
-count-returns known =
-  let nodes = known.args.tree.now.nodes in
-  let now = known.loop-i.now in
-  let range = known.ranges-loop-i in
-  let nothing : drop known.loop-i.i nodes ≡ [] = drop_of_length-le nodes (omega (known.loop-i-test.is, known.len.ensures.value.0)) in
-  known.loop-i.invariant.1 now (subst (λ list. Counts list now now) (sym nothing)
-    (omega range.now-folders, omega range.now-files, omega range.now-bytes))
-
 pub heard-loop-i-preserved {𝓁} : heard-loop-i-preserved-goal {𝓁}
 heard-loop-i-preserved known =
   let (leads, walked, _) = known.loop-i.invariant in

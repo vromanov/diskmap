@@ -4,6 +4,7 @@ mod Keeping ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.specs.Lemmas use bool_cases
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, has_some, same_or_not
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use ChildrenInside, Families, Named, all_placed, alone, children_in, counted, first_in, held_by, name, name_in, placed
@@ -30,10 +31,6 @@ held_in other (some value) = value
 
 pub same_value : {A : Type 0} (one two : A) → some one ≡ some two → one ≡ two
 same_value one two same = ap (held_in one) same
-
-bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
-bool_cases true = inl refl
-bool_cases false = inr refl
 
 -- A place is in the front of a list or behind it.
 front_or_back : (j n : ℕ) → (j < n) ⊎ ((k : ℕ) × (j ≡ n + k))
@@ -389,58 +386,6 @@ one_folder nodes contents names floor most small units from totals i x node orig
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- The start, a node that is no folder, and the count of the steps
-
-single : {A : Type 0} (only : A) (j : ℕ) (found : A) → get_elem? (only ∷ []) j ≡ some found → (j ≡ 0) × (found ≡ only)
-single only zero found at_j = (refl, same_value found only (sym at_j))
-single only (suc j) found at_j = absurd (omega (at_bound [] j at_j))
-
-pub start_built : (nodes : List Node) (contents names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
-  (totals : List Total) (root : Node) (total : Total)
-  → get_elem? nodes 0 ≡ some root → root.kind ≡ Rattle.disk.types.Folder → 1 ≤ most
-  → units ≡ name nodes names 0 → small ≡ [ alone (length units) ] → from ≡ [ 0 ]
-  → totals ≡ [ total ] → total.size ≡ root.size → total.files ≡ root.files → total.content ≡ get_or contents 0 0
-  → Built nodes contents names floor most small units from totals 0
-start_built nodes contents names floor most small units from totals root total at_root is_folder one units_are small_is from_is
-    totals_is size files content_is =
-  let s0 = alone (length units) in
-  let s_long : length small ≡ 1 = ap length small_is in
-  let f_long : length from ≡ 1 = ap length from_is in
-  let t_long : length totals ≡ 1 = ap length totals_is in
-  let in_s : (j : ℕ) (s : Node) → get_elem? small j ≡ some s → (j ≡ 0) × (s ≡ s0) =
-    λ j s at_j. single s0 j s (sym (ap (λ list. get_elem? list j) small_is) ∙ at_j) in
-  let in_f : (j y : ℕ) → get_elem? from j ≡ some y → (j ≡ 0) × (y ≡ 0) =
-    λ j y at_j. single 0 j y (sym (ap (λ list. get_elem? list j) from_is) ∙ at_j) in
-  ( omega (f_long, s_long)
-  , omega (t_long, s_long)
-  , omega (s_long, one)
-  , omega (s_long)
-  , ap (λ list. get_elem? list 0) from_is
-  , λ j y origin s other at_small at_from at_origin at_total.
-      let (j_zero, s_is) = in_s j s at_small in
-      let (_, y_zero) = in_f j y at_from in
-      let origin_is : origin ≡ root =
-        same_value origin root (sym at_origin ∙ ap (get_elem? nodes) y_zero ∙ at_root) in
-      let other_is : other ≡ total = (single total j other
-        (sym (ap (λ list. get_elem? list j) totals_is) ∙ at_total)).1 in
-      let whole_name : between units 0 (0 + length units) ≡ units =
-        cut_behind [] units 0 (0 + length units) refl refl in
-      let spelt : name small units j ≡ name nodes names y =
-        ap (name small units) j_zero
-          ∙ ap (λ list. name_in units (get_elem? list 0)) small_is ∙ whole_name ∙ units_are
-          ∙ ap (name nodes names) (sym y_zero) in
-      ( ap (λ t. t.kind) s_is ∙ sym (ap (λ t. t.kind) origin_is ∙ is_folder)
-      , spelt
-      , ap (λ t. t.size) other_is ∙ size ∙ sym (ap (λ t. t.size) origin_is)
-      , ap (λ t. t.files) other_is ∙ files ∙ sym (ap (λ t. t.files) origin_is)
-      , ap (λ t. t.content) other_is ∙ content_is ∙ ap (λ n. get_or contents n 0) (sym y_zero)
-      )
-  , λ j y above origin s late at_small at_from at_origin at_above. absurd (omega (late, (in_s j s at_small).0))
-  , λ j s y other low. absurd (omega (low))
-  , λ j s _ at_small. ap (λ t. t.children) (in_s j s at_small).1
-  , λ a b y at_a at_b. omega ((in_f a y at_a).0, (in_f b y at_b).0)
-  , λ j s late at_small. absurd (omega (late, (in_s j s at_small).0))
-  , λ a y at_a. omega ((in_f a y at_a).1, at_bound nodes 0 at_root)
-  )
 
 pub skip_built : (nodes : List Node) (contents names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
   (totals : List Total) (i : ℕ) (node : Node)

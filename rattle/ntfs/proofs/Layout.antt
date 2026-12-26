@@ -145,10 +145,6 @@ pub pieces_end : (fuel : ℕ) (rest a : List ℕ) → length rest < fuel → att
 pieces_end zero rest a enough found empty = absurd (grind (enough))
 pieces_end (suc fuel) rest a enough found empty = grind (found, empty)
 
-pub pieces_damaged : (fuel : ℕ) (rest : List ℕ) → length rest < fuel → attribute_at rest ≡ none → pieces fuel rest ≡ none
-pieces_damaged zero rest enough damaged = absurd (grind (enough))
-pieces_damaged (suc fuel) rest enough damaged = grind (damaged)
-
 pub pieces_refused : (fuel : ℕ) (rest a : List ℕ) → length rest < fuel → attribute_at rest ≡ some a → length a ≢ 0
   → piece a ≡ none → pieces fuel rest ≡ none
 pieces_refused zero rest a enough found some_size damaged = absurd (grind (enough))

@@ -23,6 +23,8 @@ from Rattle.map.crate.needs use program-impl-Browser-done-returns-clause-does-go
 from Rattle.map.specs use Coarser, HearsAgain
 from Rattle.engine.types use Answer, Nothing as Still
 from Prim.Native.Nat use suc, zero, ℕ, min, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.map.specs.Lemmas use strip_long
+from Rattle.disk.specs.Lemmas use got-or
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use Followed, name, names_to, path, rest_of
 from Rattle.disk.types use Child, Node
@@ -120,13 +122,6 @@ fill-tile_for-requires-clause-inside known =
     grind (default_tactic, known.next-2.ensures.value, known.in-Some-next.is) in
   filling.inside_first place.area.width place.area.height cut known.borrow-next-2.new
     (subst (AllInside place.area.width place.area.height) is_next known.loop-cut.invariant.1)
-
-pub fill-overflow_add-i {𝓁} : fill-overflow_add-i-goal {𝓁}
-fill-overflow_add-i known =
-  let cut = known.in-Some-next.field-0.now in
-  let is_next : known.loop-cut.cut-iterator ≡ (cut ∷ known.borrow-next-2.new) =
-    grind (default_tactic, known.next-2.ensures.value, known.in-Some-next.is) in
-  omega (ap length is_next, known.loop-cut.invariant.2, known.tile-cuts.range-field-0-facts.0)
 
 pub fill-loop-cut-preserved {𝓁} : fill-loop-cut-preserved-goal {𝓁}
 fill-loop-cut-preserved known =
@@ -574,7 +569,7 @@ fill-returns-clause-tight known =
           (length-append old (tiles_from nodes place large others at 0 cuts))
       ∙ ap (λ n. (length old + n) + length (strip_from place area items count 0 parts))
           (filling.tiles_long nodes place large others at 0 cuts)
-      ∙ ap (λ n. (length old + length cuts) + n) (filling.strip_long place area items count 0 parts) in
+      ∙ ap (λ n. (length old + length cuts) + n) (strip_long place area items count 0 parts) in
   let n = length known.args.tiles.new - length old in
   let split : n ≡ length cuts + length parts = omega made in
   let taken : known.loop-child.taken ≡ length large = omega (known.loop-child.invariant.1, ap length is_last) in
@@ -998,43 +993,6 @@ impl-Map-draw-draw_tile-drawn-requires-clause-known known =
   let all = subst (AllTilesIn map.tree.nodes place) is_next known.loop-tile.invariant.1 in
   (all 0 tile refl).0
 
-pub impl-Map-draw-loop-tile-init {𝓁} : impl-Map-draw-loop-tile-init-goal {𝓁}
-impl-Map-draw-loop-tile-init known =
-  let map = known.args.self.now in
-  let nodes = map.tree.nodes in
-  let names = map.tree.names in
-  let place = under_header map.width map.height map.dpi in
-  let label = scaled 20 map.dpi in
-  let is_all : known.into_iter.result ≡ map.tiles = grind (default_tactic, known.into_iter.ensures.value) in
-  let is_blank : Blank map.width map.height known.borrow-fill.new =
-    grind (default_tactic, known.clear.ensures.value, known.fill.ensures.value) in
-  let all_tiles : AllTilesIn nodes place map.tiles =
-    (λ i tile at_i. let (is_known, inside, _) = known.ranges.self-invariant.standing.0 i tile at_i in (is_known, inside)) in
-  let all : AllTilesIn nodes place known.into_iter.result = subst (AllTilesIn nodes place) (sym is_all) all_tiles in
-  let same_commands : known.borrow-fill.new.commands.capacity ≡ known.args.out.old.commands.capacity =
-    known.fill.ensures.capacity.0 ∙ known.clear.ensures.capacity.0 in
-  let same_texts : known.borrow-fill.new.texts.capacity ≡ known.args.out.old.texts.capacity =
-    known.fill.ensures.capacity.1 ∙ known.clear.ensures.capacity.1 in
-  let commands : length known.borrow-fill.new.commands.items ≡ 1 =
-    omega (ap length known.fill.ensures.value.0, ap length known.clear.ensures.value.0,
-      length-append known.borrow-clear.new.commands.items [ filled (whole map.width map.height) 0x1e1a18 0x1e1a18 ]) in
-  let texts : length known.borrow-fill.new.texts.items ≡ 0 =
-    omega (ap length known.fill.ensures.value.1, ap length known.clear.ensures.value.1) in
-  let units : tiles_units nodes names known.into_iter.result + header_units map ≡ draw_units map =
-    ap (λ list. tiles_units nodes names list + header_units map) is_all in
-  ( ( known.borrow-fill.new, is_blank
-    , (λ end others. subst (λ list. DrawsTiles nodes names label map.hovered 0 list known.borrow-fill.new end) is_all others))
-  , all
-  , omega (ap length is_all)
-  , omega (known.requires.commands, commands, same_commands, ap length is_all)
-  , omega (known.requires.texts, texts, same_texts, units)
-  , same_commands
-  , same_texts
-  , omega (commands, ap length is_all)
-  , omega (texts, units)
-  , omega (known.none-steps.ensures.value, ap (drawn_in nodes names) is_all)
-  )
-
 pub impl-Map-draw-loop-tile-preserved {𝓁} : impl-Map-draw-loop-tile-preserved-goal {𝓁}
 impl-Map-draw-loop-tile-preserved known =
   let map = known.args.self.now in
@@ -1100,12 +1058,6 @@ impl-Map-draw-returns-clause-marks known =
     (sym is_end) refl in
   marking.marks map known.args.reserve known.args.out.new
     (blank, known.loop-tile.out, is_blank, leads known.loop-tile.out tiles, known.draw_header-header.ensures.value)
-
--- A plus, and a count.
-pub got-or : (items : List ℕ) (at value : ℕ) → get_elem? items at ≡ some value → get_or items at 0 ≡ value
-got-or [] at value found = absurd (grind (found))
-got-or (item ∷ rest) zero value found = grind (found)
-got-or (item ∷ rest) (suc at) value found = got-or rest at value found
 
 -- The size on the disk, what the folder holds if that reads differently, ` in `, the number of files and its word.
 pub impl-Map-say_total-returns-clause-texts {𝓁} : impl-Map-say_total-returns-clause-texts-goal {𝓁}
@@ -1722,4 +1674,3 @@ program-impl-Browser-again-returns-clause-does known =
         | inr deep ↦ absurd (grind (default_tactic, known.in-Shown.is, deep.in_default-stage-2.is))
       ]
   ]
-

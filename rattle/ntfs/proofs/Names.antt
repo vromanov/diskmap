@@ -27,11 +27,6 @@ units_next value i count inside =
     ∙ ap (λ x. x ∷ units (drop 2 (drop (66 + i * 2) value)) (count - (i + 1))) head
     ∙ ap (λ rest. (get_or value (66 + i * 2) 0 + 256 * get_or value (67 + i * 2) 0) ∷ units rest (count - (i + 1))) after
 
-pub head_short : (value : List ℕ) → length value < 66 → name_head value ≡ none
-head_short value short =
-  let test : ltb (length value) 66 ≡ true = grind (short) in
-  grind (test)
-
 pub head_long : (value : List ℕ) → 66 ≤ length value → (length value - 66) / 2 < get_or value 64 0 → name_head value ≡ none
 head_long value enough past =
   let first : ltb (length value) 66 ≡ false = grind (enough) in

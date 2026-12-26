@@ -2,6 +2,7 @@
 -- small beside them, and in `d` the file `b` and what is small beside that.
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.map.specs.Lemmas use strip_long
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use counted, empties_of, empty_from, large_from, large_of, others_of
 from Rattle.disk.types use Child, File, Folder, Hidden, Node
@@ -338,12 +339,6 @@ right_of (head ∷ tail) second j x found =
   let same : length (head ∷ tail) + j ≡ suc (length tail + j) = omega in
   ap (get_elem? (head ∷ tail ++ second)) same ∙ right_of tail second j x found
 
-strip_long : (place : Place) (area : Rect) (items : List Child) (count i : ℕ) (parts : List Rect)
-  → length (strip_from place area items count i parts) ≡ length parts
-strip_long _ _ _ _ _ [] = refl
-strip_long place area items count i (_ ∷ parts) =
-  let later = strip_long place area items count (i + 1) parts in omega (later)
-
 made_node : (place : Place) (area : Rect) (count : ℕ) (item : Option Child) (part : Rect)
   → (strip_made place area count item part).node ≡ node_in item
 made_node _ _ _ none _ = refl
@@ -442,17 +437,6 @@ Rest i top extra = (length extra ≤ 2)
 
 abbrev pub Bounded : ℕ → List Tile → Type 0
 Bounded i tiles = (top : List Tile) × (extra : List Tile) × (tiles ≡ top ++ extra) × TopOk top × Rest i top extra
-
-top_known : (item : Option Child) (tile : Tile) → tile.node ≡ node_in item
-  → ((x : Child) → item ≡ some x → (1 ≤ x.node) × (x.node ≤ 2)) → Known tile
-top_known none _ is _ = inl is
-top_known (some x) _ is range =
-  let (low, high) = range x refl in
-  inr (x.node, is, low, omega only high)
-
-one_item : (item : Option Child) → node_in item ≡ some 1 → (x : Child) × (item ≡ some x) × (x.node ≡ 1)
-one_item none is = absurd (grind only (node_in, is))
-one_item (some x) is = (x, refl, grind only (node_in, is))
 
 tile_at_start : (nodes : List Node) (place : Place) (large : List Child) (others : ℕ) (cuts : List Rect) (k : ℕ) (tile : Tile)
   → get_elem? (tiles_from nodes place large others (length cuts) 0 cuts) k ≡ some tile → tile.node ≡ node_in (get_elem? large k)
@@ -743,4 +727,3 @@ only_one a b c d hidden a1 a2 b1 b2 c_file d_file area label n tiles made i j on
           ]
       ] in
   ok.2 i j one other (outer i one at_i one_is) (outer j other at_j other_is) one_is other_is
-
