@@ -305,7 +305,7 @@ impl Sender {
     /// Memory: none.
     pub fn new(unreadable: u32) -> Sender
         ensures {
-            (tree : DiskTree) → specs.rest result tree.nodes tree.content tree.names ≡ specs.tree_bytes tree.nodes tree.content tree.names unreadable
+            (tree : DiskTree) → specs.rest result tree.nodes (specs.spread tree.nodes tree.held) tree.names ≡ specs.tree_bytes tree.nodes (specs.spread tree.nodes tree.held) tree.names unreadable
         }
     {
         Sender { stage: Stage::Root, at: 0, child: 0, left: 0, unreadable }
@@ -316,8 +316,8 @@ impl Sender {
     fn put_root(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.Root }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -340,8 +340,8 @@ impl Sender {
                 × (node.first_child ≢ 0)
         }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -367,8 +367,8 @@ impl Sender {
     fn put_folder(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.AtNode }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -402,8 +402,8 @@ impl Sender {
     fn put_content(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.Contents }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -430,8 +430,8 @@ impl Sender {
     fn put_record(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.Records }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -457,10 +457,10 @@ impl Sender {
     /// Memory: the block, which keeps its room for the next one.
     pub fn next_block(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         ensures sent {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
-            ≡ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
+            ≡ specs.rest self.old tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names
         }
-        ensures more { out.new ≡ [] → specs.rest self.old tree.now.nodes tree.now.content tree.now.names ≡ [] }
+        ensures more { out.new ≡ [] → specs.rest self.old tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names ≡ [] }
         ensures bounded { length out.new ≤ 1048575 + 131081 }
         ensures fast { result + specs.paid self.old tree.now.nodes 0 ≤ specs.paid self.new tree.now.nodes (length out.new) + 1 }
     {

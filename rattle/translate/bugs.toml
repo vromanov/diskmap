@@ -154,7 +154,7 @@ new = "next <= at"
 name = "entry_read_twice"
 meaning = "the listing is right, but each entry of the buffer is read a second time"
 old = "        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
-new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
+new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
 
 [[bug]]
 name = "the_size_is_the_content"

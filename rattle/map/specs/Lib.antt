@@ -1,3 +1,5 @@
+pub from Rattle.disk.specs use spread
+from Rattle.disk.specs use spread
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
 from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, hidden_at, large_of, name, others_of, path, rest_of
@@ -306,7 +308,7 @@ size_in (some node) = node.size
 
 -- The bytes of content of the files in the opened folder, which can be more than what they take on the disk.
 abbrev pub held_in : Map → ℕ
-held_in map = get_or map.tree.content map.folder 0
+held_in map = get_or (spread map.tree.nodes map.tree.held) map.folder 0
 
 abbrev pub inner : Rect → Rect
 inner area = record { x = area.x + 1; y = area.y + 1; width = area.width - 2; height = area.height - 2; }

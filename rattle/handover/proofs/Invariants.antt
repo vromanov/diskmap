@@ -1,3 +1,4 @@
+from Rattle.disk.specs use spread
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
@@ -36,8 +37,8 @@ claim_units = record {
 abbrev pub impl-Sender-next_block {𝓁} : impl-Sender-next_block-given {𝓁, _}
 impl-Sender-next_block = record {
   blocks = λ now.
-    (now.out.old ++ rest now.self.old now.tree.now.nodes now.tree.now.content now.tree.now.names
-       ≡ rest now.args.self.old now.tree.now.nodes now.tree.now.content now.tree.now.names)
+    (now.out.old ++ rest now.self.old now.tree.now.nodes (spread now.tree.now.nodes now.tree.now.held) now.tree.now.names
+       ≡ rest now.args.self.old now.tree.now.nodes (spread now.tree.now.nodes now.tree.now.held) now.tree.now.names)
     × (length now.out.old ≤ 1179656)
     × (now.steps + paid now.args.self.old now.tree.now.nodes 0 ≤ paid now.self.old now.tree.now.nodes (length now.out.old));
   blocks-measure = λ now. left_to_fill now.tree.nodes now.self (length now.out);

@@ -22,6 +22,11 @@ const BACKSLASH: u16 = 92;
 /// Nodes and units of names have numbers below this.
 const LIMIT: usize = 4294967295;
 
+/// Room for this many folders from the start: 1 MB of numbers and 2 MB of contents, of which Windows gives only the pages
+/// that are written. Lists that grow from nothing beside the two large ones leave holes in the heap. Measured on
+/// `C:/Windows`: the window holds 127 MB that way and 119 MB with this room, and 115 MB without any content at all.
+const FIRST_FOLDERS: usize = 262144;
+
 /// What the listing of a folder gives. The name is a range of the listing's names.
 #[derive(Clone, Copy)]
 pub struct Entry {
@@ -69,11 +74,15 @@ pub struct Tree {
     next: usize,
     /// One for each node after `restore`, and none before.
     hidden: Vec<Hidden>,
-    /// One for each node: the bytes of content of a folder's files, which can be more or fewer than they take on the disk.
-    /// After `roll_up`, those of all files below it. A file has 0, because only a folder's content is shown.
-    /// It stands beside the nodes, so that a node keeps its 32 bytes.
-    content: Vec<u64>,
-    ghost beside: { length content ≡ length nodes },
+    /// The numbers of the nodes that are folders, from the smallest.
+    folders: Vec<u32>,
+    /// One for each folder, in the order of `folders`: the bytes of content of its files, which can be more or fewer than
+    /// they take on the disk. After `roll_up`, those of all files below it. A file or a link has none, because only a folder's
+    /// content is shown. So 12 bytes for each folder stand beside the nodes, and a node keeps its 32 bytes.
+    held: Vec<u64>,
+    ghost listed: { folders ≡ specs.folder_numbers 0 nodes },
+    ghost beside: { length held ≡ length folders },
+    ghost under_folders: { specs.UnderFolders nodes },
     ghost some_root: { 0 < length nodes },
     ghost few: { (length nodes ≤ 4294967295) × (length names ≤ 4294967295) × (next ≤ length nodes) },
     ghost parents_first: { specs.ParentsFirst nodes },
@@ -138,11 +147,11 @@ fn are_named(entries: &[Entry], count: usize) -> (bool, Steps)
 
 impl Tree {
     /// A tree of one folder that was not read yet. Nothing if its name is longer than a name can be.
-    /// Memory: the name and one node.
+    /// Memory: the name, one node, and room for `FIRST_FOLDERS` folders.
     pub fn new(root: &[u16]) -> Option<Tree>
         ensures made {
             (tree : types.Tree) → result ≡ Some tree
-            → (tree.names ≡ root.now) × (tree.next ≡ 0) × (tree.nodes ≡ [ specs.alone (length root.now) ]) × (tree.content ≡ [ 0 ])
+            → (tree.names ≡ root.now) × (tree.next ≡ 0) × (tree.nodes ≡ [ specs.alone (length root.now) ]) × (specs.spread tree.nodes tree.held ≡ [ 0 ])
         }
         ensures bare { (tree : types.Tree) → result ≡ Some tree → tree.hidden ≡ [] }
         ensures refused { result ≡ None → 2 ^ 16 ≤ length root.now }
@@ -163,9 +172,13 @@ impl Tree {
             name_length: root.len() as u16,
             kind: Kind::Folder,
         });
-        let mut content = Vec::new();
-        content.push(0);
-        Some(Tree { nodes, names, next: 0, hidden: Vec::new(), content })
+        let mut folders = Vec::new();
+        folders.reserve(FIRST_FOLDERS);
+        folders.push(0);
+        let mut held = Vec::new();
+        held.reserve(FIRST_FOLDERS);
+        held.push(0);
+        Some(Tree { nodes, names, next: 0, hidden: Vec::new(), folders, held })
     }
 
     /// Makes room at once for this many more nodes and units of names, so that neither list grows by copying while they come.
@@ -184,14 +197,15 @@ impl Tree {
     /// Adds what a folder holds, with the bytes of content of its files, and gives the number of the first of them. Nothing changes and the answer is `None` if there is no
     /// room, if a name is outside of `names`, or if `folder` is no folder or has children already.
     /// The names are copied by a call of `std`, which counts as no step.
-    /// Memory: a node and 8 bytes for each entry, and the names.
+    /// Memory: a node for each entry, 12 bytes for each folder among them, and the names.
     pub fn add_children(&mut self, folder: u32, entries: &[Entry], names: &[u16], content: u64) -> (Option<u32>, Steps)
         ensures added {
             (first : ℕ) → result.0 ≡ Some first
             → (first ≡ length self.old.nodes) × specs.Fits self.old.nodes self.old.names folder entries.now names.now
               × (self.new.names ≡ self.old.names ++ names.now)
               × specs.Grown folder entries.now (length self.old.names) self.old.nodes self.new.nodes
-              × (self.new.content ≡ set self.old.content folder content ++ specs.blank entries.now)
+              × (specs.spread self.new.nodes self.new.held
+                ≡ set (specs.spread self.old.nodes self.old.held) folder content ++ specs.blank entries.now)
         }
         ensures refused {
             result.0 ≡ None → (self.new ≡ self.old) × (specs.Fits self.old.nodes self.old.names folder entries.now names.now → ⊥)
@@ -215,11 +229,15 @@ impl Tree {
         if !named {
             return (None, steps);
         }
+        self.set_content(folder, content);
         self.nodes[index] = Node { first_child: first as u32, children: entries.len() as u32, ..above };
         self.names.extend_from_slice(names);
-        self.content[index] = content;
         for &entry in entries {
             steps.one();
+            if counted(entry.kind) == 0 {
+                self.folders.push(self.nodes.len() as u32);
+                self.held.push(0);
+            }
             self.nodes.push(Node {
                 size: entry.size,
                 files: counted(entry.kind),
@@ -231,9 +249,6 @@ impl Tree {
                 kind: entry.kind,
             });
         }
-        // Behind the nodes, so that the heap gives this list the blocks that the growing list of nodes left behind. Measured:
-        // the peak of the scan of `C:/Windows` is 3 MB lower than with a push beside each node.
-        self.content.resize(self.nodes.len(), 0);
         (Some(first as u32), steps)
     }
 
@@ -247,7 +262,7 @@ impl Tree {
             result.0 ≡ None → specs.NoFolder self.old.next (length self.old.nodes) self.old.nodes × (self.new.next ≡ length self.old.nodes)
         }
         ensures same { (self.new.nodes ≡ self.old.nodes) × (self.new.names ≡ self.old.names) }
-        ensures same_content { self.new.content ≡ self.old.content }
+        ensures same_content { specs.spread self.new.nodes self.new.held ≡ specs.spread self.old.nodes self.old.held }
         ensures fast { self.new.next ≡ self.old.next + result.1 }
         ensures inside { self.new.next ≤ length self.old.nodes }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
@@ -294,7 +309,9 @@ impl Tree {
     /// it is added to its parent. A sum that is too large for the number stays at the largest one, and nothing breaks.
     pub fn roll_up(&mut self) -> Steps
         ensures sizes { specs.RolledUp self.old.nodes self.new.nodes }
-        ensures held { specs.HeldUp self.old.nodes self.old.content self.new.content }
+        ensures held {
+            specs.HeldUp self.old.nodes (specs.spread self.old.nodes self.old.held) (specs.spread self.new.nodes self.new.held)
+        }
         ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
         ensures fast { result + 1 ≡ length self.old.nodes }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
@@ -306,9 +323,11 @@ impl Tree {
             i -= 1;
             let node = self.nodes[i];
             let parent = node.parent as usize;
-            let below = self.content[i];
-            let held = self.content[parent];
-            self.content[parent] = held.saturating_add(below);
+            let below = self.content(i as u32);
+            if below != 0 {
+                let held = self.content(node.parent);
+                self.set_content(node.parent, held.saturating_add(below));
+            }
             let above = self.nodes[parent];
             self.nodes[parent] = Node {
                 size: above.size.saturating_add(node.size),
@@ -336,15 +355,35 @@ impl Tree {
         (node.first_child, &self.nodes[first..first + node.children as usize])
     }
 
-    /// The bytes of content of a folder, as `add_children` got them and `roll_up` added them up.
-    /// Steps: constant.
+    /// Where the content of a folder stands in `held`.
+    /// Steps: those of `binary_search`, at most 33.
+    /// Memory: none.
+    fn place(&self, folder: u32) -> usize
+        requires known { folder < length self.now.nodes }
+        requires a_folder { specs.FolderAt self.now.nodes folder }
+        ensures ranked { result ≡ specs.rank self.now.nodes folder }
+        ensures inside { result < length self.now.held }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        match self.folders.binary_search(&folder) {
+            Ok(at) => at,
+            Err(_) => unreachable!(),
+        }
+    }
+
+    /// The bytes of content of a folder, as `add_children` got them and `roll_up` added them up. A file or a link has 0.
+    /// Steps: constant, but for the search of `std` among the folders.
     /// Memory: none.
     pub fn content(&self, i: u32) -> u64
         requires { i < length self.now.nodes }
-        ensures { item_at self.now.content i ≡ Some result }
+        ensures { item_at (specs.spread self.now.nodes self.now.held) i ≡ Some result }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        self.content[i as usize]
+        if counted(self.nodes[i as usize].kind) != 0 {
+            return 0;
+        }
+        let at = self.place(i);
+        self.held[at]
     }
 
     /// What the folder holds beside its nodes. Nothing in a tree that wasn't restored.
@@ -360,11 +399,13 @@ impl Tree {
 
     /// Makes a small tree stand for a whole one: each node gets the sizes and the number of files of its total, and what it
     /// holds beside its nodes. `false` and no change if there is not one total for each node.
+    /// A file or a link gets no content, whatever its total says.
     /// Memory: 16 bytes for each node.
     pub fn restore(&mut self, totals: &[Total]) -> (bool, Steps)
         ensures done {
             result.0 ≡ true → (length totals.now ≡ length self.old.nodes) × specs.Restored totals.now self.old.nodes self.new.nodes
-                × specs.HiddenOf totals.now self.new.hidden × specs.HeldOf totals.now self.new.content
+                × specs.HiddenOf totals.now self.new.hidden
+                × specs.HeldOf totals.now self.old.nodes (specs.spread self.new.nodes self.new.held)
         }
         ensures refused { result.0 ≡ false → (self.new ≡ self.old) × (length totals.now ≡ length self.old.nodes → ⊥) }
         ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
@@ -382,27 +423,36 @@ impl Tree {
             let total = totals[i];
             self.nodes[i] = Node { size: total.size, files: total.files, ..node };
             self.hidden.push(total.hidden);
-            self.content[i] = total.content;
+            self.set_content(i as u32, total.content);
             i += 1;
         }
         (true, steps)
     }
 
     /// Sets what the files of a folder hold, in bytes of content: for a tree that comes from elsewhere. `false` and no change if
-    /// there is no such node.
-    /// Steps: constant.
+    /// there is no such node, or if it is no folder and `content` isn't 0.
+    /// Steps: constant, but for the search of `std` among the folders.
     /// Memory: none.
     pub fn set_content(&mut self, i: u32, content: u64) -> bool
+        ensures value { result ≡ specs.can_hold self.old.nodes i content }
         ensures done {
-            result ≡ true → (i < length self.old.nodes) × (self.new.content ≡ set self.old.content i content)
+            result ≡ true → (i < length self.old.nodes)
+                × (specs.spread self.new.nodes self.new.held ≡ set (specs.spread self.old.nodes self.old.held) i content)
         }
-        ensures refused { result ≡ false → (self.new ≡ self.old) × (i < length self.old.nodes → ⊥) }
+        ensures refused { result ≡ false → self.new ≡ self.old }
         ensures same_rest { (self.new.nodes ≡ self.old.nodes) × (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures same_hidden { self.new.hidden ≡ self.old.hidden }
+        ensures same_folders { (self.new.folders ≡ self.old.folders) × (length self.new.held ≡ length self.old.held) }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         if i as usize >= self.nodes.len() {
             return false;
         }
-        self.content[i as usize] = content;
+        if counted(self.nodes[i as usize].kind) != 0 {
+            return content == 0;
+        }
+        let at = self.place(i);
+        self.held[at] = content;
         true
     }
 

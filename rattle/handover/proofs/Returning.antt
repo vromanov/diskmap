@@ -1,4 +1,6 @@
 -- The bytes that the sender writes for a tree lead the receiver back to that tree.
+from Rattle.disk.specs use can_hold, OnlyFolders
+from native.List use get_or
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from Rattle.disk.specs use all_placed, alone, counted, name, name_in, placed
 from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
@@ -392,23 +394,27 @@ pub set-after : (before : List ℕ) (old new : ℕ) (after : List ℕ)
 set-after [] old new after = refl
 set-after (item ∷ before) old new after = ap (λ more. item ∷ more) (set-after before old new after)
 
+get_or_front : (done : List ℕ) (value : ℕ) (rest : List ℕ) → get_or (done ++ (value ∷ rest)) (length done) 0 ≡ value
+get_or_front [] _ _ = refl
+get_or_front (_ ∷ done) value rest = get_or_front done value rest
+
 -- One message for each node that has a content, into a tree that has a zero for each node that is left.
 pub contents-read : (names : List ℕ) (nodes : List Node) (next : ℕ) (progress : Option Progress) (done left : List ℕ)
-  → length done + length left ≡ length nodes → length nodes ≤ 4294967295
+  → length done + length left ≡ length nodes → length nodes ≤ 4294967295 → OnlyFolders nodes (done ++ left)
   → feed (tagged (some (full names nodes next (done ++ nil_of (length left)))) progress) (contents_from (length done) left)
     ≡ tagged (some (full names nodes next (done ++ left))) progress
-contents-read names nodes next progress done [] sizes few = refl
-contents-read names nodes next progress done (content ∷ rest) sizes few =
+contents-read names nodes next progress done [] sizes few _ = refl
+contents-read names nodes next progress done (content ∷ rest) sizes few folders =
   let at = length done in
   let taken = done ++ [ content ] in
   let before = tagged (some (full names nodes next (done ++ nil_of (length (content ∷ rest))))) progress in
   let after = tagged (some (full names nodes next (taken ++ nil_of (length rest)))) progress in
   let longer : length taken ≡ at + 1 = grind (lengths) in
   let fewer : length taken + length rest ≡ length nodes = grind (lengths, sizes) in
-  let others = contents-read names nodes next progress taken rest fewer few in
+  let same : taken ++ rest ≡ done ++ (content ∷ rest) = append_assoc done [ content ] rest in
+  let others = contents-read names nodes next progress taken rest fewer few (subst (OnlyFolders nodes) (sym same) folders) in
   let moved : feed after (contents_from (at + 1) rest) ≡ tagged (some (full names nodes next (taken ++ rest))) progress =
     ap (λ from. feed after (contents_from from rest)) (sym longer) ∙ others in
-  let same : taken ++ rest ≡ done ++ (content ∷ rest) = append_assoc done [ content ] rest in
   let one : feed before (content_bytes at content) ≡ after =
     elim (bool-cases (eqb content 0)) [
       | inl empty-one ↦
@@ -427,7 +433,8 @@ contents-read names nodes next progress done (content ∷ rest) sizes few =
         let asked = step before 7 in
         let index : u32_of bytes 0 ≡ at = u32-back at (le64 content) in
         let number : u64_of bytes 4 ≡ content = omega in
-        let inside : ltb at (length nodes) ≡ true = (ltb-eq-true_iff at (length nodes)).1 (grind (lengths, sizes)) in
+        let inside : can_hold nodes at content ≡ true =
+          subst (λ value. can_hold nodes at value ≡ true) (get_or_front done content rest) (folders at (grind (lengths, sizes))) in
         let set-is : set (done ++ nil_of (length (content ∷ rest))) at content ≡ taken ++ nil_of (length rest) =
           set-after done 0 content (nil_of (length rest)) ∙ sym (append_assoc done [ content ] (nil_of (length rest))) in
         let acted : act asked bytes ≡ after =

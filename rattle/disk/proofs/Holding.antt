@@ -1,0 +1,159 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Holding ⦃this_target : ThisTarget⦄ where
+
+-- The content of one folder: where it stands, how it is read and how it is set.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
+from Rattle.core.specs.Sequences.Search use Finds
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.disk.specs use counted, first_or_zero, folder_numbers, places, rank, spread
+from Rattle.disk.types use File, Folder, Kind, Link, Node
+from Rattle.disk.crate.needs use impl-Tree-place-unreachable!abort-allowed-goal, impl-Tree-place-returns-clause-ranked-goal,
+  impl-Tree-content-returns-then-counted-ne0-goal, impl-Tree-content-returns-goal,
+  impl-Tree-set_content-returns-then-counted-ne0-clause-done-goal, impl-Tree-set_content-returns-clause-done-goal
+use Rattle.disk.crate.proofs.Folders as folders
+from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.List use get_elem?, length, set
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub places_folder : (kind : Kind) → counted kind ≡ 0 → places kind ≡ 1
+places_folder Folder _ = refl
+places_folder File is = absurd omega
+places_folder Link is = absurd omega
+
+pub places_other : (kind : Kind) → (counted kind ≡ 0 → ⊥) → places kind ≡ 0
+places_other Folder not = absurd (not refl)
+places_other File _ = refl
+places_other Link _ = refl
+
+pub split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
+split zero zero = inr omega
+split zero (suc b) = inl omega
+split (suc a) zero = inr omega
+split (suc a) (suc b) = elim (split a b) [
+  | inl less ↦ inl (omega less)
+  | inr more ↦ inr (omega more)
+]
+
+ltb_self : (x : ℕ) → ltb x x ≡ false
+ltb_self x = grind only ((ltb-eq-true_iff x x).0)
+
+
+-- The folder numbers rise, so they are sorted.
+pub sorted : (nodes : List Node) → IsSorted nat_cmp (folder_numbers 0 nodes)
+sorted nodes i j x y before at_i at_j is_greater =
+  let small = folders.numbers_rise 0 nodes i j x y before at_i at_j in
+  let is_less : nat_cmp x y ≡ Rattle.core.specs.Traits.Cmp.Ordering.Less =
+    ap (λ b. Rattle.core.specs.Traits.Cmp.by_tests b (ltb y x)) ((ltb-eq-true_iff x y).1 small) in
+  absurd (grind only (is_less, is_greater))
+
+pub impl-Tree-place-unreachable!abort-allowed {𝓁} : impl-Tree-place-unreachable!abort-allowed-goal {𝓁}
+impl-Tree-place-unreachable!abort-allowed known =
+  let nodes = known.args.self.now.nodes in
+  let folder = known.args.folder in
+  let index = known.in-Err.field-0 in
+  let (node, at_folder, is_folder) = known.requires.a_folder in
+  let listed : known.deref.result.now ≡ folder_numbers 0 nodes =
+    known.deref.ensures.value ∙ known.ranges.self-invariant.listed in
+  let place = rank nodes folder in
+  let there : get_elem? known.deref.result.now place ≡ some folder =
+    ap (λ list. get_elem? list place) listed
+      ∙ folders.number_at 0 nodes folder node at_folder (places_folder node.kind is_folder)
+      ∙ ap some (let e : 0 + folder ≡ folder = omega in e) in
+  let found = subst (Finds (λ x. nat_cmp x folder) known.deref.result.now) known.in-Err.is
+    (known.binary_search.ensures.finds (subst (IsSorted nat_cmp) (sym listed) (sorted nodes))) in
+  let equal : nat_cmp folder folder ≡ Rattle.core.specs.Traits.Cmp.Ordering.Equal =
+    ap (λ b. Rattle.core.specs.Traits.Cmp.by_tests b b) (ltb_self folder) in
+  elim (split place index) [
+    | inl before ↦ absurd (grind only (found.0 place folder before there, equal))
+    | inr after ↦ absurd (grind only (found.1 place folder after there, equal))
+  ]
+
+pub impl-Tree-place-returns-clause-ranked {𝓁} : impl-Tree-place-returns-clause-ranked-goal {𝓁}
+impl-Tree-place-returns-clause-ranked known =
+  let nodes = known.args.self.now.nodes in
+  let folder = known.args.folder in
+  let index = known.in-Ok.field-0 in
+  let (node, at_folder, is_folder) = known.requires.a_folder in
+  let listed : known.deref.result.now ≡ folder_numbers 0 nodes =
+    known.deref.ensures.value ∙ known.ranges.self-invariant.listed in
+  let place = rank nodes folder in
+  let there : get_elem? (folder_numbers 0 nodes) place ≡ some folder =
+    folders.number_at 0 nodes folder node at_folder (places_folder node.kind is_folder)
+      ∙ ap some (let e : 0 + folder ≡ folder = omega in e) in
+  let found = subst (Finds (λ x. nat_cmp x folder) known.deref.result.now) known.in-Ok.is
+    (known.binary_search.ensures.finds (subst (IsSorted nat_cmp) (sym listed) (sorted nodes))) in
+  let (x, at_index, is_equal) = found.0 in
+  let is_folder-x : x ≡ folder = same_nat x folder (ap (λ order. Rattle.core.specs.Traits.Cmp.is_eq order) is_equal) in
+  folders.numbers_once 0 nodes index place folder
+    (ap (λ list. get_elem? list index) (sym listed) ∙ at_index ∙ ap some is_folder-x) there
+
+pub impl-Tree-content-returns-then-counted-ne0 {𝓁} : impl-Tree-content-returns-then-counted-ne0-goal {𝓁}
+impl-Tree-content-returns-then-counted-ne0 known =
+  let nodes = known.args.self.now.nodes in
+  let i = known.args.i in
+  let node = known.element-value.value in
+  let at_i : get_elem? nodes i ≡ some node =
+    ap (λ list. get_elem? list i) (sym known.deref.ensures.value) ∙ known.element-value.is in
+  let other = places_other node.kind (λ is. known.if-counted-ne0.is (known.counted.ensures.value ∙ is)) in
+  folders.at_other nodes known.args.self.now.held i node at_i other
+
+pub impl-Tree-content-returns {𝓁} : impl-Tree-content-returns-goal {𝓁}
+impl-Tree-content-returns known =
+  let nodes = known.args.self.now.nodes in
+  let held = known.args.self.now.held in
+  let i = known.args.i in
+  let node = known.element-value.value in
+  let at_i : get_elem? nodes i ≡ some node =
+    ap (λ list. get_elem? list i) (sym known.deref.ensures.value) ∙ known.element-value.is in
+  let is_one = places_folder node.kind (sym known.counted.ensures.value ∙ known.if-counted-ne0.is) in
+  let at_place : get_elem? held (rank nodes i) ≡ some known.element-value-2.value =
+    ap (get_elem? held) (sym known.place-at.ensures.ranked)
+      ∙ ap (λ list. get_elem? list known.place-at.result) (sym known.deref-2.ensures.value) ∙ known.element-value-2.is in
+  folders.at_folder nodes held i node at_i is_one
+    ∙ sym (folders.first_at held (rank nodes i) (at_bound held (rank nodes i) at_place))
+    ∙ at_place
+
+pub impl-Tree-set_content-returns-then-counted-ne0-clause-done {𝓁}
+  : impl-Tree-set_content-returns-then-counted-ne0-clause-done-goal {𝓁}
+impl-Tree-set_content-returns-then-counted-ne0-clause-done known is_true =
+  let nodes = known.args.self.old.nodes in
+  let held = known.args.self.old.held in
+  let i = known.args.i in
+  let node = known.element-value.value in
+  let at_i : get_elem? nodes i ≡ some node =
+    ap (λ list. get_elem? list i) (sym known.deref.ensures.value) ∙ known.element-value.is in
+  let other = places_other node.kind (λ is. known.if-counted-ne0.is (known.counted.ensures.value ∙ is)) in
+  let nothing : known.args.content ≡ 0 = (eqb-eq-true_iff known.args.content 0).0 is_true in
+  ( omega (known.if-i-len.is, known.len.ensures.value)
+  , ap (λ tree. spread tree.nodes tree.held) known.end-self
+      ∙ sym (folders.set_same_value (spread nodes held) i 0 (folders.at_other nodes held i node at_i other))
+      ∙ ap (set (spread nodes held) i) (sym nothing)
+  )
+
+pub impl-Tree-set_content-returns-clause-done {𝓁} : impl-Tree-set_content-returns-clause-done-goal {𝓁}
+impl-Tree-set_content-returns-clause-done known _ =
+  let nodes = known.args.self.old.nodes in
+  let held = known.args.self.old.held in
+  let i = known.args.i in
+  let node = known.element-value.value in
+  let at_i : get_elem? nodes i ≡ some node =
+    ap (λ list. get_elem? list i) (sym known.deref.ensures.value) ∙ known.element-value.is in
+  let is_one = places_folder node.kind (sym known.counted.ensures.value ∙ known.if-counted-ne0.is) in
+  let held-new : known.borrow-deref_mut.new ≡ set held (rank nodes i) known.args.content =
+    sym known.deref_mut.ensures.after ∙ known.end-value
+      ∙ ap (λ list. set list known.place-at.result known.args.content) known.deref_mut.ensures.before
+      ∙ ap (λ place. set held place known.args.content) known.place-at.ensures.ranked in
+  ( omega (known.if-i-len.is, known.len.ensures.value)
+  , ap (λ tree. spread tree.nodes tree.held) known.end-self
+      ∙ ap (spread nodes) held-new
+      ∙ folders.set_held nodes held i known.args.content node at_i is_one
+          (subst (λ place. place < length held) known.place-at.ensures.ranked known.place-at.ensures.inside)
+  )

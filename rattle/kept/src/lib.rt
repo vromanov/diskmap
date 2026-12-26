@@ -56,7 +56,7 @@ fn pick(tree: &Tree, folder: u32, floor: u64, most: usize, from: &mut Vec<u32>, 
     -> (bool, Steps)
     requires known { folder < length tree.now.nodes }
     ensures sorted {
-        result.0 ≡ true → specs.Picked tree.now.nodes tree.now.content tree.now.names folder floor most from.old from.new totals.old totals.new
+        result.0 ≡ true → specs.Picked tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names folder floor most from.old from.new totals.old totals.new
             out.new.entries out.new.names out.new.hidden
     }
     ensures fast { result.1 ≤ specs.held_by tree.now.nodes folder }
@@ -110,7 +110,7 @@ pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
     }
     ensures same {
         (small : types.Small) → result.0 ≡ Some small
-            → specs.Same tree.now.nodes tree.now.content tree.now.names small.tree.nodes small.tree.names small.from small.totals
+            → specs.Same tree.now.nodes (specs.spread tree.now.nodes tree.now.held) tree.now.names small.tree.nodes small.tree.names small.from small.totals
     }
     ensures under {
         (small : types.Small) → result.0 ≡ Some small → specs.Under tree.now.nodes small.tree.nodes small.from

@@ -1,3 +1,4 @@
+from Rattle.disk.specs use spread, spread_long
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -227,9 +228,9 @@ impl-Sender-put_folder-returns-clause-same known =
 
 pub impl-Sender-put_content-returns-clause-same {𝓁} : impl-Sender-put_content-returns-clause-same-goal {𝓁}
 impl-Sender-put_content-returns-clause-same known =
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let k = known.args.self.old.child in
-  let long : length contents ≡ length known.args.tree.now.nodes = known.ranges.tree-invariant.beside in
+  let long : length contents ≡ length known.args.tree.now.nodes = spread_long known.args.tree.now.nodes known.args.tree.now.held in
   elim known.if-child-count.branch [
     | inl way ↦
       let gone : drop k contents ≡ [] =
@@ -264,7 +265,7 @@ impl-Machine-next_folder-returns-clause-taken known =
     | inl way ↦
       let before = way.in-Some.field-0 in
       let after = way.borrow-tree-in-Some.new in
-      let found = took before.nodes before.names before.content before.next after.next way.take_folder.result.0
+      let found = took before.nodes before.names (spread before.nodes before.held) before.next after.next way.take_folder.result.0
         way.take_folder.ensures.found way.take_folder.ensures.none in
       let shape : shape_of after ≡ taken_shape (shape_of before) =
         λ i. record { nodes = way.take_folder.ensures.same.0 i; names = way.take_folder.ensures.same.1 i; next = found.1 i;
@@ -279,7 +280,7 @@ impl-Machine-next_folder-returns-clause-folder known =
     | inl way ↦
       let before = way.in-Some.field-0 in
       let after = way.borrow-tree-in-Some.new in
-      let found = took before.nodes before.names before.content before.next after.next way.take_folder.result.0
+      let found = took before.nodes before.names (spread before.nodes before.held) before.next after.next way.take_folder.result.0
         way.take_folder.ensures.found way.take_folder.ensures.none in
       grind (found.0, way.in-Some.is, way.value-is)
     | inr way ↦ grind (way.in-None.is, way.value-is)
@@ -328,8 +329,8 @@ impl-Machine-close_listing-returns known =
                   ∙ ap (λ found. marked before.nodes folder (length entries) found
                       ++ all_placed folder (length before.names) entries) (sym there.3.1) in
               let text : after.names ≡ before.names ++ names = said.2 ∙ ap (λ more. before.names ++ more) units in
-              let summed : after.content ≡ (grown (shape_of before) folder entries names).content =
-                said.4 ∙ ap (λ items. set before.content folder 0 ++ blank items) listed in
+              let summed : (spread after.nodes after.held) ≡ (grown (shape_of before) folder entries names).content =
+                said.4 ∙ ap (λ items. set (spread before.nodes before.held) folder 0 ++ blank items) listed in
               let shape : shape_of after ≡ grown (shape_of before) folder entries names =
                 λ i. record {
                   nodes = nodes i; names = text i; next = some-tree.add_children-added.ensures.same_next i; content = summed i;
@@ -629,8 +630,8 @@ sendable-returns known =
   grind (rest, known.after-if-end-count.branch, known.nodes.invariant.2, known.nodes.invariant.5, known.nodes.invariant.6)
 
 pub impl-Receiver-finish-returns-clause-same_tree {𝓁} : impl-Receiver-finish-returns-clause-same_tree-goal {𝓁}
-impl-Receiver-finish-returns-clause-same_tree known nodes contents names unreadable reports good each fed =
-  let came = arrival nodes contents names unreadable reports good each in
+impl-Receiver-finish-returns-clause-same_tree known nodes contents names unreadable reports good each folders fed =
+  let came = arrival nodes contents names unreadable reports good each folders in
   let same = fed ∙ came.1 in
   let machine = known.args.self.machine in
   let phase : machine.phase ≡ Done unreadable = ap (λ s. s.phase) same in

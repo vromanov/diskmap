@@ -1,7 +1,7 @@
 -- Adding what a folder holds behind all nodes that were there.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set, at_set_other, at_set_same, has_some, same_or_not
-from Rattle.disk.specs use ChildrenInside, EntriesNamed, Families, Named, ParentsFirst, all_placed, placed
+from Rattle.disk.specs use ChildrenInside, EntriesNamed, Families, Named, ParentsFirst, UnderFolders, all_placed, counted, placed
 from Rattle.disk.types use Entry, Node
 from native.List use get_elem?, length, length-append, length-set, set
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -23,7 +23,7 @@ named_both _ entry _ first _ zero one at_i =
   omega (first, ap (λ e. e.name_at) same, ap (λ e. e.name_length) same)
 named_both _ _ _ _ others (suc i) one at_i = others i one at_i
 
-length_placed : (folder base : ℕ) (entries : List Entry) → length (all_placed folder base entries) ≡ length entries
+pub length_placed : (folder base : ℕ) (entries : List Entry) → length (all_placed folder base entries) ≡ length entries
 length_placed _ _ [] = refl
 length_placed folder base (_ ∷ rest) = omega (length_placed folder base rest)
 
@@ -144,3 +144,36 @@ mod _ (old : List Node) (folder base count : ℕ) (entries : List Entry) (node a
         | inr (inr (_, _, _, _, is)) ↦ absurd (omega (high, ap (λ n. n.first_child) is, ap (λ n. n.children) is))
       ])
     )
+
+  -- What holds a node is a folder: the folder that grew was one, and its new nodes are held by it.
+  pub grown_under : counted node.kind ≡ 0 → above.kind ≡ node.kind → ParentsFirst old → UnderFolders old → UnderFolders grown
+  grown_under folder-kind same-kind first under k it parent low at_k at_parent = elim (who k it at_k) [
+    | inl (is_folder, is) ↦
+      let low-folder : 0 < folder = omega (low, is_folder) in
+      let before = first folder node low-folder at_folder in
+      let (held, at_held) = has_some old node.parent (omega (before, at_bound old folder at_folder)) in
+      let counted-held = under folder node held low-folder at_folder at_held in
+      let there : get_elem? grown it.parent ≡ some held =
+        ap (get_elem? grown) (ap (λ n. n.parent) is ∙ is_parent)
+          ∙ now_other node.parent held (λ e. absurd (omega (e, before))) at_held in
+      let is-held : parent ≡ held = grind only (at_parent, there) in
+      ap (λ n. counted n.kind) is-held ∙ counted-held
+    | inr (inl (_, was)) ↦
+      let before = first k it low was in
+      let (held, at_held) = has_some old it.parent (omega (before, at_bound old k was)) in
+      let counted-held = under k it held low was at_held in
+      elim (same_or_not it.parent folder) [
+        | inl is_folder ↦
+          let is-node : held ≡ node = grind only (at_held, at_folder, is_folder) in
+          let is-above : parent ≡ above =
+            grind only (at_parent, now_folder, ap (get_elem? grown) is_folder) in
+          ap (λ n. counted n.kind) is-above ∙ ap counted same-kind ∙ sym (ap (λ n. counted n.kind) is-node) ∙ counted-held
+        | inr not_folder ↦
+          let is-held : parent ≡ held = grind only (at_parent, now_other it.parent held not_folder at_held) in
+          ap (λ n. counted n.kind) is-held ∙ counted-held
+      ]
+    | inr (inr (j, entry, _, _, is)) ↦
+      let is-above : parent ≡ above =
+        grind only (at_parent, now_folder, ap (get_elem? grown) (ap (λ n. n.parent) is)) in
+      ap (λ n. counted n.kind) is-above ∙ ap counted same-kind ∙ folder-kind
+  ]

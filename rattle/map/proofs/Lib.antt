@@ -1,3 +1,4 @@
+from Rattle.disk.specs use spread
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -676,7 +677,7 @@ impl-Map-say_total-returns-clause-texts known =
   let taken : size_in (get_elem? known.args.self.now.tree.nodes known.args.self.now.folder) ≡ whole.size = ap size_in folder in
   let inside = known.content-held.result in
   let held : held_in known.args.self.now ≡ inside =
-    got-or known.args.self.now.tree.content known.args.self.now.folder inside known.content-held.ensures.value in
+    got-or (spread known.args.self.now.tree.nodes known.args.self.now.tree.held) known.args.self.now.folder inside known.content-held.ensures.value in
   let files : count_in (get_elem? known.args.self.now.tree.nodes known.args.self.now.folder) ≡ whole.files = ap count_in folder in
   let nodes-folder = get_elem? known.args.self.now.tree.nodes known.args.self.now.folder in
   let holds : HoldsText nodes-folder (held_in known.args.self.now) size sizes = elim known.if-not-alike.branch [

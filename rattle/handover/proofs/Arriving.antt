@@ -1,4 +1,5 @@
 -- The walk over a whole tree: the listings, one folder after another, give the receiver the nodes and names of the tree.
+from Rattle.disk.specs use OnlyFolders
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.disk.specs use all_placed, alone, blank, counted, name, name_in, placed
 from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
@@ -582,12 +583,12 @@ walk names all before (node ∷ left) waiting next progress split kin done rest 
 
 -- The stream of a tree that can be sent ends in that tree: the receiver is done, and holds its nodes and names.
 pub arrival : (nodes : List Node) (contents names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ))
-  → sendable nodes names ≡ true → length contents ≡ length nodes
+  → sendable nodes names ≡ true → length contents ≡ length nodes → OnlyFolders nodes contents
   → (progress : Option Progress)
     × (feed start_state (sent nodes contents names unreadable reports)
        ≡ moved_to (Done unreadable) (tagged (some (full names nodes (length nodes) contents)) progress))
-arrival [] contents names unreadable reports good each = absurd (grind (good))
-arrival (root ∷ others) contents names unreadable reports good each =
+arrival [] contents names unreadable reports good each _ = absurd (grind (good))
+arrival (root ∷ others) contents names unreadable reports good each folders =
   let nodes = root ∷ others in
   let limit : ℕ = 4294967295 in
   let short-names = and-true (root_ok (some root) && walked nodes names 0 1 0 && leb (length nodes) limit)
@@ -643,7 +644,7 @@ arrival (root ∷ others) contents names unreadable reports good each =
   let filled-in = full names nodes later contents in
   let restored : feed arrived (contents_from 0 contents) ≡ tagged (some filled-in) progress =
     ap (λ count. feed (tagged (some (full names nodes later (nil_of count))) progress) (contents_from 0 contents)) (sym each)
-      ∙ contents-read names nodes later progress [] contents (omega (each)) few in
+      ∙ contents-read names nodes later progress [] contents (omega (each)) few folders in
   let last : taken_shape filled-in ≡ full names nodes (length nodes) contents =
     ap (λ at-found. record {
       nodes = nodes; names = names; next = next_after at-found (length nodes); content = contents;

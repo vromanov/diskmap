@@ -1,13 +1,13 @@
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.types use Child, Entry, File, Folder, Hidden, Kind, Link, Node, Total
-from native.Bool use eqb, leb
-from native.List use drop, get_elem?, length, set
-from std.Bool use cond
+from native.Bool use eqb, leb, ltb, ltb-eq-true_iff
+from native.List use drop, get_elem?, get_or, length, set, take
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 -- Each node but the first one stands after its parent.
 abbrev pub ParentsFirst : List Node → Type 0
@@ -50,6 +50,82 @@ below folder [] _ = 0
 below folder (_ ∷ _) [] = 0
 below folder (node ∷ rest) (content ∷ more) = cond (eqb node.parent folder) content 0 + below folder rest more
 
+-- How many files a node counts as before the sums are made.
+abbrev pub counted : Kind → ℕ
+counted Folder = 0
+counted File = 1
+counted Link = 1
+
+-- A folder has one place in the list of contents, and no other node has one.
+abbrev pub places : Kind → ℕ
+places Folder = 1
+places File = 0
+places Link = 0
+
+abbrev pub first_or_zero : List ℕ → ℕ
+first_or_zero [] = 0
+first_or_zero (x ∷ _) = x
+
+-- The content of each node, of which `held` has that of the folders alone, in their order.
+abbrev pub spread : List Node → List ℕ → List ℕ
+spread [] _ = []
+spread (node ∷ rest) held = cond (eqb (places node.kind) 0) 0 (first_or_zero held) ∷ spread rest (drop (places node.kind) held)
+
+-- The numbers of the folders, of which the first node has the number `at`.
+abbrev pub folder_numbers : ℕ → List Node → List ℕ
+folder_numbers _ [] = []
+folder_numbers at (node ∷ rest) = cond (eqb (places node.kind) 0) [] [ at ] ++ folder_numbers (at + 1) rest
+
+-- How many folders stand before node `i`.
+abbrev pub rank : List Node → ℕ → ℕ
+rank [] _ = 0
+rank (_ ∷ _) zero = 0
+rank (node ∷ rest) (suc i) = places node.kind + rank rest i
+
+-- What holds a node is a folder.
+abbrev pub UnderFolders : List Node → Type 0
+UnderFolders nodes = (k : ℕ) (node above : Node) → 0 < k → get_elem? nodes k ≡ some node → get_elem? nodes node.parent ≡ some above
+  → counted above.kind ≡ 0
+
+abbrev pub is_folder : Option Node → Bool
+is_folder none = false
+is_folder (some node) = eqb (places node.kind) 1
+
+-- A node can have this content: any node has 0, and only a folder has more.
+abbrev pub can_hold : List Node → ℕ → ℕ → Bool
+can_hold nodes i content = cond (ltb i (length nodes)) (cond (eqb content 0) true (is_folder (get_elem? nodes i))) false
+
+-- No file or link has content of its own.
+abbrev pub OnlyFolders : List Node → List ℕ → Type 0
+OnlyFolders nodes contents = (k : ℕ) → k < length nodes → can_hold nodes k (get_or contents k 0) ≡ true
+
+pub spread_long : (nodes : List Node) (held : List ℕ) → length (spread nodes held) ≡ length nodes
+spread_long [] _ = refl
+spread_long (node ∷ rest) held = ap suc (spread_long rest (drop (places node.kind) held))
+
+or_true : (yes : Bool) → cond yes true true ≡ true
+or_true true = refl
+or_true false = refl
+
+only_first : (kind : Kind) (held : List ℕ)
+  → cond (eqb (cond (eqb (places kind) 0) 0 (first_or_zero held)) 0) true (eqb (places kind) 1) ≡ true
+only_first Folder held = or_true (eqb (first_or_zero held) 0)
+only_first File _ = refl
+only_first Link _ = refl
+
+only_at : (nodes : List Node) (held : List ℕ) (k : ℕ) → k < length nodes
+  → cond (eqb (get_or (spread nodes held) k 0) 0) true (is_folder (get_elem? nodes k)) ≡ true
+only_at [] _ k short = absurd omega
+only_at (node ∷ rest) held zero _ = only_first node.kind held
+only_at (node ∷ rest) held (suc k) short = only_at rest (drop (places node.kind) held) k (omega short)
+
+-- So the contents of a tree are never a file's.
+pub spread_folders : (nodes : List Node) (held : List ℕ) → OnlyFolders nodes (spread nodes held)
+spread_folders nodes held k short =
+  ap (λ inside. cond inside (cond (eqb (get_or (spread nodes held) k 0) 0) true (is_folder (get_elem? nodes k))) false)
+      ((ltb-eq-true_iff k (length nodes)).1 short)
+    ∙ only_at nodes held k short
+
 -- From `i` on, the content of each node was added to that of its parent.
 abbrev pub HeldFrom : ℕ → List Node → List ℕ → List ℕ → Type 0
 HeldFrom i nodes old new = (length new ≡ length old)
@@ -65,8 +141,9 @@ abbrev pub blank : List Entry → List ℕ
 blank [] = []
 blank (_ ∷ rest) = 0 ∷ blank rest
 
-abbrev pub HeldOf : List Total → List ℕ → Type 0
-HeldOf totals content = (k : ℕ) (total : Total) → get_elem? totals k ≡ some total → get_elem? content k ≡ some total.content
+abbrev pub HeldOf : List Total → List Node → List ℕ → Type 0
+HeldOf totals nodes content = (k : ℕ) (node : Node) (total : Total) → get_elem? nodes k ≡ some node → counted node.kind ≡ 0
+  → get_elem? totals k ≡ some total → get_elem? content k ≡ some total.content
 
 -- The size of a folder is its own and those of its children, or the largest number if that is too much.
 abbrev pub RolledUp : List Node → List Node → Type 0
@@ -111,12 +188,6 @@ hidden_in (some hidden) = hidden
 
 abbrev pub hidden_at : List Hidden → ℕ → Hidden
 hidden_at hidden i = hidden_in (get_elem? hidden i)
-
--- How many files a node counts as before the sums are made.
-abbrev pub counted : Kind → ℕ
-counted Folder = 0
-counted File = 1
-counted Link = 1
 
 -- The folder that is scanned, before it was read.
 abbrev pub alone : ℕ → Node

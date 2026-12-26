@@ -169,7 +169,7 @@ name = "stopped_folder_counted_unread"
 meaning = "a folder that was not listed because of the stop looks unreadable, and the scan goes on"
 old = "let Some(listing) = answer else { return (listings, asked, steps) };"
 new = """let Some(listing) = answer else {
-                    listings.push(Listing { is_read: false, entries: Vec::new(), names: Vec::new() });
+                    listings.push(Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 });
                     continue;
                 };"""
 

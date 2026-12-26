@@ -1,3 +1,4 @@
+from Rattle.disk.specs use spread
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
@@ -19,8 +20,8 @@ pick = record {
   loop-child = λ now.
     (now.from.old ++ picked now.floor now.most (length now.from.old) now.at now.child-iterator
       ≡ now.args.from.old ++ picked now.floor now.most (length now.args.from.old) now.first now.child-iterator-initial)
-    × (now.totals.old ++ totals_for now.tree.now.nodes now.tree.now.content (picked now.floor now.most (length now.from.old) now.at now.child-iterator)
-      ≡ now.args.totals.old ++ totals_for now.tree.now.nodes now.tree.now.content
+    × (now.totals.old ++ totals_for now.tree.now.nodes (spread now.tree.now.nodes now.tree.now.held) (picked now.floor now.most (length now.from.old) now.at now.child-iterator)
+      ≡ now.args.totals.old ++ totals_for now.tree.now.nodes (spread now.tree.now.nodes now.tree.now.held)
           (picked now.floor now.most (length now.args.from.old) now.first now.child-iterator-initial))
     × (now.out.old.entries ++ listed now.tree.now.nodes now.tree.now.names (length now.out.old.names)
           (picked now.floor now.most (length now.from.old) now.at now.child-iterator)
@@ -65,7 +66,7 @@ Built nodes contents names floor most small units from totals i =
 abbrev pub keep {𝓁} : keep-given {𝓁, _}
 keep = record {
   loop-i = λ now.
-    Built now.tree.now.nodes now.tree.now.content now.tree.now.names now.floor now.most now.small.nodes now.small.names now.from now.totals now.i
+    Built now.tree.now.nodes (spread now.tree.now.nodes now.tree.now.held) now.tree.now.names now.floor now.most now.small.nodes now.small.names now.from now.totals now.i
     × (now.steps + 2 ≤ now.i + walked now.tree.now.nodes (take now.i now.from) + 2 * length now.from)
     × (Short now.tree.now.nodes → length now.small.names ≤ 255 * length now.small.nodes);
   loop-i-measure = λ now. now.args.most - now.i;
@@ -102,5 +103,5 @@ mod _ where
     loop-i-2 = λ now. (now.i ≤ now.count) × Begun now.out.old now.serial now.time;
     loop-i-2-measure = λ now. now.count - now.i;
     loop-block = λ now. Begun now.out.old now.serial now.time;
-    loop-block-measure = λ now. length (rest now.sender now.tree.nodes now.tree.content now.tree.names);
+    loop-block-measure = λ now. length (rest now.sender now.tree.nodes (spread now.tree.nodes now.tree.held) now.tree.names);
   }

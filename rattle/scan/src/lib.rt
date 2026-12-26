@@ -178,7 +178,7 @@ fn add_one(tree: &mut Tree, unreadable: u64, folder: u32, listing: &Listing) -> 
     ensures added { specs.Adds folder listing.now tree.old.nodes tree.old.names unreadable tree.new.nodes tree.new.names result.0 }
     ensures contents {
         listing.now.is_read ≡ true → specs.Fitting tree.old.nodes tree.old.names folder listing.now
-            → specs.Contents folder listing.now tree.old.content tree.new.content
+            → specs.Contents folder listing.now (specs.spread tree.old.nodes tree.old.held) (specs.spread tree.new.nodes tree.new.held)
     }
     ensures same_next { tree.new.next ≡ tree.old.next }
     ensures few { result.0 ≤ unreadable + 1 }

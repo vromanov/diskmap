@@ -1,0 +1,317 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Adding ⦃this_target : ThisTarget⦄ where
+
+-- A folder gets its children: the nodes, the folders among them and their contents.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.disk.specs use EntriesNamed, Named, UnderFolders, all_placed, blank, counted, folder_numbers, placed, places, spread
+from Rattle.disk.types use Entry, Node
+from Rattle.disk.crate.needs use impl-Tree-add_children-cast-len-goal, impl-Tree-add_children-overflow_add-base-goal,
+  impl-Tree-add_children-loop-entry-preserved-goal, impl-Tree-add_children-invariant_of-self-goal,
+  impl-Tree-add_children-returns-clause-added-goal
+use Rattle.disk.crate.proofs.Folders as folders
+use Rattle.disk.crate.proofs.Growing as growing
+use Rattle.disk.crate.proofs.Holding as holding
+from Rattle.disk.crate.proofs.Folders use zeros
+from native.Bool use eqb
+from native.List use get_elem?, length, length-append, length-set, set
+from std.Bool use cond, true
+from std.Logic use inl, inr
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub impl-Tree-add_children-cast-len {𝓁} : impl-Tree-add_children-cast-len-goal {𝓁}
+impl-Tree-add_children-cast-len known =
+  let folder = known.args.folder in
+  let base = known.len-base.result in
+  let entry = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-entry.entry-iterator ≡ (entry ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let total = ap length known.loop-entry.invariant.0 in
+  omega (total,
+    length-append known.loop-entry.self-nodes (all_placed folder base known.loop-entry.entry-iterator),
+    length-append known.borrow-deref_mut.new (all_placed folder base known.args.entries.now),
+    growing.length_placed folder base known.loop-entry.entry-iterator,
+    growing.length_placed folder base known.args.entries.now,
+    ap length is_next,
+    ap length known.deref_mut.ensures.after, ap length known.deref_mut.ensures.before,
+    ap length known.end-value,
+    length-set known.deref_mut.result.old known.index.result
+      (record { size = known.element-value.value.size; files = known.element-value.value.files;
+        parent = known.element-value.value.parent; first_child = known.len-first.result; children = known.len-3.result;
+        name_at = known.element-value.value.name_at; name_length = known.element-value.value.name_length;
+        kind = known.element-value.value.kind; }),
+    ap (λ list. length list) known.set_content.ensures.same_rest.0,
+    known.len-first.ensures.value, known.len.ensures.value, known.if-len-first.is,
+    known.len-then-counted-eq0.ensures.value)
+
+pub impl-Tree-add_children-overflow_add-base {𝓁} : impl-Tree-add_children-overflow_add-base-goal {𝓁}
+impl-Tree-add_children-overflow_add-base known =
+  let count = length known.args.names.now in
+  let entry = known.in-Some.field-0.now in
+  let is_next : known.loop-entry.entry-iterator ≡ (entry ∷ known.borrow-next.new) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  omega (growing.named_head count entry known.borrow-next.new
+      (subst (EntriesNamed count) is_next known.loop-entry.invariant.3),
+    known.if-len-base.is, known.len-else-len-first.ensures.value, known.len-base.range, known.len-base.ensures.value,
+    known.ranges.self-invariant.few.1)
+
+-- What a pushed node adds to the two lists.
+extended : (kind : Rattle.disk.types.Kind) (old new : List ℕ) (value : ℕ) (tail : List ℕ)
+  → new ≡ old ++ cond (eqb (places kind) 0) [] [ value ]
+  → new ++ tail ≡ old ++ (cond (eqb (places kind) 0) [] [ value ] ++ tail)
+extended kind old new value tail is =
+  ap (λ list. list ++ tail) is ∙ append_assoc old (cond (eqb (places kind) 0) [] [ value ]) tail
+
+pub impl-Tree-add_children-loop-entry-preserved {𝓁} : impl-Tree-add_children-loop-entry-preserved-goal {𝓁}
+impl-Tree-add_children-loop-entry-preserved known =
+  let count = length known.args.names.now in
+  let entry = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let folder = known.args.folder in
+  let base = known.len-base.result in
+  let nodes = known.loop-entry.self-nodes in
+  let at = length nodes in
+  let held = known.loop-entry.self-held in
+  let listed = known.loop-entry.self-folders in
+  let is_next : known.loop-entry.entry-iterator ≡ (entry ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let pushed : known.borrow-push-2.new ≡ nodes ++ [ placed folder base entry ] =
+    grind (default_tactic, known.push-2.ensures.value, known.counted-3.ensures.value) in
+  let added : (known.if-counted-eq0.self-folders ≡ listed ++ cond (eqb (places entry.kind) 0) [] [ at ])
+      × (known.if-counted-eq0.self-held ≡ held ++ cond (eqb (places entry.kind) 0) [] [ 0 ]) =
+    elim known.if-counted-eq0.branch [
+      | inl way ↦
+        let one : places entry.kind ≡ 1 = holding.places_folder entry.kind
+          (sym known.counted-2.ensures.value ∙ way.if-counted-eq0.is) in
+        ( way.self-folders-is ∙ way.push.ensures.value
+            ∙ ap (λ n. listed ++ [ n ]) way.len-then-counted-eq0.ensures.value
+            ∙ ap (λ p. listed ++ cond (eqb p 0) [] [ at ]) (sym one)
+        , way.self-held-is ∙ way.push-then-counted-eq0.ensures.value
+            ∙ ap (λ p. held ++ cond (eqb p 0) [] [ 0 ]) (sym one) )
+      | inr way ↦
+        let none : places entry.kind ≡ 0 = holding.places_other entry.kind
+          (λ is. way.if-counted-eq0.is (known.counted-2.ensures.value ∙ is)) in
+        ( way.self-folders-is ∙ sym (append-nil listed) ∙ ap (λ p. listed ++ cond (eqb p 0) [] [ at ]) (sym none)
+        , way.self-held-is ∙ sym (append-nil held) ∙ ap (λ p. held ++ cond (eqb p 0) [] [ 0 ]) (sym none) )
+    ] in
+  let longer : length known.borrow-push-2.new ≡ at + 1 =
+    ap length pushed ∙ length-append nodes [ placed folder base entry ] in
+  ( ap (λ list. list ++ all_placed folder base rest) pushed
+      ∙ append_assoc nodes [ placed folder base entry ] (all_placed folder base rest)
+      ∙ ap (λ list. nodes ++ all_placed folder base list) (sym is_next) ∙ known.loop-entry.invariant.0
+  , ap (λ n. known.if-counted-eq0.self-folders ++ folder_numbers n (all_placed folder base rest)) longer
+      ∙ extended entry.kind listed known.if-counted-eq0.self-folders at
+          (folder_numbers (at + 1) (all_placed folder base rest)) added.0
+      ∙ ap (λ list. listed ++ folder_numbers at (all_placed folder base list)) (sym is_next)
+      ∙ known.loop-entry.invariant.1
+  , extended entry.kind held known.if-counted-eq0.self-held 0 (zeros (all_placed folder base rest)) added.1
+      ∙ ap (λ list. held ++ zeros (all_placed folder base list)) (sym is_next) ∙ known.loop-entry.invariant.2
+  , growing.named_tail count entry rest (subst (EntriesNamed count) is_next known.loop-entry.invariant.3)
+  , omega (known.one.ensures.value, known.loop-entry.invariant.4, ap length is_next)
+  )
+
+-- The lists after the loop, from what was there when it started.
+mod _ (old : List Node) (old-held : List ℕ) (folder content base : ℕ) (entries : List Entry) (node above : Node)
+  (set-nodes : List Node) (set-folders set-held : List ℕ) (grown : List Node) (listed held : List ℕ)
+  (at_folder : get_elem? old folder ≡ some node) (kept : above.kind ≡ node.kind) (same-nodes : set-nodes ≡ old)
+  (set-listed : set-folders ≡ folder_numbers 0 set-nodes) (set-beside : length set-held ≡ length set-folders)
+  (done : spread set-nodes set-held ≡ set (spread old old-held) folder content)
+  (is-grown : grown ≡ set old folder above ++ all_placed folder base entries)
+  (is-listed : listed ≡ set-folders ++ folder_numbers (length (set old folder above)) (all_placed folder base entries))
+  (is-held : held ≡ set-held ++ zeros (all_placed folder base entries)) where
+
+  -- The folder's node changed, but not its kind.
+  front-numbers : folder_numbers 0 (set old folder above) ≡ set-folders
+  front-numbers = (folders.set_kind 0 old set-held folder node above at_folder kept).0
+    ∙ ap (folder_numbers 0) (sym same-nodes) ∙ sym set-listed
+
+  pub grown-listed : listed ≡ folder_numbers 0 grown
+  grown-listed =
+    let front = set old folder above in
+    let back = all_placed folder base entries in
+    is-listed ∙ ap (λ list. list ++ folder_numbers (length front) back) (sym front-numbers)
+      ∙ ap (λ n. folder_numbers 0 front ++ folder_numbers n back) (let e : length front ≡ 0 + length front = omega in e)
+      ∙ sym (folders.numbers_append 0 front back) ∙ ap (folder_numbers 0) (sym is-grown)
+
+  pub grown-beside : length held ≡ length listed
+  grown-beside =
+    let back = all_placed folder base entries in
+    let more = folder_numbers (length (set old folder above)) back in
+    ap length is-held ∙ length-append set-held (zeros back)
+      ∙ omega (set-beside, folders.zeros_long (length (set old folder above)) back)
+      ∙ sym (length-append set-folders more) ∙ ap length (sym is-listed)
+
+  pub grown-spread : spread grown held ≡ set (spread old old-held) folder content ++ blank entries
+  grown-spread =
+    let front = set old folder above in
+    let back = all_placed folder base entries in
+    ap (λ list. spread list held) is-grown ∙ ap (spread (front ++ back)) is-held
+      ∙ folders.spread_append front back set-held (zeros back)
+          (set-beside ∙ ap length (sym front-numbers))
+      ∙ ap (λ list. list ++ spread back (zeros back))
+          ((folders.set_kind 0 old set-held folder node above at_folder kept).1
+            ∙ ap (λ list. spread list set-held) (sym same-nodes) ∙ done)
+      ∙ ap (λ list. set (spread old old-held) folder content ++ list) (folders.spread_placed folder base entries)
+
+pub impl-Tree-add_children-invariant_of-self {𝓁} : impl-Tree-add_children-invariant_of-self-goal {𝓁}
+impl-Tree-add_children-invariant_of-self known =
+  let old = known.args.self.old.nodes in
+  let entries = known.args.entries.now in
+  let folder = known.args.folder in
+  let content = known.args.content in
+  let base = known.len-base.result in
+  let node = known.element-value.value in
+  let above : Node = record {
+    size = node.size;
+    files = node.files;
+    parent = node.parent;
+    first_child = known.len-first.result;
+    children = known.len-3.result;
+    name_at = node.name_at;
+    name_length = node.name_length;
+    kind = node.kind;
+  } in
+  let set-tree = known.borrow-set_content.new in
+  let is_index : known.index.result ≡ folder = grind (default_tactic, known.index.is) in
+  let at_folder : get_elem? old folder ≡ some node = ap (get_elem? old) (sym is_index)
+    ∙ ap (λ list. get_elem? list known.index.result) (sym known.deref-above.ensures.value) ∙ known.element-value.is in
+  let folder-kind : counted node.kind ≡ 0 = sym known.counted.ensures.value ∙ known.if-counted-ne0.is in
+  let same-nodes : set-tree.nodes ≡ old = known.set_content.ensures.same_rest.0 in
+  let is_true : known.set_content.result ≡ true = (known.set_content.ensures.value ∙ folders.can_hold_folder old folder content node at_folder folder-kind) in
+  let done = (known.set_content.ensures.done is_true).1 in
+  let is_set : known.borrow-deref_mut.new ≡ set old folder above =
+    sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ list. set list known.index.result above) known.deref_mut.ensures.before
+      ∙ ap (λ list. set list known.index.result above) same-nodes ∙ ap (λ i. set old i above) is_index in
+  let is_end : known.loop-entry.entry-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let is_grown : known.loop-entry.self-nodes ≡ set old folder above ++ all_placed folder base entries =
+    sym (append-nil known.loop-entry.self-nodes)
+      ∙ ap (λ list. known.loop-entry.self-nodes ++ all_placed folder base list) (sym is_end) ∙ known.loop-entry.invariant.0
+      ∙ ap (λ list. list ++ all_placed folder base entries) is_set in
+  let is_listed : known.loop-entry.self-folders
+      ≡ set-tree.folders ++ folder_numbers (length (set old folder above)) (all_placed folder base entries) =
+    sym (append-nil known.loop-entry.self-folders)
+      ∙ ap (λ list. known.loop-entry.self-folders ++ folder_numbers (length known.loop-entry.self-nodes) (all_placed folder base list))
+          (sym is_end)
+      ∙ known.loop-entry.invariant.1
+      ∙ ap (λ list. set-tree.folders ++ folder_numbers (length list) (all_placed folder base entries)) is_set in
+  let is_held : known.loop-entry.self-held ≡ set-tree.held ++ zeros (all_placed folder base entries) =
+    sym (append-nil known.loop-entry.self-held)
+      ∙ ap (λ list. known.loop-entry.self-held ++ zeros (all_placed folder base list)) (sym is_end)
+      ∙ known.loop-entry.invariant.2 in
+  let inside = known.ranges-returned-self.self-invariant in
+  let is_names : known.borrow-extend_from_slice.new ≡ known.args.self.old.names ++ known.args.names.now =
+    grind (default_tactic, known.extend_from_slice.ensures.value, known.set_content.ensures.same_rest.1) in
+  let childless : node.children ≡ 0 = known.if-children-ne0.is in
+  let is_first : known.len-first.result ≡ length old = known.len-first.ensures.value in
+  let is_children : known.len-3.result ≡ length entries = known.len-3.ensures.value in
+  let is_base : base ≡ length known.args.self.old.names = known.len-base.ensures.value in
+  let entries_named = subst (λ n. EntriesNamed n entries) known.len-2.ensures.value
+    (known.are_named-named.ensures.yes known.if-not-named.is) in
+  let was = known.ranges.self-invariant in
+  let count = length known.args.names.now in
+  let long : length known.borrow-extend_from_slice.new ≡ base + count =
+    grind (is_names, is_base, length-append known.args.self.old.names known.args.names.now) in
+  let more : length known.loop-entry.self-nodes ≡ length old + length entries = ap length is_grown
+    ∙ growing.length_grown old folder base count entries node above at_folder childless refl is_first is_children refl refl in
+  let now_parents = growing.grown_parents_first old folder base count entries node above at_folder childless refl is_first is_children
+    refl refl was.parents_first in
+  let now_named = growing.grown_named old folder base count entries node above at_folder childless refl is_first is_children
+    refl refl (subst (Named old) (sym is_base) was.named) entries_named in
+  let now_inside = growing.grown_inside old folder base count entries node above at_folder childless refl is_first is_children
+    refl refl was.children_inside in
+  let now_families = growing.grown_families old folder base count entries node above at_folder childless refl is_first is_children
+    refl refl was.parents_first was.children_inside was.families in
+  let now_under = growing.grown_under old folder base count entries node above at_folder childless refl is_first is_children
+    refl refl folder-kind refl was.parents_first was.under_folders in
+  record {
+    listed = grown-listed old known.args.self.old.held folder content base entries node above set-tree.nodes set-tree.folders
+      set-tree.held known.loop-entry.self-nodes known.loop-entry.self-folders known.loop-entry.self-held at_folder refl same-nodes
+      inside.listed inside.beside done is_grown is_listed is_held;
+    beside = grown-beside old known.args.self.old.held folder content base entries node above set-tree.nodes set-tree.folders
+      set-tree.held known.loop-entry.self-nodes known.loop-entry.self-folders known.loop-entry.self-held at_folder refl same-nodes
+      inside.listed inside.beside done is_grown is_listed is_held;
+    under_folders = subst UnderFolders (sym is_grown) now_under;
+    some_root = omega (more, was.some_root);
+    few = ( omega (more, known.if-len-first.is, known.len.ensures.value, known.len-first.ensures.value, was.few.0)
+      , omega (long, known.if-len-base.is, known.len-else-len-first.ensures.value, is_base, was.few.1)
+      , omega (more, was.few.2, known.set_content.ensures.same_rest.2));
+    parents_first = subst Rattle.disk.specs.ParentsFirst (sym is_grown) now_parents;
+    named = subst (Named known.loop-entry.self-nodes) (sym long) (subst (λ list. Named list (base + count)) (sym is_grown) now_named);
+    children_inside = subst Rattle.disk.specs.ChildrenInside (sym is_grown) now_inside;
+    families = subst Rattle.disk.specs.Families (sym is_grown) now_families;
+  }
+
+pub impl-Tree-add_children-returns-clause-added {𝓁} : impl-Tree-add_children-returns-clause-added-goal {𝓁}
+impl-Tree-add_children-returns-clause-added known first is_some =
+  let old = known.args.self.old.nodes in
+  let entries = known.args.entries.now in
+  let folder = known.args.folder in
+  let content = known.args.content in
+  let base = known.len-base.result in
+  let node = known.element-value.value in
+  let above : Node = record {
+    size = node.size;
+    files = node.files;
+    parent = node.parent;
+    first_child = known.len-first.result;
+    children = known.len-3.result;
+    name_at = node.name_at;
+    name_length = node.name_length;
+    kind = node.kind;
+  } in
+  let set-tree = known.borrow-set_content.new in
+  let is_index : known.index.result ≡ folder = grind (default_tactic, known.index.is) in
+  let at_folder : get_elem? old folder ≡ some node = ap (get_elem? old) (sym is_index)
+    ∙ ap (λ list. get_elem? list known.index.result) (sym known.deref-above.ensures.value) ∙ known.element-value.is in
+  let folder-kind : counted node.kind ≡ 0 = sym known.counted.ensures.value ∙ known.if-counted-ne0.is in
+  let same-nodes : set-tree.nodes ≡ old = known.set_content.ensures.same_rest.0 in
+  let is_true : known.set_content.result ≡ true = (known.set_content.ensures.value ∙ folders.can_hold_folder old folder content node at_folder folder-kind) in
+  let done = (known.set_content.ensures.done is_true).1 in
+  let is_set : known.borrow-deref_mut.new ≡ set old folder above =
+    sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ list. set list known.index.result above) known.deref_mut.ensures.before
+      ∙ ap (λ list. set list known.index.result above) same-nodes ∙ ap (λ i. set old i above) is_index in
+  let is_end : known.loop-entry.entry-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let is_grown : known.loop-entry.self-nodes ≡ set old folder above ++ all_placed folder base entries =
+    sym (append-nil known.loop-entry.self-nodes)
+      ∙ ap (λ list. known.loop-entry.self-nodes ++ all_placed folder base list) (sym is_end) ∙ known.loop-entry.invariant.0
+      ∙ ap (λ list. list ++ all_placed folder base entries) is_set in
+  let is_listed : known.loop-entry.self-folders
+      ≡ set-tree.folders ++ folder_numbers (length (set old folder above)) (all_placed folder base entries) =
+    sym (append-nil known.loop-entry.self-folders)
+      ∙ ap (λ list. known.loop-entry.self-folders ++ folder_numbers (length known.loop-entry.self-nodes) (all_placed folder base list))
+          (sym is_end)
+      ∙ known.loop-entry.invariant.1
+      ∙ ap (λ list. set-tree.folders ++ folder_numbers (length list) (all_placed folder base entries)) is_set in
+  let is_held : known.loop-entry.self-held ≡ set-tree.held ++ zeros (all_placed folder base entries) =
+    sym (append-nil known.loop-entry.self-held)
+      ∙ ap (λ list. known.loop-entry.self-held ++ zeros (all_placed folder base list)) (sym is_end)
+      ∙ known.loop-entry.invariant.2 in
+  let inside = known.ranges-returned-self.self-invariant in
+  let is_names : known.borrow-extend_from_slice.new ≡ known.args.self.old.names ++ known.args.names.now =
+    grind (default_tactic, known.extend_from_slice.ensures.value, known.set_content.ensures.same_rest.1) in
+  let childless : node.children ≡ 0 = known.if-children-ne0.is in
+  let is_first : known.len-first.result ≡ length old = known.len-first.ensures.value in
+  let is_children : known.len-3.result ≡ length entries = known.len-3.ensures.value in
+  let is_base : base ≡ length known.args.self.old.names = known.len-base.ensures.value in
+  let entries_named = subst (λ n. EntriesNamed n entries) known.len-2.ensures.value
+    (known.are_named-named.ensures.yes known.if-not-named.is) in
+  let was = known.ranges.self-invariant in
+  ( grind (default_tactic, is_some, is_first)
+  , ( omega (known.if-len-first.is, known.len.ensures.value, is_first, was.few.0)
+    , omega (known.if-len-base.is, known.len-else-len-first.ensures.value, is_base, was.few.1)
+    , entries_named
+    , (node, at_folder, folder-kind, childless))
+  , ap (λ tree. tree.names) known.end-self ∙ is_names
+  , (λ one at_one.
+      let same : one ≡ node = grind only (at_one, at_folder) in
+      grind (default_tactic, ap (λ tree. tree.nodes) known.end-self, is_grown, same, is_first, is_children, is_base))
+  , ap (λ tree. spread tree.nodes tree.held) known.end-self
+      ∙ grown-spread old known.args.self.old.held folder content base entries node above set-tree.nodes set-tree.folders
+          set-tree.held known.loop-entry.self-nodes known.loop-entry.self-folders known.loop-entry.self-held at_folder refl
+          same-nodes inside.listed inside.beside done is_grown is_listed is_held
+  )

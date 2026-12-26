@@ -4,9 +4,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, min, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
   impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
-from Rattle.disk.specs use EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
+from Rattle.disk.specs use counted, folder_numbers, spread, EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
 from native.List use drop, length, take
 from std.List use ◌++◌
+from Rattle.disk.crate.proofs.Folders use zeros
 from std.Option use some
 from native.List use get_elem?
 from std.Path use ◌≡◌
@@ -17,8 +18,10 @@ impl-Tree-roll_up = record {
   loop-i = λ now.
     (1 ≤ now.i) × (now.i ≤ length now.args.self.old.nodes)
     × RolledFrom now.i now.args.self.old.nodes now.self.old.nodes
-    × HeldFrom now.i now.args.self.old.nodes now.args.self.old.content now.self.old.content
+    × HeldFrom now.i now.args.self.old.nodes (spread now.args.self.old.nodes now.args.self.old.held)
+      (spread now.self.old.nodes now.self.old.held)
     × (now.self.old.names ≡ now.args.self.old.names) × (now.self.old.next ≡ now.args.self.old.next)
+    × (now.self.old.folders ≡ now.args.self.old.folders) × (length now.self.old.held ≡ length now.args.self.old.held)
     × (now.steps + now.i ≡ length now.args.self.old.nodes);
   loop-i-measure = λ now. now.i;
 }
@@ -37,6 +40,11 @@ impl-Tree-add_children = record {
   loop-entry = λ now.
     (now.self.old.nodes ++ all_placed now.folder now.base now.entry-iterator
       ≡ now.self-initial.old.nodes ++ all_placed now.folder now.base now.entries.now)
+    × (now.self.old.folders ++ folder_numbers (length now.self.old.nodes) (all_placed now.folder now.base now.entry-iterator)
+      ≡ now.self-initial.old.folders
+        ++ folder_numbers (length now.self-initial.old.nodes) (all_placed now.folder now.base now.entries.now))
+    × (now.self.old.held ++ zeros (all_placed now.folder now.base now.entry-iterator)
+      ≡ now.self-initial.old.held ++ zeros (all_placed now.folder now.base now.entries.now))
     × EntriesNamed (length now.names.now) now.entry-iterator
     × (now.steps + length now.entry-iterator ≤ 2 * length now.entries.now);
 }
@@ -81,9 +89,11 @@ impl-Tree-restore = record {
     × ((k : ℕ) (node : _) (total : _) → k < now.i → get_elem? now.args.self.old.nodes k ≡ some node
        → get_elem? now.args.totals.now k ≡ some total → get_elem? now.self.old.nodes k ≡ some (restored node total))
     × ((k : ℕ) → now.i ≤ k → get_elem? now.self.old.nodes k ≡ get_elem? now.args.self.old.nodes k)
-    × (length now.self.old.hidden ≡ now.i) × (length now.self.old.content ≡ length now.args.self.old.nodes)
-    × ((k : ℕ) (total : _) → k < now.i → get_elem? now.args.totals.now k ≡ some total
-       → get_elem? now.self.old.content k ≡ some total.content)
+    × (length now.self.old.hidden ≡ now.i) × (length now.self.old.held ≡ length now.args.self.old.held)
+    × (now.self.old.folders ≡ now.args.self.old.folders)
+    × ((k : ℕ) (node : _) (total : _) → k < now.i → get_elem? now.args.self.old.nodes k ≡ some node → counted node.kind ≡ 0
+       → get_elem? now.args.totals.now k ≡ some total
+       → get_elem? (spread now.self.old.nodes now.self.old.held) k ≡ some total.content)
     × ((k : ℕ) (total : _) → k < now.i → get_elem? now.args.totals.now k ≡ some total
        → get_elem? now.self.old.hidden k ≡ some total.hidden)
     × (now.self.old.names ≡ now.args.self.old.names) × (now.self.old.next ≡ now.args.self.old.next)

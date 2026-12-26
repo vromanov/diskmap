@@ -224,19 +224,57 @@ new = "up = if other.node(up).parent == 0 { 0 } else { 0 };"
 name = "content_forgets_a_child"
 meaning = "a folder holds only what it held itself, though it takes what all below it take"
 file = "src/lib.rt"
-old = "self.content[parent] = held.saturating_add(below);"
-new = "self.content[parent] = held;"
+old = "self.set_content(node.parent, held.saturating_add(below));"
+new = "self.set_content(node.parent, held);"
 
 [[bug]]
 name = "a_folder_forgets_what_it_holds"
 meaning = "the content of a listing is not kept"
 file = "src/lib.rt"
-old = "self.content[index] = content;"
-new = "self.content[index] = 0;"
+old = "self.set_content(folder, content);"
+new = "self.set_content(folder, 0);"
 
 [[bug]]
-name = "a_new_node_holds_something"
-meaning = "a new file or folder says that it holds a byte"
+name = "a_new_folder_holds_something"
+meaning = "a folder that was not read yet says that it holds a byte"
 file = "src/lib.rt"
-old = "self.content.resize(self.nodes.len(), 0);"
-new = "self.content.resize(self.nodes.len(), 1);"
+old = """                self.held.push(0);
+"""
+new = """                self.held.push(1);
+"""
+
+[[bug]]
+name = "a_new_folder_gets_no_place"
+meaning = "a folder is not put into the list of folders"
+file = "src/lib.rt"
+old = """                self.folders.push(self.nodes.len() as u32);
+                self.held.push(0);
+"""
+new = ""
+
+[[bug]]
+name = "a_file_takes_a_place"
+meaning = "each new node is put into the list of folders"
+file = "src/lib.rt"
+old = """            if counted(entry.kind) == 0 {
+                self.folders.push"""
+new = """            if counted(entry.kind) <= 1 {
+                self.folders.push"""
+
+[[bug]]
+name = "a_file_shows_the_first_folder"
+meaning = "a file or a link says what a folder holds"
+file = "src/lib.rt"
+old = """        if counted(self.nodes[i as usize].kind) != 0 {
+            return 0;
+        }"""
+new = """        if counted(self.nodes[i as usize].kind) != 0 {
+            return self.held[0];
+        }"""
+
+[[bug]]
+name = "a_file_takes_a_content"
+meaning = "a file says that it got a content"
+file = "src/lib.rt"
+old = "return content == 0;"
+new = "return true;"

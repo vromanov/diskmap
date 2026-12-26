@@ -1,6 +1,8 @@
 -- What the bytes of a stream mean, and what the sender writes for a tree.
+pub from Rattle.disk.specs use spread
+from Rattle.disk.specs use spread
 from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.disk.specs use EntriesNamed, all_placed, alone, blank, name, name_in
+from Rattle.disk.specs use can_hold, OnlyFolders, EntriesNamed, all_placed, alone, blank, name, name_in
 from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node, Tree
 from Rattle.handover.types use
     AtContent, Contents, AtEnd, AtEntry, AtFailure, AtListing, AtMark, AtName, AtProgress, AtRootLength, AtRootName, AtTag, AtVersion,
@@ -237,7 +239,7 @@ pub record State : Type 0 where
   pub progress : Option Progress
 
 abbrev pub shape_of : Tree → Shape
-shape_of tree = record { nodes = tree.nodes; names = tree.names; next = tree.next; content = tree.content; }
+shape_of tree = record { nodes = tree.nodes; names = tree.names; next = tree.next; content = (spread tree.nodes tree.held); }
 
 abbrev pub shape_in : Option Tree → Option Shape
 shape_in none = none
@@ -473,7 +475,7 @@ contented shape at content = record {
 
 abbrev pub content_of : State → ℕ → ℕ → Option Shape → State
 content_of s at content none = refuse MissingFolder s
-content_of s at content (some shape) = cond (ltb at (length shape.nodes))
+content_of s at content (some shape) = cond (can_hold shape.nodes at content)
   (moved_to AtTag (with_shape (some (contented shape at content)) s))
   (refuse MissingFolder s)
 
@@ -575,6 +577,6 @@ told result = elim result [ | Ok got ↦ Ok (shape_of got.tree, got.unreadable) 
 -- What a stream of the sender ends in: the very tree that was sent, and the number that came with it.
 abbrev pub SameTree : State → Result (Shape × ℕ) Refusal → Type 0
 SameTree fed said = (nodes : List Node) (contents names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ))
-  → sendable nodes names ≡ true → length contents ≡ length nodes
+  → sendable nodes names ≡ true → length contents ≡ length nodes → OnlyFolders nodes contents
   → fed ≡ feed start_state (sent nodes contents names unreadable reports)
   → said ≡ Ok (record { nodes = nodes; names = names; next = length nodes; content = contents; }, unreadable)

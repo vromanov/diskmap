@@ -1,3 +1,5 @@
+pub from Rattle.disk.specs use spread
+from Rattle.disk.specs use spread
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use blank, counted, depth, Fits, FolderAt, Grown, NoFolder, path
 from Rattle.disk.types use Entry, Kind, Node, Tree

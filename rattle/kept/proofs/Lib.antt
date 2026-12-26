@@ -1,3 +1,4 @@
+from Rattle.disk.specs use spread
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -84,7 +85,7 @@ child_at nodes (some folder) j node there = in_cut nodes folder.first_child (fol
 pub pick-loop-child-init {𝓁} : pick-loop-child-init-goal {𝓁}
 pick-loop-child-init known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let folder = known.args.folder in
   let kids = children_in nodes (get_elem? nodes folder) in
   let first : known.children-first.result.0 ≡ first_in (get_elem? nodes folder) = known.children-first.ensures.first in
@@ -120,7 +121,7 @@ pick-loop-child-init known =
 pub pick-name-requires {𝓁} : pick-name-requires-goal {𝓁}
 pick-name-requires known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let child = known.in-Some.field-0.now in
   let rest = known.borrow-next.new in
   let is_next : known.loop-child.child-iterator ≡ (child ∷ rest) =
@@ -145,7 +146,7 @@ pick-content-content-requires known =
 pub pick-loop-child-preserved {𝓁} : pick-loop-child-preserved-goal {𝓁}
 pick-loop-child-preserved known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let units = known.args.tree.now.names in
   let floor = known.args.floor in
   let most = known.args.most in
@@ -320,7 +321,7 @@ pick-loop-child-preserved known =
 pub pick-returns-clause-sorted {𝓁} : pick-returns-clause-sorted-goal {𝓁}
 pick-returns-clause-sorted known _ =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let units = known.args.tree.now.names in
   let floor = known.args.floor in
   let most = known.args.most in
@@ -375,7 +376,7 @@ pick-returns-clause-sorted known _ =
 pub keep-loop-i-init {𝓁} : keep-loop-i-init-goal {𝓁}
 keep-loop-i-init known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let names = known.args.tree.now.names in
   let root = known.node-root.result in
   let tree = known.in-Some.field-0 in
@@ -413,7 +414,7 @@ one_up i = omega
 pub keep-loop-i-preserved {𝓁} : keep-loop-i-preserved-goal {𝓁}
 keep-loop-i-preserved known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let names = known.args.tree.now.names in
   let floor = known.args.floor in
   let most = known.args.most in
@@ -550,7 +551,7 @@ keep-loop-i-preserved known =
 pub keep-returns-clause-fast {𝓁} : keep-returns-clause-fast-goal {𝓁}
 keep-returns-clause-fast known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let from = known.loop-i.from in
   let i = known.loop-i.i in
   let (built, spent, brief) = known.loop-i.invariant in
@@ -560,7 +561,7 @@ keep-returns-clause-fast known =
 pub keep-returns-then-not-fitted-clause-fast {𝓁} : keep-returns-then-not-fitted-clause-fast-goal {𝓁}
 keep-returns-then-not-fitted-clause-fast known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let from = known.loop-i.from in
   let i = known.loop-i.i in
   let x = known.element-value.value in
@@ -575,7 +576,7 @@ keep-returns-then-not-fitted-clause-fast known =
 pub keep-returns-then-is_none-clause-fast {𝓁} : keep-returns-then-is_none-clause-fast-goal {𝓁}
 keep-returns-then-is_none-clause-fast known =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let names = known.args.tree.now.names in
   let from = known.loop-i.from in
   let i = known.loop-i.i in
@@ -603,7 +604,7 @@ none_when (some value) wrong = absurd (true_is_false (sym wrong))
 pub keep-returns-then-is_none-clause-given {𝓁} : keep-returns-then-is_none-clause-given-goal {𝓁}
 keep-returns-then-is_none-clause-given known short rooted most_small _ =
   let nodes = known.args.tree.now.nodes in
-  let contents = known.args.tree.now.content in
+  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
   let names = known.args.tree.now.names in
   let small = known.loop-i.small in
   let from = known.loop-i.from in

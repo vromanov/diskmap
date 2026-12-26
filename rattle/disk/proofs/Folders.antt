@@ -1,0 +1,353 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Folders ⦃this_target : ThisTarget⦄ where
+
+-- One content for each folder, seen as one for each node.
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.disk.specs use can_hold, is_folder, spread_long, HeldFrom, UnderFolders, below, all_placed, blank, counted, first_or_zero, folder_numbers, placed, places, rank, spread
+from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
+from Rattle.disk.crate.proofs.Rolling use SamePlaces
+use Rattle.disk.crate.proofs.Rolling as rolling
+from native.Bool use eqb, ltb, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from native.List use drop, get_elem?, length, length-append, length-set, set, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+places_one : (kind : Kind) → counted kind ≡ 0 → places kind ≡ 1
+places_one Folder _ = refl
+places_one File is = absurd omega
+places_one Link is = absurd omega
+
+-- A node takes one place or none.
+places_small : (kind : Kind) → places kind < 2
+places_small Folder = omega
+places_small File = omega
+places_small Link = omega
+
+drop_nil : (r : ℕ) → drop {A = ℕ} r [] ≡ []
+drop_nil zero = refl
+drop_nil (suc r) = refl
+
+drop_zero : (list : List ℕ) → drop 0 list ≡ list
+drop_zero [] = refl
+drop_zero (_ ∷ _) = refl
+
+drop_drop : (p : ℕ) (list : List ℕ) (r : ℕ) → drop r (drop p list) ≡ drop (p + r) list
+drop_drop zero list r = ap (drop r) (drop_zero list) ∙ ap (λ n. drop n list) (let e : r ≡ 0 + r = omega in e)
+drop_drop (suc p) [] r = drop_nil r ∙ sym (drop_nil (suc p + r))
+drop_drop (suc p) (x ∷ rest) r = drop_drop p rest r ∙ ap (λ n. drop n (x ∷ rest)) (let e : suc (p + r) ≡ suc p + r = omega in e)
+
+one_long : (kind : Kind) (a b : ℕ) → (length (cond (eqb (places kind) 0) [] [ a ]) ≡ places kind)
+  × (length (cond (eqb (places kind) 0) [] [ b ]) ≡ places kind)
+one_long Folder _ _ = (refl, refl)
+one_long File _ _ = (refl, refl)
+one_long Link _ _ = (refl, refl)
+
+-- The first number of a list of folder numbers, and the others.
+numbers_split : (kind : Kind) (at : ℕ) (more : List ℕ) (p x : ℕ)
+  → get_elem? (cond (eqb (places kind) 0) [] [ at ] ++ more) p ≡ some x
+  → ((p ≡ 0) × (places kind ≡ 1) × (x ≡ at)) ⊎ ((q : ℕ) × (p ≡ places kind + q) × (get_elem? more q ≡ some x))
+numbers_split File _ _ p _ here = inr (p, (let e : p ≡ 0 + p = omega in e), here)
+numbers_split Link _ _ p _ here = inr (p, (let e : p ≡ 0 + p = omega in e), here)
+numbers_split Folder _ _ zero _ here = inl (refl, refl, grind only here)
+numbers_split Folder _ _ (suc q) _ here = inr (q, (let e : suc q ≡ 1 + q = omega in e), here)
+
+numbers_skip : (kind : Kind) (at : ℕ) (more : List ℕ) (r x : ℕ) → get_elem? more r ≡ some x
+  → get_elem? (cond (eqb (places kind) 0) [] [ at ] ++ more) (places kind + r) ≡ some x
+numbers_skip File _ more r _ here = ap (get_elem? more) (let e : 0 + r ≡ r = omega in e) ∙ here
+numbers_skip Link _ more r _ here = ap (get_elem? more) (let e : 0 + r ≡ r = omega in e) ∙ here
+numbers_skip Folder at more r _ here = ap (get_elem? (at ∷ more)) (let e : 1 + r ≡ suc r = omega in e) ∙ here
+
+-- A folder's content stands in `held` at the number of folders before it.
+pub at_folder : (nodes : List Node) (held : List ℕ) (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node
+  → places node.kind ≡ 1 → get_elem? (spread nodes held) i ≡ some (first_or_zero (drop (rank nodes i) held))
+at_folder [] _ i _ at_i _ = absurd (omega (at_bound [] i at_i))
+at_folder (first ∷ rest) held zero node at_i folder =
+  let same : first ≡ node = grind only at_i in
+  ap (λ p. some (cond (eqb p 0) 0 (first_or_zero held))) (ap (λ it. places it.kind) same ∙ folder)
+    ∙ ap (λ list. some (first_or_zero list)) (sym (drop_zero held))
+at_folder (first ∷ rest) held (suc i) node at_i folder =
+  at_folder rest (drop (places first.kind) held) i node at_i folder
+    ∙ ap (λ list. some (first_or_zero list)) (drop_drop (places first.kind) held (rank rest i))
+
+pub at_other : (nodes : List Node) (held : List ℕ) (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node
+  → places node.kind ≡ 0 → get_elem? (spread nodes held) i ≡ some 0
+at_other [] _ i _ at_i _ = absurd (omega (at_bound [] i at_i))
+at_other (first ∷ rest) held zero node at_i other =
+  let same : first ≡ node = grind only at_i in
+  ap (λ p. some (cond (eqb p 0) 0 (first_or_zero held))) (ap (λ it. places it.kind) same ∙ other)
+at_other (first ∷ rest) held (suc i) node at_i other =
+  at_other rest (drop (places first.kind) held) i node at_i other
+
+pub first_at : (held : List ℕ) (r : ℕ) → r < length held → get_elem? held r ≡ some (first_or_zero (drop r held))
+first_at [] r short = absurd omega
+first_at (x ∷ rest) zero short = refl
+first_at (x ∷ rest) (suc r) short = first_at rest r (omega short)
+
+-- A folder has one of the folder numbers: the one at its place, which is its own number.
+pub number_at : (at : ℕ) (nodes : List Node) (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node → places node.kind ≡ 1
+  → get_elem? (folder_numbers at nodes) (rank nodes i) ≡ some (at + i)
+number_at _ [] i _ at_i _ = absurd (omega (at_bound [] i at_i))
+number_at at (first ∷ rest) zero node at_i folder =
+  let same : first ≡ node = grind only at_i in
+  ap (λ p. get_elem? (cond (eqb p 0) [] [ at ] ++ folder_numbers (at + 1) rest) 0) (ap (λ it. places it.kind) same ∙ folder)
+    ∙ ap some (let e : at ≡ at + 0 = omega in e)
+number_at at (first ∷ rest) (suc i) node at_i folder =
+  numbers_skip first.kind at (folder_numbers (at + 1) rest) (rank rest i) (at + 1 + i)
+      (number_at (at + 1) rest i node at_i folder)
+    ∙ ap some (let e : at + 1 + i ≡ at + suc i = omega in e)
+
+pub numbers_from : (at : ℕ) (nodes : List Node) (p x : ℕ) → get_elem? (folder_numbers at nodes) p ≡ some x → at ≤ x
+numbers_from _ [] p _ here = absurd (omega (at_bound [] p here))
+numbers_from at (first ∷ rest) p x here = elim (numbers_split first.kind at (folder_numbers (at + 1) rest) p x here) [
+  | inl (_, _, is_at) ↦ omega is_at
+  | inr (q, _, there) ↦ omega (numbers_from (at + 1) rest q x there)
+]
+
+pub numbers_rise : (at : ℕ) (nodes : List Node) (p q x y : ℕ) → p < q → get_elem? (folder_numbers at nodes) p ≡ some x
+  → get_elem? (folder_numbers at nodes) q ≡ some y → x < y
+numbers_rise _ [] p _ _ _ _ here _ = absurd (omega (at_bound [] p here))
+numbers_rise at (first ∷ rest) p q x y before at_p at_q =
+  let more = folder_numbers (at + 1) rest in
+  elim (numbers_split first.kind at more q y at_q) [
+    | inl (q_first, _, _) ↦ absurd (omega (before, q_first))
+    | inr (j, q_is, there-q) ↦ elim (numbers_split first.kind at more p x at_p) [
+        | inl (_, _, x_is) ↦ omega (x_is, numbers_from (at + 1) rest j y there-q)
+        | inr (k, p_is, there-p) ↦ numbers_rise (at + 1) rest k j x y (omega (before, p_is, q_is)) there-p there-q
+      ]
+  ]
+
+-- No two places have the same number.
+pub numbers_once : (at : ℕ) (nodes : List Node) (p q x : ℕ) → get_elem? (folder_numbers at nodes) p ≡ some x
+  → get_elem? (folder_numbers at nodes) q ≡ some x → p ≡ q
+numbers_once _ [] p _ _ here _ = absurd (omega (at_bound [] p here))
+numbers_once at (first ∷ rest) p q x at_p at_q =
+  let more = folder_numbers (at + 1) rest in
+  elim (numbers_split first.kind at more p x at_p) [
+    | inl (p_first, _, x_is) ↦ elim (numbers_split first.kind at more q x at_q) [
+        | inl (q_first, _, _) ↦ p_first ∙ sym q_first
+        | inr (j, _, there-q) ↦ absurd (omega (x_is, numbers_from (at + 1) rest j x there-q))
+      ]
+    | inr (k, p_is, there-p) ↦ elim (numbers_split first.kind at more q x at_q) [
+        | inl (_, _, x_is) ↦ absurd (omega (x_is, numbers_from (at + 1) rest k x there-p))
+        | inr (j, q_is, there-q) ↦ omega (p_is, q_is, numbers_once (at + 1) rest k j x there-p there-q)
+      ]
+  ]
+
+set_step : (p : ℕ) → p < 2 → (held : List ℕ) (r content i : ℕ) (rest : List ℕ → List ℕ) → p + r < length held
+  → ((h : List ℕ) → r < length h → rest (set h r content) ≡ set (rest h) i content)
+  → cond (eqb p 0) 0 (first_or_zero (set held (p + r) content)) ∷ rest (drop p (set held (p + r) content))
+    ≡ set (cond (eqb p 0) 0 (first_or_zero held) ∷ rest (drop p held)) (suc i) content
+set_step zero _ held r content i rest short ih =
+  ap (λ n. 0 ∷ rest (drop 0 (set held n content))) (let e : 0 + r ≡ r = omega in e)
+    ∙ ap (λ list. 0 ∷ rest list) (drop_zero (set held r content))
+    ∙ ap (λ list. 0 ∷ list) (ih held (omega short))
+    ∙ ap (λ list. 0 ∷ set (rest list) i content) (sym (drop_zero held))
+set_step (suc zero) _ [] _ _ _ _ short _ = absurd omega
+set_step (suc zero) _ (x ∷ more) r content i rest short ih =
+  ap (λ n. cond (eqb 1 0) 0 (first_or_zero (set (x ∷ more) n content)) ∷ rest (drop 1 (set (x ∷ more) n content)))
+      (let e : 1 + r ≡ suc r = omega in e)
+    ∙ ap (λ list. x ∷ rest list) (drop_zero (set more r content))
+    ∙ ap (λ list. x ∷ list) (ih more (omega short))
+    ∙ ap (λ list. x ∷ set (rest list) i content) (sym (drop_zero more))
+set_step (suc (suc _)) two _ _ _ _ _ _ _ = absurd omega
+
+-- Setting a folder's place in `held` sets its content, and no other.
+pub set_held : (nodes : List Node) (held : List ℕ) (i content : ℕ) (node : Node) → get_elem? nodes i ≡ some node
+  → places node.kind ≡ 1 → rank nodes i < length held
+  → spread nodes (set held (rank nodes i) content) ≡ set (spread nodes held) i content
+set_held [] _ i _ _ at_i _ _ = absurd (omega (at_bound [] i at_i))
+set_held (first ∷ rest) [] zero _ _ _ _ short = absurd omega
+set_held (first ∷ rest) (x ∷ more) zero content node at_i folder short =
+  let same : first ≡ node = grind only at_i in
+  let is_one : places first.kind ≡ 1 = ap (λ it. places it.kind) same ∙ folder in
+  subst (λ p. cond (eqb p 0) 0 (first_or_zero (content ∷ more)) ∷ spread rest (drop p (content ∷ more))
+      ≡ set (cond (eqb p 0) 0 (first_or_zero (x ∷ more)) ∷ spread rest (drop p (x ∷ more))) 0 content)
+    (sym is_one) refl
+set_held (first ∷ rest) held (suc i) content node at_i folder short =
+  set_step (places first.kind) (places_small first.kind) held (rank rest i) content i (spread rest) short
+    (λ h inside. set_held rest h i content node at_i folder inside)
+
+pub set_same_value : (list : List ℕ) (i x : ℕ) → get_elem? list i ≡ some x → set list i x ≡ list
+set_same_value [] i _ here = absurd (omega (at_bound [] i here))
+set_same_value (y ∷ rest) zero x here = ap (λ it. it ∷ rest) (let e : x ≡ y = grind only here in e)
+set_same_value (y ∷ rest) (suc i) x here = ap (λ list. y ∷ list) (set_same_value rest i x here)
+
+-- The folders and their contents depend only on the kinds of the nodes.
+pub same_kind : (at : ℕ) (old now : List Node) (held : List ℕ) → length now ≡ length old
+  → ((k : ℕ) (one other : Node) → get_elem? old k ≡ some one → get_elem? now k ≡ some other → other.kind ≡ one.kind)
+  → (folder_numbers at now ≡ folder_numbers at old) × (spread now held ≡ spread old held)
+same_kind _ [] [] _ _ _ = (refl, refl)
+same_kind _ [] (_ ∷ _) _ long _ = absurd omega
+same_kind _ (_ ∷ _) [] _ long _ = absurd omega
+same_kind at (one ∷ old) (other ∷ now) held long kinds =
+  let same : other.kind ≡ one.kind = kinds 0 one other refl refl in
+  let rest = same_kind (at + 1) old now (drop (places one.kind) held) (omega long)
+    (λ k a b at_a at_b. kinds (suc k) a b at_a at_b) in
+  subst (λ kind.
+      (cond (eqb (places kind) 0) [] [ at ] ++ folder_numbers (at + 1) now
+        ≡ cond (eqb (places one.kind) 0) [] [ at ] ++ folder_numbers (at + 1) old)
+      × (cond (eqb (places kind) 0) 0 (first_or_zero held) ∷ spread now (drop (places kind) held)
+        ≡ cond (eqb (places one.kind) 0) 0 (first_or_zero held) ∷ spread old (drop (places one.kind) held)))
+    (sym same)
+    ( ap (λ list. cond (eqb (places one.kind) 0) [] [ at ] ++ list) rest.0
+    , ap (λ list. cond (eqb (places one.kind) 0) 0 (first_or_zero held) ∷ list) rest.1 )
+
+pub still_under : (old now : List Node) → SamePlaces old now → UnderFolders old → UnderFolders now
+still_under old now places under k node above low at_k at_above =
+  let (one, at_one, place) = rolling.was old now k node places at_k in
+  let (two, at_two, other) = rolling.was old now node.parent above places at_above in
+  let counted_two = under k one two low at_one (ap (get_elem? old) (sym place.0) ∙ at_two) in
+  ap counted other.5 ∙ counted_two
+
+pub numbers_append : (at : ℕ) (front back : List Node)
+  → folder_numbers at (front ++ back) ≡ folder_numbers at front ++ folder_numbers (at + length front) back
+numbers_append at [] back = ap (λ n. folder_numbers n back) (let e : at ≡ at + 0 = omega in e)
+numbers_append at (first ∷ front) back =
+  let c = cond (eqb (places first.kind) 0) [] [ at ] in
+  ap (λ list. c ++ list) (numbers_append (at + 1) front back
+      ∙ ap (λ n. folder_numbers (at + 1) front ++ folder_numbers n back) (let e : at + 1 + length front ≡ at + suc (length front) = omega in e))
+    ∙ sym (append_assoc c (folder_numbers (at + 1) front) (folder_numbers (at + suc (length front)) back))
+
+-- A zero for each folder.
+abbrev pub zeros : List Node → List ℕ
+zeros [] = []
+zeros (node ∷ rest) = cond (eqb (places node.kind) 0) [] [ 0 ] ++ zeros rest
+
+numbers_count : (a b : ℕ) (nodes : List Node) → length (folder_numbers a nodes) ≡ length (folder_numbers b nodes)
+numbers_count _ _ [] = refl
+numbers_count a b (first ∷ rest) =
+  let c-a = cond (eqb (places first.kind) 0) [] [ a ] in
+  let c-b = cond (eqb (places first.kind) 0) [] [ b ] in
+  length-append c-a (folder_numbers (a + 1) rest)
+    ∙ omega ((one_long first.kind a b).0, (one_long first.kind a b).1, numbers_count (a + 1) (b + 1) rest)
+    ∙ sym (length-append c-b (folder_numbers (b + 1) rest))
+
+append_step : (p : ℕ) → p < 2 → (held more : List ℕ) (count : ℕ) (rest both : List ℕ → List ℕ) (tail : List ℕ)
+  → length held ≡ p + count → ((h : List ℕ) → length h ≡ count → both (h ++ more) ≡ rest h ++ tail)
+  → cond (eqb p 0) 0 (first_or_zero (held ++ more)) ∷ both (drop p (held ++ more))
+    ≡ (cond (eqb p 0) 0 (first_or_zero held) ∷ rest (drop p held)) ++ tail
+append_step zero _ held more _ rest both tail long ih =
+  ap (λ list. 0 ∷ both list) (drop_zero (held ++ more))
+    ∙ ap (λ list. 0 ∷ list) (ih held (omega long))
+    ∙ ap (λ list. (0 ∷ rest list) ++ tail) (sym (drop_zero held))
+append_step (suc zero) _ [] _ _ _ _ _ long _ = absurd omega
+append_step (suc zero) _ (x ∷ front) more _ rest both tail long ih =
+  ap (λ list. x ∷ both list) (drop_zero (front ++ more))
+    ∙ ap (λ list. x ∷ list) (ih front (omega long))
+    ∙ ap (λ list. (x ∷ rest list) ++ tail) (sym (drop_zero front))
+append_step (suc (suc _)) two _ _ _ _ _ _ _ _ = absurd omega
+
+pub spread_append : (front back : List Node) (held more : List ℕ) → length held ≡ length (folder_numbers 0 front)
+  → spread (front ++ back) (held ++ more) ≡ spread front held ++ spread back more
+spread_append [] back [] more _ = refl
+spread_append [] _ (_ ∷ _) _ long = absurd omega
+spread_append (first ∷ front) back held more long =
+  let c = cond (eqb (places first.kind) 0) [] [ 0 ] in
+  let count : length held ≡ places first.kind + length (folder_numbers 0 front) =
+    long ∙ length-append c (folder_numbers 1 front) ∙ omega ((one_long first.kind 0 0).0, numbers_count 1 0 front) in
+  append_step (places first.kind) (places_small first.kind) held more (length (folder_numbers 0 front)) (spread front)
+    (spread (front ++ back)) (spread back more) count (λ h h-long. spread_append front back h more h-long)
+
+placed_step : (p : ℕ) → p < 2 → (rest : List ℕ → List ℕ) (more : List ℕ)
+  → cond (eqb p 0) 0 (first_or_zero (cond (eqb p 0) [] [ 0 ] ++ more)) ∷ rest (drop p (cond (eqb p 0) [] [ 0 ] ++ more))
+    ≡ 0 ∷ rest more
+placed_step zero _ rest more = ap (λ list. 0 ∷ rest list) (drop_zero more)
+placed_step (suc zero) _ rest more = ap (λ list. 0 ∷ rest list) (drop_zero more)
+placed_step (suc (suc _)) two _ _ = absurd omega
+
+pub spread_placed : (folder base : ℕ) (entries : List Entry)
+  → spread (all_placed folder base entries) (zeros (all_placed folder base entries)) ≡ blank entries
+spread_placed _ _ [] = refl
+spread_placed folder base (entry ∷ entries) =
+  let more = all_placed folder base entries in
+  placed_step (places entry.kind) (places_small entry.kind) (spread more) (zeros more)
+    ∙ ap (λ list. 0 ∷ list) (spread_placed folder base entries)
+
+pub zeros_long : (at : ℕ) (nodes : List Node) → length (zeros nodes) ≡ length (folder_numbers at nodes)
+zeros_long _ [] = refl
+zeros_long at (first ∷ rest) =
+  let c = cond (eqb (places first.kind) 0) [] [ 0 ] in
+  let d = cond (eqb (places first.kind) 0) [] [ at ] in
+  length-append c (zeros rest) ∙ omega ((one_long first.kind 0 at).0, (one_long first.kind 0 at).1, zeros_long (at + 1) rest)
+    ∙ sym (length-append d (folder_numbers (at + 1) rest))
+
+-- A node that changes without changing its kind.
+pub set_kind : (at : ℕ) (old : List Node) (held : List ℕ) (i : ℕ) (node above : Node) → get_elem? old i ≡ some node
+  → above.kind ≡ node.kind
+  → (folder_numbers at (set old i above) ≡ folder_numbers at old) × (spread (set old i above) held ≡ spread old held)
+set_kind at old held i node above at_i kept =
+  same_kind at old (set old i above) held (length-set old i above) (λ k one other at_old at_new.
+    elim (at_set old i k above at_new) [
+      | inl (is_i, is_above) ↦
+        let is_node : one ≡ node = grind only (at_old, at_i, is_i) in
+        ap (λ n. n.kind) is_above ∙ kept ∙ sym (ap (λ n. n.kind) is_node)
+      | inr (_, was) ↦
+        let same : other ≡ one = grind only (was, at_old) in
+        ap (λ n. n.kind) same
+    ])
+
+pub bool_true : (b : Bool) → (b ≡ false → ⊥) → b ≡ true
+bool_true true _ = refl
+bool_true false not = absurd (not refl)
+
+pub bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool_cases true = inl refl
+bool_cases false = inr refl
+
+head_within : (limit : ℕ) → 0 < limit → (held : List ℕ) → ((j x : ℕ) → get_elem? held j ≡ some x → x < limit)
+  → first_or_zero held < limit
+head_within _ some_room [] _ = some_room
+head_within _ _ (x ∷ _) small = small 0 x refl
+
+first_within : (limit : ℕ) → 0 < limit → (p : ℕ) (held : List ℕ) → ((j x : ℕ) → get_elem? held j ≡ some x → x < limit)
+  → (v : ℕ) → v ≡ cond (eqb p 0) 0 (first_or_zero held) → v < limit
+first_within limit some_room zero _ _ v is = omega (is, some_room)
+first_within limit some_room (suc _) held small v is = grind (is, head_within limit some_room held small)
+
+drop_within : (limit p : ℕ) (held : List ℕ) → ((j x : ℕ) → get_elem? held j ≡ some x → x < limit)
+  → (j x : ℕ) → get_elem? (drop p held) j ≡ some x → x < limit
+drop_within limit zero held small j x here = small j x (ap (λ list. get_elem? list j) (sym (drop_zero held)) ∙ here)
+drop_within limit (suc p) [] small j x here =
+  absurd (omega (at_bound [] j (ap (λ list. get_elem? list j) (sym (drop_nil (suc p))) ∙ here)))
+drop_within limit (suc p) (y ∷ rest) small j x here =
+  drop_within limit p rest (λ i z at. small (suc i) z at) j x here
+
+-- No content is larger than the largest of the folders' ones.
+pub spread_within : (limit : ℕ) → 0 < limit → (nodes : List Node) (held : List ℕ)
+  → ((j x : ℕ) → get_elem? held j ≡ some x → x < limit) → (k v : ℕ) → get_elem? (spread nodes held) k ≡ some v → v < limit
+spread_within limit some_room [] held _ k v here = absurd (omega (at_bound [] k here))
+spread_within limit some_room (first ∷ rest) held small zero v here =
+  let is : v ≡ cond (eqb (places first.kind) 0) 0 (first_or_zero held) = grind only here in
+  first_within limit some_room (places first.kind) held small v is
+spread_within limit some_room (first ∷ rest) held small (suc k) v here =
+  spread_within limit some_room rest (drop (places first.kind) held) (drop_within limit (places first.kind) held small) k v here
+
+drop_all : {A : Type 0} (i : ℕ) (list : List A) → length list ≤ i → drop i list ≡ []
+drop_all zero [] _ = refl
+drop_all (suc i) [] _ = refl
+drop_all zero (_ ∷ _) short = absurd omega
+drop_all (suc i) (_ ∷ rest) short = drop_all i rest (omega short)
+
+-- Before anything was added, each content is what it was.
+pub held_start : (i : ℕ) (nodes : List Node) (contents : List ℕ) → length nodes ≤ i
+  → ((k v : ℕ) → get_elem? contents k ≡ some v → v < 2 ^ 64) → HeldFrom i nodes contents contents
+held_start i nodes contents past small =
+  ( refl
+  , λ k one other at_old at_new.
+      let same : other ≡ one = grind only (at_old, at_new) in
+      let none : below k (drop i nodes) (drop i contents) ≡ 0 =
+        ap (λ list. below k list (drop i contents)) (drop_all i nodes past) in
+      omega (same, none, small k one at_old)
+  )
+
+pub can_hold_folder : (nodes : List Node) (i content : ℕ) (node : Node) → get_elem? nodes i ≡ some node → counted node.kind ≡ 0
+  → can_hold nodes i content ≡ true
+can_hold_folder nodes i content node at_i folder =
+  let inside : ltb i (length nodes) ≡ true = (ltb-eq-true_iff i (length nodes)).1 (at_bound nodes i at_i) in
+  let is_one : is_folder (get_elem? nodes i) ≡ true =
+    ap is_folder at_i ∙ ap (λ p. eqb p 1) (places_one node.kind folder) in
+  grind (inside, is_one)
