@@ -573,3 +573,24 @@ layer, which is another on Windows and has no proof. [proof-to-exe.md](proof-to-
 | Would the same proofs hold for Windows? | The official `verdict --mir` and the port `compile` produced Windows and Linux programs from the same MIR. This is not a verdict for the Windows runtime. The disk map was not tried |
 
 So the engine keeps everything that decides in the proved libraries. The part that calls Windows stays thin and is tested by comparing pictures.
+
+## A made drive for tests
+
+No test has to read a real drive to know what a scan must find. `rattle/made` is a drive that is a pure function of a seed:
+the folders, their files with names, kinds and sizes, and the totals of the whole. It holds nothing, so 20 million files
+take as little memory as 20. It has files with two names, links, packed and empty files, names in Cyrillic and outside of
+the first 65536 characters, names that differ only in case, a folder of up to 100,000 files, a chain of 200 folders and a
+folder that can't be read.
+
+Proved: the folders in a folder are exactly those whose parent it is, the files of the folders follow each other with no
+gap, and the stated totals are the sums over all listings.
+
+`rattle/made_disk` stands where Windows stands: it fills the buffers that `GetFileInformationByHandleEx` fills, so the
+program's own listing and translation code reads them. Proved there: each call ends, gets on, and gives a chain of entries
+or an error. That an entry says what the item is, no promise says. `made_check` finds such a fault:
+
+    out/made_check.exe SEED FILES [FOLDERS]
+
+It scans the made drive and compares the tree with the stated totals. It ends with 1 if they differ. Measured on 2026-12-26,
+with two other programs on the computer: 20,000,000 files, totals in 69 ms, the scan in 2.5 s, the same to the byte.
+

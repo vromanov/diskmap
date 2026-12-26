@@ -1,0 +1,81 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use ◌⊎◌, ⊤
+from Rattle.made_disk.crate.given use find-given, impl-Kernel-Open-for-MadeDisk-information-given, name_of-given,
+  number_at_end-given, put_entry-given, listed-given, taken-given
+from Rattle.made.specs use len
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub name_of {𝓁} : name_of-given {𝓁, _}
+name_of = record {
+  loop-i = λ now. (now.i ≤ now.length) × (2 ≤ now.length) × (now.length ≤ 8);
+  loop-i-measure = λ now. now.length - now.i;
+  loop-count = λ now. (now.count ≤ 10) × (2 ≤ now.length) × (now.length ≤ 8);
+  loop-count-measure = λ now. 10 - now.count;
+  loop-j = λ now. (now.j ≤ now.count) × (now.count ≤ 10) × (2 ≤ now.length) × (now.length ≤ 8);
+  loop-j-measure = λ now. now.count - now.j;
+}
+
+abbrev pub number_at_end {𝓁} : number_at_end-given {𝓁, _}
+number_at_end = record {
+  loop-at = λ now. (now.at ≤ length now.name.now) × (now.steps + now.at ≤ length now.name.now);
+  loop-at-measure = λ now. now.at;
+}
+
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record {
+  loop-i = λ now. (now.i ≤ 7) × (7 ≤ length now.path.now) × (now.steps ≤ now.i) × (0 < now.drive.now.folders);
+  loop-i-measure = λ now. 7 - now.i;
+  loop-at = λ now.
+    (now.at ≤ length now.path.now) × (now.steps ≤ 4 * now.at) × (now.folder < now.drive.now.folders);
+  loop-at-measure = λ now. length now.path - now.at;
+  loop-end = λ now.
+    (now.at ≤ now.end) × (now.end ≤ length now.path.now) × (now.at < length now.path.now)
+    × (now.steps ≤ 4 * now.at + (now.end - now.at)) × (now.folder < now.drive.now.folders);
+  loop-end-measure = λ now. length now.path - now.end;
+  loop-j = λ now.
+    (now.j ≤ length now.part.now) × (length now.part.now ≡ now.end - now.at) × (now.at ≤ now.end)
+    × (now.end ≤ length now.path.now) × (now.at < length now.path.now) × (0 < length now.part.now)
+    × (now.steps ≤ 4 * now.at + 2 * (now.end - now.at) + now.j) × (now.k < now.drive.now.folders);
+  loop-j-measure = λ now. length now.part - now.j;
+}
+
+abbrev pub put_entry {𝓁} : put_entry-given {𝓁, _}
+put_entry = record {
+  loop-i = λ now. (now.at ≤ now.i) × (now.i ≤ now.at + now.size) × (now.at + now.size ≤ 8192);
+  loop-i-measure = λ now. now.at + now.size - now.i;
+  loop-j = λ now.
+    (now.j ≤ now.length) × (now.at + now.size ≤ 8192) × (now.head + now.length ≤ now.size);
+  loop-j-measure = λ now. now.length - now.j;
+}
+
+-- A buffer with an entry has moved on in the folder, and the last entry lies in the buffer.
+abbrev pub impl-Kernel-Open-for-MadeDisk-information {𝓁} : impl-Kernel-Open-for-MadeDisk-information-given {𝓁, _}
+impl-Kernel-Open-for-MadeDisk-information = record {
+  loop-next = λ now.
+    (now.k < now.self.now.drive.folders) × (now.folder.old.len ≡ len now.self.now.drive now.k)
+    × (now.k ≡ now.folder.old.folder) × (now.folder.old.next ≤ now.next) × (now.next ≤ now.folder.old.len)
+    × (now.at ≤ 8192)
+    × (((now.at ≡ 0) × (now.next ≡ now.folder.old.next) × (now.last ≡ 0))
+      ⊎ ((36 ≤ now.at) × (now.last + 36 ≤ now.at) × (now.folder.old.next < now.next)));
+  loop-next-measure = λ now. now.folder.len - now.next;
+}
+
+abbrev pub taken {𝓁} : taken-given {𝓁, _}
+taken = record {
+  loop-tries = λ now. (now.tries ≤ 2) × (now.k < now.drive.now.folders);
+  loop-tries-measure = λ now. 2 - now.tries;
+  loop-i = λ now.
+    (now.i ≤ now.length) × (now.length ≤ 18) × (now.length ≡ length now.name.now) × (now.tries < 2)
+    × (now.k < now.drive.now.folders);
+  loop-i-measure = λ now. now.length - now.i;
+}
+
+abbrev pub listed {𝓁} : listed-given {𝓁, _}
+listed = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. length now.listing.entries - now.i;
+}
