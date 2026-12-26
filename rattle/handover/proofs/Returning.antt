@@ -15,7 +15,7 @@ from Rattle.handover.specs use
 from Rattle.handover.types use
     AtEntry, AtListing, AtName, AtRootLength, AtRootName, AtTag, BadKind, Done, Head, NameOutside, Open, Progress, Refused,
     TooLarge, MissingFolder
-from Rattle.handover.crate.proofs.Lists use take-clipped, units-long
+from Rattle.handover.crate.proofs.Lists use units-long
 from Rattle.handover.crate.proofs.Receiving use
     and-true, bool-cases, chunk-acted, cut-both, feed-append
 from Rattle.handover.crate.proofs.Sending use folder-kind
