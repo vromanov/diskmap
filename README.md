@@ -5,7 +5,7 @@ See what fills a disk: each folder and file is a rectangle, as large as the room
 ![The disk map of a folder: videos, games, photos, downloads and projects as nested rectangles with their sizes](docs/images/map.png)
 
 It is a Windows program, written in [Rattle](https://github.com/anthropics/rattle), a Rust-like language whose
-**promises** a build proves. It only reads your files: it can't delete or change one.
+**promises** a build proves. It only reads your files: no command deletes or changes one.
 
 ## What you can do with it
 
