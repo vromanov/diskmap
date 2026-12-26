@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.made.crate.given use impl-Drive-totals-given
+from Rattle.made.specs use len, listed, opened, readable, start, summed
+from std.Path use ◌≡◌
+
+-- The sums are those of the listings so far. Each is bounded by the items that were seen, and those by the files.
+abbrev pub impl-Drive-totals {𝓁} : impl-Drive-totals-given {𝓁, _}
+impl-Drive-totals = record {
+  loop-k = λ now.
+    (now.sum ≡ summed now.self.now now.k) × (now.k ≤ now.self.now.folders)
+    × (start now.self.now now.k ≤ now.self.now.bulk + now.self.now.extra)
+    × (now.steps ≤ 10 * now.k + start now.self.now now.k)
+    × (now.sum.files ≤ now.steps) × (now.sum.folders ≤ now.steps + 1) × (now.sum.bytes ≤ now.steps * 117440512)
+    × (now.sum.unreadable ≤ now.k);
+  loop-k-measure = λ now. now.self.folders - now.k;
+  loop-n = λ now.
+    (now.sum ≡ listed now.self.now now.k now.n (opened (summed now.self.now now.k) (readable now.self.now now.k)))
+    × (now.k < now.self.now.folders) × (now.len ≡ len now.self.now now.k) × (now.n ≤ now.len)
+    × (now.len ≤ start now.self.now (now.k + 1) - start now.self.now now.k + 9)
+    × (start now.self.now now.k ≤ start now.self.now (now.k + 1))
+    × (start now.self.now (now.k + 1) ≤ now.self.now.bulk + now.self.now.extra)
+    × (now.steps ≤ 10 * now.k + start now.self.now now.k + 1 + now.n)
+    × (now.sum.files ≤ now.steps) × (now.sum.folders ≤ now.steps + 1) × (now.sum.bytes ≤ now.steps * 117440512)
+    × (now.sum.unreadable ≤ now.k + 1);
+  loop-n-measure = λ now. now.len - now.n;
+}

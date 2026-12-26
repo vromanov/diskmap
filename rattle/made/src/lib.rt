@@ -1,0 +1,365 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A made drive: a tree of folders and files that is a pure function of a seed. Nothing of it is held: each item is made
+//! when it is asked for, so a drive of 20 million files takes as little memory as one of 20.
+//!
+//! The folders are numbered from 0, the drive itself. The folders `1..=deep` are a chain, each in the one before it. Each
+//! later folder `k` is in the folder `(k - deep - 1) / 8`. The files are numbered too, and those of each folder follow each
+//! other: folder `k` has `bulk / folders` of them, one more if `k < bulk % folders`, and the wide folder has `extra` more.
+
+use disk::Kind;
+use steps::Steps;
+
+ghost { from std.Bool use Bool };
+
+/// The most folders and files of a made drive.
+pub const MOST_FOLDERS: u32 = 16777216;
+pub const MOST_FILES: u32 = 33554432;
+/// The files that the wide folder has beside its share.
+const WIDE: u32 = 100000;
+/// How many folders the chain has.
+const DEEP: u32 = 200;
+/// The kinds of files take turns: the file `j` of a folder is of the row `j % 8`.
+pub const ROWS: usize = 8;
+/// The most bytes that a row of the mix gives a file, before the weight of its folder.
+const MOST_CONTENT: u32 = 16777216;
+
+/// What a file of a row is. `Again` is a second name of the file of the row before, where that one is a `File` or a
+/// `Packed` one, and else a file of its own.
+#[derive(Clone, Copy)]
+pub enum Sort {
+    File,
+    Packed,
+    Link,
+    Again,
+}
+
+/// How the name of a file of a row looks. `Lower` takes the number of the file before it, so that with `Upper` before it
+/// the two names differ only in case.
+#[derive(Clone, Copy)]
+pub enum Style {
+    Plain,
+    Cyrillic,
+    Foreign,
+    Upper,
+    Lower,
+}
+
+#[derive(Clone, Copy)]
+pub struct Row {
+    pub sort: Sort,
+    pub style: Style,
+    /// The bytes of content that a file of this row holds, before the weight of its folder.
+    pub content: u32,
+}
+
+/// One item of a listing. `listed` is what a listing of Windows says the item takes on the disk: nothing for a packed file,
+/// whose size `taken` has to be asked for by name.
+#[derive(Clone, Copy)]
+pub struct Item {
+    pub kind: Kind,
+    /// Whether it is a second name of the file of the item before.
+    pub second: bool,
+    /// The number of the folder, or of the file, the same for each of its names. 0 for a link.
+    pub number: u32,
+    pub content: u64,
+    pub listed: u64,
+    pub taken: u64,
+    pub style: Style,
+    /// The number that its name ends with.
+    pub name: u32,
+}
+
+/// The folders that a folder holds: the next one of the chain, if `chain` says so, and `many` from `first` on.
+#[derive(Clone, Copy)]
+pub struct Children {
+    pub chain: bool,
+    pub first: u32,
+    pub many: u32,
+}
+
+/// What a scan of the whole drive has to find. `folders` counts the drive itself. `bytes` is what the files take on the
+/// disk, each once however many names it has.
+#[derive(Clone, Copy)]
+pub struct Totals {
+    pub files: u64,
+    pub folders: u64,
+    pub bytes: u64,
+    pub unreadable: u64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Drive {
+    seed: u64,
+    /// The files that are shared out evenly.
+    bulk: u32,
+    folders: u32,
+    deep: u32,
+    /// The files that the folder `wide` has beside its share.
+    extra: u32,
+    wide: u32,
+    /// Whether the last folder can't be read.
+    locked: bool,
+    mix: [Row; ROWS],
+    ghost ok: { specs.Sizes folders bulk deep extra wide },
+}
+
+/// One row of each kind of thing that a drive has.
+/// Steps: constant.
+/// Memory: none.
+pub fn every_kind() -> [Row; ROWS]
+    spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+{
+    [
+        Row { sort: Sort::File, style: Style::Plain, content: 1000 },
+        Row { sort: Sort::File, style: Style::Cyrillic, content: 500000 },
+        Row { sort: Sort::Again, style: Style::Plain, content: 0 },
+        Row { sort: Sort::File, style: Style::Upper, content: 4096 },
+        Row { sort: Sort::File, style: Style::Lower, content: 4097 },
+        Row { sort: Sort::Packed, style: Style::Foreign, content: 90000 },
+        Row { sort: Sort::Link, style: Style::Plain, content: 0 },
+        Row { sort: Sort::File, style: Style::Foreign, content: 0 },
+    ]
+}
+
+impl Drive {
+    /// The drive of a seed with so many files in so many folders, the drive itself counted. Numbers that are too large are
+    /// cut down. Half of the files, at most 100,000, are in one wide folder, and at most 200 folders form a chain. With more
+    /// than two folders the last one can't be read.
+    /// Memory: none.
+    pub fn new(seed: u64, files: u32, folders: u32) -> Drive
+        ensures asked { (result.seed ≡ seed) × (result.folders ≡ specs.cut folders) }
+        ensures all_files { result.bulk + result.extra ≡ min files 33554432 }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let folders = if folders == 0 { 1 } else if folders > MOST_FOLDERS { MOST_FOLDERS } else { folders };
+        let files = if files > MOST_FILES { MOST_FILES } else { files };
+        let extra = if files / 2 > WIDE { WIDE } else { files / 2 };
+        let deep = if folders - 1 > DEEP { DEEP } else { folders - 1 };
+        let wide = if deep + 1 < folders { deep + 1 } else { 0 };
+        Drive { seed, bulk: files - extra, folders, deep, extra, wide, locked: folders > 2, mix: every_kind() }
+    }
+
+    /// The same drive with other kinds of files, as to try one kind alone.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn with_mix(&self, mix: [Row; ROWS]) -> Drive
+        ensures { (result.seed ≡ self.now.seed) × (result.folders ≡ self.now.folders) × (result.mix ≡ mix) }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        Drive { mix, ..*self }
+    }
+
+    /// How many folders there are, the drive itself counted.
+    /// Steps: constant.
+    pub fn folders(&self) -> u32
+        ensures { result ≡ self.now.folders }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.folders
+    }
+
+    /// The number of the first file of folder `k`. For `k` equal to the number of folders it is the number of files.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn start(&self, k: u32) -> u32
+        requires { k ≤ self.now.folders }
+        ensures { result ≡ specs.start self.now k }
+        ensures bounded { result ≤ self.now.bulk + self.now.extra }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let per = self.bulk / self.folders;
+        let rest = self.bulk % self.folders;
+        let more = if k < rest { k } else { rest };
+        let wide = if self.wide < k { self.extra } else { 0 };
+        k * per + more + wide
+    }
+
+    /// How many files folder `k` has. The files of the folders follow each other, and are all the files of the drive.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn count(&self, k: u32) -> u32
+        requires { k < self.now.folders }
+        ensures { result ≡ specs.count self.now k }
+        ensures next { specs.start self.now (k + 1) ≡ specs.start self.now k + result }
+        ensures after { specs.start self.now (k + 1) ≤ self.now.bulk + self.now.extra }
+        ensures bounded { result ≤ self.now.bulk + self.now.extra }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let per = self.bulk / self.folders;
+        let more = if k < self.bulk % self.folders { 1 } else { 0 };
+        let wide = if k == self.wide { self.extra } else { 0 };
+        per + more + wide
+    }
+
+    /// The folder that folder `k` is in. It has a smaller number, so there are no circles.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn parent(&self, k: u32) -> u32
+        requires { (0 < k) × (k < self.now.folders) }
+        ensures { result ≡ specs.parent self.now k }
+        ensures above { result < k }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        if k <= self.deep { k - 1 } else { (k - self.deep - 1) / 8 }
+    }
+
+    /// The folders in folder `p`: exactly those whose parent it is, each once.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn children(&self, p: u32) -> Children
+        requires { p < self.now.folders }
+        ensures { result ≡ specs.children self.now p }
+        ensures own { (c : ℕ) → specs.Held result p c → (0 < c) × (c < self.now.folders) × (specs.parent self.now c ≡ p) }
+        ensures none_missing { (c : ℕ) → 0 < c → c < self.now.folders → specs.parent self.now c ≡ p → specs.Held result p c }
+        ensures once { result.chain ≡ true → p + 1 < result.first }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let chain = p < self.deep;
+        let first = self.deep + 1 + 8 * p;
+        let many = if first >= self.folders { 0 } else if self.folders - first > 8 { 8 } else { self.folders - first };
+        Children { chain, first, many }
+    }
+
+    /// Whether folder `k` can be listed.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn readable(&self, k: u32) -> bool
+        ensures { result ≡ specs.readable self.now k }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        !(self.locked && k > 0 && k == self.folders - 1)
+    }
+
+    /// How many items the listing of folder `k` has: its folders and then its files. None if it can't be read.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn len(&self, k: u32) -> u32
+        requires { k < self.now.folders }
+        ensures { result ≡ specs.len self.now k }
+        ensures bounded { result ≤ self.now.bulk + self.now.extra + 9 }
+        ensures few { result ≤ specs.count self.now k + 9 }
+        ensures next { specs.start self.now (k + 1) ≡ specs.start self.now k + specs.count self.now k }
+        ensures after { specs.start self.now (k + 1) ≤ self.now.bulk + self.now.extra }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let count = self.count(k);
+        if !self.readable(k) {
+            return 0;
+        }
+        let held = self.children(k);
+        let chain = if held.chain { 1 } else { 0 };
+        chain + held.many + count
+    }
+
+    /// The item number `n` of the listing of folder `k`.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn item(&self, k: u32, n: u32) -> Item
+        requires { (k < self.now.folders) × (n < specs.len self.now k) }
+        ensures { result ≡ specs.item self.now k n }
+        ensures small { result.taken ≤ 117440512 }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let held = self.children(k);
+        let chain = if held.chain { 1 } else { 0 };
+        if n < chain + held.many {
+            let folder = if n < chain { k + 1 } else { held.first + (n - chain) };
+            return Item {
+                kind: Kind::Folder, second: false, number: folder, content: 0, listed: 0, taken: 0, style: Style::Plain,
+                name: folder,
+            };
+        }
+        self.file(k, n - chain - held.many)
+    }
+
+    /// The file number `j` of folder `k`.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn file(&self, k: u32, j: u32) -> Item
+        requires { (k < self.now.folders) × (j < specs.count self.now k) }
+        ensures { result ≡ specs.file self.now k j }
+        ensures small { result.taken ≤ 117440512 }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let count = self.count(k);
+        let at = self.start(k) + j;
+        let turn = j as usize % ROWS;
+        let row = self.mix[turn];
+        // A second name is one of the file of the row before, which has to be a file with content of its own.
+        let second = match row.sort {
+            Sort::Again => turn > 0 && match self.mix[turn - 1].sort {
+                Sort::File | Sort::Packed => true,
+                Sort::Link | Sort::Again => false,
+            },
+            Sort::File | Sort::Packed | Sort::Link => false,
+        };
+        let of = if second { self.mix[turn - 1] } else { row };
+        let is_link = match of.sort {
+            Sort::Link => true,
+            Sort::File | Sort::Packed | Sort::Again => false,
+        };
+        let is_packed = match of.sort {
+            Sort::Packed => true,
+            Sort::File | Sort::Link | Sort::Again => false,
+        };
+        let weight = 1 + (k as u64 + self.seed % 7) % 7;
+        let held = if of.content > MOST_CONTENT { MOST_CONTENT } else { of.content } as u64;
+        let content = if is_link { 0 } else { held * weight };
+        let whole = if is_packed && content > 0 { content / 2 + 1 } else { content };
+        let taken = (whole + 4095) / 4096 * 4096;
+        let number = if is_link { 0 } else if second { at } else { at + 1 };
+        let name = match row.style {
+            Style::Lower => if j > 0 { at - 1 } else { at },
+            Style::Plain | Style::Cyrillic | Style::Foreign | Style::Upper => at,
+        };
+        Item {
+            kind: if is_link { Kind::Link } else { Kind::File },
+            second,
+            number,
+            content,
+            listed: if is_packed { 0 } else { taken },
+            taken,
+            style: row.style,
+            name,
+        }
+    }
+
+    /// What a scan of the whole drive has to find: the sums over the listings of all folders.
+    /// Steps: one for each item of each listing.
+    /// Memory: none.
+    pub fn totals(&self) -> (Totals, Steps)
+        ensures { result.0 ≡ specs.totals self.now }
+        ensures fast { result.1 ≤ self.now.folders * 10 + self.now.bulk + self.now.extra }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let mut sum = Totals { files: 0, folders: 1, bytes: 0, unreadable: 0 };
+        let mut steps = Steps::none();
+        let mut k = 0;
+        while k < self.folders {
+            steps.one();
+            if !self.readable(k) {
+                sum.unreadable += 1;
+            }
+            let len = self.len(k);
+            let mut n = 0;
+            while n < len {
+                steps.one();
+                let item = self.item(k, n);
+                match item.kind {
+                    Kind::Folder => sum.folders += 1,
+                    Kind::File | Kind::Link | Kind::Again => {
+                        sum.files += 1;
+                        if !item.second {
+                            sum.bytes += item.taken;
+                        }
+                    }
+                }
+                n += 1;
+            }
+            k += 1;
+        }
+        (sum, steps)
+    }
+}
