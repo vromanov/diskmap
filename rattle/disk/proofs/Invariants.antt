@@ -3,10 +3,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, min, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
+  impl-Tree-empties-given,
   impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given,
   lexical-given, impl-Tree-comes_before-given, impl-Tree-once-given
 from Rattle.disk.specs use KeptAt, chain_of, is_yes, lexical as specs-lexical, named_file, once_from, path_order
-from Rattle.disk.specs use counted, folder_numbers, spread, EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
+from Rattle.disk.specs use counted, empty_from, folder_numbers, spread, EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
 from native.List use drop, length, replicate, take
 from std.List use List, ◌++◌
 from Rattle.disk.crate.proofs.Folders use zeros
@@ -79,6 +80,15 @@ impl-Tree-largest = record {
       ≡ min (2 ^ 64 - 1) (small_sum now.least now.node-iterator-initial))
     × (now.at + length now.node-iterator ≤ 4294967295) × (now.rest ≤ 2 ^ 64 - 1)
     × (now.others ≤ now.at) × (now.others + small_count now.least now.node-iterator ≡ small_count now.least now.node-iterator-initial)
+    × (now.steps + length now.node-iterator ≡ length now.node-iterator-initial);
+}
+
+-- What was found and what the children that are left will give is what all children give.
+abbrev pub impl-Tree-empties {𝓁} : impl-Tree-empties-given {𝓁, _}
+impl-Tree-empties = record {
+  loop-node = λ now.
+    (now.found ++ empty_from now.left now.at now.node-iterator ≡ empty_from now.args.most now.first now.node-iterator-initial)
+    × (now.at + length now.node-iterator ≤ 4294967295)
     × (now.steps + length now.node-iterator ≡ length now.node-iterator-initial);
 }
 

@@ -21,6 +21,8 @@ from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal,
   impl-Tree-largest-loop-node-preserved-goal, impl-Tree-largest-returns-clause-all-goal,
   impl-Tree-largest-returns-clause-descending-goal, impl-Tree-largest-returns-clause-real-goal,
   impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal, impl-Tree-path_into-returns-then-end-eq0-clause-too_short-goal,
+from Rattle.disk.crate.needs use impl-Tree-empties-loop-node-preserved-goal, impl-Tree-empties-returns-clause-exact-goal,
+  impl-Tree-empties-returns-clause-real-goal
 from Rattle.disk.crate.needs use impl-Tree-folder_named-returns-then-eq-clause-found-goal, impl-Tree-folder_named-loop-k-preserved-goal,
   impl-Tree-folder_named-returns-clause-none-goal, impl-Tree-same_place-loop-up-init-goal, impl-Tree-same_place-loop-up-preserved-goal,
   impl-Tree-same_place-loop-left-init-goal, impl-Tree-same_place-loop-left-preserved-goal,
@@ -32,11 +34,12 @@ use Rattle.disk.crate.proofs.Paths as paths
 use Rattle.disk.crate.proofs.Rolling as rolling
 use Rattle.disk.crate.proofs.Restoring as restoring
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.specs use FolderNamedIn, HeldFrom, blank, Followed, down_names, names_to, parent_in, ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
+from Rattle.disk.specs use FolderNamedIn, HeldFrom, blank, Followed, down_names, names_to, parent_in, ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, empty_from, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
 from Rattle.disk.types use Child, Entry, Kind, Node, Total
 from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
-from native.Bool use eqb, eqb-eq-true_iff
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from std.Bool use false, ◌&&◌
 from native.List use drop, get_elem?, length, length-append, length-drop, length-set, replicate, set, take
 from Rattle.core.specs.Traits.Clone use AreClones, Equal, or_itself
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
@@ -554,3 +557,71 @@ impl-Tree-same_place-returns-in-None-clause-followed known =
     λ c named. known.folder_named-child.ensures.none known.in-None.is c
       (subst (λ wanted. FolderNamedIn nodes names at wanted c) (sym known.name.ensures.value) named) in
   leads at (subst (λ list. Followed nodes names at list at) (sym is_names) (inr (nothing, refl)))
+
+
+pub impl-Tree-empties-loop-node-preserved {𝓁} : impl-Tree-empties-loop-node-preserved-goal {𝓁}
+impl-Tree-empties-loop-node-preserved known =
+  let node = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let at = known.loop-node.at in
+  let left = known.loop-node.left in
+  let now = known.after-if-size-eq0 in
+  let (found, room, stepped) = known.loop-node.invariant in
+  let is_next : known.loop-node.node-iterator ≡ (node ∷ rest) = grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let is_at : known.at.result ≡ at + 1 = known.at.is in
+  ( elim now.branch [
+      | inl way ↦
+        let pushed : now.found ≡ known.loop-node.found ++ [ record { size = 0; node = at; } ] = grind (default_tactic, way) in
+        let fewer : now.left ≡ left - 1 = grind (default_tactic, way) in
+        ap (λ list. list ++ empty_from now.left known.at.result rest) pushed
+          ∙ ap (λ n. (known.loop-node.found ++ [ record { size = 0; node = at; } ]) ++ empty_from n known.at.result rest) fewer
+          ∙ ap (λ n. (known.loop-node.found ++ [ record { size = 0; node = at; } ]) ++ empty_from (left - 1) n rest) is_at
+          ∙ largest.emptied left at node rest known.loop-node.found (omega way) omega
+          ∙ ap (λ list. known.loop-node.found ++ empty_from left at list) (sym is_next) ∙ found
+      | inr way ↦
+        let same : now.found ≡ known.loop-node.found = grind (default_tactic, way) in
+        let kept : now.left ≡ left = grind (default_tactic, way) in
+        let refused : eqb node.size 0 && ltb 0 left ≡ false = grind (default_tactic, way) in
+        ap (λ list. list ++ empty_from now.left known.at.result rest) same
+          ∙ ap (λ n. known.loop-node.found ++ empty_from n known.at.result rest) kept
+          ∙ ap (λ n. known.loop-node.found ++ empty_from left n rest) is_at
+          ∙ ap (λ list. known.loop-node.found ++ list) (sym (largest.not_empty left at node rest refused))
+          ∙ ap (λ list. known.loop-node.found ++ empty_from left at list) (sym is_next) ∙ found
+    ]
+  , omega (is_at, room, ap length is_next)
+  , omega (stepped, ap length is_next, known.one.ensures.value)
+  )
+
+pub impl-Tree-empties-returns-clause-exact {𝓁} : impl-Tree-empties-returns-clause-exact-goal {𝓁}
+impl-Tree-empties-returns-clause-exact known =
+  let nodes = known.args.self.now.nodes in
+  let node = known.element-value.value in
+  let at_folder : get_elem? nodes known.args.folder ≡ some node =
+    ap (λ list. get_elem? list known.args.folder) (sym known.deref-above.ensures.value) ∙ known.element-value.is in
+  let is_end : known.loop-node.node-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let is_all : known.into_iter.result ≡ children_in nodes (some node) =
+    grind (default_tactic, known.into_iter.ensures.value, known.index.ensures.value, known.deref.ensures.value, known.first.is) in
+  sym (append-nil known.loop-node.found)
+    ∙ ap (λ list. known.loop-node.found ++ empty_from known.loop-node.left known.loop-node.at list) (sym is_end)
+    ∙ known.loop-node.invariant.0
+    ∙ ap (empty_from known.args.most known.first.result) is_all
+    ∙ ap (λ n. empty_from known.args.most n (children_in nodes (some node))) known.first.is
+    ∙ ap (λ found. empty_from known.args.most (first_in found) (children_in nodes found)) (sym at_folder)
+
+pub impl-Tree-empties-returns-clause-real {𝓁} : impl-Tree-empties-returns-clause-real-goal {𝓁}
+impl-Tree-empties-returns-clause-real known =
+  let nodes = known.args.self.now.nodes in
+  let node = known.element-value.value in
+  let at_folder : get_elem? nodes known.args.folder ≡ some node =
+    ap (λ list. get_elem? list known.args.folder) (sym known.deref-above.ensures.value) ∙ known.element-value.is in
+  let is_end : known.loop-node.node-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let is_all : known.into_iter.result ≡ children_in nodes (some node) =
+    grind (default_tactic, known.into_iter.ensures.value, known.index.ensures.value, known.deref.ensures.value, known.first.is) in
+  let is_found : known.loop-node.found ≡ empty_from known.args.most node.first_child (children_in nodes (some node)) =
+    sym (append-nil known.loop-node.found)
+      ∙ ap (λ list. known.loop-node.found ++ empty_from known.loop-node.left known.loop-node.at list) (sym is_end)
+      ∙ known.loop-node.invariant.0
+      ∙ ap (empty_from known.args.most known.first.result) is_all
+      ∙ ap (λ n. empty_from known.args.most n (children_in nodes (some node))) known.first.is in
+  largest.empty_real nodes known.args.folder known.args.most node known.loop-node.found known.ranges.self-invariant.families
+    at_folder is_found

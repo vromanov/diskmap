@@ -311,6 +311,15 @@ IsChild nodes folder child = (node : Node) × (get_elem? nodes child.node ≡ so
 abbrev pub large_of : List Node → ℕ → ℕ → List Child
 large_of nodes folder least = large_from least (first_in (get_elem? nodes folder)) (children_in nodes (get_elem? nodes folder))
 
+-- The first `most` of those of 0 bytes, when the list starts at the node `at`.
+abbrev pub empty_from : (most at : ℕ) → List Node → List Child
+empty_from most at [] = []
+empty_from most at (node ∷ rest) = cond (eqb node.size 0 && ltb 0 most)
+  (record { size = 0; node = at; } ∷ empty_from (most - 1) (at + 1) rest) (empty_from most (at + 1) rest)
+
+abbrev pub empties_of : List Node → (folder most : ℕ) → List Child
+empties_of nodes folder most = empty_from most (first_in (get_elem? nodes folder)) (children_in nodes (get_elem? nodes folder))
+
 abbrev pub rest_of : List Node → ℕ → ℕ → ℕ
 rest_of nodes folder least = small_sum least (children_in nodes (get_elem? nodes folder))
 

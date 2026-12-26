@@ -4,11 +4,11 @@ from Rattle.core.specs.Lemmas.Lists use moves_to
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.core.specs.Traits.Cmp use Greater, IsSorted, by_tests, nat_cmp
-from Rattle.disk.specs use Descending, Families, IsChild, large_from, place_of, small_count, small_sum
+from Rattle.disk.specs use Descending, Families, IsChild, empty_from, large_from, place_of, small_count, small_sum
 from Rattle.disk.types use Child, Node
-from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff
+from native.Bool use eqb, leb, ltb, leb-eq-false_iff, leb-eq-true_iff
 from native.List use drop, get_elem?, length, length-drop, length-take, take
-from std.Bool use cond
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, Permᴰ, [], append_assoc, ◌++◌, ◌∷◌
 use std.List.Permᴰ
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -121,6 +121,76 @@ real nodes folder least node large families at_folder moves i child at_i =
   let part = between nodes node.first_child (node.first_child + node.children) in
   let (k, at_k) = moves_to (Permᴰ.symm moves) i child at_i in
   let (j, one, at_j, size, number) = stands_for least node.first_child part k child at_k in
+  let there = in_part nodes node.first_child (node.first_child + node.children) j one at_j in
+  let short : j < node.children =
+    omega (at_bound part j at_j, length-drop node.first_child (take (node.first_child + node.children) nodes),
+      length-take (node.first_child + node.children) nodes) in
+  ( one
+  , ap (get_elem? nodes) number ∙ there
+  , size
+  , (families.1 folder (node.first_child + j) node one at_folder omega (omega short) there).1
+  )
+
+
+-- The children of 0 bytes, taken in the order of the listing while there are places.
+
+pub emptied : (most at : ℕ) (node : Node) (rest : List Node) (found : List Child) → node.size ≡ 0 → 0 < most
+  → (found ++ [ record { size = 0; node = at; } ]) ++ empty_from (most - 1) (at + 1) rest
+    ≡ found ++ empty_from most at (node ∷ rest)
+emptied most at node rest found empty room =
+  let taken : eqb node.size 0 && ltb 0 most ≡ true = grind (empty, room) in
+  append_assoc found [ record { size = 0; node = at; } ] (empty_from (most - 1) (at + 1) rest)
+    ∙ ap (λ b. found ++ cond b (record { size = 0; node = at; } ∷ empty_from (most - 1) (at + 1) rest) (empty_from most (at + 1) rest))
+        (sym taken)
+
+pub not_empty : (most at : ℕ) (node : Node) (rest : List Node) → eqb node.size 0 && ltb 0 most ≡ false
+  → empty_from most at (node ∷ rest) ≡ empty_from most (at + 1) rest
+not_empty most at node rest refused =
+  ap (λ b. cond b (record { size = 0; node = at; } ∷ empty_from (most - 1) (at + 1) rest) (empty_from most (at + 1) rest)) refused
+
+either_bool : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+either_bool true = inl refl
+either_bool false = inr refl
+
+-- Each one that is taken stands for a node.
+empty_stands : (most at : ℕ) (nodes : List Node) (i : ℕ) (child : Child) → get_elem? (empty_from most at nodes) i ≡ some child
+  → (j : ℕ) × (node : Node) × (get_elem? nodes j ≡ some node) × (node.size ≡ child.size) × (child.node ≡ at + j)
+empty_stands _ _ [] _ _ found = absurd (grind only found)
+empty_stands most at (node ∷ rest) i child found = elim (either_bool (eqb node.size 0 && ltb 0 most)) [
+  | inl taken ↦
+    let zero_size : node.size ≡ 0 = grind (taken) in
+    among zero_size i
+      (ap (λ b. get_elem? (cond b (record { size = 0; node = at; } ∷ empty_from (most - 1) (at + 1) rest)
+          (empty_from most (at + 1) rest)) i) (sym taken) ∙ found)
+      (empty_stands (most - 1) (at + 1) rest)
+  | inr refused ↦
+    later i (empty_stands most (at + 1) rest i child
+      (sym (ap (λ list. get_elem? list i) (not_empty most at node rest refused)) ∙ found))
+]
+  where
+  Found : Type 0
+  Found = (j : ℕ) × (one : Node) × (get_elem? (node ∷ rest) j ≡ some one) × (one.size ≡ child.size) × (child.node ≡ at + j)
+  Behind : Type 0
+  Behind = (j : ℕ) × (one : Node) × (get_elem? rest j ≡ some one) × (one.size ≡ child.size) × (child.node ≡ at + 1 + j)
+  later : ℕ → Behind → Found
+  later _ (j, one, at_j, size, number) = (suc j, one, at_j, size, omega number)
+  among : node.size ≡ 0 → (n : ℕ)
+    → get_elem? (record { size = 0; node = at; } ∷ empty_from (most - 1) (at + 1) rest) n ≡ some child
+    → ((n : ℕ) (child : Child) → get_elem? (empty_from (most - 1) (at + 1) rest) n ≡ some child
+       → (j : ℕ) × (one : Node) × (get_elem? rest j ≡ some one) × (one.size ≡ child.size) × (child.node ≡ at + 1 + j)) → Found
+  among zero_size zero here _ =
+    let same : record { size = 0; node = at; } ≡ child = grind only here in
+    (0, node, refl, zero_size ∙ ap (λ c. c.size) same, omega (ap (λ c. c.node) same))
+  among _ (suc n) there behind = later n (behind n child there)
+
+pub empty_real : (nodes : List Node) (folder most : ℕ) (node : Node) (found : List Child) → Families nodes
+  → get_elem? nodes folder ≡ some node
+  → found ≡ empty_from most node.first_child (between nodes node.first_child (node.first_child + node.children))
+  → (i : ℕ) (child : Child) → get_elem? found i ≡ some child → IsChild nodes folder child
+empty_real nodes folder most node found families at_folder is i child at_i =
+  let part = between nodes node.first_child (node.first_child + node.children) in
+  let (j, one, at_j, size, number) = empty_stands most node.first_child part i child
+    (sym (ap (λ list. get_elem? list i) is) ∙ at_i) in
   let there = in_part nodes node.first_child (node.first_child + node.children) j one at_j in
   let short : j < node.children =
     omega (at_bound part j at_j, length-drop node.first_child (take (node.first_child + node.children) nodes),

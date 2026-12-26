@@ -792,4 +792,29 @@ impl Tree {
         large.sort_unstable_by_key(place_of);
         (Shares { large, others, rest }, steps)
     }
+
+    /// The first `most` children of 0 bytes, in the order of the listing.
+    /// Memory: 16 bytes for each.
+    pub fn empties(&self, folder: u32, most: u32) -> (Vec<Child>, Steps)
+        requires { folder < length self.now.nodes }
+        ensures exact { result.0 ≡ specs.empties_of self.now.nodes folder most }
+        ensures real { (i : ℕ) (child : types.Child) → item_at result.0 i ≡ Some child → specs.IsChild self.now.nodes folder child }
+        ensures fast { result.1 ≡ specs.children_of self.now.nodes folder }
+    {
+        let mut steps = Steps::none();
+        let above = self.nodes[folder as usize];
+        let first = above.first_child as usize;
+        let mut found = Vec::new();
+        let mut left = most;
+        let mut at = first;
+        for &node in &self.nodes[first..first + above.children as usize] {
+            steps.one();
+            if node.size == 0 && left > 0 {
+                found.push(Child { size: 0, node: at as u32 });
+                left -= 1;
+            }
+            at += 1;
+        }
+        (found, steps)
+    }
 }
