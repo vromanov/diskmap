@@ -407,7 +407,7 @@ new = "Stage::Shown(_) => (false, Steps::none()),"
 name = "extra_empty_tile"
 meaning = "a map without any tile gets one with no pixels, and nothing that a folder holds"
 old = "        level += 1;\n    }\n    steps\n}\n"
-new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };\n        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0 });\n    }\n    steps\n}\n"
+new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };\n        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0, other: 0 });\n    }\n    steps\n}\n"
 
 [[bug]]
 name = "move_changes_the_dpi"
@@ -855,3 +855,45 @@ meaning = "what a folder holds is what it takes on the disk"
 file = "src/lib.rt"
 old = "            let content = out.say_size(held);"
 new = "            let content = out.say_size(whole.size);"
+
+[[bug]]
+name = "rest_below_the_root"
+meaning = "each opened folder gets the tile of the drive's rest"
+file = "src/lib.rt"
+old = "let other = if folder == 0 { tree.other_used() } else { 0 };"
+new = "let other = tree.other_used();"
+
+[[bug]]
+name = "no_rest_tile"
+meaning = "the root has no tile for the rest"
+file = "src/lib.rt"
+old = "let other = if folder == 0 { tree.other_used() } else { 0 };"
+new = "let other = 0;"
+
+[[bug]]
+name = "rest_not_in_the_whole"
+meaning = "the smallest tile is measured without the rest"
+file = "src/lib.rt"
+old = "let whole = tree.node(place.folder).size.saturating_add(place.other);"
+new = "let whole = tree.node(place.folder).size;"
+
+[[bug]]
+name = "rest_claimed_by_windows"
+meaning = "the tile says that Windows uses all of the rest"
+file = "src/lib.rt"
+old = "let mut steps = out.say(b\"Other used space\");"
+new = "let mut steps = out.say(b\"Used by Windows\");"
+
+[[bug]]
+name = "used_said_when_it_adds_up"
+meaning = "the header says what is used also when the tiles show it"
+file = "src/lib.rt"
+old = "if whole.size > space.used {"
+new = "if whole.size <= space.used {"
+
+[[bug]]
+name = "free_is_used"
+meaning = "the header gives the used bytes as the free ones"
+file = "src/lib.rt"
+old = "let free = out.say_size(space.free);"
+new = "let free = out.say_size(space.used);"

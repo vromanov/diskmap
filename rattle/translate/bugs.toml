@@ -206,9 +206,9 @@ new = "let letter = 65u16;"
 
 [[bug]]
 name = "a_remote_drive_is_merged"
-meaning = "a mapped network drive is merged by its numbers"
-old = "(drive == 2 || drive == 3 || drive == 6)"
-new = "(drive == 2 || drive == 3 || drive == 4 || drive == 6)"
+meaning = "a mapped network drive is taken for a drive of this computer"
+old = "drive == 2 || drive == 3 || drive == 6"
+new = "drive == 2 || drive == 3 || drive == 4 || drive == 6"
 
 [[bug]]
 name = "any_file_system_is_merged"
@@ -233,3 +233,21 @@ name = "one_header_for_both"
 meaning = "names of a buffer without numbers are read ten units late"
 old = "if numbered { 44 } else { 34 }"
 new = "44"
+
+[[bug]]
+name = "used_is_the_whole_drive"
+meaning = "free units count as used"
+old = "info[0].saturating_sub(info[1]).saturating_mul(unit)"
+new = "info[0].saturating_mul(unit)"
+
+[[bug]]
+name = "unit_without_bytes"
+meaning = "a unit is as many bytes as it has sectors"
+old = "(info[11] % 4294967296).saturating_mul(info[11] / 4294967296)"
+new = "info[11] % 4294967296"
+
+[[bug]]
+name = "any_long_path"
+meaning = "a folder whose path starts like a root counts as one"
+old = "if path.len() != 7 {"
+new = "if path.len() < 7 {"

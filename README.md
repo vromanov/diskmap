@@ -61,19 +61,19 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/layers` | no click and no key reaches a window beneath a modal one | 10 of 10 |
 | `rattle/field` | what is drawn for a password depends only on its length. Editing at a caret, with a limit, can be undone exactly. A click goes to the nearest border between two characters | 22 of 22 |
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
-| `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 22 of 22 |
-| `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window. No tile stands in the list that no folder added | 66 of 66 |
-| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 22 of 22 |
-| `rattle/translate` | which entry a found file is. Links are never followed. What the theme setting of Windows means | 10 of 10 |
+| `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 56 of 56 |
+| `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window. No tile stands in the list that no folder added | 137 of 138 |
+| `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 43 of 43 |
+| `rattle/translate` | which entry a found file is. Links are never followed. What the theme setting of Windows means | 42 of 42 |
 | `rattle/app` | windows on top of each other with text fields. A click and typing name the field that they are for, and change only it | 17 of 17 |
 | `rattle/text` | UTF-16, cutting and wrapping by the real end of each letter, the caret, the selection and IME input | 22 of 22 |
-| `rattle/draw` | the drawing commands, the colours of the theme and the fonts | 19 of 19 |
+| `rattle/draw` | the drawing commands, the colours of the theme and the fonts | 21 of 21 |
 | `rattle/engine` | one loop for every program: each input reaches it once and in order, and the window gets one set of orders | 24 of 24 |
-| `rattle/words` | numbers and sizes as text. The digits read as the number, and a size is rounded down and has the right unit | 10 of 10 |
+| `rattle/words` | numbers and sizes as text. The digits read as the number, and a size is rounded down and has the right unit | 15 of 15 |
 | `rattle/measure` | the least, the middle and the largest of several measurements | 7 of 7 |
 | `rattle/bisect` | the search finds the right place in a sorted list | 5 of 5 in the search, 0 of 2 in `main`, which promises nothing |
 | `rattle/search` | the same, and how many items it looks at | |
-| `rattle/whole` | a whole program over the libraries: `main` is total, and its exit status is the number of bytes of a made-up disk that it reads with `scan` and sums with `disk`. Then it shows the tree with `map`. The status grows with the number of arguments | 17 of 17 |
+| `rattle/whole` | a whole program over the libraries: `main` is total, and its exit status is the number of bytes of a made-up disk that it reads with `scan` and sums with `disk`. Then it shows the tree with `map`. The status grows with the number of arguments | 20 of 20 |
 | `rattle/patterns` | one small example for each kind of promise: undo, saving and loading, a list with a limit, a pure state and its view | 12 of 12 |
 
 In a Bazel workspace with the Rattle rules, `bazel run //CRATE:NAME.dev` lists the open goals, and `bazel build //CRATE:NAME` gives the verdict. A crate's `bugs.toml` has its deliberate bugs. The verdicts come from the official compiler, built from its sources. They are about the Linux build, so they don't cover `diskmap-rattle.exe`, which the port's compiler makes.

@@ -350,3 +350,21 @@ old = """if held == u32::MAX {
                     kept[record] = i as u32;"""
 new = """if held == u32::MAX {
                     steps.one();"""
+
+[[bug]]
+name = "rest_is_all_used"
+meaning = "the tile of the rest counts the files a second time"
+old = "space.used.saturating_sub(self.nodes[0].size)"
+new = "space.used"
+
+[[bug]]
+name = "rest_wraps"
+meaning = "files that take more than the drive uses give a huge rest"
+old = "space.used.saturating_sub(self.nodes[0].size)"
+new = "space.used.wrapping_sub(self.nodes[0].size)"
+
+[[bug]]
+name = "numbers_forgotten"
+meaning = "the tree does not keep what the drive says"
+old = "self.space = space;"
+new = "self.space = None;"
