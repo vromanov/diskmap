@@ -6,13 +6,13 @@ from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of,
 from Rattle.disk.types use Child, Hidden, Node, Space, Tree, Kind, File, Folder, Link, Again
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
-from Rattle.draw.specs use filled, written
+from Rattle.draw.specs use colour, filled, readable_by, written
 from Rattle.rights.types use ByFolders, ByTable, Declined, Way, Why
 from Rattle.switch.specs use State
 use Rattle.switch.specs as switching
 from Rattle.engine.types use Animate, Mark, Moves, Nothing, Zoom
 from Rattle.engine.specs use CanZoom
-from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
+from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Palette, Picture, Style, Title, TitleRight, Write
 from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, F5, Input, Key-Type, Tab
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
 from Rattle.map.types use LastTime, Stamp, Unread, Folders, FoldersEachName, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
@@ -48,10 +48,34 @@ base_colour i = get_or [ 0x9c6a3c, 0x4f8a46, 0x3c6fb8, 0x8c4f86, 0x8a8437, 0x485
 abbrev pub InWindow : Rect → Type 0
 InWindow area = (area.x + area.width < 2 ^ 32) × (area.y + area.height < 2 ^ 32)
 
+abbrev pub folder_strength : ℕ → ℕ
+folder_strength depth = 45 + depth * 12
+
+abbrev pub file_strength : ℕ
+file_strength = 82
+
+-- Every colour that the tiles of one of the eight colours can have: the small items together, a folder at each of the
+-- three depths, and a file or a link. And the grey of the other used space and of the empty items.
+abbrev pub shades : ℕ → List ℕ
+shades base = [
+  mixed base 25, mixed base (folder_strength 0), mixed base (folder_strength 1), mixed base (folder_strength 2),
+  mixed base file_strength
+]
+
+abbrev pub tile_colours : List ℕ
+tile_colours = mixed 8421504 45 ∷ shades (base_colour 0) ++ shades (base_colour 1) ++ shades (base_colour 2)
+  ++ shades (base_colour 3) ++ shades (base_colour 4) ++ shades (base_colour 5) ++ shades (base_colour 6)
+  ++ shades (base_colour 7)
+
+-- Whether the caption of a tile, which has the colour of the large letters, can be read on each of these colours.
+abbrev pub captioned : Palette → List ℕ → Bool
+captioned palette [] = true
+captioned palette (c ∷ rest) = readable_by (colour palette 0xf0f0f0) (colour palette c) && captioned palette rest
+
 -- A folder is mixed stronger the deeper it lies, and a file and a link always the same.
 abbrev pub percent_of : ℕ → Option Node → ℕ
-percent_of depth none = 85
-percent_of depth (some node) = cond (eqb (counted node.kind) 0) (45 + depth * 12) 85
+percent_of depth none = file_strength
+percent_of depth (some node) = cond (eqb (counted node.kind) 0) (folder_strength depth) file_strength
 
 -- The outermost tiles have colours of their own, and all others that of the tile they lie on.
 abbrev pub base_in : Place → ℕ → ℕ
