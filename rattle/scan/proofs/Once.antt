@@ -1,0 +1,592 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Once ⦃this_target : ThisTarget⦄ where
+
+-- Marking the further names of a file: the set of bits holds the numbers of the names that were listed.
+
+from Prim.Native.Nat use ℕ, zero, suc, bit_or, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_next
+from Rattle.disk.types use Entry, Kind
+from Rattle.scan.specs use is_file
+from Rattle.scan.specs use again, among, further, has, known_after, lost, marked, named, Tells, with_name
+from Rattle.scan.crate.needs use once_each-loop-i-init-goal, once_each-nonzero_div-deref-goal, once_each-loop-i-preserved-goal,
+  once_all-loop-i-init-goal, once_all-loop-i-preserved-goal
+from Rattle.scan.specs use AddCost, MarkCost, RoundCost, after_all, known_behind, marked_all, marked_listing, total
+from Rattle.scan.types use Id, Listing
+from native.Bits use zero-test_bit, test_bit, test_bit_def, test_bit-bit_or, test_bit-two-pow, two-pow-lt-two-pow
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.List use drop, get_elem?, get_or, get_or-set_same, get_or-set-ne, length, length-append, length-set, length-replicate, replicate, set, take, take_of_length-le
+from native.Nat use mod-eq_of_lt, div-add-mod, mod-lt
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub bit_is : (file : ℕ) → (1 * (2 ^ (file % 64))) % (2 ^ 64) ≡ 2 ^ (file % 64)
+bit_is file =
+  let low : file % 64 < 64 = mod-lt file (omega) in
+  let less : 2 ^ (file % 64) < 2 ^ 64 = two-pow-lt-two-pow (file % 64) 64 low in
+  let same : 1 * (2 ^ (file % 64)) ≡ 2 ^ (file % 64) = omega in
+  ap (λ n. n % (2 ^ 64)) same ∙ mod-eq_of_lt less
+
+pub bit_positive : (bit file : ℕ) → bit ≡ (1 * (2 ^ (file % 64))) % (2 ^ 64) → 0 < bit
+bit_positive bit file is =
+  let low : file % 64 < 64 = mod-lt file (omega) in
+  let none : 2 ^ 0 ≤ 2 ^ (file % 64) = grind (two-pow-lt-two-pow 0 (file % 64)) in
+  omega (is, bit_is file, none)
+
+pub test_set : (word file : ℕ) → (word / 2 ^ (file % 64)) % 2 ≡ 1 → test_bit word (file % 64) ≡ true
+test_set word file is = test_bit_def word (file % 64) ∙ (eqb-eq-true_iff ((word / 2 ^ (file % 64)) % 2) 1).1 is
+
+pub test_clear : (word file : ℕ) → ((word / 2 ^ (file % 64)) % 2 ≡ 1 → ⊥) → test_bit word (file % 64) ≡ false
+test_clear word file is = test_bit_def word (file % 64) ∙ (eqb-eq-false_iff ((word / 2 ^ (file % 64)) % 2) 1).1 is
+
+pub or_swaps : (a b : Bool) → (a || b) ≡ (b || a)
+or_swaps true true = refl
+or_swaps true false = refl
+or_swaps false true = refl
+or_swaps false false = refl
+
+-- Two numbers of the same word are the same number if they have the same bit.
+pub same_bit : (file other : ℕ) → file / 64 ≡ other / 64 → (same : Bool) → eqb (other % 64) (file % 64) ≡ same → eqb file other ≡ same
+same_bit file other word true is =
+  let low : other % 64 ≡ file % 64 = (eqb-eq-true_iff (other % 64) (file % 64)).0 is in
+  let one : 64 * (file / 64) + file % 64 ≡ file = div-add-mod file 64 in
+  let two : 64 * (other / 64) + other % 64 ≡ other = div-add-mod other 64 in
+  (eqb-eq-true_iff file other).1 (omega (one, two, low, word))
+same_bit file other word false is =
+  let differ : other % 64 ≢ file % 64 = (eqb-eq-false_iff (other % 64) (file % 64)).0 is in
+  (eqb-eq-false_iff file other).1 (λ equal. differ (sym (ap (λ n. n % 64) equal)))
+
+pub has_set_case : (seen : List ℕ) (file other : ℕ) → file / 64 < length seen
+  → (same : Bool) → eqb (file / 64) (other / 64) ≡ same
+  → has (set seen (file / 64) (bit_or (get_or seen (file / 64) 0) (2 ^ (file % 64)))) other ≡ (eqb file other || has seen other)
+unfolding has
+has_set_case seen file other inside true is =
+  let word = file / 64 in
+  let old = get_or seen word 0 in
+  let value = bit_or old (2 ^ (file % 64)) in
+  let at : word ≡ other / 64 = (eqb-eq-true_iff (file / 64) (other / 64)).0 is in
+  let read : get_or (set seen word value) (other / 64) 0 ≡ value =
+    ap (λ n. get_or (set seen word value) n 0) (sym at) ∙ get_or-set_same seen word value 0 inside in
+  let was : get_or seen (other / 64) 0 ≡ old = ap (λ n. get_or seen n 0) (sym at) in
+  let both : test_bit value (other % 64) ≡ (test_bit old (other % 64) || eqb (other % 64) (file % 64)) =
+    test_bit-bit_or old (2 ^ (file % 64)) (other % 64)
+      ∙ ap (λ b. test_bit old (other % 64) || b) (test_bit-two-pow (file % 64) (other % 64)) in
+  let one : eqb file other ≡ eqb (other % 64) (file % 64) = same_bit file other at (eqb (other % 64) (file % 64)) refl in
+  ap (λ n. test_bit n (other % 64)) read ∙ both ∙ or_swaps (test_bit old (other % 64)) (eqb (other % 64) (file % 64))
+    ∙ ap (λ b. b || test_bit old (other % 64)) (sym one) ∙ ap (λ n. eqb file other || test_bit n (other % 64)) (sym was)
+has_set_case seen file other inside false is =
+  let word = file / 64 in
+  let value = bit_or (get_or seen word 0) (2 ^ (file % 64)) in
+  let differ : word ≢ other / 64 = (eqb-eq-false_iff (file / 64) (other / 64)).0 is in
+  let read : get_or (set seen word value) (other / 64) 0 ≡ get_or seen (other / 64) 0 = get_or-set-ne seen word (other / 64) value 0 differ in
+  let apart : eqb file other ≡ false = (eqb-eq-false_iff file other).1 (λ equal. differ (ap (λ n. n / 64) equal)) in
+  ap (λ n. test_bit n (other % 64)) read ∙ ap (λ b. b || test_bit (get_or seen (other / 64) 0) (other % 64)) (sym apart)
+
+pub zeros : (count at : ℕ) → get_or (replicate count zero) at zero ≡ zero
+unfolding replicate
+zeros zero at = refl
+zeros (suc count) zero = refl
+zeros (suc count) (suc at) = zeros count at
+
+pub zeros_behind : (words : List ℕ) (count at : ℕ) → get_or (words ++ replicate count 0) at 0 ≡ get_or words at 0
+zeros_behind [] count at = zeros count at
+zeros_behind (word ∷ words) count zero = refl
+zeros_behind (word ∷ words) count (suc at) = zeros_behind words count at
+
+pub has_grown : (seen grown : List ℕ) (len other : ℕ) → length seen ≤ len
+  → grown ≡ take len seen ++ replicate (len - length seen) 0 → has grown other ≡ has seen other
+unfolding has
+has_grown seen grown len other longer is =
+  let whole : grown ≡ seen ++ replicate (len - length seen) 0 =
+    is ∙ ap (λ list. list ++ replicate (len - length seen) 0) (take_of_length-le seen longer) in
+  ap (λ list. test_bit (get_or list (other / 64) 0) (other % 64)) whole
+    ∙ ap (λ n. test_bit n (other % 64)) (zeros_behind seen (len - length seen) (other / 64))
+
+pub among_again : (known : List ℕ) (file other : ℕ) → among known file ≡ true → (same : Bool) → eqb file other ≡ same
+  → among known other ≡ (same || among known other)
+among_again known file other known_file true is =
+  let equal : file ≡ other = (eqb-eq-true_iff file other).0 is in
+  sym (ap (among known) equal) ∙ known_file
+among_again known file other known_file false is = refl
+
+pub set_behind : {A : Type 0} (done : List A) (entry new : A) (rest : List A)
+  → set (done ++ (entry ∷ rest)) (length done) new ≡ done ++ (new ∷ rest)
+set_behind [] entry new rest = refl
+set_behind (first ∷ done) entry new rest = ap (λ list. first ∷ list) (set_behind done entry new rest)
+
+pub at_behind : (done rest : List Entry) → get_elem? (done ++ rest) (length done) ≡ get_elem? rest 0
+at_behind [] rest = refl
+at_behind (first ∷ done) rest = at_behind done rest
+
+pub named_file : (entry : Entry) (id : Id) → entry.kind ≡ Kind.File → eqb id.file 0 ≡ false → named entry id ≡ true
+named_file entry id file numbered =
+  ap (λ kind. is_file kind && not (eqb id.file 0)) file ∙ ap (λ b. is_file Kind.File && not b) numbered
+
+pub named_folder : (entry : Entry) (id : Id) → entry.kind ≡ Kind.Folder → named entry id ≡ false
+named_folder entry id kind = ap (λ kind. is_file kind && not (eqb id.file 0)) kind
+
+pub named_link : (entry : Entry) (id : Id) → entry.kind ≡ Kind.Link → named entry id ≡ false
+named_link entry id kind = ap (λ kind. is_file kind && not (eqb id.file 0)) kind
+
+pub named_again : (entry : Entry) (id : Id) → entry.kind ≡ Kind.Again → named entry id ≡ false
+named_again entry id kind = ap (λ kind. is_file kind && not (eqb id.file 0)) kind
+
+pub and_false : (b : Bool) → (b && false) ≡ false
+and_false true = refl
+and_false false = refl
+
+pub named_zero : (entry : Entry) (id : Id) → eqb id.file 0 ≡ true → named entry id ≡ false
+named_zero entry id zero_number = ap (λ b. is_file entry.kind && not b) zero_number ∙ and_false (is_file entry.kind)
+
+pub further_is : (here : List ℕ) (entry : Entry) (id : Id) → named entry id ≡ true → among here id.file ≡ true
+  → further here entry id ≡ true
+further_is here entry id is_named known_file = ap (λ b. b && among here id.file) is_named ∙ known_file
+
+pub further_not : (here : List ℕ) (entry : Entry) (id : Id) → among here id.file ≡ false → further here entry id ≡ false
+further_not here entry id unknown = ap (λ b. named entry id && b) unknown ∙ and_false (named entry id)
+
+pub further_unnamed : (here : List ℕ) (entry : Entry) (id : Id) → named entry id ≡ false → further here entry id ≡ false
+further_unnamed here entry id unnamed = ap (λ b. b && among here id.file) unnamed
+
+pub resized_length : (seen grown : List ℕ) (len : ℕ) → length seen ≤ len
+  → grown ≡ take len seen ++ replicate (len - length seen) 0 → length grown ≡ len
+resized_length seen grown len longer is =
+  let whole : grown ≡ seen ++ replicate (len - length seen) 0 =
+    is ∙ ap (λ list. list ++ replicate (len - length seen) 0) (take_of_length-le seen longer) in
+  let none : ℕ = 0 in
+  omega (ap length whole, length-append seen (replicate (len - length seen) none), length-replicate (len - length seen) none, longer)
+
+pub get_or_of : (words : List ℕ) (at value : ℕ) → get_elem? words at ≡ some value → get_or words at 0 ≡ value
+get_or_of [] at value found = absurd (grind only (found))
+get_or_of (word ∷ words) zero value found = some-injective word value found
+get_or_of (word ∷ words) (suc at) value found = get_or_of words at value found
+
+pub has_read : (grown : List ℕ) (file value : ℕ) → get_or grown (file / 64) 0 ≡ value → has grown file ≡ test_bit value (file % 64)
+unfolding has
+has_read grown file value read = ap (λ n. test_bit n (file % 64)) read
+
+pub same_at : {A : Type 0} (seen current : List A) (at : ℕ) (one two : A) → seen ≡ current → get_elem? seen at ≡ some one
+  → get_elem? current at ≡ some two → one ≡ two
+same_at seen current at one two same first second =
+  some-injective one two (sym first ∙ ap (λ list. get_elem? list at) same ∙ second)
+
+pub sub_nothing : (n : ℕ) → n - 0 ≡ n
+sub_nothing n = omega
+
+pub omega_assoc : (a b c : ℕ) → a + (b + c) ≡ a + b + c
+omega_assoc a b c = omega
+
+-- A new set holds no number.
+pub nothing_told : Tells [] []
+unfolding has
+nothing_told file = zero-test_bit (file % 64)
+
+pub marked_joined : (known : List ℕ) (first second : List Listing)
+  → marked_all known (first ++ second) ≡ marked_all known first ++ marked_all (after_all known first) second
+marked_joined known [] second = refl
+marked_joined known (listing ∷ first) second =
+  ap (λ list. marked_listing known listing ∷ list) (marked_joined (known_behind known listing) first second)
+
+pub after_joined : (known : List ℕ) (first second : List Listing)
+  → after_all known (first ++ second) ≡ after_all (after_all known first) second
+after_joined known [] second = refl
+after_joined known (listing ∷ first) second = after_joined (known_behind known listing) first second
+
+pub length_marked : (known : List ℕ) (entries : List Entry) (ids : List Id) → length (marked known entries ids) ≡ length entries
+length_marked known [] ids = refl
+length_marked known (entry ∷ entries) [] = refl
+length_marked known (entry ∷ entries) (id ∷ ids) = ap suc (length_marked (with_name known entry id) entries ids)
+
+pub length_cond : (is : Bool) (one other : Listing) → length one.entries ≡ length other.entries
+  → length (cond is one other).entries ≡ length other.entries
+length_cond true one other same = same
+length_cond false one other same = refl
+
+pub length_marked_listing : (known : List ℕ) (listing : Listing) → (is : Bool) → listing.is_read ≡ is
+  → length (marked_listing known listing).entries ≡ length listing.entries
+length_marked_listing known listing is read =
+  let changed : Listing = record {
+    is_read = listing.is_read; entries = marked known listing.entries listing.ids; names = listing.names;
+    content = listing.content - lost known listing.entries listing.ids; ids = listing.ids;
+  } in
+  let same_length : length changed.entries ≡ length listing.entries = length_marked known listing.entries listing.ids in
+  ap (λ b. length (cond b changed listing).entries) read ∙ length_cond is changed listing same_length
+
+pub length_marked_all : (known : List ℕ) (listings : List Listing) → length (marked_all known listings) ≡ length listings
+length_marked_all known [] = refl
+length_marked_all known (listing ∷ listings) = ap suc (length_marked_all (known_behind known listing) listings)
+
+pub same_add_cost : (known : List ℕ) (listings : List Listing) → AddCost (marked_all known listings) ≡ AddCost listings
+same_add_cost known [] = refl
+same_add_cost known (listing ∷ listings) =
+  omega (length_marked_listing known listing listing.is_read refl, same_add_cost (known_behind known listing) listings)
+
+pub round_cost : (listings : List Listing) → RoundCost listings ≡ MarkCost listings + AddCost listings
+round_cost [] = refl
+round_cost (listing ∷ listings) = omega (round_cost listings)
+
+pub once_each-loop-i-init {𝓁} : once_each-loop-i-init-goal {𝓁}
+once_each-loop-i-init known =
+  let entries = known.args.listing.old.entries in
+  let ids = known.args.listing.old.ids in
+  (refl, refl, refl, refl, omega, known.none-steps.ensures.value,
+    λ numbers told. ([], 0, numbers, refl, refl, omega, told, refl, omega, refl))
+
+pub once_each-nonzero_div-deref {𝓁} : once_each-nonzero_div-deref-goal {𝓁}
+once_each-nonzero_div-deref known = bit_positive known.bit.result known.element-value.value.file known.bit.is
+
+pub once_each-loop-i-preserved {𝓁} : once_each-loop-i-preserved-goal {𝓁}
+once_each-loop-i-preserved known =
+  let orig = known.args.listing.old.entries in
+  let ids = known.args.listing.old.ids in
+  let current = known.loop-i.listing-entries in
+  let i = known.loop-i.i in
+  let id = known.element-value.value in
+  let entry = known.element-value-2.value in
+  let (_, _, _, same_length, inside, steps_were, marks) = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let id_at : get_elem? ids i ≡ some id =
+    subst (λ list. get_elem? list i ≡ some id) known.deref-id.ensures.value known.element-value.is in
+  let entry_at : get_elem? current i ≡ some entry =
+    subst (λ list. get_elem? list i ≡ some entry) known.deref-entry.ensures.value known.element-value-2.is in
+  let below : i < length orig =
+    omega (known.if-i-len.is, known.len.ensures.value, same_length) in
+  let after = known.after-if-is_file in
+  -- What one entry does to the three lists and the set, whatever branch it took.
+  let step : (numbers : List ℕ) → Tells known.args.seen.old numbers → (done : List Entry) → (gone : ℕ) → (here : List ℕ)
+      → current ≡ done ++ drop i orig → length done ≡ i → known.loop-i.listing-content ≡ known.args.listing.old.content - gone
+      → Tells known.loop-i.seen here
+      → marked numbers orig ids ≡ done ++ marked here (drop i orig) (drop i ids)
+      → lost numbers orig ids ≡ gone + lost here (drop i orig) (drop i ids)
+      → known_after numbers orig ids ≡ known_after here (drop i orig) (drop i ids)
+      → (get_elem? orig i ≡ some entry)
+        × (after.listing-entries ≡ done ++ (cond (further here entry id) (again entry) entry ∷ drop (i + 1) orig))
+        × (after.listing-content ≡ known.loop-i.listing-content - cond (further here entry id) id.holds 0)
+        × Tells after.seen (with_name here entry id) =
+    λ numbers told done gone here split counted content_was tells marks_were lost_was after_was.
+    let here_entry : get_elem? orig i ≡ some entry =
+      sym (at_drop orig i) ∙ sym (at_behind done (drop i orig))
+        ∙ ap (λ list. get_elem? list (length done)) (sym split) ∙ ap (get_elem? current) counted ∙ entry_at in
+    let rest = drop (i + 1) orig in
+    let whole : current ≡ done ++ (entry ∷ rest) = split ∙ ap (λ list. done ++ list) (drop_next orig i here_entry) in
+    let branches :
+        (after.listing-entries ≡ done ++ (cond (further here entry id) (again entry) entry ∷ rest))
+        × (after.listing-content ≡ known.loop-i.listing-content - cond (further here entry id) id.holds 0)
+        × Tells after.seen (with_name here entry id) =
+      elim after.branch [
+        | inl way ↦
+          let is_file : entry.kind ≡ Kind.File = elim known.match-kind.branch [
+              | inl file ↦ file.in-File.is
+              | inr (inl folder) ↦ absurd (grind only (folder.is_file-is, way.if-is_file.is))
+              | inr (inr (inl link)) ↦ absurd (grind only (link.is_file-is, way.if-is_file.is))
+              | inr (inr (inr again_way)) ↦ absurd (grind only (again_way.is_file-is, way.if-is_file.is))
+            ] in
+          let numbered : eqb id.file 0 ≡ false = (eqb-eq-false_iff id.file 0).1 way.if-file-ne0.is in
+          let is_named : named entry id ≡ true = named_file entry id is_file numbered in
+          let word = id.file / 64 in
+          let word_is : way.word.result ≡ word = way.word.is in
+          let grown = way.if-word-len.seen in
+          let ready : (word < length grown) × ((other : ℕ) → has grown other ≡ has known.loop-i.seen other) =
+            elim way.if-word-len.branch [
+              | inl grow ↦
+                let len = way.word.result + 1 in
+                let longer : length known.loop-i.seen ≤ len =
+                  omega (grow.if-word-len.is, way.len-then-file-ne0.ensures.value) in
+                let (copies, clones, appended) = grow.resize.ensures.value in
+                let made : grow.borrow-resize.new ≡ take len known.loop-i.seen ++ replicate (len - length known.loop-i.seen) 0 =
+                  appended ∙ ap (λ list. take len known.loop-i.seen ++ list) (equal_copies _ copies clones) in
+                let grown_is : grown ≡ take len known.loop-i.seen ++ replicate (len - length known.loop-i.seen) 0 =
+                  grow.seen-is ∙ made in
+                let size : length grown ≡ len = resized_length known.loop-i.seen grown len longer grown_is in
+                (omega (size, word_is), λ other. has_grown known.loop-i.seen grown len other longer grown_is)
+              | inr fits ↦
+                ( omega (fits.if-word-len.is, way.len-then-file-ne0.ensures.value, word_is, ap length fits.seen-is)
+                , λ other. ap (λ list. has list other) fits.seen-is )
+            ] in
+          let (in_range, same_bits) = ready in
+          let value = way.element-value-3.value in
+          let value_at : get_elem? grown way.word.result ≡ some value =
+            subst (λ list. get_elem? list way.word.result ≡ some value) way.deref.ensures.value way.element-value-3.is in
+          let read : get_or grown word 0 ≡ value =
+            ap (λ n. get_or grown n 0) (sym word_is) ∙ get_or_of grown way.word.result value value_at in
+          let bit_was : way.bit.result ≡ 2 ^ (id.file % 64) = way.bit.is ∙ bit_is id.file in
+          let had : has grown id.file ≡ test_bit value (id.file % 64) = has_read grown id.file value read in
+          elim way.if-deref-eq1.branch [
+            | inl set_already ↦
+              let test : (value / 2 ^ (id.file % 64)) % 2 ≡ 1 =
+                ap (λ n. (value / n) % 2) (sym bit_was) ∙ set_already.if-deref-eq1.is in
+              let is_known : among here id.file ≡ true =
+                sym (tells id.file) ∙ sym (same_bits id.file) ∙ had ∙ test_set value id.file test in
+              let is_further : further here entry id ≡ true = further_is here entry id is_named is_known in
+              let now : Entry = record {
+                name_at = entry.name_at; name_length = entry.name_length; kind = Kind.Again; size = 0;
+              } in
+              let same_entry : set_already.element-value-4.value ≡ entry =
+                same_at set_already.deref_mut.result.old current i set_already.element-value-4.value entry
+                  set_already.deref_mut.ensures.before set_already.element-value-4.is entry_at in
+              let written : set_already.borrow-deref_mut.new ≡ set current i now =
+                sym set_already.deref_mut.ensures.after ∙ set_already.end-value
+                  ∙ ap (λ list. set list i now) set_already.deref_mut.ensures.before in
+              let entries_now : after.listing-entries ≡ set current i now =
+                way.listing-entries-is ∙ set_already.listing-entries-is ∙ written in
+              let placed : set current i now ≡ done ++ (now ∷ rest) =
+                ap (λ list. set list i now) whole ∙ ap (λ n. set (done ++ (entry ∷ rest)) n now) (sym counted)
+                  ∙ set_behind done entry now rest in
+              let chosen : cond (further here entry id) (again entry) entry ≡ now =
+                ap (λ b. cond b (again entry) entry) is_further in
+              let content_now : after.listing-content ≡ known.loop-i.listing-content - id.holds =
+                way.listing-content-is ∙ set_already.listing-content-is ∙ set_already.saturating_sub-content.ensures.value in
+              let seen_now : after.seen ≡ grown = way.seen-is ∙ set_already.seen-is in
+              let names : with_name here entry id ≡ id.file ∷ here = ap (λ b. cond b (id.file ∷ here) here) is_named in
+              ( entries_now ∙ placed ∙ ap (λ first. done ++ (first ∷ rest)) (sym chosen)
+              , content_now ∙ ap (λ b. known.loop-i.listing-content - cond b id.holds 0) (sym is_further)
+              , λ other. ap (λ list. has list other) seen_now ∙ same_bits other ∙ tells other
+                  ∙ among_again here id.file other is_known (eqb id.file other) refl ∙ ap (λ list. among list other) (sym names)
+              )
+            | inr clear ↦
+              let test : (value / 2 ^ (id.file % 64)) % 2 ≡ 1 → ⊥ =
+                λ is. clear.if-deref-eq1.is (ap (λ n. (value / n) % 2) bit_was ∙ is) in
+              let unknown : among here id.file ≡ false =
+                sym (tells id.file) ∙ sym (same_bits id.file) ∙ had ∙ test_clear value id.file test in
+              let not_further : further here entry id ≡ false = further_not here entry id unknown in
+              let old_word = clear.element-value-4.value in
+              let same_word : old_word ≡ value =
+                same_at clear.deref_mut-else-deref-eq1.result.old grown way.word.result old_word value
+                  clear.deref_mut-else-deref-eq1.ensures.before clear.element-value-4.is value_at in
+              let new_word = bit_or (get_or grown word 0) (2 ^ (id.file % 64)) in
+              let word_now : bit_or old_word way.bit.result ≡ new_word =
+                ap (λ n. bit_or n way.bit.result) (same_word ∙ sym read) ∙ ap (bit_or (get_or grown word 0)) bit_was in
+              let written : clear.borrow-deref_mut-else-deref-eq1.new ≡ set grown word new_word =
+                sym clear.deref_mut-else-deref-eq1.ensures.after ∙ clear.end-value
+                  ∙ ap (λ list. set list way.word.result (bit_or old_word way.bit.result)) clear.deref_mut-else-deref-eq1.ensures.before
+                  ∙ ap (λ n. set grown n (bit_or old_word way.bit.result)) word_is ∙ ap (set grown word) word_now in
+              let seen_now : after.seen ≡ set grown word new_word = way.seen-is ∙ clear.seen-is ∙ written in
+              let entries_now : after.listing-entries ≡ current = way.listing-entries-is ∙ clear.listing-entries-is in
+              let content_now : after.listing-content ≡ known.loop-i.listing-content =
+                way.listing-content-is ∙ clear.listing-content-is in
+              let names : with_name here entry id ≡ id.file ∷ here = ap (λ b. cond b (id.file ∷ here) here) is_named in
+              ( entries_now ∙ whole ∙ ap (λ b. done ++ (cond b (again entry) entry ∷ rest)) (sym not_further)
+              , content_now ∙ (sym (sub_nothing known.loop-i.listing-content))
+                  ∙ ap (λ b. known.loop-i.listing-content - cond b id.holds 0) (sym not_further)
+              , λ other. ap (λ list. has list other) seen_now ∙ has_set_case grown id.file other in_range (eqb word (other / 64)) refl
+                  ∙ ap (λ b. eqb id.file other || b) (same_bits other ∙ tells other) ∙ ap (λ list. among list other) (sym names)
+              )
+          ]
+        | inr way ↦
+          let unnamed : named entry id ≡ false = elim way.not-then-is_file.branch [
+              | inl no_file ↦ elim known.match-kind.branch [
+                  | inl file ↦ absurd (grind only (file.is_file-is, no_file.if-is_file.is))
+                  | inr (inl folder) ↦ named_folder entry id folder.in-Folder.is
+                  | inr (inr (inl link)) ↦ named_link entry id link.in-Link.is
+                  | inr (inr (inr again_way)) ↦ named_again entry id again_way.in-Again.is
+                ]
+              | inr no_number ↦ named_zero entry id ((eqb-eq-true_iff id.file 0).1 no_number.if-file-ne0.is)
+            ] in
+          let not_further : further here entry id ≡ false = further_unnamed here entry id unnamed in
+          let names : with_name here entry id ≡ here = ap (λ b. cond b (id.file ∷ here) here) unnamed in
+          ( way.listing-entries-is ∙ whole ∙ ap (λ b. done ++ (cond b (again entry) entry ∷ rest)) (sym not_further)
+          , way.listing-content-is ∙ sym (sub_nothing known.loop-i.listing-content)
+              ∙ ap (λ b. known.loop-i.listing-content - cond b id.holds 0) (sym not_further)
+          , λ other. ap (λ list. has list other) way.seen-is ∙ tells other ∙ ap (λ list. among list other) (sym names)
+          )
+      ] in
+    let (entries_after, content_after, tells_after) = branches in
+    (here_entry, entries_after, content_after, tells_after) in
+  let size_now : length after.listing-entries ≡ length orig =
+    elim after.branch [
+      | inl way ↦ elim way.if-deref-eq1.branch [
+          | inl set_already ↦
+            ap length (way.listing-entries-is ∙ set_already.listing-entries-is) ∙ ap length (sym set_already.deref_mut.ensures.after)
+              ∙ ap length set_already.end-value ∙ length-set set_already.deref_mut.result.old i _
+              ∙ ap length set_already.deref_mut.ensures.before ∙ same_length
+          | inr clear ↦ ap length (way.listing-entries-is ∙ clear.listing-entries-is) ∙ same_length
+        ]
+      | inr way ↦ ap length way.listing-entries-is ∙ same_length
+    ] in
+  ( refl, refl, refl, size_now
+  , omega (next, below)
+  , omega (next, steps_were, known.one.ensures.value)
+  , λ numbers told.
+      let (done, gone, here, split, counted, content_was, tells, marks_were, lost_was, after_was) = marks numbers told in
+      let (here_entry, entries_now, content_now, tells_now) =
+        step numbers told done gone here split counted content_was tells marks_were lost_was after_was in
+      let first = cond (further here entry id) (again entry) entry in
+      let rest = drop (i + 1) orig in
+      let rest_ids = drop (i + 1) ids in
+      let now_here = with_name here entry id in
+      let c = cond (further here entry id) id.holds 0 in
+      let at_next : drop known.i.result orig ≡ rest = ap (λ n. drop n orig) next in
+      let ids_at_next : drop known.i.result ids ≡ rest_ids = ap (λ n. drop n ids) next in
+      let both : (drop i orig ≡ entry ∷ rest) × (drop i ids ≡ id ∷ rest_ids) =
+        (drop_next orig i here_entry, drop_next ids i id_at) in
+      let marked_now : marked numbers orig ids ≡ (done ++ [ first ]) ++ marked now_here rest rest_ids =
+        marks_were ∙ ap (λ list. done ++ marked here list (drop i ids)) both.0
+          ∙ ap (λ list. done ++ marked here (entry ∷ rest) list) both.1
+          ∙ sym (append_assoc done [ first ] (marked now_here rest rest_ids)) in
+      let lost_now : lost numbers orig ids ≡ gone + (c + lost now_here rest rest_ids) =
+        lost_was ∙ ap (λ list. gone + lost here list (drop i ids)) both.0 ∙ ap (λ list. gone + lost here (entry ∷ rest) list) both.1 in
+      let after_next : known_after numbers orig ids ≡ known_after now_here rest rest_ids =
+        after_was ∙ ap (λ list. known_after here list (drop i ids)) both.0 ∙ ap (λ list. known_after here (entry ∷ rest) list) both.1 in
+      ( done ++ [ first ], gone + c, now_here
+      , entries_now ∙ sym (append_assoc done [ first ] rest) ∙ ap (λ list. (done ++ [ first ]) ++ list) (sym at_next)
+      , omega (length-append done [ first ], counted, next)
+      , omega (content_now, content_was)
+      , tells_now
+      , marked_now ∙ ap (λ list. (done ++ [ first ]) ++ marked now_here list rest_ids) (sym at_next)
+          ∙ ap (λ list. (done ++ [ first ]) ++ marked now_here (drop known.i.result orig) list) (sym ids_at_next)
+      , lost_now ∙ omega_assoc gone c (lost now_here rest rest_ids)
+          ∙ ap (λ list. gone + c + lost now_here list rest_ids) (sym at_next)
+          ∙ ap (λ list. gone + c + lost now_here (drop known.i.result orig) list) (sym ids_at_next)
+      , after_next ∙ ap (λ list. known_after now_here list rest_ids) (sym at_next)
+          ∙ ap (λ list. known_after now_here (drop known.i.result orig) list) (sym ids_at_next)
+      )
+  )
+
+-- The listing that was read, with its further names marked, is what the marking says.
+pub listing_is : (known : List ℕ) (old new : Listing) → old.is_read ≡ true → new.is_read ≡ old.is_read
+  → new.entries ≡ marked known old.entries old.ids → new.names ≡ old.names → new.content ≡ old.content - lost known old.entries old.ids
+  → new.ids ≡ old.ids → new ≡ marked_listing known old
+listing_is known old new read same_read entries names content ids =
+  let make : Bool → List Entry → List ℕ → ℕ → List Id → Listing = λ r e n c i. record {
+    is_read = r; entries = e; names = n; content = c; ids = i;
+  } in
+  let changed = make old.is_read (marked known old.entries old.ids) old.names (old.content - lost known old.entries old.ids) old.ids in
+  let built : new ≡ changed =
+    ap (λ x. make x new.entries new.names new.content new.ids) same_read
+      ∙ ap (λ x. make old.is_read x new.names new.content new.ids) entries
+      ∙ ap (λ x. make old.is_read (marked known old.entries old.ids) x new.content new.ids) names
+      ∙ ap (λ x. make old.is_read (marked known old.entries old.ids) old.names x new.ids) content
+      ∙ ap (λ x. make old.is_read (marked known old.entries old.ids) old.names (old.content - lost known old.entries old.ids) x) ids in
+  built ∙ sym (ap (λ b. cond b changed old) read)
+
+pub once_all-loop-i-init {𝓁} : once_all-loop-i-init-goal {𝓁}
+once_all-loop-i-init known =
+  (omega, refl, refl, omega (known.none-steps.ensures.value),
+    λ numbers told. ([], numbers, refl, refl, told, refl, refl))
+
+pub drop_step : {A : Type 0} (list : List A) (i : ℕ) → drop (suc i) list ≡ drop 1 (drop i list)
+drop_step [] zero = refl
+drop_step [] (suc i) = refl
+drop_step (first ∷ list) zero = refl
+drop_step (first ∷ list) (suc i) = drop_step list i
+
+pub drop_tail : {A : Type 0} (one other : List A) (i : ℕ) → drop i one ≡ drop i other → drop (i + 1) one ≡ drop (i + 1) other
+drop_tail one other i same =
+  let step : i + 1 ≡ suc i = omega in
+  ap (λ n. drop n one) step ∙ drop_step one i ∙ ap (drop 1) same ∙ sym (drop_step other i) ∙ sym (ap (λ n. drop n other) step)
+
+pub drop_set_suc : {A : Type 0} (list : List A) (i : ℕ) (new : A) → drop (suc i) (set list i new) ≡ drop (suc i) list
+drop_set_suc [] i new = refl
+drop_set_suc (first ∷ list) zero new = refl
+drop_set_suc (first ∷ list) (suc i) new = drop_set_suc list i new
+
+pub drop_behind_set : {A : Type 0} (list : List A) (i : ℕ) (new : A) → drop (i + 1) (set list i new) ≡ drop (i + 1) list
+drop_behind_set list i new =
+  let step : i + 1 ≡ suc i = omega in
+  ap (λ n. drop n (set list i new)) step ∙ drop_set_suc list i new ∙ sym (ap (λ n. drop n list) step)
+
+pub once_all-loop-i-preserved {𝓁} : once_all-loop-i-preserved-goal {𝓁}
+once_all-loop-i-preserved known =
+  let orig = known.args.listings.old in
+  let current = known.loop-i.listings in
+  let i = known.loop-i.i in
+  let listing = known.element-value.value in
+  let rest = drop (i + 1) orig in
+  let (inside, same_length, untouched, cost, marks) = known.loop-i.invariant in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  let at : get_elem? current i ≡ some listing =
+    subst (λ list. get_elem? list i ≡ some listing) known.deref.ensures.value known.element-value.is in
+  let below : i < length orig = omega (known.loop-i-test.is, known.len.ensures.value, same_length) in
+  let here_listing : get_elem? orig i ≡ some listing =
+    sym (at_drop orig i) ∙ ap (λ list. get_elem? list 0) (sym untouched) ∙ at_drop current i ∙ at in
+  let parts : drop i orig ≡ listing ∷ rest = drop_next orig i here_listing in
+  let at_next : drop known.i.result orig ≡ rest = ap (λ n. drop n orig) next in
+  let after = known.if-is_read in
+  -- What holds whatever numbers are known: the cost, the length and the listings behind.
+  let shape : (after.steps ≤ known.loop-i.steps + (length listing.entries + 1)) × (length after.listings ≡ length current)
+      × (drop (i + 1) after.listings ≡ drop (i + 1) current) =
+    elim after.branch [
+      | inl way ↦
+        let element = way.element-value-2.value in
+        let same_element : element ≡ listing =
+          same_at way.deref_mut.result.old current i element listing way.deref_mut.ensures.before way.element-value-2.is at in
+        let new_listing = way.borrow-once_each.new in
+        let written : after.listings ≡ set current i new_listing =
+          way.listings-is ∙ sym way.deref_mut.ensures.after ∙ way.end-value ∙ ap (λ list. set list i new_listing) way.deref_mut.ensures.before in
+        let fast : way.once_each-marked.result ≤ length listing.entries =
+          omega (way.once_each-marked.ensures.fast, ap (λ l. length l.entries) same_element) in
+        ( omega (way.steps-is, way.add.ensures.value, known.one.ensures.value, fast)
+        , ap length written ∙ length-set current i new_listing
+        , ap (drop (i + 1)) written ∙ drop_behind_set current i new_listing
+        )
+      | inr way ↦
+        ( omega (way.steps-is, known.one.ensures.value)
+        , ap length way.listings-is
+        , ap (drop (i + 1)) way.listings-is
+        )
+    ] in
+  let (steps_after, length_after, behind_after) = shape in
+  let spent : MarkCost (drop i orig) ≡ length listing.entries + 1 + MarkCost rest = ap MarkCost parts in
+  ( omega (next, below)
+  , length_after ∙ same_length
+  , ap (λ n. drop n after.listings) next ∙ behind_after ∙ drop_tail current orig i untouched ∙ sym at_next
+  , omega (cost, spent, steps_after, ap MarkCost at_next)
+  , λ numbers told.
+      let (done, here, split, counted, tells, marks_were, after_was) = marks numbers told in
+      let whole : current ≡ done ++ (listing ∷ rest) = split ∙ ap (λ list. done ++ list) parts in
+      let first = marked_listing here listing in
+      let now_here = known_behind here listing in
+      let marked_now : (after.listings ≡ done ++ (first ∷ rest)) × Tells after.seen now_here =
+        elim after.branch [
+          | inl way ↦
+            let read : listing.is_read ≡ true = way.if-is_read.is in
+            let element = way.element-value-2.value in
+            let same_element : element ≡ listing =
+              same_at way.deref_mut.result.old current i element listing way.deref_mut.ensures.before way.element-value-2.is at in
+            let (entries_new, content_new, seen_new) = way.once_each-marked.ensures.marked here tells in
+            let (read_new, names_new, ids_new) = way.once_each-marked.ensures.same in
+            let new_listing = way.borrow-once_each.new in
+            let element_read : element.is_read ≡ true = ap (λ l. l.is_read) same_element ∙ read in
+            let is_marked : new_listing ≡ first =
+              listing_is here element new_listing element_read read_new entries_new names_new content_new ids_new
+                ∙ ap (marked_listing here) same_element in
+            let written : after.listings ≡ set current i new_listing =
+              way.listings-is ∙ sym way.deref_mut.ensures.after ∙ way.end-value
+                ∙ ap (λ list. set list i new_listing) way.deref_mut.ensures.before in
+            let placed : set current i new_listing ≡ done ++ (first ∷ rest) =
+              ap (λ list. set list i new_listing) whole ∙ ap (λ n. set (done ++ (listing ∷ rest)) n new_listing) (sym counted)
+                ∙ set_behind done listing new_listing rest ∙ ap (λ l. done ++ (l ∷ rest)) is_marked in
+            let behind : now_here ≡ known_after here listing.entries listing.ids =
+              ap (λ b. cond b (known_after here listing.entries listing.ids) here) read in
+            let numbers_new : known_after here element.entries element.ids ≡ known_after here listing.entries listing.ids =
+              ap (λ l. known_after here l.entries l.ids) same_element in
+            ( written ∙ placed
+            , λ file. ap (λ list. has list file) way.seen-is ∙ seen_new file ∙ ap (λ list. among list file) (numbers_new ∙ sym behind)
+            )
+          | inr way ↦
+            let unread : listing.is_read ≡ false = way.if-is_read.is in
+            let changed : Listing = record {
+              is_read = listing.is_read; entries = marked here listing.entries listing.ids; names = listing.names;
+              content = listing.content - lost here listing.entries listing.ids; ids = listing.ids;
+            } in
+            let unmarked : first ≡ listing = ap (λ b. cond b changed listing) unread in
+            let behind : now_here ≡ here = ap (λ b. cond b (known_after here listing.entries listing.ids) here) unread in
+            ( way.listings-is ∙ whole ∙ ap (λ l. done ++ (l ∷ rest)) (sym unmarked)
+            , λ file. ap (λ list. has list file) way.seen-is ∙ tells file ∙ ap (λ list. among list file) (sym behind)
+            )
+        ] in
+      let (listings_after, tells_after) = marked_now in
+      ( done ++ [ first ], now_here
+      , listings_after ∙ sym (append_assoc done [ first ] rest) ∙ ap (λ list. (done ++ [ first ]) ++ list) (sym at_next)
+      , omega (length-append done [ first ], counted, next)
+      , tells_after
+      , marks_were ∙ ap (λ list. done ++ marked_all here list) parts ∙ sym (append_assoc done [ first ] (marked_all now_here rest))
+          ∙ ap (λ list. (done ++ [ first ]) ++ marked_all now_here list) (sym at_next)
+      , after_was ∙ ap (after_all here) parts ∙ ap (after_all now_here) (sym at_next)
+      )
+  )

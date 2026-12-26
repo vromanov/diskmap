@@ -1,13 +1,15 @@
 pub from Rattle.disk.specs use spread
 from Rattle.disk.specs use spread
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use blank, counted, depth, Fits, FolderAt, Grown, NoFolder, path
-from Rattle.disk.types use Entry, Kind, Node, Tree
-from Rattle.scan.types use Listing, Progress, Scan
+from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link, Node, Tree
+from Rattle.scan.types use Id, Listing, Progress, Scan
+from native.Bits use test_bit
 from RattleGenerated.Prelude use ⊤
 pub from native.List use drop
-from native.List use get_elem?, length, set
-from std.Bool use false, true
+from native.Bool use eqb
+from native.List use get_elem?, get_or, length, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -22,6 +24,76 @@ abbrev pub Taken : List Node → (low : ℕ) → List ℕ → (high : ℕ) → T
 Taken nodes low [] high = (low ≤ high) × NoFolder low high nodes
 Taken nodes low (folder ∷ folders) high = (low ≤ folder) × FolderAt nodes folder × NoFolder low folder nodes
   × Taken nodes (folder + 1) folders high
+
+-- Whether a set of numbers, one bit for each, has this one.
+abbrev pub has : (seen : List ℕ) → (file : ℕ) → Bool
+has seen file = test_bit (get_or seen (file / 64) 0) (file % 64)
+
+abbrev pub among : (known : List ℕ) → (file : ℕ) → Bool
+among [] file = false
+among (one ∷ rest) file = eqb one file || among rest file
+
+-- The set of bits holds exactly these numbers.
+abbrev pub Tells : (seen known : List ℕ) → Type 0
+Tells seen known = (file : ℕ) → has seen file ≡ among known file
+
+abbrev pub is_file : Kind → Bool
+is_file File = true
+is_file Folder = false
+is_file Link = false
+is_file Again = false
+
+-- Whether an entry is a name of a file with a number.
+abbrev pub named : Entry → Id → Bool
+named entry id = is_file entry.kind && not (eqb id.file 0)
+
+-- A further name of a file has no bytes.
+abbrev pub further : (known : List ℕ) → Entry → Id → Bool
+further known entry id = named entry id && among known id.file
+
+abbrev pub again : Entry → Entry
+again entry = record { name_at = entry.name_at; name_length = entry.name_length; kind = Again; size = 0; }
+
+-- The numbers that are known after one entry.
+abbrev pub with_name : (known : List ℕ) → Entry → Id → List ℕ
+with_name known entry id = cond (named entry id) (id.file ∷ known) known
+
+abbrev pub marked : (known : List ℕ) → List Entry → List Id → List Entry
+marked known [] _ = []
+marked known (entry ∷ entries) [] = entry ∷ entries
+marked known (entry ∷ entries) (id ∷ ids) =
+  cond (further known entry id) (again entry) entry ∷ marked (with_name known entry id) entries ids
+
+-- The bytes of content of the further names.
+abbrev pub lost : (known : List ℕ) → List Entry → List Id → ℕ
+lost known [] _ = 0
+lost known (_ ∷ _) [] = 0
+lost known (entry ∷ entries) (id ∷ ids) = cond (further known entry id) id.holds 0 + lost (with_name known entry id) entries ids
+
+abbrev pub known_after : (known : List ℕ) → List Entry → List Id → List ℕ
+known_after known [] _ = known
+known_after known (_ ∷ _) [] = known
+known_after known (entry ∷ entries) (id ∷ ids) = known_after (with_name known entry id) entries ids
+
+abbrev pub marked_listing : (known : List ℕ) → Listing → Listing
+marked_listing known listing = cond listing.is_read
+  (record {
+    is_read = listing.is_read; entries = marked known listing.entries listing.ids; names = listing.names;
+    content = listing.content - lost known listing.entries listing.ids; ids = listing.ids;
+  })
+  listing
+
+abbrev pub known_behind : (known : List ℕ) → Listing → List ℕ
+known_behind known listing = cond listing.is_read (known_after known listing.entries listing.ids) known
+
+-- The listings, one after the other, each with the further names of all before it marked.
+abbrev pub marked_all : (known : List ℕ) → List Listing → List Listing
+marked_all known [] = []
+marked_all known (listing ∷ listings) = marked_listing known listing ∷ marked_all (known_behind known listing) listings
+
+abbrev pub after_all : (known : List ℕ) → List Listing → List ℕ
+after_all known [] = known
+after_all known (listing ∷ listings) = after_all (known_behind known listing) listings
 
 -- The folder gets what its listing has. If it was not read, or if the listing doesn't fit in the tree, it is counted and nothing else changes.
 abbrev pub Adds : ℕ → Listing → List Node → (names : List ℕ) → (bad : ℕ) → List Node → (names' : List ℕ) → (bad' : ℕ) → Type 0
@@ -64,9 +136,17 @@ as_bytes node = node.size
 abbrev pub ReadCost : List Node → List ℕ → ℕ
 ReadCost nodes folders = total (λ folder. depth nodes folder + 2) folders
 
+-- Steps to mark these listings: one for each, and one for each entry.
+abbrev pub MarkCost : List Listing → ℕ
+MarkCost listings = total (λ listing. length listing.entries + 1) listings
+
 -- Steps to add these listings: one for each, and two for each entry.
 abbrev pub AddCost : List Listing → ℕ
 AddCost listings = total (λ listing. 2 * length listing.entries + 1) listings
+
+-- Steps to mark these listings and add them.
+abbrev pub RoundCost : List Listing → ℕ
+RoundCost listings = total (λ listing. 3 * length listing.entries + 2) listings
 
 abbrev pub nothing : Progress
 nothing = record { files = 0; folders = 0; bytes = 0; }
@@ -99,20 +179,21 @@ mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (from :
   Answered nodes names (_ ∷ _) [] = ⊥
   Answered nodes names (folder ∷ folders) (listing ∷ listings) = Answer (path nodes names folder) listing × Answered nodes names folders listings
 
-  -- Each folder of the finished tree was listed once, in order, by its own path, and got what the listing has.
+  -- Each folder of the finished tree was listed once, in order, by its own path, and got what the listing has, with each further
+  -- name of a file marked.
   abbrev pub Scanned : Tree → Tree → (unreadable : ℕ) → Type 0
   Scanned old new unreadable = (folders : List ℕ) × (listings : List Listing)
     × Taken new.nodes old.next folders (length new.nodes)
     × Answered new.nodes new.names folders listings
-    × Added folders listings old.nodes old.names 0 new.nodes new.names unreadable
+    × Added folders (marked_all [] listings) old.nodes old.names 0 new.nodes new.names unreadable
 
   -- The same folders and listings, and the steps that the work on them took.
   abbrev pub Walked : Tree → Tree → (unreadable steps : ℕ) → Type 0
   Walked old new unreadable steps = (folders : List ℕ) × (listings : List Listing)
     × Taken new.nodes old.next folders (length new.nodes)
     × Answered new.nodes new.names folders listings
-    × Added folders listings old.nodes old.names 0 new.nodes new.names unreadable
-    × (steps + old.next ≤ 2 * length new.nodes + 4 * length folders + ReadCost new.nodes folders + AddCost listings + 2)
+    × Added folders (marked_all [] listings) old.nodes old.names 0 new.nodes new.names unreadable
+    × (steps + old.next ≤ 2 * length new.nodes + 4 * length folders + ReadCost new.nodes folders + RoundCost listings + 2)
 
 mod _ {Disk : Type 0} (lists : Disk → List ℕ → Listing → Type 0) (stops : Disk → Type 0) (from : Disk) where
   -- The disk gives a listing, or says to stop.

@@ -4,12 +4,13 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌≤◌
 from Rattle.steps.contracts use Steps-read-Hidden
 from Rattle.scan.crate.given use read-closure-1-FnOnce-call_once-size-type, read-closure-2-FnOnce-call_once-size-type, read-size-type, read_some-given,
-  add_all-given, count-given, heard-given, scan-given, take_some-given
-from Rattle.scan.specs use AddCost, Added, AllKnown, Answered, Counts, Hears, ReadCost, Taken, nothing
-from Rattle.disk.types use Node
+  add_all-given, count-given, heard-given, once_all-given, once_each-given, scan-given, take_some-given
+from Rattle.scan.specs use AddCost, Added, AllKnown, Answered, Counts, Hears, MarkCost, ReadCost, RoundCost, Taken, Tells, after_all, known_after, lost, marked,
+  marked_all, nothing
+from Rattle.disk.types use Entry, Node
 from Rattle.scan.types use Listing, Progress
 from native.List use drop, length
-from std.List use List, ◌++◌
+from std.List use List, [], ◌++◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -39,6 +40,37 @@ take_some = record {
     × Taken now.tree.old.nodes now.args.tree.old.next now.folders now.tree.old.next
     × (now.steps + now.args.tree.old.next ≡ now.tree.old.next + length now.folders);
   loop-folders-measure = λ now. now.most - length now.folders;
+}
+
+-- The entries before `i` are marked, and what is left is marked as from the numbers that are known by then.
+abbrev pub once_each {𝓁} : once_each-given {𝓁, _}
+once_each = record {
+  loop-i = λ now. (now.listing.old.is_read ≡ now.args.listing.old.is_read) × (now.listing.old.names ≡ now.args.listing.old.names)
+    × (now.listing.old.ids ≡ now.args.listing.old.ids) × (length now.listing.old.entries ≡ length now.args.listing.old.entries)
+    × (now.i ≤ length now.args.listing.old.entries) × (now.steps ≡ now.i)
+    × ((known : List ℕ) → Tells now.args.seen.old known → (done : List Entry) × (gone : ℕ) × (here : List ℕ)
+      × (now.listing.old.entries ≡ done ++ drop now.i now.args.listing.old.entries) × (length done ≡ now.i)
+      × (now.listing.old.content ≡ now.args.listing.old.content - gone) × Tells now.seen.old here
+      × (marked known now.args.listing.old.entries now.args.listing.old.ids
+        ≡ done ++ marked here (drop now.i now.args.listing.old.entries) (drop now.i now.args.listing.old.ids))
+      × (lost known now.args.listing.old.entries now.args.listing.old.ids
+        ≡ gone + lost here (drop now.i now.args.listing.old.entries) (drop now.i now.args.listing.old.ids))
+      × (known_after known now.args.listing.old.entries now.args.listing.old.ids
+        ≡ known_after here (drop now.i now.args.listing.old.entries) (drop now.i now.args.listing.old.ids)));
+  loop-i-measure = λ now. length now.listing.entries - now.i;
+}
+
+-- The same for the listings.
+abbrev pub once_all {𝓁} : once_all-given {𝓁, _}
+once_all = record {
+  loop-i = λ now. (now.i ≤ length now.args.listings.old) × (length now.listings.old ≡ length now.args.listings.old)
+    × (drop now.i now.listings.old ≡ drop now.i now.args.listings.old)
+    × (now.steps + MarkCost (drop now.i now.args.listings.old) ≤ MarkCost now.args.listings.old)
+    × ((known : List ℕ) → Tells now.args.seen.old known → (done : List Listing) × (here : List ℕ)
+      × (now.listings.old ≡ done ++ drop now.i now.args.listings.old) × (length done ≡ now.i) × Tells now.seen.old here
+      × (marked_all known now.args.listings.old ≡ done ++ marked_all here (drop now.i now.args.listings.old))
+      × (after_all known now.args.listings.old ≡ after_all here (drop now.i now.args.listings.old)));
+  loop-i-measure = λ now. length now.listings - now.i;
 }
 
 -- Whatever the folders that are left lead to, all folders lead to it from the first tree.
@@ -74,10 +106,11 @@ scan generics = record {
   loop-folders = λ now. (folders : List ℕ) × (listings : List Listing)
     × Taken now.tree.nodes now.args.tree.next folders now.tree.next
     × Answered generics.F-Folders.lists now.from.now now.tree.nodes now.tree.names folders listings
-    × Added folders listings now.args.tree.nodes now.args.tree.names 0 now.tree.nodes now.tree.names now.unreadable
+    × Added folders (marked_all [] listings) now.args.tree.nodes now.args.tree.names 0 now.tree.nodes now.tree.names now.unreadable
+    × Tells now.seen (after_all [] listings)
     × (now.unreadable ≤ now.tree.next) × Counts now.tree.nodes nothing now.progress
     × (now.asked ≤ length folders)
     × (now.steps + now.args.tree.next ≤ length now.tree.nodes + now.tree.next + 4 * length folders + ReadCost now.tree.nodes folders
-      + AddCost listings);
+      + RoundCost listings);
   loop-folders-measure = λ now. 4294967296 - now.tree.next;
 }

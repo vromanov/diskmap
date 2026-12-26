@@ -117,8 +117,8 @@ new = "let mut i = 1;\n    while i < listing.entries.len() {"
 [[bug]]
 name = "same_entry_heard"
 meaning = "the first entry of a folder is counted for all others"
-old = "let entry = listing.entries[i];"
-new = "let entry = listing.entries[0];"
+old = "let entry = listing.entries[i];\n        now = one_more"
+new = "let entry = listing.entries[0];\n        now = one_more"
 
 [[bug]]
 name = "files_wrap_around"
@@ -169,21 +169,21 @@ name = "stopped_folder_counted_unread"
 meaning = "a folder that was not listed because of the stop looks unreadable, and the scan goes on"
 old = "let Some(listing) = answer else { return (listings, asked, steps) };"
 new = """let Some(listing) = answer else {
-                    listings.push(Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 });
+                    listings.push(Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() });
                     continue;
                 };"""
 
 [[bug]]
 name = "half_tree_given_as_whole"
 meaning = "a stopped scan gives its tree as if all were read"
-old = "let Some(listings) = listings else { return (None, asked, steps) };"
-new = "let Some(listings) = listings else { return (Some(Scan { tree, unreadable }), asked, steps) };"
+old = "let Some(mut listings) = listings else { return (None, asked, steps) };"
+new = "let Some(mut listings) = listings else { return (Some(Scan { tree, unreadable }), asked, steps) };"
 
 [[bug]]
 name = "stop_runs_to_the_end"
 meaning = "a stopped round is skipped, and the next one starts"
-old = "let Some(listings) = listings else { return (None, asked, steps) };"
-new = "let Some(listings) = listings else { continue };"
+old = "let Some(mut listings) = listings else { return (None, asked, steps) };"
+new = "let Some(mut listings) = listings else { continue };"
 
 [[bug]]
 name = "one_half_after_the_stop"
@@ -202,3 +202,75 @@ name = "content_is_dropped"
 meaning = "the folder is not told what its files hold"
 old = "&listing.names, listing.content);"
 new = "&listing.names, 0);"
+
+[[bug]]
+name = "every_name_counts"
+meaning = "a file with several names counts once for each of them"
+old = "let marked = once_all(&mut listings, &mut seen);\n        steps.add(marked);"
+new = "let _: &Vec<u64> = &seen;"
+
+[[bug]]
+name = "a_new_set_for_each_round"
+meaning = "a further name that is listed in a later round counts again"
+old = "let marked = once_all(&mut listings, &mut seen);"
+new = "seen.clear();\n        let marked = once_all(&mut listings, &mut seen);"
+
+[[bug]]
+name = "the_first_name_has_no_bytes"
+meaning = "the first name of a file is marked as a further one"
+old = "if seen[word] / bit % 2 == 1 {"
+new = "if seen[word] / bit % 2 == 0 {"
+
+[[bug]]
+name = "the_name_is_not_remembered"
+meaning = "no file is ever known to have a name already"
+old = "                seen[word] |= bit;\n"
+new = ""
+
+[[bug]]
+name = "one_bit_for_a_word"
+meaning = "a file is taken for another one that shares its word of bits"
+old = "let bit = 1u64 << (id.file % 64);"
+new = "let bit = 1u64;"
+
+[[bug]]
+name = "old_names_are_forgotten"
+meaning = "a larger file number starts the set anew"
+old = "seen.resize(word + 1, 0);"
+new = "seen.clear();\n                seen.resize(word + 1, 0);"
+
+[[bug]]
+name = "files_without_number_are_one"
+meaning = "all files without a number count as one"
+old = "if is_file && id.file != 0 {"
+new = "if is_file {"
+
+[[bug]]
+name = "a_folder_is_a_further_name"
+meaning = "a folder is marked like a file, and is never listed"
+old = "if is_file && id.file != 0 {"
+new = "if id.file != 0 {"
+
+[[bug]]
+name = "content_of_a_further_name_counts"
+meaning = "the folder says that it holds a file twice"
+old = "listing.content = listing.content.saturating_sub(id.holds);"
+new = ""
+
+[[bug]]
+name = "a_further_name_keeps_its_bytes"
+meaning = "a further name is marked, but its bytes count again"
+old = "Entry { kind: Kind::Again, size: 0, ..entry };"
+new = "Entry { kind: Kind::Again, ..entry };"
+
+[[bug]]
+name = "an_unread_listing_marks"
+meaning = "names of a listing that is thrown away take the bytes of a file with them"
+old = "        if listings[i].is_read {\n            let marked = once_each(&mut listings[i], seen);\n            steps.add(marked);\n        }"
+new = "        let marked = once_each(&mut listings[i], seen);\n        steps.add(marked);"
+
+[[bug]]
+name = "marking_walks_twice"
+meaning = "each listing is marked twice, which changes nothing but the time"
+old = "            let marked = once_each(&mut listings[i], seen);\n            steps.add(marked);\n"
+new = "            let marked = once_each(&mut listings[i], seen);\n            steps.add(marked);\n            let again = once_each(&mut listings[i], seen);\n            steps.add(again);\n"

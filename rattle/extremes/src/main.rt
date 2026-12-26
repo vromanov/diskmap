@@ -25,7 +25,7 @@ use map::{Event, KeyboardEvent, Map, Unread};
 use ntfs::{Link, Part, parse_record, tree_from_parts};
 use pictures::{Picture, Table};
 use rights::Way;
-use scan::{Folders, Listing, Progress, heard};
+use scan::{Folders, Id, Listing, Progress, heard};
 use steps::Steps;
 use scene::{Area, Command, Node, Scene};
 use std::hint::black_box;
@@ -228,7 +228,9 @@ impl Folders for Disk {
     fn list(&self, path: &[u16]) -> (Option<Listing>, Steps) {
         let mut once = Steps::none();
         once.one();
-        let kind = if self.shape == "flat" { Kind::File } else { Kind::Folder };
+        let kind = if self.shape == "flat" || self.shape == "numbered" { Kind::File } else { Kind::Folder };
+        // Every other name is a further one of the file before it.
+        let numbered = self.shape == "numbered";
         let count = match self.shape.as_str() {
             // No path has over 32768 units, so the scan ends after 16384 folders.
             "deep" => (path.len() / 2 < self.n) as usize,
@@ -243,7 +245,7 @@ impl Folders for Disk {
             entries: (0..count).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: 0 }).collect(),
             names: vec![97; count],
             content: 0,
-            ids: Vec::new(),
+            ids: (0..if numbered { count } else { 0 }).map(|i| Id { file: (i / 2) as u32 + 1, holds: 0 }).collect(),
         };
         (Some(listing), once)
     }
@@ -387,6 +389,7 @@ fn main() -> u8 {
         println!("map_draw:flat n 0");
         println!("map_moved:flat n 0");
         println!("scan:flat n n");
+        println!("scan:numbered n n");
         println!("scan:wide n n");
         println!("scan:refused n n");
         println!("scan:long-paths n n");

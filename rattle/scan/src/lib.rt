@@ -180,6 +180,74 @@ fn take_some(tree: &mut Tree, most: usize) -> (Vec<u32>, Steps)
     (folders, steps)
 }
 
+/// Makes each further name of a file an entry of kind `Again` with no bytes, so the first name that is listed keeps the file's
+/// bytes. `seen` has one bit for each file number that a name was listed of. A file without a number stays as it is.
+/// Steps: one for each entry. Growing `seen` is a call of `std`, which counts as no step.
+/// Memory: `seen`, 8 bytes for each 64 numbers up to the largest one.
+fn once_each(listing: &mut Listing, seen: &mut Vec<u64>) -> Steps
+    ensures marked {
+        (known : List ℕ) → specs.Tells seen.old known
+            → (listing.new.entries ≡ specs.marked known listing.old.entries listing.old.ids)
+              × (listing.new.content ≡ listing.old.content - specs.lost known listing.old.entries listing.old.ids)
+              × specs.Tells seen.new (specs.known_after known listing.old.entries listing.old.ids)
+    }
+    ensures same {
+        (listing.new.is_read ≡ listing.old.is_read) × (listing.new.names ≡ listing.old.names) × (listing.new.ids ≡ listing.old.ids)
+    }
+    ensures fast { result ≤ length listing.old.entries }
+{
+    let mut steps = Steps::none();
+    let mut i = 0;
+    while i < listing.entries.len() && i < listing.ids.len() {
+        steps.one();
+        let id = listing.ids[i];
+        let entry = listing.entries[i];
+        let is_file = match entry.kind {
+            Kind::File => true,
+            Kind::Folder => false,
+            Kind::Link => false,
+            Kind::Again => false,
+        };
+        if is_file && id.file != 0 {
+            let word = (id.file / 64) as usize;
+            let bit = 1u64 << (id.file % 64);
+            if word >= seen.len() {
+                seen.resize(word + 1, 0);
+            }
+            if seen[word] / bit % 2 == 1 {
+                listing.entries[i] = Entry { kind: Kind::Again, size: 0, ..entry };
+                listing.content = listing.content.saturating_sub(id.holds);
+            } else {
+                seen[word] |= bit;
+            }
+        }
+        i += 1;
+    }
+    steps
+}
+
+/// `once_each` for the listings of a round, in their order. A listing that was not read adds no name.
+/// Memory: that of `once_each`.
+fn once_all(listings: &mut Vec<Listing>, seen: &mut Vec<u64>) -> Steps
+    ensures marked {
+        (known : List ℕ) → specs.Tells seen.old known
+            → (listings.new ≡ specs.marked_all known listings.old) × specs.Tells seen.new (specs.after_all known listings.old)
+    }
+    ensures fast { result ≤ specs.MarkCost listings.old }
+{
+    let mut steps = Steps::none();
+    let mut i = 0;
+    while i < listings.len() {
+        steps.one();
+        if listings[i].is_read {
+            let marked = once_each(&mut listings[i], seen);
+            steps.add(marked);
+        }
+        i += 1;
+    }
+    steps
+}
+
 /// Adds a listing to its folder, or counts it if it is not read or doesn't fit in the tree.
 /// Memory: that of `add_children`.
 fn add_one(tree: &mut Tree, unreadable: u64, folder: u32, listing: &Listing) -> (u64, Steps)
@@ -293,7 +361,9 @@ pub struct Scan {
 
 /// Reads all folders of the tree that were not read yet, and all that they hold. Each round reads at most `most` folders, on
 /// 2^`cuts` threads. Neither number changes what the tree can be.
-/// Gives the result, the calls of the disk and the steps of its own work: each folder is listed once.
+/// Gives the result, the calls of the disk and the steps of its own work: each folder is listed once. A file that the disk gives a
+/// number is counted once: at the first of its names in the order of the nodes, which is the one with the fewest folders above
+/// it, and among those the first in the order of the listings.
 /// `None`: the disk said to stop. A thread that hears it asks the disk nothing more, so after the word at most one folder for
 /// each thread is still listed: the one that it already asked for. No new round starts.
 /// Memory: the tree, and the listings of one round.
@@ -315,6 +385,7 @@ pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> 
     let mut unreadable = 0;
     let (mut progress, mut steps) = count(&tree, 0, Progress { files: 0, folders: 0, bytes: 0 });
     let mut asked = Steps::none();
+    let mut seen = Vec::new();
     loop {
         steps.one();
         let (folders, taken) = take_some(&mut tree, most);
@@ -325,7 +396,9 @@ pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> 
         let (listings, calls, walked) = read(from, &tree, &folders, cuts);
         asked.add(calls);
         steps.add(walked);
-        let Some(listings) = listings else { return (None, asked, steps) };
+        let Some(mut listings) = listings else { return (None, asked, steps) };
+        let marked = once_all(&mut listings, &mut seen);
+        steps.add(marked);
         let old = tree.len();
         let (bad, added) = add_all(&mut tree, unreadable, &folders, &listings);
         unreadable = bad;
