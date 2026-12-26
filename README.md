@@ -1,78 +1,201 @@
 # Disk map
 
-A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. F5 reads the disk again: the map stays, with the same folder open and the same focus, until the new one is done. It only reads: it can't delete or change a file of yours. It writes two things of its own: your choice between the fast and the ordinary scan, the value `Scan` below `HKEY_CURRENT_USER\Software\Disk map`, and [the kept map and the maps of the past](#the-kept-map-and-the-maps-of-the-past).
+See what fills a disk: each folder and file is a rectangle, as large as the room that it takes.
 
-It is written in [Rattle](https://github.com/anthropics/rattle), a language whose promises are proved.
+![The disk map of a folder: videos, games, photos, downloads and projects as nested rectangles with their sizes](docs/images/map.png)
 
-```powershell
-out\diskmap-rattle.exe "C:\Program Files"             # without a folder, it opens C:\
-out\diskmap-rattle.exe D:                             # the drive D:\
-out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
+It is a Windows program, written in [Rattle](https://github.com/anthropics/rattle), a Rust-like language whose
+**promises** a build proves. It only reads your files: it can't delete or change one.
+
+## What you can do with it
+
+| You want to | Do this |
+|---|---|
+| find what takes the most room in a folder or a drive | `diskmap.exe FOLDER` |
+| look into a folder, and come back | click it. Right click, Backspace or Esc goes back |
+| see what a clean-up freed | press F5: the map stays while the disk is read again |
+| read a large NTFS drive faster | open its root and allow the request for administrator rights |
+| see the last map at once | start the program again on the same folder or drive |
+| get the totals as text, for a script | `diskmap.exe --scan FOLDER` |
+| look into an image of an NTFS volume | `diskmap.exe --table IMAGE` |
+| try it without reading your disk | `diskmap.exe --made 1 100000` |
+
+## Get started
+
+You need:
+
+- Windows 11, 64-bit,
+- memory for the files that you scan: a drive with 20 million files took about 2 GB, and 4 GB by the fast way.
+
+### From a release
+
+There is no release yet. A release will be one file, `diskmap-X.Y.Z-windows-x64.zip`, with its checksum in
+`SHA256SUMS`. Unpack it and start `diskmap.exe` with a folder.
+
+The program is not signed. At the first start of a downloaded copy, Windows SmartScreen shows **Windows protected
+your PC**, with an unknown publisher. Before you go on, check that the file is the released one:
+
+```
+Get-FileHash .\diskmap-X.Y.Z-windows-x64.zip -Algorithm SHA256
 ```
 
-## Example without a disk
+The 64 characters under `Hash` have to be those in the line of `SHA256SUMS` with the same file name. Upper and
+lower case don't matter. If they match, choose **More info**, then **Run anyway**. If they don't, delete the file.
 
-The program can make a drive in memory and read it both ways, with no disk and no window:
+### From source
+
+You also need Git and `coil` with its toolchain, from [rattle-coil](https://github.com/vromanov/rattle-coil).
+**`coil` has no release yet**, and building it takes a copy of `coil.exe`, so today only people who have one can
+go on.
+
+The program uses three other repositories. Clone all four into one folder:
 
 ```
-> diskmap-rattle.exe --made-check 1 100000
+git clone https://github.com/vromanov/rattle-base
+git clone https://github.com/vromanov/rattle-gui
+git clone https://github.com/vromanov/gui-hands
+git clone https://github.com/vromanov/diskmap
+cd diskmap
+coil exe crates/diskmap out/diskmap.exe
+.\out\diskmap.exe ..
+```
+
+`coil exe` ends with `out/diskmap.exe: built in` and the seconds. The last command opens the map of the folder that
+holds the four clones.
+
+Start it with a folder. Without one it opens `C:\`, and at the root of a drive Windows asks for administrator
+rights. You can say no: the program then reads folder by folder.
+
+## How to use it
+
+### In the window
+
+| Action | Mouse | Keyboard |
+|---|---|---|
+| open a folder | click a tile | Tab or Shift+Tab to mark it, then Enter |
+| go back | right click | Backspace or Esc |
+| read the disk again | | F5 |
+| choose the fast or the ordinary reading, at the root of an NTFS drive | click the switch in the header | Tab to it, then Enter |
+
+The header shows the folder, its size and its number of files. Under the pointer it shows the size and the path.
+
+- **Grey strip:** files that take nothing on the disk, such as empty ones. If there are too many to point at, they
+  are one tile such as `3,000 items   0 B`.
+- **Other used space:** at the root of a drive, what Windows counts as used and the reading didn't find, such as
+  folders that you can't read.
+- A file with several names (hard links) counts once. Its other names take 0 bytes.
+
+### On the command line
+
+| Command | What it does |
+|---|---|
+| `diskmap.exe [FOLDER]` | opens the map of a folder or a drive, `C:\` without one |
+| `diskmap.exe --scan FOLDER [CUTS]` | prints totals and times, without a window. It reads on 2^CUTS threads: 3 by default, at most 6 |
+| `diskmap.exe --table PATH` | prints the totals of an NTFS volume or image, read from its master file table. A volume needs administrator rights |
+| `diskmap.exe --ask C:` | asks Windows for the rights, reads the volume in a process of its own, and prints what came of it |
+| `diskmap.exe --made SEED FILES [FOLDERS]` | opens the map of a made drive, which exists in memory only |
+| `diskmap.exe --made-table SEED FILES [FOLDERS]` | the same, read by the made drive's file table |
+| `diskmap.exe --made-check SEED FILES [FOLDERS]` | reads a made drive both ways and compares both with its totals |
+
+`made:SEED:FILES` in place of a folder names a made drive too. There is no `--help`: the program takes any other word
+as a folder. (`--hand-over` is how the window starts its process with rights. It is not for you.)
+
+```
+> .\out\diskmap.exe --scan ..
+folders 582
+files 927
+bytes 974224576
+holds 444995740
+unreadable 0
+scan_us 34122
+sum_us 22
+```
+
+`bytes` is the room taken on the disk, `holds` the length of the files' content, `unreadable` the folders that
+couldn't be listed, and the times are in microseconds. At the root of a drive it also prints `used`, `free` and
+`other`.
+
+```
+> .\out\diskmap.exe --made-check 1 100000
 stated : 99951 files, 1001 folders, 39571816448 bytes, 1 unreadable
 in all : 100000 files, 1001 folders, 39575212032 bytes, 0 unreadable
-listed : 99951 files, 1001 folders, 39571816448 bytes, 1 unreadable, in 15 ms: as stated
+listed : 99951 files, 1001 folders, 39571816448 bytes, 1 unreadable, in 17 ms: as stated
 by table: 100000 files, 1001 folders, 39575212032 bytes, 0 unreadable, in 10 ms: as stated
 ```
 
-## The kept map and the maps of the past
+It ends with 0 if both readings are as stated, and with 1 if not.
 
-At the next start the program shows the map of the last time at once, while it reads the disk anew. The header says when that map was made and how much is read. The new map takes its place when it is done, with the same folder open.
+## What it writes, and where
 
-- **Where:** `%LOCALAPPDATA%\Disk map\maps`, one file for each folder or drive that you scanned.
-- **What is in it:** names and sizes of your folders and files, and the used and free space of a drive. Only what is large enough to be seen is kept: about 8 MB for a full disk of 21 million files.
-- **Who can read it:** you, Windows itself and administrators. The program sends it nowhere.
-- **To delete it:** delete the folder. The next start then shows the reading of the disk, as the first one did.
+It writes nothing into the folders that it reads. It keeps these, and sends them nowhere:
 
-The program also saves a coarser map of each scan in `%LOCALAPPDATA%\Disk map\history`, to tell later what has grown.
+| What | Where | Size |
+|---|---|---|
+| the map of the last reading, to show it at once next time | `%LOCALAPPDATA%\Disk map\maps` | about 8 MB for a full drive with 21 million files |
+| smaller maps of earlier days, to tell later what grew. No view shows them yet | `%LOCALAPPDATA%\Disk map\history` | at most 100 MB together |
+| your choice of the fast or the ordinary reading | the value `Scan` in `HKEY_CURRENT_USER\Software\Disk map` | |
 
-- **What is in it:** the same kind of names and sizes, only of larger items. A full drive of 3.6 TB takes about 1.6 MB.
-- **How many:** the last one of each day for two weeks, then one a week up to two months, then one a month. A year is about 33 maps of one drive.
-- **The limit:** 100 MB for all folders and drives together. The oldest go first.
-- **To delete them:** delete the folder. Nothing else is lost. The program deletes only files that it wrote there, and never sends them anywhere.
+The maps hold names and sizes of your folders and files. Delete the folders to delete them. Nothing else is lost.
 
-```powershell
-Remove-Item -Recurse "$env:LOCALAPPDATA\Disk map\maps"
+## What is proved, and what isn't
+
+A promise stands in the source above a function, and the build proves it for every input. This one is a part of the
+promise of `list` in [`listing`](crates/listing/src/lib.rt), which reads one folder:
+
 ```
+ensures unread {
+    result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ []) × ...
+```
+
+It says: if the folder could not be read whole, the answer has no entries and no names. So the map never shows a
+part of a folder as if it were all of it. The proof takes for granted that Windows' functions keep the contracts
+that the source states for them. `listing_probe` tries these contracts on real Windows.
+
+Proved, in their libraries: the tree of folders and its sums, the reading on several threads, the layout of the
+tiles, clicks and keys, what the answers of Windows mean, the bytes of the kept map, the reading of the NTFS file
+table and the pipe to the process with rights. [docs/promises.md](docs/promises.md) lists each promise.
+
+Not proved:
+
+- the program around the libraries (`crates/diskmap`), `disk_lent` and `store`, which call Windows and promise
+  nothing,
+- `diskmap.exe` itself: it comes from the same source, but no proof covers that compiler step,
+- Windows, and what its functions do.
 
 ## Limits
 
-- A size is what Windows says the file takes on the disk. The header adds what the opened folder holds if that reads differently, such as `41.9 MB on the disk, holds 99.1 MB`.
-- Files that take nothing on the disk, such as empty or wholly sparse ones, share one grey strip in the opened folder. If too many share it to point at each, it is one tile such as `3,000 items   0 B`. The folders drawn inside have no strip: open a folder to see them.
-- Without the fast scan, the size of a file that Windows compressed itself (`compact /exe`) is asked for one by one, on a local NTFS volume only. On a network share such a file is counted as taking nothing.
-- At the root of a drive, one more tile, `Other used space`, stands for what Windows counts as used and the reading didn't find: folders that you can't read, and what Windows keeps for itself. The header says what is free. Windows is asked right after the reading, so on a busy disk the numbers are those of that moment.
-- A file with several hard links counts once. The name with the fewest folders above it has its size, and among those the first by name. A further name has no size, so it stands in the grey strip. The header says that its content is counted at another name, and doesn't say which.
-- On a network share, and on a file system other than NTFS, each name of a file counts. The header says so.
+- Tried on Windows 11 on one desktop computer only, at a display scale of 100%.
+- The fast reading works on NTFS volumes only, and needs administrator rights. The answer "no" to Windows' question
+  has never been tried on a real computer.
+- On a network share, and on a file system other than NTFS, each name of a file counts, and the header says so.
 - Links and junctions are shown with no size, and never followed.
-- Folders that Windows doesn't let the user read count as empty. The window says how many there are.
+- The size of a file that Windows compressed itself (`compact /exe`) is asked for file by file, which is slow where
+  there are many. On a network share such a file counts as nothing.
+- `--scan` of a folder that doesn't exist prints zeros and `unreadable 1`, and ends with 0.
+- If the program runs out of memory, or meets an error of its own, it ends and the window is gone.
+- It can't delete files.
 
-## What is proved
-
-The tree of folders, the reading on several threads, the tiles, clicks and keys, what Windows' answers mean, the bytes of the kept map,
-the file table of NTFS and the pipe to the process with rights. The calls to Windows are trusted: their contracts are printed with the
-verdict. `rattle/diskmap`, `rattle/disk_lent` and `rattle/store` promise nothing. No theorem covers the `.exe` or Windows.
-Each promise: [docs/promises.md](docs/promises.md).
-
-## Who uses what
-
-It uses `rattle-base`, `rattle-gui` and `gui-hands`, through `rattle/crates.paths`. Nothing uses it. The older version in Rust,
-for comparison, is in the repository `langbench`.
-
-## Commands
+## Build from source and test
 
 ```
-coil all rattle                                    # the verdict and the planted bugs of every library
-coil exe rattle/diskmap out/diskmap-rattle.exe     # the program
+coil exe crates/diskmap out/diskmap.exe    # the program
+coil all crates                            # the proof and the planted bugs of each library
 ```
 
-`coil` reads `rattle/crates.paths` from its next version. Until then both commands stop at the first crate of another
-repository, with `declares no library`.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests on real Windows. How the reading works:
+[docs/design/reading-a-disk.md](docs/design/reading-a-disk.md).
 
-How to build, prove and stay fast: see the repository `coil`.
+## Help, contributing, license
+
+- Questions, bugs and ideas: open an issue. Maintained by [@vromanov](https://github.com/vromanov).
+- [CONTRIBUTING.md](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [security](SECURITY.md).
+- [Apache License 2.0](LICENSE).
+
+## The other repositories
+
+- [rattle-coil](https://github.com/vromanov/rattle-coil): `coil`, which proves and builds Rattle code on Windows.
+- [rattle-base](https://github.com/vromanov/rattle-base): proved libraries for any program.
+- [rattle-gui](https://github.com/vromanov/rattle-gui): an engine for windows with proved parts.
+- [gui-hands](https://github.com/vromanov/gui-hands): works a window without a person, for tests.
+- [rattle-windows](https://github.com/vromanov/rattle-windows): the Rattle prover and compiler for Windows.
+- [langbench](https://github.com/vromanov/langbench): the same tasks in several languages, timed.
