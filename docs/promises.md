@@ -11,7 +11,7 @@ A proof covers every input, and only what the promise says. Where a crate stands
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `disk` |
 | Tree of folders | beside its size on the disk a folder has the bytes of content of its files: what its listing said, and after `roll_up` with those of all folders below. A file has none. The tree keeps one number for each folder, found by a search among the folders' numbers | proved in `disk` and `scan` |
 | Names of one file | of the names of one file, the bytes and the content stay with the name that has the fewest folders above it, then comes first by path. Paths are compared name by name from the top, unit by unit through the volume's table of capitals, then by the units. Each other name takes nothing and has its own kind. No two files of the tree are one file | proved in `disk`. That this order is a total one is not proved |
-| Names of one file, listed | on the ordinary way the first listed name of a file number has its bytes and content, in the order of the listings, and each later one takes nothing. The order of the nodes is that of the listings: fewest folders above first. One bit per number. A listing that doesn't fit in a full tree has marked its numbers all the same | proved in `scan` |
+| Names of one file, listed | on the ordinary way the first listed name of a file number has its bytes and content, in the order of the listings, and each later one takes nothing. The order of the nodes is that of the listings. No clause says that the fewest folders above come first: that follows from the rounds of the code. One bit per number. A listing that doesn't fit in a full tree has marked its numbers all the same | proved in `scan` |
 | Names of one file, listed | file numbers count only if the folder's resolved path starts with a drive letter, the drive is removable, fixed or a RAM disk, and the file system is named `NTFS` | proved in `translate`, of what Windows says |
 | Sizes on the disk | the size of an entry of a listing is `AllocationSize`, and the folder's content is the sum of `EndOfFile` of its files | proved in `translate`. That Windows fills these fields is measured, not promised |
 | Packed files | an entry's size is asked for by name only if the listing says 0 on the disk and more than 0 held, and it is no link, sparse file or file of a cloud | proved in `translate`. That such a file is one that Windows packed is measured. The call is in `disk_lent`, without a proof |
@@ -20,7 +20,7 @@ A proof covers every input, and only what the promise says. Where a crate stands
 | Disk map | at the root of a drive the header also says what is free. It says what is used only if the files take more than that. Without the drive's numbers it says neither | proved in `map` |
 | Small map's file | it keeps the drive's used and free bytes, so the kept map has that tile too | proved in `kept` |
 | Disk map | the hint of that tile names folders that could not be read only if the reading left some | proved in `map` |
-| Tree of folders | a small tree can stand for a whole one: each node gets the size and the number of files that it has there, and each folder says how many items it holds without nodes, and their bytes. Nothing else of the tree changes | proved in `disk` |
+| Tree of folders | a small tree can stand for a whole one: each node gets the size and the number of files that it has there, and each folder gets its content and says how many items it holds without nodes, and their bytes. No name changes | proved in `disk` |
 | Tree of folders | the folder that is open in one tree is found in another by its names, folder by folder, and the nearest one above it stands for a folder that is gone | proved in `disk` |
 | Small map | `keep` keeps the scanned folder and then each child of at least the given size, in the order of the whole tree, up to a given number of nodes. Each kept node has the kind, name, size and number of files that it has in the whole tree, under the same parent. Each folder says how many children are left out, and their bytes | proved in `kept` |
 | Small map | a map is given for each scanned folder whose names have at most 255 units, with a limit of at most 16 million nodes. The steps are at most 3 for each node of the limit and one for each node of the whole tree | proved in `kept` |
@@ -35,11 +35,11 @@ A proof covers every input, and only what the promise says. Where a crate stands
 | Maps of the past | only a file that the program wrote is deleted: its name, its folder's name and its first 8 bytes | tested with `store_probe` on real Windows. `store` has no promise |
 | Kept map in the window | it is read before the window opens and shown with the first picture. After a finished scan the new file is written on a thread of its own, and a window that is closed meanwhile waits for it | tested without rights: `helper_test --same` on a small folder on `D:`, `--keep` and `diskmap/src/keeping.rt`. A made drive has no volume number, so no map of it is kept. Not proved |
 | Master file table | from the boot sector to one record and the reads of the whole table, each part gives what `ntfs/specs` says | proved in `ntfs` |
-| Master file table | a file takes what all its data streams take, and record 8, the list of bad clusters, takes 0. A folder holds the sum of the lengths of its files' streams without a name | proved in `ntfs` |
-| Master file table | what a file takes and holds goes into 8 bytes only if both come back as they were. A file of 2 GiB or more has its place in a list | the first is proved in `disk`. The list is in `diskmap/src/table.rt`, without a proof |
+| Master file table | a file takes what all its data streams take, and record 8, the list of bad clusters, takes 0. A folder holds the sum of the lengths of its files' streams without a name | proved in `ntfs` for what one record says. The records of one file are added in `diskmap/src/table.rt`, without a proof |
+| Master file table | what a file takes and holds goes into 8 bytes only if both come back as they were. A file that takes 2 GiB or more, or holds 4 GiB or more, has its place in a list | the first is proved in `disk`. The list is in `diskmap/src/table.rt`, without a proof |
 | Master file table | the tree is the listing from the root folder: each folder has exactly the shown names whose parent it is, and a folder comes once, so a circle in a damaged table ends | proved in `ntfs` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds. No tile stands in the list that no folder added, not even one with no pixels | proved in `map` |
-| Disk map | in the opened folder, items of 0 bytes share one strip apart from the tiles with bytes, at most one caption high and an eighth of the place, each the same share, or one tile with their count. The strip stands only once each item with bytes has its tile. Folders drawn inside have no strip | proved in `map`. That each tile is wide enough to see is not promised |
+| Disk map | in the opened folder, items of 0 bytes share one strip apart from the tiles with bytes, at most one caption high and an eighth of the place, each the same share, or one tile with their count. The strip stands only once each item with bytes has its tile. If no item has bytes, the strip is the whole place. Folders drawn inside have no strip | proved in `map`. That each tile is wide enough to see is not promised |
 | Disk map | the mouse finds the innermost tile, a click opens its folder, and an event returns the area to redraw exactly when something changed | proved in `map` |
 | Disk map | Tab and Shift+Tab move the focus through the tiles, with wrapping. Enter opens the focused folder | proved for `keyboard` in `map`. A theorem about a whole round of Tab is open |
 | Disk map | a frame is the background, each tile once and in order, and the header with exactly the texts that the specification names, the switch and the note. Over a map nothing lies outside of the window, and each text is a valid part of the text buffer | proved in `map` |
@@ -52,17 +52,17 @@ A proof covers every input, and only what the promise says. Where a crate stands
 | Two ways to scan | the two never read at once, and each state has a map or a run that reads. A no or a failure never starts the ordinary scan again: it goes on. News of a stopped or replaced run changes nothing. Once a folder of the finished ordinary map is opened, no fast tree counts, and the switch says "ordinary" | proved in `rights` for `Ways::on`. That the window obeys the orders is not proved |
 | Two ways to scan | a finished fast map waits while the folders are read for the other way. A turn back shows it, reads nothing and pauses the ordinary scan. Whichever scan ends while the other map is there, only one finished map is left | proved in `rights` for `Ways::on` and `Ways::current` |
 | Two ways to scan | a switch only where both can read. The settings' number means the ordinary scan only if it is 1, else the fast one | proved in `rights` |
-| Reading the disk | a disk that says stop is asked nothing more by the thread that heard it, and the scan gives no tree: so after the word at most the folders already asked for are listed, one for each thread | proved in `scan` |
+| Reading the disk | a disk that says stop is asked nothing more by the thread that heard it, and the scan gives no tree: so after the word at most the folders already asked for are listed, one for each thread | proved in `scan` for the result and for each thread's reader. No clause counts the calls of all threads together |
 | Reading the disk | several threads give the tree that one thread would: each folder is listed once, in order and by its own path, and the scan ends. This holds for any answers that the disk gives | proved in `scan` |
 | Mark of a tile | the only fill of a frame that changes with the strength is the edge of the tile under the mouse, and it starts from the edge without the mouse. So at strength 0 the tiles look as without the mark | proved for `draw` in `map` |
 | Tree through a pipe | a tree that is `sendable` arrives with the same nodes and names: the head, any progress messages and the sender's blocks, cut anywhere. `sendable` is a tree built by listings in the order of `take_folder`, with packed names and not summed up | proved in `handover` |
-| Tree through a pipe | any bytes give the tree that `handover/specs` says, or its reason. The tree is built with `Tree::new`, `take_folder` and `add_children` only | proved in `handover` |
+| Tree through a pipe | any bytes give the tree that `handover/specs` says, or its reason. The tree is built with `Tree::new`, `take_folder`, `add_children` and `set_content` only | proved in `handover` |
 | Contrast on tiles | the caption of a tile of the disk map has at least 4.5 to the tile, in both themes: over all eight colours and the gray, at each strength that a tile can have | proved by `tiles` in `map/proofs/Colours.antt`, for the colours that `base_colour`, `folder_strength` and `file_strength` give. The strengths 25 and 45 of the small items and the gray stand there as numbers |
 | Edge | a found file is the right entry, and a link is never followed | proved in `translate` |
 | Edge | `C:` typed alone means the drive, not the folder that is current on it | proved for `is_bare_drive` in `translate`. That `long_path` uses it isn't proved: `helper_test` checks it |
-| Edge | a drive's numbers are asked only for `X:\` of a removable, fixed or RAM drive. Used is all allocation units but the free ones, and free the free ones | proved for `is_drive_root` and `space_of` in `translate`. The call is in `disk_lent`, which has no promise: `helper_test` makes it for `C:` |
+| Edge | a drive's numbers are asked only for `X:\` of a removable, fixed or RAM drive. Used is all allocation units but the free ones, and free the free ones | proved for `is_drive_root` and `space_of` in `translate`. The call is in `disk_lent`, which has no promise: `helper_test` makes it for the drive of its test image |
 | Edge | one buffer of `FileFullDirectoryInfo` or `FileIdExtdDirectoryInfo` entries adds exactly its valid chain, in order, and accepts it when names have room. With file numbers each entry gets the number of its file: the low 48 bits of the file ID, or 0 for a folder, a link or a number over 32 bits. Without them each gets 0 | proved in `translate` |
-| The whole check program | reading the made-up disk takes at most 41 steps, showing its map 986 and one use of each library 85 | proved in `whole`. |
+| The whole check program | reading the made-up disk takes at most 41 steps, showing its map 1,071 and one use of each library 85 | proved in `whole`. |
 | Disk map | another folder comes with a zoom out of its own tile, also when the click or Enter was on a file in it. Back zooms into the tile of the folder that was left, and without one there is no zoom | proved for `update` and `keyboard` in `map` |
 | Disk map's program | what each input changes, when a move is animated, what is drawn while the disk is read and after, and that the picture has room | proved in `map`, for `Browser` |
 | Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic. A folder that the listing with file numbers doesn't read is listed without them, so numbers never turn it into an unread or an empty one | proved in `listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
@@ -77,19 +77,19 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Part | Bound on the steps | State |
 |---|---|---|
 | Tree of folders | adding a listing takes two steps for each entry. All calls of `take_folder` together take one for each node. `roll_up` takes one for each node but the first, a path one for the node and one for each folder above, and the large children one for each child | proved in `disk`. The sort of the large children is a call of `std`, which no bound counts |
-| Tiles of a folder | a folder of `c` entries takes at most `4 * (c + 1) + c * (2 + log2 (2 * (c + 1)))` steps, one item more than it has for the tile of what a kept map left out: all entries to sort out the large ones, then the layout and a tile for each size. A window takes 2 steps, one for each tile, and that bound for the shown folder and for each folder that is opened. The entries that are too small for a tile still count | proved in `map` for `fill` and `arrange`. Counted: a flat folder of 100,000 files takes 840,558 steps of 2,399,983 with equal sizes and 398,582 of 2,339,984 with doubling ones, so the bound is 3 to 6 times too large |
+| Tiles of a folder | filling a place with a folder of `c` entries takes at most `F(c + 2) + F(c + 1) + c` steps, where `F(n) = 4 * n + (n - 1) * (2 + log2 (2 * n))`: the large entries, the strip of the items of 0 bytes, and a tile for each size. A window takes 2 steps, one for each tile, and that bound for the shown folder and for each folder that is opened. The entries that are too small for a tile still count | proved in `map` for `fill` and `arrange`. |
 | Item under the mouse on the map | at most one step for each tile, and the number is exact: the steps and the place of the found tile add up to the number of tiles | proved in `map` for `tile_at` |
 | Input of the disk map | once the tree is there, an input looks at the tiles at most once. Only another folder or window makes them anew, at the cost above. Going back also looks at the new tiles once, for the tile of the folder that was left | proved in `map` for `Browser`, against the ghost bounds of the trait `Program` |
 | Frame of the disk map | `make_room` takes one step for each tile, and one for each folder on the two paths of the header. `draw` takes one for each tile and those of its caption, then those of the header | proved in `map` |
-| Reading the disk | the calls of the disk are at most the folders of the tree, so each is listed once. The work of the scan itself is at most two steps for each node, four for each folder, the depth of each folder and two for each listed entry | proved in `scan`, and counted on all made-up disks of up to 6 nodes |
+| Reading the disk | the calls of the disk are at most the folders of the tree, so each is listed once. The work of the scan itself is at most two steps for each node, eight for each folder, the depth of each folder, three for each listed entry, and two more | proved in `scan` |
 | Listing a folder | `add_listing` takes one step for each entry and each unit of its name: for any buffer at least 33 less than its length, as a chain whose names overlap is refused | proved in `translate` |
-| Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most 8,160 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `listing` |
-| Pipe to the process with rights | `write` takes at most one call for each byte and one more. Every other function makes a fixed number of calls | proved in `pipe`. A call of Windows counts as nothing |
+| Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers at most 8,160 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `listing` |
+| Pipe to the process with rights | `write` takes at most one call for each byte and one more. No other function has a clause on its steps | proved in `pipe`. A call of Windows counts as nothing |
 | Reading a volume | at most one read for each byte from the piece's page to its end: at most the piece's length and 4,095 | proved in `volume`. A call of Windows counts as nothing |
-| Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most four for each byte, the reads at most one for each run and two for each record, the tree at most three for each part, two for each link, four for each usable name, one for each record and one for each folder that is read | proved in `ntfs` |
+| Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most five for each byte, the reads at most one for each run and two for each record, the tree at most four for each part, two for each link, four for each usable name, one for each record and one for each folder that is read | proved in `ntfs` |
 | Tree through a pipe | the receiver takes at most 4 steps for each byte and one for each node. The sender's steps are paid by the bytes of its blocks and the nodes that it passes. `sendable` takes at most 2 for each node | proved in `handover`. Measured on Linux, both sides together: 1 million nodes (58 MB of stream) take 90 to 110 ms, 22 million (1.28 GB) take 2.7 s |
 | Reading the disk | each folder is listed once, and there are never more threads than folders in a round. A million folders of a made-up disk take 49 ms, and a chain of 1,000 folders 1.6 ms | that each is listed once is proved in `scan`, the rest is measured with `extremes`, on Linux |
-| Frame | it handles only elements that changed, and with no change it does nothing | event area and fixed frame buffers proved in `map`; a 1,000-element frame measured at 5.6 ms |
+| Frame | with no change nothing is drawn, and a change draws the whole window again | event area and fixed frame buffers proved in `map`; a 1,000-element frame measured at 5.6 ms |
 
 ## Memory
 
@@ -98,7 +98,7 @@ A scan takes about 100 MB for a million files: the tree, and the listings of one
 Counting a file with several names once costs memory on the ordinary way: each entry carries the number of its file, and
 the scan keeps one bit for each number. On `C:\Windows`, with numbers up to 22 million, the peak was 123.4 MB against
 111.8 MB without the numbers, and the time 2% more (medians of 30 pairs of runs in turns). The set of numbers is reserved
-at the start, so it is never held twice while it grows.
+at the start, so up to 33 million it is never held twice while it grows.
 
 One ordinary scan of a whole drive with 19.7 million files, without administrator rights and with a warm file cache, took
 84.7 s and 2,022 MB at its peak. The window gives what a reading freed back to Windows before it packs the kept map.
@@ -114,7 +114,7 @@ A library that builds can still have a false contract, so only the verdict of a 
 | `map` | the program `Browser`: a new size, what was read, the finished tree, Escape at the root, a move outside of the window and a step of the animation. `make_room` and `view` of both stages | in the program's verdict, with `Map::draw` |
 | `engine`, `draw` | `Driver::new`, `step`, `feed`, `frame` and `dpi_of`. `palette`, a new picture and its first command | in the program's verdict |
 | `buffer`, `words` | through `draw_reading` and directly: the room of the lists, a number of one digit, and a size of 1536 bytes | in the program's verdict |
-| `animation` | `new`, `update` for a tick and a user event, `view` | in the program's verdict |
+| `animation` | `new`, `update` for a tick and a user event, `value` | in the program's verdict |
 | `layers` | `clicked` and `typed` with a modal window on top | in the program's verdict |
 | `list` | `new`, `key`, `visible_rows`, `focus_into_view` | in the program's verdict |
 | `measure` | `summary` of two measurements | in the program's verdict |
@@ -150,21 +150,24 @@ is claimed here.
 | `GetDriveTypeW` | a zero-terminated root | only `Typed` | [the function](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew) |
 
 - The documents don't say which error ends a folder. So 18 is no part of any contract: it is what the code takes for the end.
-- "Directly before" is tracked by a last argument, `&mut Thread`, that Windows doesn't read. Every call takes it, so a proof forgets the
-  failure mark after any call. In the x86-64 convention the caller makes and frees the room for arguments
-  ([x64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention)).
+- "Directly before" is tracked by `Thread`, an argument that Windows doesn't read. Every call takes it, `GetLastError`
+  only to read it, so a proof forgets the failure mark after any other call. In the x86-64 convention the caller makes and
+  frees the room for arguments ([x64 calling
+  convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention)).
 - That a handle is open, and closed only once, comes from types: an open folder has no `Drop`, and `close` takes it.
-- `Opened`, `Answered`, `LastError` and `Closed` are in `listing/specs/Sealed.antt`. Each is defined as true, so the axioms claim
-  nothing more of Windows with them, and no contract becomes one that can't be met. They only name what a call gave. Since they are
-  neither `abbrev` nor `unfoldable`, a proof outside of that module can't see that they are true: a made-up one was refused, with and
-  without `unfolding`. So a function that passes a call on can't make its answer up. A change to that module can undo this, and the
-  printed verdict names the relations without their definitions.
-- `GetFileInformationByHandleEx` also gets the address of the folder's position, which it doesn't read either. So an answer stands for
-  one call: asking twice and passing on the second answer is refused.
+- `Opened`, `Answered`, `LastError` and `Closed` are in `listing/specs/Sealed.antt`. Each is defined as true, so the
+  axioms claim nothing more of Windows with them, and no contract becomes one that can't be met. They only name what a
+  call gave. Since they are neither `abbrev` nor `unfoldable`, a proof outside of that module can't see that they are
+  true: a made-up one was refused, with and without `unfolding`. So a function that passes a call on can't make its answer
+  up. A change to that module can undo this, and the printed verdict names the relations without their definitions.
+- `GetFileInformationByHandleEx` also gets the address of the folder's position, which it doesn't read either. So an
+  answer stands for one call: asking twice and passing on the second answer is refused.
 
-`out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes, with class 19 and then with class 14. It only
-reads. Build it with `coil exe crates/listing_probe out/listing_probe.exe`. It takes folders that you give it:
-`listing_probe EMPTY_FOLDER LONG_FOLDER A_FILE WALKED_FOLDER...`. Such a run on small folders kept every contract.
+`out/listing_probe.exe` checks on real Windows the contracts of the four calls that `list` makes: `CreateFileW`,
+`GetFileInformationByHandleEx` with class 19 and then with class 14, `GetLastError` and `CloseHandle`. It does not check
+`GetFinalPathNameByHandleW`, `GetVolumeInformationByHandleW` and `GetDriveTypeW`. It only reads. Build it with `coil exe
+crates/listing_probe out/listing_probe.exe`. It takes folders that you give it: `listing_probe EMPTY_FOLDER LONG_FOLDER
+A_FILE WALKED_FOLDER...`. Such a run on small folders kept every contract that it checks.
 
 Measured on Windows 11 (build 26300), NTFS, without administrator rights, on all of `C:\Windows` and `C:\Program Files`:
 
@@ -214,13 +217,13 @@ isn't enough: `volume` passed with a `&mut Vec` in two of these calls, which a w
 Taken for granted with them, and not written as a clause: `ReadFile` writes at most `bytes` bytes from `place` on, nothing writes into the
 block once the wait has returned, and `GetVolumeInformationW` writes at most `size` units.
 
-`out/volume_probe.exe FOLDER` checks them on real Windows, with a file of 3 MB and 777 bytes in place of a volume. Build it with
-`coil exe crates/volume_probe out/volume_probe.exe`. Measured on Windows 11 (build 26300), NTFS, without administrator rights, each line through the file cache
-and past it:
+`out/volume_probe.exe FOLDER` checks them on real Windows, with a file of 3 MB and 777 bytes in place of a volume. Build
+it with `coil exe crates/volume_probe out/volume_probe.exe`. Measured on Windows 11 (build 26300), NTFS, without
+administrator rights, the first six lines both through the file cache and past it:
 
 | Checked | Kept in |
 |---|---|
-| A piece has the bytes that the standard library reads there | 120 of 120 pieces |
+| A piece has the bytes that the probe wrote there | 120 of 120 pieces |
 | The same through one reader, again and again | 400 of 400 pieces |
 | The same with 16 threads through one handle | 16 of 16 threads |
 | `ReadFile` writes the file's bytes, and only where it is told. Past the cache each of these reads was pending | 15 of 15 reads |
@@ -293,7 +296,7 @@ that made the same name would pass. No argument of the disk map names a pipe for
 | Two reads of 200 ms with nothing to read | 416 ms |
 | `ReadFile` writes the pipe's bytes, and only where it is told | 6 of 6 reads |
 | After a cancel and a wait, a write changes nothing in the buffer | 100 of 100 |
-| As many handles after 1,000 rounds of pipes, and after 20 starts and 20 failed ones | 302 and 302 |
+| As many handles after 1,000 rounds of pipes. After 20 starts and 20 failed ones, fewer than 10 more | 302 and 302 |
 
 What these promises don't cover:
 
@@ -311,11 +314,11 @@ What these promises don't cover:
 
 ## A made drive for tests
 
-No test has to read a real drive to know what a scan must find. `made` is a drive that is a pure function of a seed:
-the folders, their files with names, kinds and sizes, and the totals of the whole. It holds nothing, so 20 million files
-take as little memory as 20. It has files with two names, links, packed and empty files, names in Cyrillic and outside of
-the first 65536 characters, names that differ only in case, a folder of up to 100,000 files, a chain of 200 folders and a
-folder that can't be read.
+No test has to read a real drive to know what a scan must find. `made` is a drive that is a pure function of a seed: the
+folders, their files with names, kinds and sizes, and the totals of the whole. It holds nothing, so 20 million files take
+as little memory as 20. It has files with two names, links, packed and empty files, names in Cyrillic and outside of the
+first 65536 characters, names that differ only in case, a wide folder with up to 100,000 files beside its share, a chain
+of 200 folders and a folder that can't be read.
 
 Proved: the folders in a folder are exactly those whose parent it is, the files of the folders follow each other with no
 gap, and the stated totals are the sums over all listings.

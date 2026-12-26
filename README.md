@@ -87,6 +87,9 @@ The header shows the folder, its size and its number of files. Under the pointer
 
 ### On the command line
 
+The program is a window program, so PowerShell shows nothing of what it prints unless you pipe it: add `| Out-Host`.
+PowerShell then also waits for it, and sets `$LASTEXITCODE`.
+
 | Command | What it does |
 |---|---|
 | `diskmap.exe [FOLDER]` | opens the map of a folder or a drive, `C:\` without one |
@@ -101,7 +104,7 @@ The header shows the folder, its size and its number of files. Under the pointer
 as a folder. (`--hand-over` is how the window starts its process with rights. It is not for you.)
 
 ```
-> .\out\diskmap.exe --scan ..
+> .\out\diskmap.exe --scan .. | Out-Host
 folders 582
 files 927
 bytes 974224576
@@ -116,7 +119,7 @@ couldn't be listed, and the times are in microseconds. At the root of a drive it
 `other`.
 
 ```
-> .\out\diskmap.exe --made-check 1 100000
+> .\out\diskmap.exe --made-check 1 100000 | Out-Host
 stated : 99951 files, 1001 folders, 39571816448 bytes, 1 unreadable
 in all : 100000 files, 1001 folders, 39575212032 bytes, 0 unreadable
 listed : 99951 files, 1001 folders, 39571816448 bytes, 1 unreadable, in 17 ms: as stated
@@ -181,6 +184,10 @@ Not proved:
 coil exe crates/diskmap out/diskmap.exe    # the program
 coil all crates                            # the proof and the planted bugs of each library
 ```
+
+`coil all` also builds three check programs, in which C code stands in for Windows. For them it needs GCC for Windows,
+MinGW-w64, tried with WinLibs GCC 13.2.0. Put `gcc.exe` on your `PATH`, or its path into the variable `COIL_GCC`.
+Without it the run stops with `no gcc.exe`.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests on real Windows. How the reading works:
 [docs/design/reading-a-disk.md](docs/design/reading-a-disk.md).
