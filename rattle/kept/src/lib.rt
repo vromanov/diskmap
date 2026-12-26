@@ -13,6 +13,19 @@ pub mod file;
 
 /// Entries, units of names and nodes have numbers below this.
 const LIMIT: usize = 4294967295;
+/// The most nodes of a kept map. The disk of 21 million names that was measured has 115,686 from its floor on.
+pub const MOST: usize = 200000;
+/// The first view of a 4K screen has 3840 * 2160 points, which are this many times 12.
+const PARTS: u64 = 691200;
+
+/// The size from which on an item of a disk with `total` bytes is kept: what takes at least 12 points in the first view of a
+/// 4K screen.
+/// Memory: none.
+pub fn floor(total: u64) -> u64
+    ensures rule { result ≡ total / 691200 }
+{
+    total / PARTS
+}
 
 /// A small tree that stands for a whole one.
 #[derive(Drop)]
