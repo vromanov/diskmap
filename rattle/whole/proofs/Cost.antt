@@ -33,7 +33,7 @@ Most old input new = spent input old new
 -- What opening the tile at `n` costs: nothing, unless it is the tile of `d`.
 abbrev Price : List Node → ℕ → List Tile → ℕ → Type 0
 Price nodes label tiles n = (tile_steps nodes label (get_elem? tiles n) n ≡ 0)
-  ⊎ ((tile : Tile) × (get_elem? tiles n ≡ some tile) × (tile.node ≡ some 1) × (tile_steps nodes label (get_elem? tiles n) n ≤ 4))
+  ⊎ ((tile : Tile) × (get_elem? tiles n ≡ some tile) × (tile.node ≡ some 1) × (tile_steps nodes label (get_elem? tiles n) n ≤ 12))
 
 price : (a b c d : Node) → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File → d.kind ≡ File → (label : ℕ) (tiles : List Tile)
   → ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Known tile) → (n : ℕ) → Price (a ∷ b ∷ c ∷ d ∷ []) label tiles n
@@ -47,22 +47,23 @@ price a b c d first count c_file d_file label tiles known n = at (get_elem? tile
       inl (ap (λ t. tile_steps nodes label t n) found ∙ ap (opening_steps nodes) closed)
     of tile found (some place) is_open =
       let (one, folder) = opens a b c d c_file d_file label tile n place (known n tile found) is_open in
-      let four : fill_steps nodes 1 ≡ 4 =
-        subst (λ f. std.Path.◌≡◌ (Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes f (f + b.children)))) 4)
+      let most : fill_steps nodes 1 ≡ 12 =
+        subst (λ f. std.Path.◌≡◌ (Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes f (f + b.children)) + 1)) 12)
           (sym first)
-          (subst (λ m. Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes 3 (3 + m))) ≡ 4) (sym count) refl) in
+          (subst (λ m. Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes 3 (3 + m)) + 1) ≡ 12) (sym count)
+            refl) in
       let cost : tile_steps nodes label (get_elem? tiles n) n ≡ fill_steps nodes place.folder =
         ap (λ t. tile_steps nodes label t n) found ∙ ap (opening_steps nodes) is_open in
-      inr (tile, found, one, omega (cost, ap (fill_steps nodes) folder, four))
+      inr (tile, found, one, omega (cost, ap (fill_steps nodes) folder, most))
     at : (found : Option Tile) → get_elem? tiles n ≡ found → Price nodes label tiles n
     at none nothing = inl (ap (λ t. tile_steps nodes label t n) nothing)
     at (some tile) found = of tile found (opened nodes label tile n) refl
 
--- A round for each tile, and 4 once.
+-- A round for each tile, and 12 once.
 abbrev Looked : List Node → ℕ → List Tile → ℕ → Type 0
 Looked nodes label tiles n = (looking nodes label tiles n ≤ n)
   ⊎ ((j : ℕ) × (tile : Tile) × (j < n) × (get_elem? tiles j ≡ some tile) × (tile.node ≡ some 1)
-      × (looking nodes label tiles n ≤ n + 4))
+      × (looking nodes label tiles n ≤ n + 12))
 
 looked : (nodes : List Node) (label : ℕ) (tiles : List Tile) → ((n : ℕ) → Price nodes label tiles n)
   → ((i j : ℕ) (one other : Tile) → get_elem? tiles i ≡ some one → get_elem? tiles j ≡ some other → one.node ≡ some 1
@@ -75,7 +76,7 @@ looked nodes label tiles prices single (suc n) =
   elim (looked nodes label tiles prices single n) [
     | inl cheap ↦ elim (prices n) [
         | inl nothing ↦ inl (omega (step, cheap, nothing))
-        | inr (tile, found, one, four) ↦ inr (n, tile, omega, found, one, omega (step, cheap, four))
+        | inr (tile, found, one, most) ↦ inr (n, tile, omega, found, one, omega (step, cheap, most))
       ]
     | inr (j, t, less, at_j, t_one, paid) ↦ elim (prices n) [
         | inl nothing ↦ inr (j, t, omega only less, at_j, t_one, omega (step, paid, nothing))
@@ -88,23 +89,23 @@ looked nodes label tiles prices single (suc n) =
 -- The map of the made-up tree has at most five tiles, and takes few steps to arrange.
 pub arranged : (a b c d : Node) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
   → d.kind ≡ File → (width : ℕ) (map : Map) → map.tree.nodes ≡ a ∷ b ∷ c ∷ d ∷ [] → map.folder ≡ 0
-  → Full map.tree.nodes 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+  → Full map.tree.nodes map.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
   → (length map.tiles ≤ 5) × (arranging_of map ≤ arrange_steps)
 arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder full =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
   let label : ℕ = scaled 20 map.dpi in
   let area = under_header width 600 96 in
-  let made = subst (λ l. Made l 0 area (scaled 20 96) (length map.tiles) map.tiles) nodes_are full.2 in
-  let (five, known) = few a b c d a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
-  let single = only_one a b c d a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
-  let most : looking nodes label map.tiles (length map.tiles) ≤ length map.tiles + 4 =
+  let made = subst (λ l. Made l map.tree.hidden 0 area (scaled 20 96) (length map.tiles) map.tiles) nodes_are full.2 in
+  let (five, known) = few a b c d map.tree.hidden a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
+  let single = only_one a b c d map.tree.hidden a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
+  let most : looking nodes label map.tiles (length map.tiles) ≤ length map.tiles + 12 =
     elim (looked nodes label map.tiles (price a b c d b1 b2 c_file d_file label map.tiles known) single (length map.tiles)) [
       | inl cheap ↦ omega cheap
       | inr (_, _, _, _, _, paid) ↦ paid
     ] in
-  let root : fill_steps nodes 0 ≡ 12 =
-    subst (λ f. filling (length (between nodes f (f + a.children))) ≡ 12) (sym a1)
-      (subst (λ m. filling (length (between nodes 1 (1 + m))) ≡ 12) (sym a2) refl) in
+  let root : fill_steps nodes 0 ≡ 20 =
+    subst (λ f. filling (length (between nodes f (f + a.children)) + 1) ≡ 20) (sym a1)
+      (subst (λ m. filling (length (between nodes 1 (1 + m)) + 1) ≡ 20) (sym a2) refl) in
   let same : arranging_of map ≡ 2 + fill_steps nodes 0 + looking nodes label map.tiles (length map.tiles) =
     ap (λ l. arranging l map.folder label map.tiles) nodes_are ∙ ap (λ f. arranging nodes f label map.tiles) folder in
   (five, omega (same, root, most, five))
@@ -148,10 +149,15 @@ fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) fi
   let (four, _, fourth, end, t4) = rest3 in
   let walk = through tree files folders bytes width old one two three four at_old first.0 second.0 third.0 fourth.0 first.1
     second.1 third.1 fourth.1 in
-  let (map, last, at_one, at_two, at_three, still, tree_is, _, folder, full, same_folder, same_tiles, same_width, same_height,
+  let (map, last, at_one, at_two, at_three, still, tree_is, _, folder, _, full, same_folder, same_tiles, same_width, same_height,
     same_dpi, _, _) = walk in
+  -- No map from the last time is shown before the tree comes, so no folder is looked for.
   let came : Most old (News-of (program-News.Done ByFolders tree (Folders 0))) one ≡ arranging_of map =
-    ap (λ s. Rattle.map.specs.built s) at_one.0 in
+    let spent_is : Most old (News-of (program-News.Done ByFolders tree (Folders 0))) one
+      ≡ Rattle.map.specs.built one.stage + Rattle.map.specs.finding tree old.stage = refl in
+    let built_is : Rattle.map.specs.built one.stage ≡ arranging_of map = ap (λ s. Rattle.map.specs.built s) at_one.0 in
+    let none_looked : Rattle.map.specs.finding tree old.stage ≡ 0 = ap (λ s. Rattle.map.specs.finding tree s) at_old.0 in
+    omega (spent_is, built_is, none_looked) in
   let back : Most one (Key Escape) two ≡ length map.tiles + rearranged map map =
     ap (λ s. browsing s two.stage) at_one.0 ∙ ap (λ s. browsing (program-Stage.Shown map) s) at_two.0 in
   let pointing : Most two (Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))) three ≡ length map.tiles + rearranged map last =
@@ -183,7 +189,7 @@ drawn nodes names short (tile ∷ tiles) =
 pub shown_cost : (tree : Tree) → Shape tree.nodes → (width : ℕ) (state : program-Browser) → Finished tree width state
   → stage_room state.stage + stage_view state.stage ≤ 6 + (5 * 28 + 2 + total_steps + length click_hint)
 shown_cost tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) width state
-  (map, at, tree_is, unreadable, folder, hovered, full) =
+  (map, at, tree_is, unreadable, folder, hovered, not_kept, full) =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
   let nodes_are : map.tree.nodes ≡ nodes = ap (λ t. t.nodes) tree_is ∙ shape in
   let names : List ℕ = map.tree.names in
@@ -203,9 +209,14 @@ shown_cost tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, 
     subst (λ f. length (path_text map.tree.nodes names f) ≤ 1) (sym folder)
       (subst (λ l. length (path_text l names 0) ≤ 1) (sym nodes_are) root_path) in
   let all_read : ltb 0 (count_of map.unreadable) ≡ false = ap (λ u. ltb 0 (count_of u)) unreadable in
-  let hint : hint_steps map ≡ length click_hint + 0 =
+  -- A map of this reading has no words before the hint.
+  let no_lead : Rattle.map.specs.lead_steps map.last ≡ 0 = ap (λ l. Rattle.map.specs.lead_steps l) not_kept in
+  let about : hint_steps_hovered map map.hovered ≡ length click_hint + 0 =
     ap (hint_steps_hovered map) hovered
       ∙ ap (λ flag. length click_hint + cond flag (length full_stop + 40 + length (unread_words map.unreadable)) 0) all_read in
+  let hint : hint_steps map ≡ length click_hint + 0 =
+    let sum : hint_steps map ≡ Rattle.map.specs.lead_steps map.last + hint_steps_hovered map map.hovered = refl in
+    sum ∙ omega (no_lead, about) in
   let room_is : room_steps map ≡ length map.tiles + (depth map.tree.nodes map.folder + 1) + hint_walk map = refl in
   let draw_is : draw_steps map ≡ drawing map.tree.nodes names map.tiles
       + (depth map.tree.nodes map.folder + 1 + length (path_text map.tree.nodes names map.folder) + total_steps + hint_steps map) =

@@ -3,6 +3,8 @@
 //!
 //! helper_test IMAGE SQUATTER DISKMAP   IMAGE is an NTFS image, SQUATTER a copy of this program under another name, and
 //!                                      DISKMAP the program of the disk map. It ends with the number of the cases that failed.
+//! helper_test --keep NODES FOLDER MAPS  writes a made-up volume's kept map as that of a folder, to time a start
+//! helper_test --same FOLDER MAPS W H DPI  whether the kept map of a folder is drawn as the whole tree is
 //! helper_test --big NODES              what the pipe costs for a tree of this many nodes
 //! helper_test --window IMAGE FOLDER    what the window does with the two ways, without a window. FOLDER takes seconds to list
 
@@ -10,6 +12,7 @@
 #![targets("x86_64-windows")]
 
 mod helper;
+mod keeping;
 mod reader;
 mod runner;
 mod table;
@@ -62,12 +65,18 @@ fn end_of(process: &Process) -> Option<u32> {
 /// A tree of at least `wanted` nodes in the shape of a system volume: one entry in eight is a folder, a folder has 8 entries
 /// on average, and a name has 23 units on average.
 fn volume(wanted: usize) -> Tree {
+    volume_of(&[67, 58, 92], wanted, |below| below(1000000))
+}
+
+/// A tree like a volume's, of at least `wanted` nodes, under `root`. `size_of` gives the size of each item from numbers
+/// below a bound.
+fn volume_of(root: &[u16], wanted: usize, size_of: fn(&mut dyn FnMut(u64) -> u64) -> u64) -> Tree {
     let mut seed = 1u64;
     let mut below = move |bound: u64| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (seed >> 33) % bound
     };
-    let mut tree = Tree::new(&[67, 58, 92]).unwrap();
+    let mut tree = Tree::new(root).unwrap();
     let mut entries: Vec<Entry> = Vec::new();
     let mut names: Vec<u16> = Vec::new();
     let mut made = 0usize;
@@ -89,7 +98,7 @@ fn volume(wanted: usize) -> Tree {
             }
             let kind = if made % 8 == 0 { Kind::Folder } else { Kind::File };
             made += 1;
-            entries.push(Entry { name_at, name_length: length as u16, kind, size: below(1000000) });
+            entries.push(Entry { name_at, name_length: length as u16, kind, size: size_of(&mut below) });
         }
         let (added, steps) = tree.add_children(folder, &entries, &names);
         steps.forget();
@@ -440,7 +449,7 @@ fn launch(number: &[u16], argument: &str) -> Vec<u16> {
 fn setup(folder: &str, both: bool, verb: &'static str, argument: String) -> Setup {
     Setup {
         root: long_path(&Files::open(), &wide(folder)), both, cuts: 3, verb, parameters: launch, argument,
-        settings: SETTINGS.to_string(),
+        settings: SETTINGS.to_string(), maps: None,
     }
 }
 
@@ -594,6 +603,87 @@ fn turned_back(image: &str, folder: &str, tally: &mut Tally) {
     stopped(&mut window.runner);
 }
 
+/// Writes the kept map of a made-up volume with `nodes` nodes as that of `folder`, into `maps`. Most items are small and
+/// one in 210 is large, so that the kept map is as large as that of a full `C:`.
+fn keep(nodes: usize, folder: &str, maps: &str) -> u8 {
+    let root = long_path(&Files::open(), &wide(folder));
+    let mut tree = volume_of(&root, nodes, |below| if below(210) == 0 { 1_000_000_000 + below(1_000_000_000) } else { below(1000) });
+    tree.roll_up().forget();
+    let began = Instant::now();
+    let Some(bytes) = store::pack(&root, &tree) else { return 1 };
+    let packed = began.elapsed().as_millis();
+    let began = Instant::now();
+    if store::write(maps, &root, &bytes).is_err() {
+        return 1;
+    }
+    let written = began.elapsed().as_millis();
+    let began = Instant::now();
+    let Some(loaded) = store::load(maps, &root) else { return 1 };
+    let loaded_in = began.elapsed().as_millis();
+    println!(
+        "{} nodes, {} kept, {} bytes. Packed in {packed} ms, written in {written} ms, read back in {loaded_in} ms",
+        tree.len(), loaded.tree.len(), bytes.len(),
+    );
+    0
+}
+
+/// What a window of this size draws below its header, for a program that was told `news`: each command's place with its
+/// colour, or with its text.
+fn drawn(news: map::program::News, width: u32, height: u32, dpi: u32) -> Vec<(u32, u32, u32, u32, u32, Vec<u16>)> {
+    let mut browser = Browser::new();
+    browser.update(Input::Sized { width, height, dpi }).1.forget();
+    browser.update(Input::News(news)).1.forget();
+    let mut picture = Picture::new(0, 0);
+    let (made, steps) = browser.make_room(&mut picture);
+    steps.forget();
+    assert!(made);
+    browser.view(&mut picture).forget();
+    let header = 52 * dpi / 96;
+    let texts = picture.texts.as_slice();
+    let mut below = Vec::new();
+    for command in picture.commands.as_slice() {
+        let (area, colour, text) = match command {
+            Command::Fill { area, colour, unmarked: _ } => (*area, *colour, Vec::new()),
+            Command::Write { area, style: _, from, to } => (*area, 0, texts[*from..*to].to_vec()),
+        };
+        if area.y >= header {
+            below.push((area.x, area.y, area.width, area.height, colour, text));
+        }
+    }
+    below
+}
+
+/// Scans a folder, keeps its small map in `maps`, and compares what a window of this size draws from the whole tree and from
+/// the kept one.
+fn same(folder: &str, maps: &str, width: u32, height: u32, dpi: u32) -> u8 {
+    forget_settings();
+    let mut kept = setup(folder, false, "open", "never".to_string());
+    kept.maps = Some(maps.to_string());
+    let root = kept.root.clone();
+    let mut runner = Runner::start(kept);
+    let Some(done) = run_until(&mut runner, |runner| shows_map(runner, Way::ByFolders)).pop() else { return 1 };
+    let keeper = runner.keeper();
+    // The file is written after the tree is handed over.
+    let began = Instant::now();
+    while !runner.walked().1 && began.elapsed() < Duration::from_secs(20) {
+        sleep(1);
+    }
+    sleep(100);
+    keeper.finish();
+    forget_settings();
+    let Some(loaded) = store::load(maps, &root) else {
+        println!("no kept map");
+        return 1;
+    };
+    let (nodes, small) = (done.tree.len(), loaded.tree.len());
+    let when = map::Stamp { month: 1, day: 1, hour: 0, minute: 0 };
+    let whole = drawn(map::program::News::Done { way: done.way, tree: done.tree, unreadable: done.unread }, width, height, dpi);
+    let last = drawn(map::program::News::Last { tree: loaded.tree, when }, width, height, dpi);
+    let differ = whole.iter().zip(&last).filter(|(one, other)| one != other).count() + whole.len().abs_diff(last.len());
+    println!("{width}x{height} at {dpi} dpi: {nodes} nodes, {small} kept, {} and {} commands, {differ} differ", whole.len(), last.len());
+    if differ == 0 { 0 } else { 1 }
+}
+
 /// The window with its switch, without rights: the fast way reads the image, and the ordinary one lists the folder.
 fn show(image: &str, folder: &str, theme: &str) -> u8 {
     forget_settings();
@@ -707,9 +797,13 @@ fn main() {
         Some("--big") if words.len() == 2 => big(words[1].parse().unwrap()),
         Some("--window") if words.len() == 3 => window(&words[1], &words[2]),
         Some("--show") if words.len() == 4 => show(&words[1], &words[2], &words[3]),
+        Some("--keep") if words.len() == 4 => keep(words[1].parse().unwrap(), &words[2], &words[3]),
+        Some("--same") if words.len() == 6 => same(
+            &words[1], &words[2], words[3].parse().unwrap(), words[4].parse().unwrap(), words[5].parse().unwrap(),
+        ),
         Some(image) if words.len() == 3 => cases(image, &words[1], &words[2]),
         _ => {
-            eprintln!("usage: helper_test IMAGE SQUATTER DISKMAP, --window IMAGE FOLDER, --show IMAGE FOLDER dark|light, or --big NODES");
+            eprintln!("usage: helper_test IMAGE SQUATTER DISKMAP, --window IMAGE FOLDER, --show IMAGE FOLDER dark|light, --same FOLDER MAPS WIDTH HEIGHT DPI, --keep NODES FOLDER MAPS, or --big NODES");
             2
         }
     };

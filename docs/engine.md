@@ -74,6 +74,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Small map's file | a map is read only from bytes that start with the mark and the version, have this volume's serial number and end in the sum of all bytes before it. Its time is the one in the header. What is written passes these checks | proved in `rattle/kept` |
 | Small map's file | what is read is what was written, and no file that is cut off or has one changed byte gives a map | tested with `rattle/kept_check`: 2,000 random trees, each cut and each changed byte of a file of 3,100 bytes. Not proved |
 | Small map's file | it lies in `Disk map/maps` below the person's local application data, so that only the person, the system and the administrators can read it. It is written beside the old one, sent to the disk and renamed over it. The serial number is that of the volume | tested with `store_probe` on real Windows, without rights. `rattle/store` has no promise |
+| Kept map in the window | it is read before the window opens and shown with the first picture. After a finished scan the new file is written on a thread of its own, and a window that is closed meanwhile waits for it | tested on `C:\Windows`, without rights: `helper_test --same`, `--keep` and `diskmap/src/keeping.rt`. Not proved |
 | Master file table | from the boot sector to one record and the reads of the whole table, each part gives what `rattle/ntfs/specs` says | proved in `rattle/ntfs` |
 | Master file table | the tree is the listing from the root folder: each folder has exactly the shown names whose parent it is, and a folder comes once, so a circle in a damaged table ends | proved in `rattle/ntfs` |
 | Disk map | each tile lies on the tile of its folder, no two of one level overlap, and a folder that can be opened shows all that it holds. No tile stands in the list that no folder added, not even one with no pixels | proved in `rattle/map` |
@@ -102,7 +103,7 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Picture of commands | room grows and never shrinks, and a picture that is large enough stays as it is. A text of a command is a part of the texts | proved in `rattle/draw` |
 | Colours | a fill without a mark keeps the theme's colour at every strength | proved for `fill_colour` in `rattle/draw` |
 | Driver | each input reaches the program exactly once, and a list of inputs in its order | proved for `step` and `feed` in `rattle/engine`, for any program |
-| The whole check program | reading the made-up disk takes at most 36 steps, showing its map 425 and one use of each library 85 | proved in `rattle/whole`. Counted: 36, 144 and 50 |
+| The whole check program | reading the made-up disk takes at most 36 steps, showing its map 761 and one use of each library 85 | proved in `rattle/whole`. Counted before the kept map: 36, 144 and 50 |
 | Driver | the timer of the animation runs exactly while an animation is active | proved in `rattle/engine` |
 | Driver | nothing is drawn again without a change, and the area that the program names is drawn again. If only the animation or the theme changed, the whole window is | proved in `rattle/engine` |
 | Driver | a user's input ends a running animation, and less motion ends it at once | proved in `rattle/engine` |

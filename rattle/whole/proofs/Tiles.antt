@@ -4,9 +4,9 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use counted, large_from, large_of, others_of
-from Rattle.disk.types use Child, File, Folder, Node
+from Rattle.disk.types use Child, File, Folder, Hidden, Node
 from Rattle.layout.types use Rect
-from Rattle.map.specs use Filled, Made, Step, has_room, is_folder, opened, opened_as, outermost, place_in, sizes_from, tiles_from,
+from Rattle.map.specs use behind_count, Filled, Made, Step, has_room, is_folder, opened, opened_as, outermost, place_in, sizes_from, tiles_from,
   tile_of
 from Rattle.map.types use Place, Tile
 from Rattle.whole.crate.proofs.Small use one_of_two
@@ -194,9 +194,9 @@ Added nodes place made = (made ≡ []) ⊎ ((large : List Child) × (others : �
   × Perm (large_of nodes place.folder least) large × (length cuts ≤ length large + 1)
   × (made ≡ tiles_from nodes place large others 0 cuts))
 
-filled_adds : (nodes : List Node) (place : Place) (old new : List Tile) (node : Node) → get_elem? nodes place.folder ≡ some node
-  → Filled nodes place old new → (made : List Tile) × (new ≡ old ++ made) × Added nodes place made
-filled_adds nodes place old new node there (narrow, low, cut) =
+filled_adds : (nodes : List Node) (hidden : List Hidden) (place : Place) (old new : List Tile) (node : Node) → get_elem? nodes place.folder ≡ some node
+  → Filled nodes hidden place old new → (made : List Tile) × (new ≡ old ++ made) × Added nodes place made
+filled_adds nodes hidden place old new node there (narrow, low, cut) =
   let by_width : (place.area.width < 4) ⊎ (4 ≤ place.area.width) = omega in
   elim by_width [
     | inl small ↦ ([], narrow small ∙ sym (append-nil old), inl refl)
@@ -207,8 +207,8 @@ filled_adds nodes place old new node there (narrow, low, cut) =
         | inr tall ↦
           let (least, large, cuts, _, moves, _, by_size, added) = cut node there wide tall in
           let short : length cuts ≤ length large + 1 = omega (by_size.0, sizes_short large _) in
-          ( tiles_from nodes place large (others_of nodes place.folder least) 0 cuts, added
-          , inr (large, others_of nodes place.folder least, cuts, least, moves, short, refl) )
+          ( tiles_from nodes place large (behind_count nodes hidden place.folder least) 0 cuts, added
+          , inr (large, behind_count nodes hidden place.folder least, cuts, least, moves, short, refl) )
       ]
   ]
 
@@ -271,11 +271,11 @@ top_from nodes place large others cuts (two, range, only) short =
     item_at k tile at_k = ((get_elem? large k, refl), tile_at_start nodes place large others cuts k tile at_k)
 
 -- The nodes of the made-up tree, by what the bound needs of them.
-pub top_tiles : (a b c d : Node) → a.first_child ≡ 1 → a.children ≡ 2 → (area : Rect) (tiles : List Tile)
-  → Filled (a ∷ b ∷ c ∷ d ∷ []) (outermost 0 area) [] tiles → TopOk tiles
-top_tiles a b c d first count area tiles filled =
+pub top_tiles : (a b c d : Node) (hidden : List Hidden) → a.first_child ≡ 1 → a.children ≡ 2 → (area : Rect) (tiles : List Tile)
+  → Filled (a ∷ b ∷ c ∷ d ∷ []) hidden (outermost 0 area) [] tiles → TopOk tiles
+top_tiles a b c d hidden first count area tiles filled =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
-  let (made, added, how) = filled_adds nodes (outermost 0 area) [] tiles a refl filled in
+  let (made, added, how) = filled_adds nodes hidden (outermost 0 area) [] tiles a refl filled in
   let is_made : tiles ≡ made = added in
   subst TopOk (sym is_made) (elim how [
     | inl empty ↦ subst TopOk (sym empty)
@@ -373,17 +373,17 @@ either_known top extra ok inner i tile found = elim (in_either top extra i tile 
     ]
 ]
 
-stepped : (a b c d : Node) → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File → d.kind ≡ File → (label i : ℕ)
+stepped : (a b c d : Node) (hidden : List Hidden) → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File → d.kind ≡ File → (label i : ℕ)
   (before tiles : List Tile) (tile : Tile) → get_elem? before i ≡ some tile → Bounded i before → (next : Option Place)
-  → opened (a ∷ b ∷ c ∷ d ∷ []) label tile i ≡ next → Step (a ∷ b ∷ c ∷ d ∷ []) before tiles next → Bounded (suc i) tiles
-stepped a b c d first count c_file d_file label i before tiles tile at_i (top, extra, split, ok, (two, inner, later)) none _ same =
+  → opened (a ∷ b ∷ c ∷ d ∷ []) label tile i ≡ next → Step (a ∷ b ∷ c ∷ d ∷ []) hidden before tiles next → Bounded (suc i) tiles
+stepped a b c d hidden first count c_file d_file label i before tiles tile at_i (top, extra, split, ok, (two, inner, later)) none _ same =
   (top, extra, same ∙ split, ok, (two, inner, moved later))
   where
     moved : (extra ≡ []) ⊎ ((j : ℕ) × (t : Tile) × (j < i) × (get_elem? top j ≡ some t) × (t.node ≡ some 1))
       → (extra ≡ []) ⊎ ((j : ℕ) × (t : Tile) × (j < suc i) × (get_elem? top j ≡ some t) × (t.node ≡ some 1))
     moved (inl empty) = inl empty
     moved (inr (j, t, less, at_j, one)) = inr (j, t, omega only less, at_j, one)
-stepped a b c d first count c_file d_file label i before tiles tile at_i (top, extra, split, ok, (two, inner, later)) (some place)
+stepped a b c d hidden first count c_file d_file label i before tiles tile at_i (top, extra, split, ok, (two, inner, later)) (some place)
   is_open filled =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
   let found : get_elem? (top ++ extra) i ≡ some tile = subst (λ l. get_elem? l i ≡ some tile) split at_i in
@@ -404,40 +404,40 @@ stepped a b c d first count c_file d_file label i before tiles tile at_i (top, e
   ] in
   let is_top : before ≡ top = split ∙ ap (λ l. top ++ l) empty ∙ append-nil top in
   let there : get_elem? nodes place.folder ≡ some b = ap (get_elem? nodes) folder in
-  let (made, added, how) = filled_adds nodes place before tiles b there filled in
+  let (made, added, how) = filled_adds nodes hidden place before tiles b there filled in
   let (short, on_d) = d_tiles a b c d first count place folder made how in
   ( top, made, added ∙ ap (λ l. l ++ made) is_top, ok
   , (short, on_d, inr (i, tile, omega, above, one)) )
 
-bounded : (a b c d : Node) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
+bounded : (a b c d : Node) (hidden : List Hidden) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
   → d.kind ≡ File → (area : Rect) (label i : ℕ) (tiles : List Tile)
-  → Made (a ∷ b ∷ c ∷ d ∷ []) 0 area label i tiles → Bounded i tiles
-bounded a b c d a1 a2 b1 b2 c_file d_file area label zero tiles filled =
-  ( tiles, [], sym (append-nil tiles), top_tiles a b c d a1 a2 area tiles filled
+  → Made (a ∷ b ∷ c ∷ d ∷ []) hidden 0 area label i tiles → Bounded i tiles
+bounded a b c d hidden a1 a2 b1 b2 c_file d_file area label zero tiles filled =
+  ( tiles, [], sym (append-nil tiles), top_tiles a b c d hidden a1 a2 area tiles filled
   , (omega, (λ k tile at_k. absurd (grind only at_k)), inl refl) )
-bounded a b c d a1 a2 b1 b2 c_file d_file area label (suc i) tiles (before, tile, at_i, made, step) =
-  let earlier = bounded a b c d a1 a2 b1 b2 c_file d_file area label i before made in
-  stepped a b c d b1 b2 c_file d_file label i before tiles tile at_i earlier
+bounded a b c d hidden a1 a2 b1 b2 c_file d_file area label (suc i) tiles (before, tile, at_i, made, step) =
+  let earlier = bounded a b c d hidden a1 a2 b1 b2 c_file d_file area label i before made in
+  stepped a b c d hidden b1 b2 c_file d_file label i before tiles tile at_i earlier
     (opened (a ∷ b ∷ c ∷ d ∷ []) label tile i) refl step
 
 -- Five tiles at most, each with no node or one below the root.
-pub few : (a b c d : Node) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
+pub few : (a b c d : Node) (hidden : List Hidden) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
   → d.kind ≡ File → (area : Rect) (label i : ℕ) (tiles : List Tile)
-  → Made (a ∷ b ∷ c ∷ d ∷ []) 0 area label i tiles
+  → Made (a ∷ b ∷ c ∷ d ∷ []) hidden 0 area label i tiles
   → (length tiles ≤ 5) × ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Known tile)
-few a b c d a1 a2 b1 b2 c_file d_file area label i tiles made =
-  let (top, extra, split, ok, (two, inner, _)) = bounded a b c d a1 a2 b1 b2 c_file d_file area label i tiles made in
+few a b c d hidden a1 a2 b1 b2 c_file d_file area label i tiles made =
+  let (top, extra, split, ok, (two, inner, _)) = bounded a b c d hidden a1 a2 b1 b2 c_file d_file area label i tiles made in
   ( omega (ap length split, length-append top extra, ok.0, two)
   , λ k tile at_k. either_known top extra ok inner k tile (subst (λ l. get_elem? l k ≡ some tile) split at_k) )
 
 -- Only one tile is on `d`: it is one of the outermost, and those hold it once.
-pub only_one : (a b c d : Node) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
+pub only_one : (a b c d : Node) (hidden : List Hidden) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
   → d.kind ≡ File → (area : Rect) (label n : ℕ) (tiles : List Tile)
-  → Made (a ∷ b ∷ c ∷ d ∷ []) 0 area label n tiles
+  → Made (a ∷ b ∷ c ∷ d ∷ []) hidden 0 area label n tiles
   → (i j : ℕ) (one other : Tile) → get_elem? tiles i ≡ some one → get_elem? tiles j ≡ some other → one.node ≡ some 1
   → other.node ≡ some 1 → i ≡ j
-only_one a b c d a1 a2 b1 b2 c_file d_file area label n tiles made i j one other at_i at_j one_is other_is =
-  let (top, extra, split, ok, (_, inner, _)) = bounded a b c d a1 a2 b1 b2 c_file d_file area label n tiles made in
+only_one a b c d hidden a1 a2 b1 b2 c_file d_file area label n tiles made i j one other at_i at_j one_is other_is =
+  let (top, extra, split, ok, (_, inner, _)) = bounded a b c d hidden a1 a2 b1 b2 c_file d_file area label n tiles made in
   let outer : (k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → tile.node ≡ some 1 → get_elem? top k ≡ some tile =
     λ k tile at_k is.
       elim (in_either top extra k tile (subst (λ l. get_elem? l k ≡ some tile) split at_k)) [

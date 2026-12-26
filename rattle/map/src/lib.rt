@@ -633,7 +633,7 @@ impl Map {
         ensures area { (area : MapRect) → result.0 ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
         ensures zooms { specs.Zooms event self.old self.new result.1 }
         ensures fits { (zoom : EngineZoom) → result.1 ≡ Some zoom → specs.ZoomFits zoom.tile zoom.area }
-        ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) }
+        ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) × (self.new.last ≡ self.old.last) }
         ensures fast { result.2 ≤ length self.old.tiles + specs.rearranged self.old self.new }
     {
         match event {
@@ -818,7 +818,7 @@ impl Map {
         ensures area { (area : MapRect) → result.0 ≡ Some area → area ≡ specs.whole self.new.width self.new.height }
         ensures zooms { specs.KeyZooms event self.old self.new result.1 }
         ensures fits { (zoom : EngineZoom) → result.1 ≡ Some zoom → specs.ZoomFits zoom.tile zoom.area }
-        ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) }
+        ensures same_tree { (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) × (self.new.last ≡ self.old.last) }
         ensures fast { result.2 ≤ specs.rearranged self.old self.new }
     {
         let count = self.tiles.len();

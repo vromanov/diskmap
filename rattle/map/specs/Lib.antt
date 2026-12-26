@@ -787,7 +787,7 @@ unread = program-Stage.Waiting 0 0 0
 
 -- What the map is of stays: the tree, and how much of the disk could not be read.
 abbrev pub SameTree : Map → Map → Type 0
-SameTree old new = (new.tree ≡ old.tree) × (new.unreadable ≡ old.unreadable)
+SameTree old new = (new.tree ≡ old.tree) × (new.unreadable ≡ old.unreadable) × (new.last ≡ old.last)
 
 -- ---- The two ways in the header
 

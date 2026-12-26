@@ -1,0 +1,61 @@
+//! The kept maps of the window: that of the last time is read before the window opens, and each finished scan writes a new
+//! one on a thread of its own. `store` says what the files are.
+
+#![dialect(Rust)]
+
+use disk::Tree;
+use map::Stamp;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+/// The kept map of one place.
+#[derive(Clone)]
+pub struct Keeper {
+    /// The folder of the kept maps. `None` keeps nothing, as for a test.
+    folder: Option<String>,
+    /// The path as `long_path` gives it.
+    root: Vec<u16>,
+    /// The threads that write.
+    writers: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    /// Held by the one that writes, as all write the same file.
+    writing: Arc<Mutex<()>>,
+}
+
+impl Keeper {
+    pub fn new(folder: Option<String>, root: Vec<u16>) -> Keeper {
+        Keeper { folder, root, writers: Arc::new(Mutex::new(Vec::new())), writing: Arc::new(Mutex::new(())) }
+    }
+
+    /// The map of the last time, with its local time. `None` if no file fits.
+    pub fn last(&self) -> Option<(Tree, Stamp)> {
+        let folder = self.folder.as_ref()?;
+        let loaded = store::load(folder, &self.root)?;
+        let [month, day, hour, minute] = lent::local_time(loaded.time)?;
+        Some((loaded.tree, Stamp { month, day, hour, minute }))
+    }
+
+    /// The bytes that keep the small map of `tree`, a summed tree of the root. `None` if nothing is kept.
+    pub fn pack(&self, tree: &Tree) -> Option<Vec<u8>> {
+        self.folder.as_ref()?;
+        store::pack(&self.root, tree)
+    }
+
+    /// Writes what `pack` gave on a thread of its own. A file that can't be written changes nothing for this window.
+    pub fn write(&self, bytes: Option<Vec<u8>>) {
+        let (Some(folder), Some(bytes)) = (self.folder.clone(), bytes) else { return };
+        let (root, writing) = (self.root.clone(), self.writing.clone());
+        let writer = thread::spawn(move || {
+            let _alone = writing.lock().unwrap();
+            let _ = store::write(&folder, &root, &bytes);
+        });
+        self.writers.lock().unwrap().push(writer);
+    }
+
+    /// Waits for the files that are being written.
+    pub fn finish(&self) {
+        let writers = std::mem::take(&mut *self.writers.lock().unwrap());
+        for writer in writers {
+            let _ = writer.join();
+        }
+    }
+}

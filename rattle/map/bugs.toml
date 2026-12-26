@@ -834,3 +834,10 @@ meaning = "the map from the last time takes the place of a finished one"
 file = "src/program.rt"
 old = "Stage::Shown(_) => return (nothing(), Steps::none()),\n        };"
 new = "Stage::Shown(_) => 0,\n        };"
+
+[[bug]]
+name = "a_move_forgets_the_last_map"
+meaning = "moving the mouse takes the words of the last map away, and makes it look new"
+file = "src/lib.rt"
+old = "            Event::Moved { x, y } => {\n                let (under, steps) = self.tile_at(x, y);\n"
+new = "            Event::Moved { x, y } => {\n                self.last = None;\n                let (under, steps) = self.tile_at(x, y);\n"

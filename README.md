@@ -1,12 +1,25 @@
 # Disk map
 
-A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. It only reads: it can't delete or change a file. The one thing that it writes is your choice between the fast and the ordinary scan: the value `Scan` below `HKEY_CURRENT_USER\Software\Disk map`.
+A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. It only reads: it can't delete or change a file of yours. It writes two things of its own: your choice between the fast and the ordinary scan, the value `Scan` below `HKEY_CURRENT_USER\Software\Disk map`, and [the kept map](#the-kept-map).
 
 It is written in [Rattle](https://github.com/anthropics/rattle), a language whose promises are proved. An older version in Rust is kept to compare with.
 
 ```powershell
 out\diskmap-rattle.exe "C:\Program Files"             # without a folder, it opens C:\
 out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
+```
+
+## The kept map
+
+At the next start the program shows the map of the last time at once, while it reads the disk anew. The header says when that map was made and how much is read. The new map takes its place when it is done, with the same folder open.
+
+- **Where:** `%LOCALAPPDATA%\Disk map\maps`, one file for each folder or drive that you scanned.
+- **What is in it:** names and sizes of your folders and files. Only what is large enough to be seen is kept: about 8 MB for a full disk of 21 million files.
+- **Who can read it:** you, Windows itself and administrators. The program sends it nowhere.
+- **To delete it:** delete the folder. The next start then shows the reading of the disk, as the first one did.
+
+```powershell
+Remove-Item -Recurse "$env:LOCALAPPDATA\Disk map\maps"
 ```
 
 ## How it is built
@@ -17,6 +30,8 @@ out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 | The disk map's program: tiles, clicks, keys and what is drawn | `rattle/map`, `rattle/layout`, `rattle/words` | yes |
 | The loop of every program: inputs, driver, drawing commands and themes | `rattle/engine`, `rattle/draw`, `rattle/animation` | yes |
 | What a folder's listing of Windows means | `rattle/translate` | yes |
+| The small map that is kept, and the bytes of its file | `rattle/kept` | yes. That what is read is what was written is tested, not proved |
+| The kept map's file on this computer | `rattle/store` | no. `rattle/store_probe` checks it on real Windows |
 | The window of every program | `rattle/shell` | no. It decides nothing |
 | Listing a folder, reading a volume, and the pipe to the process with rights | `rattle/listing`, `rattle/volume`, `rattle/pipe` | yes, if Windows keeps the contracts that the verdict prints |
 | Every other function of Windows that the program calls | `rattle/lent` | no. A handle, a font or a bitmap that is not given back doesn't compile |
