@@ -240,7 +240,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 
 A zoom keeps two bitmaps as large as the window, at 4 bytes a pixel: 7.7 MB at 1264 x 761 and 66 MB at 3840 x 2160. That is counted, not measured. The driver orders them back when the zoom ends, and a `Canvas` that isn't given back doesn't compile.
 
-`check extremes rattle/extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for the letter ends, 3.9 MB for fitting, 23.8 MB for wrapping and 11.7 MB for IME insertion. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
+`check extremes rattle/extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for the letter ends, 3.9 MB for fitting, 23.8 MB for wrapping. IME insertion into a text of 16 million takes 125 MB. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
 
 Counting a file with several names once costs memory on the ordinary way: each entry carries the number of its file, and the scan keeps one bit for each number. On `C:/Windows` (numbers up to 22 million) the peak is 123.4 MB against 111.8 MB without the numbers, 10% more, and the time is 2% more (measured 2026-12-26, medians, 30 pairs of runs in turns). About 11 MB of the peak are the listings of one round. Smaller rounds give 6 MB of them back, but take 5 to 7% longer, so the rounds stay at 4,096. The set of numbers is reserved at the start, so it is never held twice while it grows.
 
