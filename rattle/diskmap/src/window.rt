@@ -49,30 +49,50 @@ pub fn show(folder: &str, cuts: u32) {
     let runner = Runner::start(Setup {
         root, both, cuts, verb: "runas", parameters, argument: drive, settings: lent::SETTINGS.to_string(),
         maps: store::folder(),
+        past: store::past_folder(),
     });
     run(runner, None);
 }
 
 /// Opens the window over runs that have started, and returns when the window is closed.
 pub fn run(mut runner: Runner, theme: Option<Theme>) {
-    let mut turns_seen = 0;
+    let mut obeyed = Obeyed::default();
     let keeper = runner.keeper();
-    shell::run_as("Disk map", theme, Browser::new(), move |program: &Browser| news(&mut runner, &mut turns_seen, program));
+    shell::run_as("Disk map", theme, Browser::new(), move |program: &Browser| news(&mut runner, &mut obeyed, program));
     // The window is gone. A file that is still being written is finished.
     keeper.finish();
 }
 
+/// How much of what the person did the runs have obeyed, each count as the program counts it, around.
+#[derive(Default)]
+pub struct Obeyed {
+    /// Turns of the switch.
+    turns: u32,
+    /// Presses of F5.
+    reads: u32,
+}
+
+fn next(count: u32) -> u32 {
+    if count == u32::MAX { 0 } else { count + 1 }
+}
+
 /// What the window is told next: the runs obey what the person did in it, and then they say what they have.
-/// `turns_seen` counts the turns of the switch that the runs have obeyed.
-pub fn news(runner: &mut Runner, turns_seen: &mut u32, program: &Browser) -> Option<News> {
+pub fn news(runner: &mut Runner, obeyed: &mut Obeyed, program: &Browser) -> Option<News> {
     // The map of the last time comes before anything that this reading says.
     if let Some((tree, when)) = runner.take_last() {
         return Some(News::Last { tree, when });
     }
     // What the person did in the window comes first: the runs that it stops can't give a tree any more.
-    while *turns_seen != program.turns() {
+    while obeyed.turns != program.turns() {
         runner.turn();
-        *turns_seen = if *turns_seen == u32::MAX { 0 } else { *turns_seen + 1 };
+        obeyed.turns = next(obeyed.turns);
+    }
+    // Before the map is said to be in use: what F5 starts is asked for.
+    while obeyed.reads != program.reads() {
+        obeyed.reads = next(obeyed.reads);
+        if runner.again() {
+            return Some(News::Again);
+        }
     }
     if program.keeps_map() {
         runner.opened();

@@ -4,13 +4,19 @@
 //!
 //! A file is written beside the old one, sent to the disk and then takes its place, so that a crash leaves the old one.
 //! `kept` says what the bytes are, and refuses a file that is damaged, cut off, of another version or of another volume.
+//!
+//! Beside the folder of the kept maps lies that of the maps of the past: `history/<place>/<time>.map`, the place as in the
+//! name of its kept map and the time in seconds since 1970. They are coarser. `history` says which of them go, and only a
+//! file that has such a name and the mark of a kept map is ever deleted.
 
 #![dialect(Rust)]
 
 use disk::Tree;
-use kept::file::{Loaded, decode, encode};
+use history::Saved;
+use kept::file::{Loaded, MARK, decode, encode};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::path::PathBuf;
 use std::os::unix::fs::MetadataExt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -35,25 +41,46 @@ pub fn serial(root: &[u16]) -> Option<u64> {
 /// The folder of the kept maps, which may not be there yet. `None` if Windows names no local application data.
 /// `std` takes a path apart at `/` alone, so no other mark is left in it.
 pub fn folder() -> Option<String> {
+    own("maps")
+}
+
+/// The folder of the maps of the past, as `folder` gives that of the kept ones.
+pub fn past_folder() -> Option<String> {
+    own("history")
+}
+
+fn own(name: &str) -> Option<String> {
     let data = std::env::var("LOCALAPPDATA").ok()?;
-    Some(format!("{}/Disk map/maps", data.replace('\\', "/")))
+    Some(format!("{}/Disk map/{name}", data.replace('\\', "/")))
 }
 
 /// The file of the place `root`, the path in the form of `long_path`. Two places can share a file. The later one then
 /// replaces the earlier one, and `load` gives a map only for the place that the file names.
 pub fn file_of(folder: &str, root: &[u16]) -> String {
+    format!("{folder}/{:016x}.map", place_of(root))
+}
+
+fn place_of(root: &[u16]) -> u64 {
     let mut sum = 0xcbf2_9ce4_8422_2325u64;
     for &unit in root {
         sum = (sum ^ unit as u64).wrapping_mul(0x100_0000_01b3);
     }
-    format!("{folder}/{sum:016x}.map")
+    sum
 }
 
 /// The bytes of the file that keeps the small map of `tree`, a summed tree of `root`. `None` if there is nothing to keep.
 pub fn pack(root: &[u16], tree: &Tree) -> Option<Vec<u8>> {
+    packed(root, tree, kept::floor(tree.node(0).size), kept::MOST)
+}
+
+/// The bytes of the coarser map of `tree` that stays for later, as `pack` gives those of the kept one.
+pub fn pack_past(root: &[u16], tree: &Tree) -> Option<Vec<u8>> {
+    packed(root, tree, history::past_floor(tree.node(0).size), history::PAST_MOST)
+}
+
+fn packed(root: &[u16], tree: &Tree, floor: u64, most: usize) -> Option<Vec<u8>> {
     let serial = serial(root)?;
-    let total = tree.node(0).size;
-    let (small, steps) = kept::keep(tree, kept::floor(total), kept::MOST);
+    let (small, steps) = kept::keep(tree, floor, most);
     steps.forget();
     let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     let mut bytes = Vec::new();
@@ -65,13 +92,17 @@ pub fn pack(root: &[u16], tree: &Tree) -> Option<Vec<u8>> {
 /// Puts `bytes` in the place of the file of `root`. After an error the old file is as it was.
 pub fn write(folder: &str, root: &[u16], bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    let file = file_of(folder, root);
+    replace(&file_of(folder, root), bytes)
+}
+
+/// Puts `bytes` in the place of the file `file`.
+fn replace(file: &str, bytes: &[u8]) -> io::Result<()> {
     let beside = format!("{file}.new");
     let written = fs::File::create(&beside).and_then(|mut out| {
         out.write_all(bytes)?;
         out.sync_all()
     });
-    let placed = written.and_then(|()| fs::rename(&beside, &file));
+    let placed = written.and_then(|()| fs::rename(&beside, file));
     if placed.is_err() {
         // What could not be put in place is of no use. It may not be there at all.
         let _ = fs::remove_file(&beside);
@@ -79,10 +110,116 @@ pub fn write(folder: &str, root: &[u16], bytes: &[u8]) -> io::Result<()> {
     placed
 }
 
-/// The kept map of `root`, with the time when it was written, in seconds since 1970. `None` if there is none that fits.
-pub fn load(folder: &str, root: &[u16]) -> Option<Loaded> {
+/// Adds the map of `root` of the time `time`, in seconds since 1970, to the maps of the past in `folder`, and deletes those
+/// that `prune` says.
+pub fn remember(folder: &str, root: &[u16], bytes: &[u8], time: u64, shift: u64) -> io::Result<()> {
+    let place = format!("{folder}/{:016x}", place_of(root));
+    fs::create_dir_all(&place)?;
+    replace(&format!("{place}/{time}.map"), bytes)?;
+    prune(folder, time, shift, history::LIMIT);
+    Ok(())
+}
+
+/// One file of the maps of the past.
+struct Past {
+    saved: Saved,
+    path: PathBuf,
+    /// A write that was cut off left it beside its place.
+    half: bool,
+}
+
+/// The time in the name of a map of the past. `None` for any other name: only the very name that `remember` writes counts.
+fn time_in(name: &str) -> Option<u64> {
+    let time = name.strip_suffix(".map")?.parse::<u64>().ok()?;
+    if format!("{time}.map") == name { Some(time) } else { None }
+}
+
+/// The place in the name of a folder of maps of the past.
+fn place_in(name: &str) -> Option<u64> {
+    let place = u64::from_str_radix(name, 16).ok()?;
+    if format!("{place:016x}") == name { Some(place) } else { None }
+}
+
+/// Whether the file starts as each kept map does, of any version.
+fn is_marked(path: &std::path::Path) -> bool {
+    let mut head = [0u8; 8];
+    fs::File::open(path).and_then(|mut file| file.read_exact(&mut head)).is_ok() && head == MARK[..8]
+}
+
+/// The maps of the past in `folder`: the files that this program wrote there, and no other.
+fn past(folder: &str) -> Vec<Past> {
+    let mut found = Vec::new();
+    let Ok(places) = fs::read_dir(folder) else { return found };
+    for dir in places.flatten() {
+        let Some(place) = dir.file_name().to_str().and_then(place_in) else { continue };
+        if !dir.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let Ok(files) = fs::read_dir(dir.path()) else { continue };
+        for file in files.flatten() {
+            let name = file.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let half = name.ends_with(".new");
+            let Some(time) = time_in(name.strip_suffix(".new").unwrap_or(name)) else { continue };
+            let Ok(about) = file.metadata() else { continue };
+            if about.is_file() && is_marked(&file.path()) {
+                found.push(Past { saved: Saved { place, time, bytes: about.len() }, path: file.path(), half });
+            }
+        }
+    }
+    found
+}
+
+/// Deletes the maps of the past that `history::going` names, and each folder of a place that is then empty. A file that
+/// can't be deleted stays for the next time.
+pub fn prune(folder: &str, now: u64, shift: u64, limit: u64) {
+    let (halves, found): (Vec<Past>, Vec<Past>) = past(folder).into_iter().partition(|one| one.half);
+    let saved: Vec<Saved> = found.iter().map(|one| one.saved).collect();
+    let (going, steps) = history::going(&saved, now, shift, limit);
+    steps.forget();
+    for (one, goes) in found.iter().zip(going) {
+        if goes {
+            delete(&one.path);
+        }
+    }
+    // A write of today may still run.
+    for one in halves.iter().filter(|one| one.saved.time.saturating_add(86400) < now) {
+        delete(&one.path);
+    }
+}
+
+/// Deletes the file, and then the folder of its place if nothing is left in it.
+fn delete(path: &std::path::Path) {
+    if fs::remove_file(path).is_ok() {
+        if let Some(place) = path.parent() {
+            let _ = fs::remove_dir(place);
+        }
+    }
+}
+
+/// The map of `root` of the past to compare with, at the time `now`: `history::older` says which. A damaged one is passed
+/// over, and the next one is asked for. `None` if no map of the past can be read.
+pub fn older(folder: &str, root: &[u16], now: u64) -> Option<Loaded> {
+    let place = place_of(root);
+    let mut found: Vec<Past> = past(folder).into_iter().filter(|one| one.saved.place == place && !one.half).collect();
+    loop {
+        let saved: Vec<Saved> = found.iter().map(|one| one.saved).collect();
+        let (chosen, steps) = history::older(&saved, place, now);
+        steps.forget();
+        let at = chosen?;
+        match read(&found[at].path, root) {
+            Some(loaded) => return Some(loaded),
+            None => {
+                found.remove(at);
+            }
+        }
+    }
+}
+
+/// The map in the file, if it is a whole one of the place `root`.
+fn read(path: &std::path::Path, root: &[u16]) -> Option<Loaded> {
     let serial = serial(root)?;
-    let file = fs::File::open(file_of(folder, root)).ok()?;
+    let file = fs::File::open(path).ok()?;
     if file.metadata().ok()?.len() > LONGEST {
         return None;
     }
@@ -96,4 +233,9 @@ pub fn load(folder: &str, root: &[u16]) -> Option<Loaded> {
         return None;
     }
     Some(loaded)
+}
+
+/// The kept map of `root`, with the time when it was written, in seconds since 1970. `None` if there is none that fits.
+pub fn load(folder: &str, root: &[u16]) -> Option<Loaded> {
+    read(std::path::Path::new(&file_of(folder, root)), root)
 }

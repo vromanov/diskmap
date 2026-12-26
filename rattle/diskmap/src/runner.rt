@@ -34,6 +34,8 @@ pub struct Setup {
     pub settings: String,
     /// The folder of the kept maps. `None` keeps none.
     pub maps: Option<String>,
+    /// The folder of the maps of the past, or `None` to keep none.
+    pub past: Option<String>,
 }
 
 /// A tree that is ready to be shown, summed up.
@@ -176,7 +178,7 @@ impl Runner {
         let (status, number) = lent::scan_setting(&setup.settings);
         let (ways, orders) = Ways::new(setup.both, rights::remembered(status, number));
         let walk = Walking { turn: 0, shared: Arc::new(Shared::new()) };
-        let keeper = Keeper::new(setup.maps.clone(), setup.root.clone());
+        let keeper = Keeper::new(setup.maps.clone(), setup.past.clone(), setup.root.clone());
         // Read before a scan starts, so that no new file takes its place meanwhile.
         let last = keeper.last();
         let mut runner = Runner {
@@ -190,6 +192,8 @@ impl Runner {
         match orders.walk {
             Order::Keep => {}
             Order::Begin(turn) => {
+                // A scan that waits would wait for ever once nothing holds it.
+                self.walk.shared.stop();
                 let shared = Arc::new(Shared::new());
                 self.walk = Walking { turn, shared: shared.clone() };
                 let (setup, keeper) = (self.setup.clone(), self.keeper.clone());
@@ -238,6 +242,14 @@ impl Runner {
     /// The person turns the switch.
     pub fn turn(&mut self) {
         self.take(Happened::Turned);
+    }
+
+    /// The person asks for the disk to be read again. `true` if a reading started: none does while one runs.
+    pub fn again(&mut self) -> bool {
+        let orders = self.ways.on(Happened::Again);
+        let started = matches!(orders.walk, Order::Begin(_));
+        self.obey(orders);
+        started
     }
 
     /// The person opens a folder in the map that is shown.

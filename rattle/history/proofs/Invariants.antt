@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Rattle.history.crate.given use going-given, older-given, thinned-given, weight-given
+from Rattle.history.specs use Chosen, gone_up_to, is_replaced, taken_by, thins
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub thinned {𝓁} : thinned-given {𝓁, _}
+thinned = record {
+  loop-i = λ now.
+    (now.i ≤ length now.files.now) × (now.found ≡ is_replaced now.files.now now.at now.now now.shift now.i)
+      × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.files - now.i;
+}
+
+abbrev pub weight {𝓁} : weight-given {𝓁, _}
+weight = record {
+  loop-i = λ now.
+    (now.i ≤ length now.files.now)
+      × (now.total ≡ min 18446744073709551615 (taken_by now.files.now now.thin.now now.at now.i)) × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.files - now.i;
+}
+
+abbrev pub going {𝓁} : going-given {𝓁, _}
+going = record {
+  marks = λ now.
+    (now.i ≤ length now.files.now) × (now.thin ≡ thins now.files.now now.now now.shift now.i)
+      × (now.steps ≡ now.i * (length now.files.now + 1));
+  marks-measure = λ now. length now.files - now.i;
+  takes = λ now.
+    (now.k ≤ length now.files.now) × (now.thin ≡ thins now.files.now now.now now.shift (length now.files.now))
+      × (now.gone ≡ gone_up_to now.files.now now.now now.shift now.limit now.k)
+      × (now.steps ≡ (length now.files.now + now.k) * (length now.files.now + 1));
+  takes-measure = λ now. length now.files - now.k;
+}
+
+abbrev pub older {𝓁} : older-given {𝓁, _}
+older = record {
+  loop-i = λ now.
+    (now.i ≤ length now.files.now) × Chosen now.files.now now.place now.now now.i now.best × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.files - now.i;
+}

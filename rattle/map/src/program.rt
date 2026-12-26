@@ -31,6 +31,8 @@ pub enum News {
     Ways { chosen: Option<Way>, lost: Option<Why> },
     /// The map that was kept from the last time, and when it was written. It comes at the start, before anything is read.
     Last { tree: Tree, when: Stamp },
+    /// A reading that the person asked for with F5 has started.
+    Again,
 }
 
 /// What the window shows.
@@ -65,6 +67,8 @@ pub struct Browser {
     asked: bool,
     /// The map from before, while the scan that was asked for shows how far it is.
     aside: Option<Map>,
+    /// How often the person asked with F5 for the disk to be read again, counted around.
+    reads: u32,
     /// A map always has the size of the window.
     ghost sized: { specs.SameSize stage width height dpi },
     ghost below: { specs.BelowHundred stage },
@@ -96,6 +100,32 @@ fn percent_found(read: u64, total: u64) -> u32
     if percent < 99 { percent as u32 } else { 99 }
 }
 
+/// The map of a tree that takes the place of what `stage` shows, in its folder `folder`. Only a map that was read anew
+/// keeps its mark.
+/// Memory: that of `arrange` and of `Tree::same_place`.
+fn replacing(tree: Tree, unreadable: Unread, folder: u32, width: u32, height: u32, dpi: u32, stage: &Stage) -> (Map, Steps)
+    requires known { folder < length tree.nodes }
+    ensures {
+        (result.0.tree ≡ tree) × (result.0.unreadable ≡ unreadable) × (result.0.folder ≡ folder) × (result.0.width ≡ width)
+        × (result.0.height ≡ height) × (result.0.dpi ≡ dpi) × (result.0.last ≡ None)
+    }
+    ensures tiles {
+        specs.Full result.0.tree.nodes result.0.tree.hidden (specs.beside_root result.0.tree.nodes result.0.tree.space folder) folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles)
+            result.0.tiles
+    }
+    ensures marks { specs.MarkKept stage.now result.0 result.0.hovered }
+    ensures unmarked_else { specs.shows_old stage.now ≡ false → result.0.hovered ≡ None }
+    ensures fast { result.1 ≤ specs.arranging_of result.0 + specs.keep_steps stage.now result.0 }
+{
+    let (mut map, mut steps) = Map::at(tree, unreadable, folder, width, height, dpi);
+    let Stage::Shown(before) = stage else { return (map, steps) };
+    let Some(_) = before.last else { return (map, steps) };
+    let (mark, looked) = map.mark_from(before);
+    steps.add(looked);
+    map.hovered = mark;
+    (map, steps)
+}
+
 /// The answer to an input that changed nothing.
 fn nothing() -> Answer
     ensures { result ≡ specs.quiet }
@@ -123,7 +153,7 @@ impl Browser {
     {
         Browser {
             stage: Stage::Waiting { files: 0, folders: 0, bytes: 0 }, width: 0, height: 0, dpi: 96, header: Header::new(),
-            made: Way::ByFolders, opened: false, asked: false, aside: None,
+            made: Way::ByFolders, opened: false, asked: false, aside: None, reads: 0,
         }
     }
 
@@ -133,6 +163,41 @@ impl Browser {
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
         self.header.turns()
+    }
+
+    /// How often the person pressed F5, counted around. The edge starts a reading for each, unless one runs.
+    pub fn reads(&self) -> u32
+        ensures { result ≡ self.now.reads }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.reads
+    }
+
+    /// F5. It is only counted here, and the window is drawn again, as the engine wants of each change. The words about the
+    /// reading come when the edge says that it has started.
+    fn ask_again(&mut self) -> Answer
+        ensures does { specs.AsksAgain self.old self.new result }
+        ensures answers { specs.Answers self.old self.new result }
+        ensures still { result.animate ≡ Shows.Nothing }
+    {
+        self.reads = if self.reads == u32::MAX { 0 } else { self.reads + 1 };
+        self.changed(Animate::Nothing)
+    }
+
+    /// The disk is read anew, as the person asked: the map that is shown stays and says how far that is, until the new one
+    /// takes its place.
+    /// Memory: none.
+    fn again(&mut self) -> Answer
+        ensures does { specs.HearsAgain self.old self.new result }
+        ensures answers { specs.Answers self.old self.new result }
+        ensures still { result.animate ≡ Shows.Nothing }
+    {
+        let Stage::Shown(map) = &mut self.stage else { return nothing() };
+        if let Some(_) = map.last {
+            return nothing();
+        }
+        map.last = Some(LastTime { when: None, percent: 0 });
+        self.changed(Animate::Nothing)
     }
 
     /// The way that the switch shows.
@@ -435,7 +500,7 @@ impl Browser {
             Stage::Shown(_) => return (nothing(), Steps::none()),
         };
         let (mut map, steps) = Map::new(tree, Unread::Folders(0), self.width, self.height, self.dpi);
-        map.last = Some(LastTime { when, percent });
+        map.last = Some(LastTime { when: Some(when), percent });
         self.stage = Stage::Shown(map);
         self.opened = false;
         self.asked = false;
@@ -526,7 +591,7 @@ impl Browser {
         ensures does { specs.HearsDone way tree unreadable self.old self.new result.0 }
         ensures answers { specs.Answers self.old self.new result.0 }
         ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
-        ensures fast { result.1 ≤ specs.built self.new.stage + specs.finding tree self.old.stage }
+        ensures fast { result.1 ≤ specs.built self.new.stage + specs.finding tree self.old.stage self.new.stage }
     {
         let _nodes = tree.len();
         if !self.shows_last() {
@@ -544,7 +609,8 @@ impl Browser {
             },
             _ => (0, Steps::none()),
         };
-        let (map, built) = Map::at(tree, unreadable, folder, self.width, self.height, self.dpi);
+        // The focus of a map that is read again stays on what had it.
+        let (map, built) = replacing(tree, unreadable, folder, self.width, self.height, self.dpi, &self.stage);
         steps.add(built);
         self.stage = Stage::Shown(map);
         self.made = way;
@@ -596,6 +662,7 @@ impl Browser {
             News::Done { way, tree, unreadable } => self.done(way, tree, unreadable),
             News::Kept => self.kept(),
             News::Last { tree, when } => self.last(tree, when),
+            News::Again => (self.again(), Steps::none()),
             News::Ways { chosen, lost } => {
                 let is_new = self.header.tell(chosen, trouble(lost), self.width, self.height, self.dpi);
                 (self.merged(nothing(), is_new), Steps::none())
@@ -628,6 +695,7 @@ impl Program<News> for Browser {
             Input::Key(Key::Enter) => self.enter(),
             Input::Key(Key::Backspace) => self.point(Event::Back, false),
             Input::Key(Key::Escape) => self.point(Event::Back, false),
+            Input::Key(Key::F5) => (self.ask_again(), Steps::none()),
             Input::News(news) => self.hear(news),
             _ => (nothing(), Steps::none()),
         }

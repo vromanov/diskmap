@@ -11,7 +11,7 @@ use disk::{Entry, Kind, Tree};
 use std::cell::Cell;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
-use store::{file_of, folder, load, pack, serial, write};
+use store::{file_of, folder, load, older, pack, pack_past, past_folder, prune, remember, serial, write};
 
 struct Count {
     broken: Cell<u64>,
@@ -62,6 +62,72 @@ fn kept_of(folder: &str, root: &[u16], wanted: &Tree) -> bool {
 
 fn put(folder: &str, root: &[u16], tree: &Tree) -> bool {
     pack(root, tree).is_some_and(|bytes| write(folder, root, &bytes).is_ok())
+}
+
+/// The names of all files below `folder`, sorted.
+fn files_below(folder: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            found.extend(files_below(&format!("{folder}/{name}")).into_iter().map(|below| format!("{name}/{below}")));
+        } else {
+            found.push(name);
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The maps of the past: what is written, which one is compared with, and that only those files are ever deleted.
+fn past_maps(count: &Count, base: &str, root: &[u16], data: &str) {
+    count.check(past_folder().is_some_and(|own| own == format!("{data}/Disk map/history")), "they are below LOCALAPPDATA too");
+    let history = format!("{base}/history");
+    let (day, shift) = (86400, 86400);
+    let time = now() / day * day + 3600;
+    let add = |round: u64, time: u64| {
+        pack_past(root, &tree(root, round)).is_some_and(|bytes| remember(&history, root, &bytes, time, shift).is_ok())
+    };
+    count.check(add(1, time - 30 * day) && add(2, time - 3 * day) && add(3, time) && files_below(&history).len() == 3,
+        "maps of three days are kept, each in a file of its own");
+    count.check(add(4, time + 60) && files_below(&history).len() == 3, "the later map of a day takes the place of the earlier one");
+    count.check(older(&history, root, time + 120).is_some_and(|loaded| same(&tree(root, 2), &loaded.tree)),
+        "compared with is the newest one that is at least a day old");
+    count.check(older(&history, root, time - 30 * day + 60).is_some_and(|loaded| same(&tree(root, 1), &loaded.tree)),
+        "with none a day old, the oldest one");
+    let other_root = wide("\\\\?\\C:\\nothing here");
+    count.check(older(&history, &other_root, time).is_none(), "another place has none");
+
+    let place = files_below(&history)[0].split('/').next().unwrap_or_default().to_string();
+    let damaged = format!("{history}/{place}/{}.map", time - 2 * day);
+    count.check(fs::write(&damaged, b"DMKEPTMP cut off").is_ok()
+        && older(&history, root, time + 120).is_some_and(|loaded| same(&tree(root, 2), &loaded.tree)),
+        "a damaged one is passed over, and the next one is read");
+
+    let marked = fs::read(format!("{history}/{place}/{}.map", time + 60)).unwrap_or_default();
+    let foreign = [
+        "notes.txt".to_string(),
+        format!("{place}/notes.txt"),
+        format!("{place}/123.map"),
+        format!("{place}/00{time}.map"),
+        format!("{place}/{time}.map.bak"),
+        format!("photos/{time}.map"),
+    ];
+    let _ = fs::create_dir_all(format!("{history}/photos"));
+    let written = foreign.iter().all(|name| {
+        // Without the mark, or with the mark under a name or in a folder that the program never makes.
+        let bytes: &[u8] = if name.ends_with("123.map") || name.ends_with(".txt") { b"mine" } else { &marked };
+        fs::write(format!("{history}/{name}"), bytes).is_ok()
+    });
+    let half = format!("{history}/{place}/{}.map.new", time - 5 * day);
+    let half_written = fs::write(&half, &marked).is_ok();
+    prune(&history, time + 120, shift, 0);
+    let mut expected = foreign.to_vec();
+    expected.sort();
+    let left = files_below(&history);
+    println!("left after a limit of 0: {left:?}");
+    count.check(written && half_written && left == expected, "with no room all of its files go, and no other file");
+
 }
 
 fn main() {
@@ -132,6 +198,8 @@ fn main() {
     let refused = fs::write(&blocked, b"a file").is_ok()
         && pack(&root, &second).is_some_and(|bytes| write(&blocked, &root, &bytes).is_err());
     count.check(refused && kept_of(&maps, &root, &first), "a folder that can't be made gives an error and changes nothing");
+
+    past_maps(&count, &base, &root, &data);
 
     let broken = count.broken.get();
     println!("{}", if broken == 0 { "all kept".to_string() } else { format!("BROKEN: {broken}") });

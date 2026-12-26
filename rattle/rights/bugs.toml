@@ -221,8 +221,8 @@ new = """                    Walk::Walking => Order::Keep,
 name = "stopped_run_keeps_its_number"
 meaning = "a new run has the number of the old one, so the old one's news count"
 old = """                self.table_turn = next_turn(self.table_turn);
-                Orders"""
-new = """                Orders"""
+                Orders { walk: Order::Keep"""
+new = """                Orders { walk: Order::Keep"""
 
 [[bug]]
 name = "old_tree_counts_as_current"
@@ -293,3 +293,21 @@ name = "late_ordinary_map_counts"
 meaning = "an ordinary scan that ends late takes the place of the fast map that is shown"
 old = "(Way::ByTable, Table::Tabled) => false,"
 new = "(Way::ByTable, Table::Tabled) => true,"
+
+[[bug]]
+name = "again_while_reading"
+meaning = "F5 during a reading throws it away and starts anew"
+old = "if is_walking || is_at_work(self.table) {"
+new = "if false {"
+
+[[bug]]
+name = "again_without_the_table"
+meaning = "F5 with the fast way chosen reads by the folders only"
+old = '''                self.table_turn = next_turn(self.table_turn);
+                Orders { walk, table: Order::Begin(self.table_turn), remember: None }
+            }
+            Way::ByFolders => {'''
+new = '''                self.table_turn = next_turn(self.table_turn);
+                Orders { walk, table: Order::Keep, remember: None }
+            }
+            Way::ByFolders => {'''

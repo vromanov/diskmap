@@ -160,9 +160,10 @@ fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) no
   -- No map from the last time is shown before the tree comes, so no folder is looked for.
   let came : Most old (News-of (program-News.Done ByFolders tree (Folders 0))) one ≡ arranging_of map =
     let spent_is : Most old (News-of (program-News.Done ByFolders tree (Folders 0))) one
-      ≡ Rattle.map.specs.built one.stage + Rattle.map.specs.finding tree old.stage = refl in
+      ≡ Rattle.map.specs.built one.stage + Rattle.map.specs.finding tree old.stage one.stage = refl in
     let built_is : Rattle.map.specs.built one.stage ≡ arranging_of map = ap (λ s. Rattle.map.specs.built s) at_one.0 in
-    let none_looked : Rattle.map.specs.finding tree old.stage ≡ 0 = ap (λ s. Rattle.map.specs.finding tree s) at_old.0 in
+    let none_looked : Rattle.map.specs.finding tree old.stage one.stage ≡ 0 =
+      ap (λ s. Rattle.map.specs.finding tree s one.stage) at_old.0 in
     omega (spent_is, built_is, none_looked) in
   let back : Most one (Key Escape) two ≡ length map.tiles + rearranged map map =
     ap (λ s. browsing s two.stage) at_one.0 ∙ ap (λ s. browsing (program-Stage.Shown map) s) at_two.0 in

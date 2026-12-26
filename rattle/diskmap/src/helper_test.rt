@@ -475,7 +475,7 @@ fn launch(number: &[u16], argument: &str) -> Vec<u16> {
 fn setup(folder: &str, both: bool, verb: &'static str, argument: String) -> Setup {
     Setup {
         root: long_path(&Files::open(), &wide(folder)), both, cuts: 3, verb, parameters: launch, argument,
-        settings: SETTINGS.to_string(), maps: None,
+        settings: SETTINGS.to_string(), maps: None, past: None,
     }
 }
 
@@ -532,12 +532,12 @@ fn stopped(runner: &mut Runner) -> (u32, u128) {
 struct Window {
     runner: Runner,
     browser: Browser,
-    turns_seen: u32,
+    obeyed: window::Obeyed,
 }
 
 impl Window {
     fn open(runner: Runner) -> Window {
-        let mut window = Window { runner, browser: Browser::new(), turns_seen: 0 };
+        let mut window = Window { runner, browser: Browser::new(), obeyed: window::Obeyed::default() };
         window.give(Input::Sized { width: 1264, height: 761, dpi: 96 });
         window
     }
@@ -548,7 +548,7 @@ impl Window {
     }
 
     fn tick(&mut self) {
-        if let Some(news) = window::news(&mut self.runner, &mut self.turns_seen, &self.browser) {
+        if let Some(news) = window::news(&mut self.runner, &mut self.obeyed, &self.browser) {
             self.give(Input::News(news));
         }
         sleep(10);

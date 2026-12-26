@@ -1,0 +1,209 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub mod Order
+pub mod Marks
+pub mod Choosing
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, min
+from Rattle.history.specs use Chosen, OneADay, gone_up_to, goes, is_replaced, nothing_saved, saved, taken_by, takes, thins
+from Rattle.history.crate.proofs.Marks use fits_all, one_a_day, thins_at, thins_long
+from Rattle.history.crate.proofs.Choosing use a_better_one, another_place, first_of_place, no_better_one
+from RattleGenerated.Prelude use Bool, ltb, true
+from Rattle.history.types use Saved
+from Rattle.history.crate.needs use counted-returns-goal, going-in_bounds-value-goal, going-returns-clause-fits-goal, going-returns-clause-one_a_day-goal,
+  going-takes-preserved-goal, going-weight-taken-requires-clause-paired-goal, is_old-returns-goal, newer-returns-goal,
+  older-loop-i-preserved-goal, replaces-returns-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from native.List use get_elem?, get_elem?-eq-get_or, get_or
+from std.Bool use cond, false
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from native.List use length
+
+some_same : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
+some_same is = grind (default_tactic, is)
+
+-- What the code reads at a place of a list is what the contracts read there.
+read_is : {A : Type 0} (list : List A) (i : ℕ) (d one : A) → get_elem? list i ≡ some one → get_or list i d ≡ one
+read_is list i d one is = some_same (sym (get_elem?-eq-get_or list d (at_bound list i is)) ∙ is)
+
+saved_is : (files : List Saved) (i : ℕ) (one : Saved) → get_elem? files i ≡ some one → saved files i ≡ one
+saved_is files i one is = read_is files i nothing_saved one is
+
+pub newer-returns {𝓁} : newer-returns-goal {𝓁}
+newer-returns known =
+  let first = saved_is known.args.files.now known.args.one known.element-files.value known.element-files.is in
+  let second = saved_is known.args.files.now known.args.other known.element-files-2.value known.element-files-2.is in
+  elim known.if-left-right.branch [
+    | inl way ↦ grind (default_tactic, first, second, way.value-is, way.if-left-right.is)
+    | inr way ↦ elim way.if-left-right-else-left-right.branch [
+        | inl deep ↦ grind (default_tactic, first, second, way.value-is, way.if-left-right.is, deep.value-is,
+            deep.if-left-right-else-left-right.is)
+        | inr deep ↦ grind (default_tactic, first, second, way.value-is, way.if-left-right.is, deep.value-is,
+            deep.if-left-right-else-left-right.is)
+      ]
+  ]
+
+pub replaces-returns {𝓁} : replaces-returns-goal {𝓁}
+replaces-returns known =
+  let first = saved_is known.args.files.now known.args.k known.element-files.value known.element-files.is in
+  let second = saved_is known.args.files.now known.args.at known.element-files-2.value known.element-files-2.is in
+  elim known.if-place-place.branch [
+    | inl way ↦ grind (default_tactic, first, second, way.value-is, way.if-place-place.is)
+    | inr way ↦ elim way.if-span-span.branch [
+        | inl deep ↦ grind (default_tactic, first, second, way.value-is, way.if-place-place.is, deep.value-is,
+            deep.if-span-span.is, way.span.ensures.value, way.span-else-place-place.ensures.value)
+        | inr deep ↦ grind (default_tactic, first, second, way.value-is, way.if-place-place.is, deep.value-is,
+            deep.if-span-span.is, way.span.ensures.value, way.span-else-place-place.ensures.value, deep.newer.ensures.value)
+      ]
+  ]
+
+pub counted-returns {𝓁} : counted-returns-goal {𝓁}
+counted-returns known =
+  let marked = read_is known.args.thin.now known.args.k false known.element-thin.value known.element-thin.is in
+  elim known.if-thin.branch [
+    | inl way ↦ grind (default_tactic, marked, way.value-is, way.if-thin.is)
+    | inr way ↦ elim way.if-newer.branch [
+        | inl deep ↦ grind (default_tactic, marked, way.value-is, way.if-thin.is, deep.value-is, deep.if-newer.is,
+            way.newer.ensures.value)
+        | inr deep ↦ grind (default_tactic, marked, saved_is known.args.files.now known.args.k deep.element-files.value deep.element-files.is, way.value-is, way.if-thin.is,
+            deep.value-is, deep.if-newer.is, way.newer.ensures.value)
+      ]
+  ]
+
+pub is_old-returns {𝓁} : is_old-returns-goal {𝓁}
+is_old-returns known =
+  let one = saved_is known.args.files.now known.args.at known.element-files.value known.element-files.is in
+  elim known.after-if-time-now.branch [
+    | inl way ↦ grind (default_tactic, one, way.value-is, way.if-time-now.is, way.if-now-ge86400.is)
+    | inr way ↦ elim way.not-then-time-now.branch [
+        | inl deep ↦ grind (default_tactic, one, way.value-is, deep.if-time-now.is)
+        | inr deep ↦ grind (default_tactic, one, way.value-is, deep.if-time-now.is, deep.if-now-ge86400.is)
+      ]
+  ]
+
+pub going-weight-taken-requires-clause-paired {𝓁} : going-weight-taken-requires-clause-paired-goal {𝓁}
+going-weight-taken-requires-clause-paired known =
+  let (low, listed, _) = known.marks.invariant in
+  let done : known.marks.i ≡ length known.args.files.now =
+    omega (low, known.takes.invariant.0, known.len.ensures.value, known.marks-test.is) in
+  grind (default_tactic, known.deref.ensures.value, listed, done,
+    thins_long known.args.files.now known.args.now known.args.shift (length known.args.files.now))
+
+pub going-in_bounds-value {𝓁} : going-in_bounds-value-goal {𝓁}
+going-in_bounds-value known =
+  let (low, listed, _) = known.marks.invariant in
+  let done : known.marks.i ≡ length known.args.files.now =
+    omega (low, known.len.ensures.value, known.marks-test.is) in
+  grind (default_tactic, known.deref-2.ensures.value, listed, done, known.takes-test.is, known.len-2.ensures.value,
+    thins_long known.args.files.now known.args.now known.args.shift (length known.args.files.now))
+
+pub going-returns-clause-fits {𝓁} : going-returns-clause-fits-goal {𝓁}
+going-returns-clause-fits known =
+  let (low, _, made, _) = known.takes.invariant in
+  let done : known.takes.k ≡ length known.args.files.now =
+    omega (low, known.len-2.ensures.value, known.takes-test.is) in
+  let fits = fits_all known.args.files.now known.args.now known.args.shift known.args.limit in
+  grind (default_tactic, made, done, fits)
+
+pub going-returns-clause-one_a_day {𝓁} : going-returns-clause-one_a_day-goal {𝓁}
+going-returns-clause-one_a_day known =
+  let (low, _, made, _) = known.takes.invariant in
+  let done : known.takes.k ≡ length known.args.files.now =
+    omega (low, known.len-2.ensures.value, known.takes-test.is) in
+  subst (OneADay known.args.files.now known.args.shift)
+    (sym (made ∙ ap (gone_up_to known.args.files.now known.args.now known.args.shift known.args.limit) done))
+    (one_a_day known.args.files.now known.args.now known.args.shift known.args.limit)
+
+capped : (limit w : ℕ) → limit < 18446744073709551615 → ltb limit (min 18446744073709551615 w) ≡ ltb limit w
+capped limit w short = grind (default_tactic, short)
+
+one_round : (a n : ℕ) → suc a * (n + 1) ≡ a * (n + 1) + 1 + n
+one_round a n = grind (default_tactic)
+
+pub going-takes-preserved {𝓁} : going-takes-preserved-goal {𝓁}
+going-takes-preserved known =
+  let (low, listed, made, spent) = known.takes.invariant in
+  let files = known.args.files.now in
+  let now = known.args.now in
+  let shift = known.args.shift in
+  let limit = known.args.limit in
+  let k = known.takes.k in
+  let inside : k < length files = omega (known.takes-test.is, known.len-2.ensures.value) in
+  let marked : get_or (thins files now shift (length files)) k false ≡ known.element-value.value =
+    read_is _ k false known.element-value.value
+      (subst (λ list. get_elem? list k ≡ some known.element-value.value)
+        (grind (default_tactic, known.deref-2.ensures.value, listed)) known.element-value.is) in
+  let replaced : is_replaced files k now shift (length files) ≡ known.element-value.value =
+    sym (thins_at files now shift (length files) k inside) ∙ marked in
+  let decided : known.if-deref.goes ≡ goes files now shift limit k = elim known.if-deref.branch [
+    | inl way ↦ way.goes-is
+        ∙ sym (ap (λ b. cond b true (ltb limit (taken_by files (thins files now shift (length files)) k (length files))))
+          (replaced ∙ way.if-deref.is))
+    | inr way ↦
+        let weighed : known.weight-taken.result.0
+          ≡ min 18446744073709551615 (taken_by files (thins files now shift (length files)) k (length files)) =
+          grind (default_tactic, known.weight-taken.ensures.value, known.deref.ensures.value, listed) in
+        way.goes-is ∙ way.goes.is ∙ ap (λ w. ltb limit w) weighed
+          ∙ capped limit (taken_by files (thins files now shift (length files)) k (length files)) known.requires.bounded
+          ∙ sym (ap (λ b. cond b true (ltb limit (taken_by files (thins files now shift (length files)) k (length files))))
+            (replaced ∙ way.if-deref.is))
+  ] in
+  let next : suc k ≡ known.k.result = omega (known.k.is) in
+  let grown : known.borrow-push-2.new ≡ gone_up_to files now shift limit (suc k) =
+    known.push-2.ensures.value ∙ ap (λ list. list ++ (known.if-deref.goes ∷ [])) made
+      ∙ ap (λ one. gone_up_to files now shift limit k ++ (one ∷ [])) decided in
+  let steps : known.borrow-add-2.new ≡ (length files + known.k.result) * (length files + 1) =
+    let more : known.borrow-add-2.new ≡ (length files + k) * (length files + 1) + 1 + length files =
+      omega (known.add-2.ensures.value, known.one-2.ensures.value, known.weight-taken.ensures.fast, spent) in
+    let shifted : length files + known.k.result ≡ suc (length files + k) = omega (known.k.is) in
+    more ∙ sym (one_round (length files + k) (length files))
+      ∙ ap (λ a. a * (length files + 1)) (sym shifted) in
+  (omega (inside, known.k.is), listed,
+    subst (λ m. known.borrow-push-2.new ≡ gone_up_to files now shift limit m) next grown, steps)
+
+pub older-loop-i-preserved {𝓁} : older-loop-i-preserved-goal {𝓁}
+older-loop-i-preserved known =
+  let (low, chosen, spent) = known.loop-i.invariant in
+  let files = known.args.files.now in
+  let place = known.args.place in
+  let now = known.args.now in
+  let i = known.loop-i.i in
+  let own : saved files i ≡ known.element-files.value = saved_is files i known.element-files.value known.element-files.is in
+  let extended : Chosen files place now (suc i) known.if-place-place.best = elim known.if-place-place.branch [
+    | inl way ↦
+      let same : (saved files i).place ≡ place = ap (λ one. one.place) own ∙ way.if-place-place.is in
+      let found : Chosen files place now (suc i) way.match-best.value = elim way.match-best.branch [
+        | inl none ↦
+          subst (Chosen files place now (suc i)) (sym none.value-is)
+            (first_of_place files place now i same (subst (Chosen files place now i) none.in-None.is chosen))
+        | inr held ↦
+          let before = held.in-Some.field-0 in
+          let had : Chosen files place now i (some before) = grind (default_tactic, chosen, held.in-Some.is) in
+          let better : held.takes.result ≡ takes files now i before = held.takes.ensures.value in
+          let new : Chosen files place now (suc i) held.if-takes.value = elim held.if-takes.branch [
+            | inl yes_way ↦
+              subst (Chosen files place now (suc i)) (sym yes_way.value-is)
+                (a_better_one files place now i before same (sym better ∙ yes_way.if-takes.is) had)
+            | inr no_way ↦
+              subst (Chosen files place now (suc i)) (sym no_way.value-is)
+                (no_better_one files place now i before (sym better ∙ no_way.if-takes.is) had)
+          ] in
+          subst (Chosen files place now (suc i)) (sym held.value-is) new
+      ] in
+      subst (Chosen files place now (suc i)) (sym way.best-is) found
+    | inr way ↦
+      let other : (saved files i).place ≡ place → ⊥ = λ same.
+        way.if-place-place.is (sym (ap (λ one. one.place) own) ∙ same) in
+      subst (Chosen files place now (suc i)) (sym way.best-is)
+        (another_place files place now i known.loop-i.best other chosen)
+  ] in
+  let next : suc i ≡ known.i.result = omega (known.i.is) in
+  (omega (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+    subst (λ m. Chosen files place now m known.if-place-place.best) next extended,
+    omega (spent, known.one.ensures.value, known.i.is))

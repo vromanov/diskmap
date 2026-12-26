@@ -13,7 +13,7 @@ use Rattle.switch.specs as switching
 from Rattle.engine.types use Animate, Mark, Moves, Nothing, Zoom
 from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Palette, Picture, Style, Title, TitleRight, Write
-from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, Tab
+from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, F5, Input, Key-Type, Tab
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
 from Rattle.map.types use LastTime, Stamp, Unread, Folders, FoldersEachName, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
 from Rattle.map.types use header-Header, header-Note, program-Browser, program-News, program-Stage
@@ -836,12 +836,17 @@ colon_word minute = cond (ltb minute 10) [ 58, 48 ] [ 58 ]
 -- What stands before the second line of a kept map, such as `Map of 25 December, 14:05. Reading anew: 37%.   `.
 abbrev pub LeadText : Option LastTime → List ℕ → List ℕ → Type 0
 LeadText none old new = new ≡ old
-LeadText (some last) old new = (day hour minute percent : List ℕ)
-  × AddsNumber last.when.day (old ++ map_of_word) day
-  × AddsNumber last.when.hour (day ++ month_word last.when.month) hour
-  × AddsNumber last.when.minute (hour ++ colon_word last.when.minute) minute
-  × AddsNumber last.percent (minute ++ anew_word) percent
-  × (new ≡ percent ++ percent_end_word)
+LeadText (some last) old new = Dated last.when
+  where
+    -- A map that is read again says only how far that is: "Reading anew: ".
+    Dated : Option Stamp → Type 0
+    Dated none = (percent : List ℕ) × AddsNumber last.percent (old ++ drop 2 anew_word) percent × (new ≡ percent ++ percent_end_word)
+    Dated (some when) = (day hour minute percent : List ℕ)
+      × AddsNumber when.day (old ++ map_of_word) day
+      × AddsNumber when.hour (day ++ month_word when.month) hour
+      × AddsNumber when.minute (hour ++ colon_word when.minute) minute
+      × AddsNumber last.percent (minute ++ anew_word) percent
+      × (new ≡ percent ++ percent_end_word)
 
 -- What the second line of the header says: that the map is from the last time, if it is, and then the rest.
 abbrev pub HintText : Map → Option ℕ → List ℕ → List ℕ → Type 0
@@ -1498,6 +1503,49 @@ abbrev pub found_of : program-Stage → ℕ → ℕ
 found_of (program-Stage.Shown map) bytes = percent_found bytes (size_in (get_elem? map.tree.nodes 0))
 found_of _ bytes = 0
 
+-- What has the focus: the node of the marked tile.
+abbrev pub marked_node : Map → Option ℕ
+marked_node map = Of map.hovered
+  where
+    Node : Option Tile → Option ℕ
+    Node none = none
+    Node (some tile) = tile.node
+    Of : Option ℕ → Option ℕ
+    Of none = none
+    Of (some i) = Node (get_elem? map.tiles i)
+
+-- The mark of `before` is on `map`: on the tile of the same names, or of the nearest folder above it that is still there.
+-- Nothing is marked where nothing was, or where only the shown folder is left of it.
+abbrev pub MarkedAs : Map → Map → Option ℕ → Option ℕ → Type 0
+MarkedAs before map none mark = mark ≡ none
+MarkedAs before map (some node) mark = (found : ℕ)
+  × Followed map.tree.nodes map.tree.names 0 (names_to (suc node) before.tree.nodes before.tree.names node) found
+  × TileOf map.tiles found mark
+
+-- `mark` is the tile of `map` for what had the focus on `before`.
+abbrev pub MarkedTile : Map → Map → Option ℕ → Type 0
+MarkedTile before map mark = MarkedAs before map (marked_node before) mark
+
+abbrev pub mark_steps : Map → Map → ℕ
+mark_steps before map = Of (marked_node before)
+  where
+    Of : Option ℕ → ℕ
+    Of none = 0
+    Of (some node) = (depth before.tree.nodes node + 1) * (length map.tree.nodes + 1) + length map.tiles
+
+-- What is marked on `map` when it takes the place of what `stage` shows.
+abbrev pub MarkKept : program-Stage → Map → Option ℕ → Type 0
+MarkKept (program-Stage.Shown before) map mark = Of before.last
+  where
+    Of : Option LastTime → Type 0
+    Of none = mark ≡ none
+    Of (some _) = MarkedTile before map mark
+MarkKept _ map mark = mark ≡ none
+
+abbrev pub keep_steps : program-Stage → Map → ℕ
+keep_steps (program-Stage.Shown before) map = cond (is_some before.last) (mark_steps before map) 0
+keep_steps _ map = 0
+
 -- On a map from the last time the reading's percentage grows, and never falls. Nothing else changes.
 abbrev pub ReadOn : (now : ℕ) → program-Browser → program-Browser → Answer → Type 0
 ReadOn now old new answer = At old.stage
@@ -1520,7 +1568,7 @@ Replaces way tree unreadable old new answer = At old.stage
   where
     At : program-Stage → Type 0
     At (program-Stage.Shown before) = (map : Map)
-      × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.last ≡ none) × (map.hovered ≡ none)
+      × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.last ≡ none) × MarkKept old.stage map map.hovered
       × Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) map.folder
       × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space map.folder) map.folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
       × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; })
@@ -1528,9 +1576,14 @@ Replaces way tree unreadable old new answer = At old.stage
     At _ = ⊥
 
 -- The steps of finding the open folder of the map from the last time in the new tree.
-abbrev pub finding : Tree → program-Stage → ℕ
-finding tree (program-Stage.Shown before) = cond (is_some before.last) ((depth before.tree.nodes before.folder + 1) * (length tree.nodes + 1)) 0
-finding tree _ = 0
+abbrev pub finding : Tree → program-Stage → program-Stage → ℕ
+finding tree (program-Stage.Shown before) new = cond (is_some before.last)
+  ((depth before.tree.nodes before.folder + 1) * (length tree.nodes + 1) + Marking new) 0
+  where
+    Marking : program-Stage → ℕ
+    Marking (program-Stage.Shown map) = mark_steps before map
+    Marking _ = 0
+finding tree _ new = 0
 
 -- What the threads that read tell. Numbers of the folders after news of the table say that the table was given up: they take
 -- its place on the screen, and nothing of it stays. A map that is shown stays, unless the person asked for another one.
@@ -1574,7 +1627,7 @@ Hears news old new answer = Heard news
       (is_shown_stage old.stage ≡ true → (new ≡ old) × (answer ≡ quiet))
       × (is_shown_stage old.stage ≡ false → (map : Map)
          × (map.tree ≡ tree) × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
-         × (map.last ≡ some (record { when = when; percent = read_so_far old.stage (size_in (get_elem? tree.nodes 0)); }))
+         × (map.last ≡ some (record { when = some when; percent = read_so_far old.stage (size_in (get_elem? tree.nodes 0)); }))
          × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
          × (new ≡ record old { stage = program-Stage.Shown map; opened = false; asked = false; aside = none; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
@@ -1583,6 +1636,16 @@ Hears news old new answer = Heard news
       × (is_waiting old ≡ true → SameSizes old new × (new.header ≡ old.header) × (new.made ≡ old.made) × (new.opened ≡ old.opened)
          × (new.asked ≡ false) × (new.aside ≡ none) × Back old.aside old.stage new.stage
          × (answer ≡ drawn_anew old.width old.height Nothing))
+    Heard program-News.Again = Reread old.stage
+      where
+        Reread : program-Stage → Type 0
+        Reread (program-Stage.Shown map) = Of map.last
+          where
+            Of : Option LastTime → Type 0
+            Of none = (new ≡ record old { stage = program-Stage.Shown (record map { last = some (record { when = none; percent = 0; }); }); })
+              × (answer ≡ drawn_anew old.width old.height Nothing)
+            Of (some _) = (new ≡ old) × (answer ≡ quiet)
+        Reread _ = (new ≡ old) × (answer ≡ quiet)
     Heard (program-News.Ways chosen lost) =
       (new.stage ≡ old.stage) × (new.opened ≡ old.opened) × SameSizes old new × SameReading old new
       × (header new.header ≡ told (header old.header) chosen (trouble lost) old.width old.height old.dpi)
@@ -1596,6 +1659,14 @@ HearsTable read pieces old new answer = Hears (program-News.Table read pieces) o
 
 abbrev pub HearsDone : Way → Tree → Unread → program-Browser → program-Browser → Answer → Type 0
 HearsDone way tree unreadable old new answer = Hears (program-News.Done way tree unreadable) old new answer
+
+abbrev pub HearsAgain : program-Browser → program-Browser → Answer → Type 0
+HearsAgain old new answer = Hears program-News.Again old new answer
+
+-- F5 counts, around. Nothing else changes.
+abbrev pub AsksAgain : program-Browser → program-Browser → Answer → Type 0
+AsksAgain old new answer = (new ≡ record old { reads = cond (eqb old.reads 4294967295) 0 (old.reads + 1); })
+  × (answer ≡ drawn_anew old.width old.height Nothing)
 
 abbrev pub HearsKept : program-Browser → program-Browser → Answer → Type 0
 HearsKept old new answer = Hears program-News.Kept old new answer
@@ -1615,6 +1686,7 @@ Browses (Key Enter) old new answer = Enters old new answer
 Browses (Key Backspace) old new answer = Points Back false old new answer × (header new.header ≡ header old.header)
 Browses (Key Escape) old new answer = Points Back false old new answer × (header new.header ≡ header old.header)
 Browses (News-of news) old new answer = Hears news old new answer
+Browses (Key F5) old new answer = AsksAgain old new answer
 -- Every other input, also one that the engine learns later, leaves the map as it is.
 Browses _ old new answer = (new ≡ old) × (answer ≡ quiet)
 
@@ -1799,7 +1871,7 @@ brought old new = browsing old.stage new.stage + Restored old.aside new.stage
     Restored _ _ = 0
 
 abbrev pub hear_cost : program-News → program-Browser → program-Browser → ℕ
-hear_cost (program-News.Done way tree unreadable) old new = built new.stage + finding tree old.stage
+hear_cost (program-News.Done way tree unreadable) old new = built new.stage + finding tree old.stage new.stage
 hear_cost (program-News.Last tree when) old new = built new.stage
 hear_cost _ old new = brought old new
 

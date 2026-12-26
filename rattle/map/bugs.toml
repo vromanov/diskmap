@@ -964,3 +964,31 @@ name = "each_name_not_said"
 meaning = "on a share or a FAT drive the header doesn't say that each name of a file counts"
 old = "if let Unread::FoldersEachName(_) = self.unreadable {"
 new = "if false {"
+
+[[bug]]
+name = "f5_is_not_counted"
+meaning = "F5 does nothing: the edge never hears of it"
+file = "src/program.rt"
+old = '''self.reads = if self.reads == u32::MAX { 0 } else { self.reads + 1 };'''
+new = ''''''
+
+[[bug]]
+name = "reading_anew_is_not_said"
+meaning = "a reading that F5 started changes nothing on the screen"
+file = "src/program.rt"
+old = '''map.last = Some(LastTime { when: None, percent: 0 });'''
+new = ''''''
+
+[[bug]]
+name = "focus_is_lost"
+meaning = "a map that was read anew has no tile marked"
+file = "src/program.rt"
+old = '''map.hovered = mark;'''
+new = ''''''
+
+[[bug]]
+name = "anew_as_a_first_reading"
+meaning = "a map that is read anew is said to be a new reading of another kind"
+file = "src/lib.rt"
+old = '''let mut steps = out.say(b"Reading anew: ");'''
+new = '''let mut steps = out.say(b"Reading: ");'''

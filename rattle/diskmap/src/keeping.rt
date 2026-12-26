@@ -1,5 +1,5 @@
 //! The kept maps of the window: that of the last time is read before the window opens, and each finished scan writes a new
-//! one on a thread of its own. `store` says what the files are.
+//! one on a thread of its own, and a coarser one among the maps of the past. `store` says what the files are.
 
 #![dialect(Rust)]
 
@@ -7,12 +7,30 @@ use disk::Tree;
 use map::Stamp;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// What `pack` gives: the bytes of the map for the next start, and of the one that stays for later.
+pub struct Packed {
+    next: Vec<u8>,
+    past: Option<Vec<u8>>,
+}
+
+/// How many seconds the person's clock is ahead of the one of the whole world, and a day, so that it is never below zero.
+fn shift(time: u64) -> u64 {
+    let Some([_, _, hour, minute]) = lent::local_time(time) else { return 86400 };
+    let local = hour as u64 * 3600 + minute as u64 * 60;
+    let ahead = (local + 86400 - time % 86400 / 60 * 60) % 86400;
+    // The zones reach from 12 hours behind to 14 hours ahead.
+    if ahead > 14 * 3600 { ahead } else { ahead + 86400 }
+}
 
 /// The kept map of one place.
 #[derive(Clone)]
 pub struct Keeper {
     /// The folder of the kept maps. `None` keeps nothing, as for a test.
     folder: Option<String>,
+    /// The folder of the maps of the past. `None` keeps none.
+    past: Option<String>,
     /// The path as `long_path` gives it.
     root: Vec<u16>,
     /// The threads that write.
@@ -22,8 +40,8 @@ pub struct Keeper {
 }
 
 impl Keeper {
-    pub fn new(folder: Option<String>, root: Vec<u16>) -> Keeper {
-        Keeper { folder, root, writers: Arc::new(Mutex::new(Vec::new())), writing: Arc::new(Mutex::new(())) }
+    pub fn new(folder: Option<String>, past: Option<String>, root: Vec<u16>) -> Keeper {
+        Keeper { folder, past, root, writers: Arc::new(Mutex::new(Vec::new())), writing: Arc::new(Mutex::new(())) }
     }
 
     /// The map of the last time, with its local time. `None` if no file fits.
@@ -35,18 +53,24 @@ impl Keeper {
     }
 
     /// The bytes that keep the small map of `tree`, a summed tree of the root. `None` if nothing is kept.
-    pub fn pack(&self, tree: &Tree) -> Option<Vec<u8>> {
+    pub fn pack(&self, tree: &Tree) -> Option<Packed> {
         self.folder.as_ref()?;
-        store::pack(&self.root, tree)
+        let next = store::pack(&self.root, tree)?;
+        let past = self.past.as_ref().and_then(|_| store::pack_past(&self.root, tree));
+        Some(Packed { next, past })
     }
 
     /// Writes what `pack` gave on a thread of its own. A file that can't be written changes nothing for this window.
-    pub fn write(&self, bytes: Option<Vec<u8>>) {
-        let (Some(folder), Some(bytes)) = (self.folder.clone(), bytes) else { return };
-        let (root, writing) = (self.root.clone(), self.writing.clone());
+    pub fn write(&self, packed: Option<Packed>) {
+        let (Some(folder), Some(packed)) = (self.folder.clone(), packed) else { return };
+        let (root, writing, past) = (self.root.clone(), self.writing.clone(), self.past.clone());
         let writer = thread::spawn(move || {
             let _alone = writing.lock().unwrap();
-            let _ = store::write(&folder, &root, &bytes);
+            let _ = store::write(&folder, &root, &packed.next);
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_secs());
+            if let (Some(history), Some(bytes), Ok(now)) = (past, packed.past, now) {
+                let _ = store::remember(&history, &root, &bytes, now, shift(now));
+            }
         });
         self.writers.lock().unwrap().push(writer);
     }

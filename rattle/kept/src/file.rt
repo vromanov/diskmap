@@ -9,7 +9,7 @@ use steps::Steps;
 use super::Small;
 
 /// The mark and the version, which is the last byte.
-const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 4];
+pub const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 4];
 
 /// Before the table: the mark with the version, the serial number, the time, whether the drive's numbers are there (1 or 0), its
 /// used and its free bytes, and the number of rows.

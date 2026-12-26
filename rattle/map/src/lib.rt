@@ -577,7 +577,8 @@ pub struct Stamp {
 /// What a map from the last time says: when it was written, and how much of the disk is read anew behind it.
 #[derive(Clone, Copy)]
 pub struct LastTime {
-    pub when: Stamp,
+    /// When the kept map was written. `None` for a map of this window that the person asked to read again.
+    pub when: Option<Stamp>,
     pub percent: u32,
 }
 
@@ -661,6 +662,22 @@ impl Map {
         let mut tiles = Vec::new();
         let steps = arrange(&tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut tiles);
         (Map { tree, unreadable, folder, width, height, dpi, tiles, hovered: None, last: None }, steps)
+    }
+
+    /// The tile of what had the mark in `before`, found again by its names, or of the nearest folder above it that is
+    /// still there.
+    /// Memory: that of `Tree::same_place`.
+    pub(crate) fn mark_from(&self, before: &Map) -> (Option<usize>, Steps)
+        ensures marks { specs.MarkedTile before.now self.now result.0 }
+        ensures inside { (i : ℕ) → result.0 ≡ Some i → i < length self.now.tiles }
+        ensures fast { result.1 ≤ specs.mark_steps before.now self.now }
+    {
+        let Some(i) = before.hovered else { return (None, Steps::none()) };
+        let Some(node) = before.tiles[i].node else { return (None, Steps::none()) };
+        let (found, mut steps) = self.tree.same_place(&before.tree, node);
+        let (mark, looked) = self.tile_of(found);
+        steps.add(looked);
+        (mark, steps)
     }
 
     /// The innermost tile at a point.
@@ -1215,16 +1232,24 @@ impl Map {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let Some(last) = self.last else { return Steps::none() };
+        let Some(when) = last.when else {
+            let mut steps = out.say(b"Reading anew: ");
+            let percent = out.say_number(last.percent as u64);
+            steps.add(percent);
+            let end = out.say(b"%.   ");
+            steps.add(end);
+            return steps;
+        };
         let mut steps = out.say(b"Map of ");
-        let day = out.say_number(last.when.day as u64);
+        let day = out.say_number(when.day as u64);
         steps.add(day);
-        let month = out.say(month_word(last.when.month));
+        let month = out.say(month_word(when.month));
         steps.add(month);
-        let hour = out.say_number(last.when.hour as u64);
+        let hour = out.say_number(when.hour as u64);
         steps.add(hour);
-        let colon = out.say(if last.when.minute < 10 { b":0" } else { b":" });
+        let colon = out.say(if when.minute < 10 { b":0" } else { b":" });
         steps.add(colon);
-        let minute = out.say_number(last.when.minute as u64);
+        let minute = out.say_number(when.minute as u64);
         steps.add(minute);
         let words = out.say(b". Reading anew: ");
         steps.add(words);

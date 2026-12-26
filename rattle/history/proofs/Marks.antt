@@ -1,0 +1,243 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Marks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.history.specs use OneADay, counts, day_of, gone_up_to, goes, is_replaced, kept_bytes, newer, replaces, saved, span_of, taken_by, thins
+from Rattle.history.types use Saved
+from Rattle.history.crate.proofs.Order use newer_flip, newer_self, newer_total, newer_trans
+from RattleGenerated.Prelude use Bool, false, true, ltb
+from std.Bool use cond
+from native.List use get_or, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub differ : true ≡ false → ⊥
+differ is = grind (auto, is)
+
+pub split_last : (k n : ℕ) → k < suc n → (k < n) ⊎ (k ≡ n)
+split_last zero zero _ = inr refl
+split_last zero (suc n) _ = inl (grind (auto))
+split_last (suc k) zero short = absurd (omega (short))
+split_last (suc k) (suc n) short = elim (split_last k n (omega (short))) [
+  | inl below ↦ inl (omega (below))
+  | inr same ↦ inr (ap suc same)
+]
+
+or_front : {A : Type 0} (front back : List A) (i : ℕ) (d : A) → i < length front → get_or (front ++ back) i d ≡ get_or front i d
+or_front [] back i d short = absurd (omega (short))
+or_front (x ∷ rest) back zero d _ = refl
+or_front (x ∷ rest) back (suc i) d short = or_front rest back i d (omega (short))
+
+or_last : {A : Type 0} (front : List A) (x d : A) (i : ℕ) → i ≡ length front → get_or (front ++ (x ∷ [])) i d ≡ x
+or_last [] x d zero _ = refl
+or_last [] x d (suc i) is = absurd (omega (is))
+or_last (y ∷ rest) x d zero is = absurd (omega (is))
+or_last (y ∷ rest) x d (suc i) is = or_last rest x d i (omega (is))
+
+pub thins_long : (files : List Saved) (now shift n : ℕ) → length (thins files now shift n) ≡ n
+thins_long files now shift zero = refl
+thins_long files now shift (suc n) =
+  length-append (thins files now shift n) (is_replaced files n now shift (length files) ∷ [])
+    ∙ omega (thins_long files now shift n)
+
+gone_long : (files : List Saved) (now shift limit n : ℕ) → length (gone_up_to files now shift limit n) ≡ n
+gone_long files now shift limit zero = refl
+gone_long files now shift limit (suc n) =
+  length-append (gone_up_to files now shift limit n) (goes files now shift limit n ∷ [])
+    ∙ omega (gone_long files now shift limit n)
+
+pub thins_at : (files : List Saved) (now shift n k : ℕ) → k < n
+  → get_or (thins files now shift n) k false ≡ is_replaced files k now shift (length files)
+thins_at files now shift zero k short = absurd (omega (short))
+thins_at files now shift (suc n) k short = elim (split_last k n short) [
+  | inl below ↦
+    or_front (thins files now shift n) (is_replaced files n now shift (length files) ∷ []) k false
+      (subst (λ m. k < m) (sym (thins_long files now shift n)) below)
+      ∙ thins_at files now shift n k below
+  | inr same ↦
+    or_last (thins files now shift n) (is_replaced files n now shift (length files)) false k
+      (same ∙ sym (thins_long files now shift n))
+      ∙ ap (λ i. is_replaced files i now shift (length files)) (sym same)
+]
+
+gone_at : (files : List Saved) (now shift limit n k : ℕ) → k < n
+  → get_or (gone_up_to files now shift limit n) k true ≡ goes files now shift limit k
+gone_at files now shift limit zero k short = absurd (omega (short))
+gone_at files now shift limit (suc n) k short = elim (split_last k n short) [
+  | inl below ↦
+    or_front (gone_up_to files now shift limit n) (goes files now shift limit n ∷ []) k true
+      (subst (λ m. k < m) (sym (gone_long files now shift limit n)) below)
+      ∙ gone_at files now shift limit n k below
+  | inr same ↦
+    or_last (gone_up_to files now shift limit n) (goes files now shift limit n) true k
+      (same ∙ sym (gone_long files now shift limit n))
+      ∙ ap (λ i. goes files now shift limit i) (sym same)
+]
+
+neither : (a b : Bool) → cond a true b ≡ false → (a ≡ false) × (b ≡ false)
+neither true b is = absurd (differ is)
+neither false b is = (refl, is)
+
+either : (a b : Bool) → b ≡ true → cond a true b ≡ true
+either true _ _ = refl
+either false b is = is
+
+-- The oldest of the first `n` maps that stay.
+abbrev older_of : List Saved → ℕ → Option ℕ → Option ℕ
+older_of files n none = some n
+older_of files n (some o) = cond (newer files o n) (some n) (some o)
+
+abbrev oldest : List Saved → (ℕ → Bool) → ℕ → Option ℕ
+oldest files g zero = none
+oldest files g (suc n) = cond (g n) (oldest files g n) (older_of files n (oldest files g n))
+
+abbrev Oldest : List Saved → (ℕ → Bool) → ℕ → Option ℕ → Type 0
+Oldest files g n none = (k : ℕ) → k < n → g k ≡ true
+Oldest files g n (some o) = (o < n) × (g o ≡ false) × ((k : ℕ) → k < n → g k ≡ false → newer files o k ≡ false)
+
+gone_one_more : (files : List Saved) (g : ℕ → Bool) (n : ℕ) (before : Option ℕ) → g n ≡ true
+  → Oldest files g n before → Oldest files g (suc n) before
+gone_one_more files g n none here all = λ k short. elim (split_last k n short) [
+  | inl below ↦ all k below
+  | inr same ↦ subst (λ j. g j ≡ true) (sym same) here
+]
+gone_one_more files g n (some o) here (low, stays, all) =
+  (omega (low), stays, λ k short staying. elim (split_last k n short) [
+    | inl below ↦ all k below staying
+    | inr same ↦ absurd (differ (sym here ∙ subst (λ j. g j ≡ false) same staying))
+  ])
+
+older_some : (files : List Saved) (g : ℕ → Bool) (n o : ℕ) (b : Bool) → newer files o n ≡ b → g n ≡ false
+  → o < n → g o ≡ false → ((k : ℕ) → k < n → g k ≡ false → newer files o k ≡ false)
+  → Oldest files g (suc n) (cond b (some n) (some o))
+older_some files g n o true is here low stays all =
+  (grind (auto), here, λ k short staying. elim (split_last k n short) [
+    | inl below ↦ newer_trans files n o k (newer_flip files o n is) (all k below staying)
+    | inr same ↦ subst (λ j. newer files n j ≡ false) (sym same) (newer_self files n)
+  ])
+older_some files g n o false is here low stays all =
+  (omega (low), stays, λ k short staying. elim (split_last k n short) [
+    | inl below ↦ all k below staying
+    | inr same ↦ subst (λ j. newer files o j ≡ false) (sym same) is
+  ])
+
+stays_one_more : (files : List Saved) (g : ℕ → Bool) (n : ℕ) (before : Option ℕ) → g n ≡ false
+  → Oldest files g n before → Oldest files g (suc n) (older_of files n before)
+stays_one_more files g n none here all =
+  (grind (auto), here, λ k short staying. elim (split_last k n short) [
+    | inl below ↦ absurd (differ (sym (all k below) ∙ staying))
+    | inr same ↦ subst (λ j. newer files n j ≡ false) (sym same) (newer_self files n)
+  ])
+stays_one_more files g n (some o) here (low, stays, all) =
+  older_some files g n o (newer files o n) refl here low stays all
+
+oldest_step : (files : List Saved) (g : ℕ → Bool) (n : ℕ) (b : Bool) → g n ≡ b → Oldest files g n (oldest files g n)
+  → Oldest files g (suc n) (cond b (oldest files g n) (older_of files n (oldest files g n)))
+oldest_step files g n true is before = gone_one_more files g n (oldest files g n) is before
+oldest_step files g n false is before = stays_one_more files g n (oldest files g n) is before
+
+oldest_is : (files : List Saved) (g : ℕ → Bool) (n : ℕ) → Oldest files g n (oldest files g n)
+oldest_is files g zero = λ k short. absurd (omega (short))
+oldest_is files g (suc n) = oldest_step files g n (g n) refl (oldest_is files g n)
+
+kept_none : (files : List Saved) (gone : List Bool) (m : ℕ) → ((k : ℕ) → k < m → get_or gone k true ≡ true)
+  → kept_bytes files gone m ≤ 0
+kept_none files gone zero _ = grind (auto)
+kept_none files gone (suc m) all =
+  let last : cond (get_or gone m true) 0 (saved files m).bytes ≡ 0 =
+    ap (λ b. cond b 0 (saved files m).bytes) (all m (grind (auto))) in
+  omega (kept_none files gone m (λ k short. all k (omega (short))), last)
+
+kept_le : (files : List Saved) (gone thin : List Bool) (o m : ℕ)
+  → ((k : ℕ) → k < m → cond (get_or gone k true) 0 (saved files k).bytes ≤ counts files thin o k)
+  → kept_bytes files gone m ≤ taken_by files thin o m
+kept_le files gone thin o zero _ = grind (auto)
+kept_le files gone thin o (suc m) each =
+  omega (kept_le files gone thin o m (λ k short. each k (omega (short))), each m (grind (auto)))
+
+stays_counted : (files : List Saved) (now shift limit o k : ℕ) (b : Bool) → goes files now shift limit k ≡ b
+  → k < length files
+  → (goes files now shift limit k ≡ false → newer files o k ≡ false)
+  → cond b 0 (saved files k).bytes ≤ counts files (thins files now shift (length files)) o k
+stays_counted files now shift limit o k true _ _ _ = grind (auto)
+stays_counted files now shift limit o k false is short oldest_one =
+  let alone : is_replaced files k now shift (length files) ≡ false = (neither _ _ is).0 in
+  let unmarked : get_or (thins files now shift (length files)) k false ≡ false =
+    thins_at files now shift (length files) k short ∙ alone in
+  let older : newer files o k ≡ false = oldest_one is in
+  let whole : counts files (thins files now shift (length files)) o k ≡ (saved files k).bytes =
+    ap (λ b. cond b 0 (cond (newer files o k) 0 (saved files k).bytes)) unmarked
+      ∙ ap (λ b. cond b 0 (saved files k).bytes) older in
+  omega (whole)
+
+fits_with : (files : List Saved) (now shift limit : ℕ) (found : Option ℕ)
+  → Oldest files (goes files now shift limit) (length files) found
+  → kept_bytes files (gone_up_to files now shift limit (length files)) (length files) ≤ limit
+fits_with files now shift limit none all =
+  omega (kept_none files (gone_up_to files now shift limit (length files)) (length files)
+    (λ k short. gone_at files now shift limit (length files) k short ∙ all k short))
+fits_with files now shift limit (some o) (low, stays, all) =
+  let within : taken_by files (thins files now shift (length files)) o (length files) ≤ limit =
+    let small = (neither (is_replaced files o now shift (length files)) (ltb limit (taken_by files (thins files now shift (length files)) o (length files))) stays).1 in
+    grind (auto, small) in
+  let sum = kept_le files (gone_up_to files now shift limit (length files)) (thins files now shift (length files)) o
+    (length files)
+    (λ k short. subst (λ b. cond b 0 (saved files k).bytes ≤ counts files (thins files now shift (length files)) o k)
+      (sym (gone_at files now shift limit (length files) k short))
+      (stays_counted files now shift limit o k (goes files now shift limit k) refl short (all k short))) in
+  omega (sum, within)
+
+-- What stays takes at most the limit.
+pub fits_all : (files : List Saved) (now shift limit : ℕ)
+  → kept_bytes files (gone_up_to files now shift limit (length files)) (length files) ≤ limit
+fits_all files now shift limit =
+  fits_with files now shift limit (oldest files (goes files now shift limit) (length files))
+    (oldest_is files (goes files now shift limit) (length files))
+
+replaced_if : (files : List Saved) (at now shift n k : ℕ) → k < n → replaces files k at now shift ≡ true
+  → is_replaced files at now shift n ≡ true
+replaced_if files at now shift zero k short _ = absurd (omega (short))
+replaced_if files at now shift (suc n) k short is = elim (split_last k n short) [
+  | inl below ↦ either (replaces files n at now shift) _ (replaced_if files at now shift n k below is)
+  | inr same ↦
+    ap (λ b. cond b true (is_replaced files at now shift n))
+      (subst (λ j. replaces files j at now shift ≡ true) same is)
+]
+
+unreplaced : (files : List Saved) (now shift limit k : ℕ) → k < length files
+  → get_or (gone_up_to files now shift limit (length files)) k true ≡ false
+  → is_replaced files k now shift (length files) ≡ false
+unreplaced files now shift limit k short stays =
+  (neither _ _ (sym (gone_at files now shift limit (length files) k short) ∙ stays)).0
+
+-- A newer map of the same place and day replaces the older one.
+not_both : (files : List Saved) (now shift limit i j : ℕ) → i < length files → j < length files
+  → get_or (gone_up_to files now shift limit (length files)) j true ≡ false
+  → (saved files i).place ≡ (saved files j).place
+  → day_of (saved files i).time shift ≡ day_of (saved files j).time shift
+  → newer files i j ≡ true → ⊥
+not_both files now shift limit i j short_i short_j stays places days later =
+  let spans : span_of (saved files i).time now shift ≡ span_of (saved files j).time now shift = grind (auto, days) in
+  let replaced : replaces files i j now shift ≡ true = grind (auto, places, spans, later) in
+  differ (sym (replaced_if files j now shift (length files) i short_i replaced)
+    ∙ unreplaced files now shift limit j short_j stays)
+
+pick_one : (files : List Saved) (now shift limit i j : ℕ) → i < length files → j < length files
+  → get_or (gone_up_to files now shift limit (length files)) i true ≡ false
+  → get_or (gone_up_to files now shift limit (length files)) j true ≡ false
+  → (saved files i).place ≡ (saved files j).place
+  → day_of (saved files i).time shift ≡ day_of (saved files j).time shift
+  → (a b : Bool) → newer files i j ≡ a → newer files j i ≡ b → i ≡ j
+pick_one files now shift limit i j si sj ki kj places days true _ later _ =
+  absurd (not_both files now shift limit i j si sj kj places days later)
+pick_one files now shift limit i j si sj ki kj places days false true _ later =
+  absurd (not_both files now shift limit j i sj si ki (sym places) (sym days) later)
+pick_one files now shift limit i j si sj ki kj places days false false one two = newer_total files i j one two
+
+pub one_a_day : (files : List Saved) (now shift limit : ℕ)
+  → OneADay files shift (gone_up_to files now shift limit (length files))
+one_a_day files now shift limit = λ i j si sj ki kj places days.
+  pick_one files now shift limit i j si sj ki kj places days (newer files i j) (newer files j i) refl refl
