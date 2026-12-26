@@ -63,7 +63,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/field` | what is drawn for a password depends only on its length. Editing at a caret, with a limit, can be undone exactly. A click goes to the nearest border between two characters | 22 of 22 |
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
 | `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 59 of 59 |
-| `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window. No tile stands in the list that no folder added | 143 of 143 |
+| `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window. No tile stands in the list that no folder added | 146 of 146 |
 | `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 43 of 43 |
 | `rattle/translate` | which entry a found file is. Links are never followed. What the theme setting of Windows means | 42 of 42 |
 | `rattle/app` | windows on top of each other with text fields. A click and typing name the field that they are for, and change only it | 17 of 17 |
@@ -113,10 +113,10 @@ This comparison is finished and not updated any more. The script that ran all ve
 ## Limits
 
 - A size is what Windows says the file takes on the disk. The header adds what the opened folder holds if that reads differently, such as `41.9 MB on the disk, holds 99.1 MB`. Two cases are not there yet:
-  - A file that takes nothing on the disk, such as an empty or wholly sparse one, gets a tile that can be seen only where nothing in its folder has bytes. Beside other files the tile is too thin to see.
+  - Files that take nothing on the disk, such as empty or wholly sparse ones, share one grey strip in the opened folder. If too many share it to point at each, it is one tile with their count. The folders drawn inside have no strip: open a folder to see them.
   - Without the fast scan, a file that Windows compressed itself (`compact /exe`) is counted as taking nothing, because the folder listing says 0 for it.
 - At the root of a drive, one more tile, `Other used space`, stands for what Windows counts as used and the reading didn't find: folders that you can't read, and what Windows keeps for itself. The header says what is free. Windows is asked right after the reading, so on a busy disk the numbers are those of that moment.
-- A file with several hard links counts once. The name with the fewest folders above it has its size, and among those the first by name. A further name has no size, so it has no tile yet.
+- A file with several hard links counts once. The name with the fewest folders above it has its size, and among those the first by name. A further name has no size, so it stands in the grey strip. The header says that its content is counted at another name, and doesn't say which.
 - On a network share, and on a file system other than NTFS, each name of a file counts.
 - Links and junctions are shown with no size, and never followed.
 - Folders that Windows doesn't let the user read count as empty. The window says how many there are.
