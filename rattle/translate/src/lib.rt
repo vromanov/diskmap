@@ -9,6 +9,11 @@ use steps::Steps;
 
 const DIRECTORY: u32 = 0x10;
 const REPARSE_POINT: u32 = 0x400;
+const SPARSE_FILE: u32 = 0x200;
+/// The file lies in a cloud: reading it, or asking much of it, can fetch it.
+const OFFLINE: u32 = 0x1000;
+const RECALL_ON_OPEN: u32 = 0x40000;
+const RECALL_ON_DATA_ACCESS: u32 = 0x400000;
 const DOT: u16 = 46;
 
 /// A listing has room for so many units of names.
@@ -44,6 +49,19 @@ fn kind_of(attributes: u32) -> Kind
     } else {
         Kind::Link
     }
+}
+
+/// Whether a file's size on the disk has to be asked for by its name: the listing says that it takes nothing, though it holds
+/// something. So it says of a file that Windows packed itself (`compact /exe`). Never for a link, a sparse file, or a file
+/// that lies in a cloud.
+/// Steps: constant.
+/// Memory: none.
+fn must_ask(attributes: u32, size: u64, holds: u64) -> bool
+    ensures { result ≡ specs.must_ask attributes size holds }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    size == 0 && holds > 0 && attributes / SPARSE_FILE % 2 == 0 && attributes / REPARSE_POINT % 2 == 0
+        && attributes / OFFLINE % 2 == 0 && attributes / RECALL_ON_OPEN % 2 == 0 && attributes / RECALL_ON_DATA_ACCESS % 2 == 0
 }
 
 /// The number of a file's record from the file ID that Windows gives: its low 48 bits, on NTFS. 0 if it doesn't fit in 32 bits,
@@ -192,7 +210,7 @@ pub fn add_found(listing: &mut Listing, attributes: u32, size: u64, content: u64
     listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });
     listing.names.extend_from_slice(&name[..count]);
     listing.content = listing.content.saturating_add(content);
-    listing.ids.push(Id { file, holds: content });
+    listing.ids.push(Id { file, holds: content, ask: must_ask(attributes, size, content) });
     (true, steps)
 }
 

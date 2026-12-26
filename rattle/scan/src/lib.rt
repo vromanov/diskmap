@@ -19,11 +19,13 @@ const FIRST_WORDS: usize = 524288;
 const LONGEST_PATH: usize = 32768;
 
 /// Which file an entry names. `file` is the number that the disk gives the file, the same for each of its names, or 0 if the
-/// disk gave none. `holds` is the bytes of content of this entry.
+/// disk gave none. `holds` is the bytes of content of this entry. `ask` says that the listing's size on the disk is not to be
+/// taken, and the size has to be asked for by the file's name.
 #[derive(Clone, Copy)]
 pub struct Id {
     pub file: u32,
     pub holds: u64,
+    pub ask: bool,
 }
 
 /// What a folder holds. Each entry names a part of `names`. `content` is the bytes of content of its files, which can be more

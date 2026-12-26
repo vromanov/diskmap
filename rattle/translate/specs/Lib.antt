@@ -88,9 +88,20 @@ file_record Folder number = 0
 file_record Link number = 0
 file_record Again number = 0
 
-abbrev pub id_of : (attributes content number : ℕ) → Id
-id_of attributes content number = record {
+-- The bits 0x200 (sparse), 0x400 (a link or another reparse point), 0x1000 (offline), 0x40000 and 0x400000 (to be fetched
+-- from a cloud) are all clear.
+abbrev pub may_ask : ℕ → Bool
+may_ask attributes = eqb (attributes / 512 % 2) 0 && eqb (attributes / 1024 % 2) 0 && eqb (attributes / 4096 % 2) 0
+  && eqb (attributes / 262144 % 2) 0 && eqb (attributes / 4194304 % 2) 0
+
+-- The listing says that the file takes nothing though it holds something, and it may be asked about.
+abbrev pub must_ask : (attributes size holds : ℕ) → Bool
+must_ask attributes size holds = eqb size 0 && ltb 0 holds && may_ask attributes
+
+abbrev pub id_of : (attributes size content number : ℕ) → Id
+id_of attributes size content number = record {
   file = file_record (kind_of attributes) number; holds = size_of (kind_of attributes) content;
+  ask = must_ask attributes (size_of (kind_of attributes) size) (size_of (kind_of attributes) content);
 }
 
 -- The entry, its name and its file stand behind all others.
@@ -98,7 +109,7 @@ abbrev pub Adds : (attributes size content number : ℕ) → (name : List ℕ) �
 Adds attributes size content number name old new = (is_dots name ≡ true → new ≡ old)
   × (is_dots name ≡ false → (new.entries ≡ old.entries ++ [ entry_of attributes size name old.names ]) × (new.names ≡ old.names ++ name)
     × (new.content ≡ min (2 ^ 64 - 1) (old.content + size_of (kind_of attributes) content))
-    × (new.ids ≡ old.ids ++ [ id_of attributes content number ]))
+    × (new.ids ≡ old.ids ++ [ id_of attributes size content number ]))
 
 -- Two low-first units make one 32-bit word in a buffer.
 abbrev pub word : List ℕ → ℕ → ℕ
