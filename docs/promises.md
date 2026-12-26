@@ -134,9 +134,10 @@ by side or on top of each other.
 
 ## What Windows is trusted to do
 
-`listing` declares the functions of Windows that list a folder, with a contract for each. A verdict of a program that uses it takes
-these contracts as axioms and prints them. `listing_check` is such a program, on a made-up Windows written in C. The verdict is then
-about that program on Linux, and it says what has to hold on Windows. One false axiom makes the whole verdict worthless.
+`listing` declares the functions of Windows that list a folder, with a contract for each. The proof of the library takes these
+contracts as axioms. One false axiom makes every proof that rests on it worthless. `listing_check` is a program over the library,
+on a made-up Windows written in C. `coil` gives no verdict for a program with foreign code yet, so no verdict of such a program
+is claimed here.
 
 | Function | A call has to have | Taken for granted afterwards | From |
 |---|---|---|---|
@@ -197,9 +198,8 @@ What these promises don't cover:
 ### Reading a volume
 
 `volume` declares seven functions of Windows in `src/kernel.rt`. An `ensures` of them only names what a call answered, with a relation
-of `specs/Sealed.antt` that is defined as true. `volume_check` is a program on a made-up Windows written in C, and its verdict prints
-the seven axioms. The verdict of a library alone isn't enough: `volume` passed with a `&mut Vec` in two of these calls, and the
-program's verdict refused both.
+of `specs/Sealed.antt` that is defined as true. `volume_check` is a program over it, on a made-up Windows written in C. The proof of a library alone
+isn't enough: `volume` passed with a `&mut Vec` in two of these calls, which a whole program can't have.
 
 | Function | A call has to have | From |
 |---|---|---|
@@ -242,8 +242,8 @@ What these promises don't cover:
 
 ### The pipe and the process
 
-`pipe` declares twenty functions of Windows in `src/kernel.rt`, in the same way as `volume`. `pipe_check` runs both
-ends of a pipe on a made-up Windows written in C, and its verdict prints the twenty axioms.
+`pipe` declares twenty functions of Windows in `src/kernel.rt`, in the same way as `volume`. `pipe_check` is a program that runs
+both ends of a pipe on a made-up Windows written in C.
 
 | Function | A call has to have |
 |---|---|
