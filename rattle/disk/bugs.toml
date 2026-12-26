@@ -135,8 +135,8 @@ new = "large.push(Child { size: node.size, node: at as u32 + 1 });"
 [[bug]]
 name = "names_checked_twice"
 meaning = "the answer is right, but the names of a listing are checked two times"
-old = "steps.add(looked);"
-new = "steps.add(looked);\n        let (_, again) = are_named(entries, names.len());\n        steps.add(again);"
+old = "steps.add(looked);\n        if !named {"
+new = "steps.add(looked);\n        let (_, again) = are_named(entries, names.len());\n        steps.add(again);\n        if !named {"
 
 [[bug]]
 name = "reserve_adds_a_unit"
