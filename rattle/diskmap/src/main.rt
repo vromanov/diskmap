@@ -5,6 +5,8 @@
 //! diskmap --made SEED FILES [FOLDERS]  opens the map of a made drive, for tests. It reads no disk
 //! diskmap --made-table SEED FILES [FOLDERS]  the same, read by the made drive's file table
 //! diskmap --made-check SEED FILES [FOLDERS]  reads a made drive both ways and compares with what it states
+//!
+//! Where a folder or a path is asked for, `made:SEED:FILES[:FOLDERS]` names a made drive, as for `bench`.
 //! diskmap --table PATH             reads an NTFS volume or image from its master file table
 //! diskmap --ask C:                 asks for the rights and reads the volume in a process of its own
 //! diskmap --hand-over NUMBER C:    that process. Only a window starts it
@@ -51,14 +53,21 @@ fn print_scan(folder: &str, cuts: u32) {
     let files = Files::open();
     let shared = Arc::new(Shared::new());
     let start = Instant::now();
-    let root = long_path(&files, &wide(folder));
-    let mut done = read_all(files, &shared, &root, cuts, None).expect("nothing stops this scan");
+    let made = window::made_named(folder);
+    let root = match made {
+        Some(_) => made_disk::root().to_vec(),
+        None => long_path(&files, &wide(folder)),
+    };
+    let mut done = read_all(files, &shared, &root, cuts, made).expect("nothing stops this scan");
     let read = start.elapsed().as_micros();
     let start = Instant::now();
     done.tree.roll_up().forget();
     let summed = start.elapsed().as_micros();
     let progress = shared.progress();
-    print_space(&mut done.tree, &root);
+    // A made drive's root is on no disk that Windows could be asked about.
+    if made.is_none() {
+        print_space(&mut done.tree, &root);
+    }
     println!("folders {}", progress.folders);
     println!("files {}", progress.files);
     println!("bytes {}", done.tree.node(0).size);
@@ -71,8 +80,15 @@ fn print_scan(folder: &str, cuts: u32) {
 fn print_table(folder: &str) -> Result<(), String> {
     let files = Files::open();
     let start = Instant::now();
-    let root = long_path(&files, &wide(folder));
-    let mut done = table::read_table(&root, &Shared::new())?;
+    let made = window::made_named(folder);
+    let root = match made {
+        Some(_) => made_disk::root().to_vec(),
+        None => long_path(&files, &wide(folder)),
+    };
+    let mut done = match made {
+        Some(drive) => table::read_made_table(drive, &root, &Shared::new())?,
+        None => table::read_table(&root, &Shared::new())?,
+    };
     let scan_us = start.elapsed().as_micros();
     let head_us = done.head_us;
     let read_us = done.read_us;
@@ -89,7 +105,9 @@ fn print_table(folder: &str) -> Result<(), String> {
             Kind::File | Kind::Link | Kind::Again => files += 1,
         }
     }
-    print_space(&mut scan.tree, &root);
+    if made.is_none() {
+        print_space(&mut scan.tree, &root);
+    }
     println!("folders {}", folders);
     println!("files {}", files);
     println!("bytes {}", scan.tree.node(0).size);
@@ -174,16 +192,11 @@ fn main() {
             print_scan(folder, cuts)
         }
         Some(word) if word == "--made" || word == "--made-table" || word == "--made-check" => {
-            let number = |at: usize| words.get(at).and_then(|word| word.parse::<u32>().ok());
-            let folders = match words.get(3) {
-                Some(_) => number(3),
-                None => number(2).map(|files| files / 100 + 1),
-            };
-            let (Some(seed), Some(files), Some(folders)) = (number(1), number(2), folders) else {
+            let numbers: Vec<&str> = words[1..].iter().map(|word| word.as_str()).collect();
+            let Some(drive) = window::made_drive(&numbers) else {
                 eprintln!("{word}: write it as `diskmap {word} SEED FILES [FOLDERS]`, with whole numbers, such as `{word} 1 100000`");
                 std::process::exit(2);
             };
-            let drive = Drive::new(seed as u64, files, folders);
             if word == "--made-check" {
                 std::process::exit(if check_made(drive) { 0 } else { 1 });
             }

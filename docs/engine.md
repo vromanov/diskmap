@@ -187,7 +187,7 @@ known. A failed run that doesn't repeat is to be reported with its whole output.
 | Maps of the past | of one place only the last of a day, of a week after two weeks, of a month after two months stays. What stays takes at most 100 MB, the oldest go first | proved for `going` in `rattle/history` |
 | Maps of the past | the one to compare with is the newest that is at least a day old, else the oldest | proved for `older` in `rattle/history` |
 | Maps of the past | only a file that the program wrote is deleted: its name, its folder's name and its first 8 bytes | tested with `store_probe` on real Windows. `rattle/store` has no promise |
-| Kept map in the window | it is read before the window opens and shown with the first picture. After a finished scan the new file is written on a thread of its own, and a window that is closed meanwhile waits for it | tested on `C:\Windows`, without rights: `helper_test --same`, `--keep` and `diskmap/src/keeping.rt`. Not proved |
+| Kept map in the window | it is read before the window opens and shown with the first picture. After a finished scan the new file is written on a thread of its own, and a window that is closed meanwhile waits for it | tested without rights: `helper_test --same` on a small folder on `D:`, `--keep` and `diskmap/src/keeping.rt`. A made drive has no volume number, so no map of it is kept. Not proved |
 | Master file table | from the boot sector to one record and the reads of the whole table, each part gives what `rattle/ntfs/specs` says | proved in `rattle/ntfs` |
 | Master file table | a file takes what all its data streams take, and record 8, the list of bad clusters, takes 0. A folder holds the sum of the lengths of its files' streams without a name | proved in `rattle/ntfs` |
 | Master file table | what a file takes and holds goes into 8 bytes only if both come back as they were. A file of 2 GiB or more has its place in a list | the first is proved in `rattle/disk`. The list is in `rattle/diskmap/src/table.rt`, without a proof |
@@ -406,8 +406,11 @@ about that program on Linux, and it says what has to hold on Windows. One false 
   one call: asking twice and passing on the second answer is refused.
 
 `out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes, with class 19 and then with class 14. It only
-reads. Build it with `rattle/build.sh listing_probe`. Measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, all of
-`C:/Windows` and `C:/Program Files`:
+reads. Build it with `rattle/build.sh listing_probe`. No test reads the drive `C:`, so a new run takes folders on `D:`:
+`listing_probe EMPTY_FOLDER LONG_FOLDER A_FILE WALKED_FOLDER...`. Such a run on small folders kept every contract.
+
+The numbers below are older than that rule. They were measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, on
+all of `C:/Windows` and `C:/Program Files`:
 
 | Checked | Class 19, with file numbers | Class 14 |
 |---|---|---|
@@ -420,7 +423,7 @@ reads. Build it with `rattle/build.sh listing_probe`. Measured on 2026-12-26, Wi
 - `CreateFileW` left the path as it was in 3,000 of 3,000 calls, `CloseHandle` gave a result other than 0 in 2,000 of 2,000, and
   the process had 78 handles before and after.
 - A call that failed on an open folder left error 18 in 191,610 cases and 87 once, for the path that was a file.
-- A big folder, an empty one and a path of 674 units were read. A folder without rights, a missing one, a file and a network path that
+- In that run, a big folder, an empty one and a path of 674 units were read. A folder without rights, a missing one, a file and a network path that
   doesn't exist were unread.
 - `listing_probe --ids FOLDER` says which class reads a folder, and prints each entry's sizes and file number. On a folder with a
   file in its record, a compressed, a sparse, a packed and a hard-linked file, the numbers are those of `fsutil file queryfileid`,

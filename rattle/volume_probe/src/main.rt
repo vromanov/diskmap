@@ -272,13 +272,13 @@ fn main() {
     println!("{state}: every handle and event is closed: {before} handles before, {after} after 1000 opens and reads");
 
     let names = Count::new();
-    let root = wide("C:\\");
+    let root = wide("D:\\");
     raw.names_inside(&root, &names);
     names.print("GetVolumeInformationW writes no unit past the size that it is told");
     let mut name = [0u16; 16];
     let (length, steps) = file_system(&root, &mut name);
     steps.forget();
-    println!("file_system(C:\\): {}", String::from_utf16_lossy(&name[..length]));
+    println!("file_system(D:\\): {}", String::from_utf16_lossy(&name[..length]));
 
     let missing = wide(&format!("{file}.missing"));
     let inner: Vec<u16> = path.iter().copied().chain([0, 120]).collect();

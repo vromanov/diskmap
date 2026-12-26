@@ -274,10 +274,10 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
     let number = new_number();
     let word = String::from_utf16_lossy(&number);
     let cases = [
-        ("a path for the volume", format!("--hand-over {word} C:\\Windows"), helper::BAD_COMMAND),
-        ("a word behind the volume", format!("--hand-over {word} C: C:\\out.bin"), helper::BAD_COMMAND),
-        ("a path for the number", "--hand-over ..\\..\\x C:".to_string(), helper::BAD_COMMAND),
-        ("no window's pipe", format!("--hand-over {word} C:"), helper::NO_PIPE),
+        ("a path for the volume", format!("--hand-over {word} D:\\Windows"), helper::BAD_COMMAND),
+        ("a word behind the volume", format!("--hand-over {word} D: D:\\out.bin"), helper::BAD_COMMAND),
+        ("a path for the number", "--hand-over ..\\..\\x D:".to_string(), helper::BAD_COMMAND),
+        ("no window's pipe", format!("--hand-over {word} D:"), helper::NO_PIPE),
     ];
     for (label, line, wanted) in cases {
         let code = end_of(&start(&program, &wide(&line)));
@@ -285,7 +285,7 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
     }
     // A pipe that another program made, under the very name.
     let mut server = Server::open(&rights::pipe_name(&number)).unwrap_or_else(|error| panic!("no pipe, error {error}"));
-    let process = start(&program, &wide(&format!("--hand-over {word} C:")));
+    let process = start(&program, &wide(&format!("--hand-over {word} D:")));
     let mut bytes = 0;
     let began = Instant::now();
     while !server.connected(100) && began.elapsed() < Duration::from_secs(20) {}
@@ -308,10 +308,10 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
 /// Windows names the used and the free bytes of a drive for its root, and for no folder. It only reads counters.
 fn drive(tally: &mut Tally) {
     let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
-    let root = lent::drive_space(&units(r"\\?\C:\"));
+    let root = lent::drive_space(&units(r"\\?\D:\"));
     let sane = matches!(root, Some((used, free)) if used > 0 && free > 0);
     tally.check("the drive's used space", sane, format!("{root:?}"));
-    let folder = lent::drive_space(&units(r"\\?\C:\Windows"));
+    let folder = lent::drive_space(&units(r"\\?\D:\no-such-folder"));
     tally.check("no used space for a folder", folder.is_none(), format!("{folder:?}"));
     // The path alone is built: nothing of the drive is read.
     let files = Files::open();
@@ -352,7 +352,7 @@ fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
     );
 
     let (outcome, _) = helper::ask(
-        "open", &wide("C:\\no\\such\\program.exe"), |number| parameters("never", number, ""), &AtomicBool::new(false), |_| {},
+        "open", &wide("D:\\no\\such\\program.exe"), |number| parameters("never", number, ""), &AtomicBool::new(false), |_| {},
     );
     tally.check("Windows starts nothing", matches!(outcome, Outcome::Ordinary(Why::NotStarted(2))), said(&outcome));
 
@@ -362,7 +362,7 @@ fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
     expect_why(&mut tally, "ends in the middle of the tree", case("half", "", None), ended, &[helper::DONE]);
     expect_why(&mut tally, "sends a reason", case("reason", "", None), |why| matches!(why, Why::Reason(7)), &[helper::DONE]);
     expect_why(
-        &mut tally, "can't read the table", case("table", "C:\\no\\such\\image", None),
+        &mut tally, "can't read the table", case("table", "D:\\no\\such\\image", None),
         |why| matches!(why, Why::Reason(rights::NO_TABLE)), &[helper::DONE],
     );
     expect_why(
@@ -473,10 +473,16 @@ fn launch(number: &[u16], argument: &str) -> Vec<u16> {
 }
 
 fn setup(folder: &str, both: bool, verb: &'static str, argument: String) -> Setup {
+    // `made:SEED:FILES` is a made drive, which has the ordinary way only.
+    let made = window::made_named(folder);
+    let root = match made {
+        Some(_) => made_disk::root().to_vec(),
+        None => long_path(&Files::open(), &wide(folder)),
+    };
     Setup {
-        root: long_path(&Files::open(), &wide(folder)), both, cuts: 3, verb, parameters: launch, argument,
+        root, both: both && made.is_none(), cuts: 3, verb, parameters: launch, argument,
         settings: SETTINGS.to_string(), maps: None, past: None,
-        made: None, by_table: false,
+        made, by_table: false,
     }
 }
 

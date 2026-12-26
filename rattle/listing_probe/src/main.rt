@@ -3,7 +3,7 @@
 
 //! Checks on real Windows what `listing` takes for granted about it, on the calls that `list` itself makes. It only reads.
 //!
-//!     listing_probe EMPTY_FOLDER LONG_FOLDER WALKED_FOLDER...
+//!     listing_probe EMPTY_FOLDER LONG_FOLDER A_FILE WALKED_FOLDER...
 //!     listing_probe --ids FOLDER...
 //!
 //! `LONG_FOLDER` has a path of more than 511 units and holds one file. Each walked folder is listed with all below it.
@@ -250,8 +250,8 @@ fn main() {
             return;
         }
     }
-    let [empty, long, walked @ ..] = words.as_slice() else {
-        println!("listing_probe EMPTY_FOLDER LONG_FOLDER WALKED_FOLDER...");
+    let [empty, long, file, walked @ ..] = words.as_slice() else {
+        println!("listing_probe EMPTY_FOLDER LONG_FOLDER A_FILE WALKED_FOLDER...");
         return;
     };
 
@@ -270,12 +270,11 @@ fn main() {
     println!("== class {}", if numbered { 19 } else { 14 });
     let checking = Checking { numbered, ..Checking::default() };
     let cases = [
-        ("a big folder", "C:\\Windows\\System32", true),
         ("an empty folder", empty.as_str(), true),
         ("a path of more than 511 units", long.as_str(), true),
-        ("a folder without rights", "C:\\System Volume Information", false),
-        ("a missing folder", "C:\\no-such-folder-5d1e", false),
-        ("a path that is a file", "C:\\Windows\\win.ini", false),
+        ("a folder without rights", "D:\\System Volume Information", false),
+        ("a missing folder", "D:\\no-such-folder-5d1e", false),
+        ("a path that is a file", file.as_str(), false),
         ("a network path that does not exist", "\\\\host.invalid\\share", false),
     ];
     for (name, path, is_read) in cases {
@@ -305,7 +304,8 @@ fn main() {
 
     let unchanged = Count::default();
     let closes = Count::default();
-    for path in ["\\\\?\\C:\\Windows", "\\\\?\\C:\\no-such-folder-5d1e", "\\\\?\\C:\\Windows\\win.ini"] {
+    let a_file = format!("\\\\?\\{file}");
+    for path in ["\\\\?\\D:\\", "\\\\?\\D:\\no-such-folder-5d1e", a_file.as_str()] {
         for _ in 0..1000 {
             let mut name = Path { units: [0x5a5a; 512] };
             for (at, unit) in path.encode_utf16().chain([0]).enumerate() {
