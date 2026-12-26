@@ -63,14 +63,18 @@ The scripts of the gallery are in `rattle/gallery/scripts`. Each part gets one, 
 | `wheel X Y STEPS` | above 0 it is turned toward the person |
 | `leave` | the mouse goes out of the window |
 | `still` | waits until two pictures in a row are the same, at most 5 s |
+| `wait MS` | does nothing for MS milliseconds, at most 600000 |
+| `until NAME SECONDS` | waits until the window is like NAME, a picture of this run or a .png file, at most SECONDS. For work that pauses, such as a long reading, where `still` ends too early |
 | `picture NAME` | saves NAME.png in FOLDER, which is `out/hands/SCRIPT'S NAME` if it isn't given |
 | `same NAME OTHER`, `differs NAME OTHER` | OTHER is a picture of this run, or a .png that `picture` saved, from the script's folder |
 | `close` | closes the window. A program that doesn't end in 5 s is ended |
 
-- It ends with 0 if all is as asked. It ends with 1 if a `same`, a `differs`, a `still` or the program failed. It ends with 2 if the
+- It ends with 0 if all is as asked. It ends with 1 if a `same`, a `differs`, a `still`, an `until` or the program failed. It ends with 2 if the
   script is wrong: it names the line and what to write. All lines are read before the program starts.
 - The program gets an empty folder of its own for kept maps, which is deleted after the run. The person's maps are not touched.
 - The program ends with `hands`, also when `hands` is stopped. They share a job.
+- No step changes files. To change them while the window is open, let the script take `picture ready` and then `until changed.png 30`.
+  An outside program waits for ready.png to appear, and then changes the files.
 - `theme` is a message of our own, `WM_CHOOSE_COLOURS`, that every window of the engine understands.
 
 What a hidden desktop can't show:
