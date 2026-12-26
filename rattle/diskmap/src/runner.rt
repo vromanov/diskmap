@@ -34,6 +34,8 @@ pub struct Setup {
     pub settings: String,
     /// The folder of the kept maps. `None` keeps none.
     pub maps: Option<String>,
+    /// The folder of the maps of the past, or `None` to keep none.
+    pub past: Option<String>,
 }
 
 /// A tree that is ready to be shown, summed up.
@@ -176,7 +178,7 @@ impl Runner {
         let (status, number) = lent::scan_setting(&setup.settings);
         let (ways, orders) = Ways::new(setup.both, rights::remembered(status, number));
         let walk = Walking { turn: 0, shared: Arc::new(Shared::new()) };
-        let keeper = Keeper::new(setup.maps.clone(), setup.root.clone());
+        let keeper = Keeper::new(setup.maps.clone(), setup.past.clone(), setup.root.clone());
         // Read before a scan starts, so that no new file takes its place meanwhile.
         let last = keeper.last();
         let mut runner = Runner {

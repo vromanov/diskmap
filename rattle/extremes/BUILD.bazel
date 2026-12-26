@@ -18,6 +18,7 @@ rattle_binary(
         "//crates/layers",
         "//crates/layout",
         "//crates/list",
+        "//crates/listbox",
         "//crates/map",
         "//crates/measure",
         "//crates/ntfs",

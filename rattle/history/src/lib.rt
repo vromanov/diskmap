@@ -1,0 +1,228 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The maps of the past: which of them go, so that they take no more than a limit, and which one a new map is compared with.
+//! Each is a file of `kept`. A place is a folder or a drive that was scanned. All times are seconds since 1970.
+
+use steps::Steps;
+
+ghost { from native.List use get_elem? as item_at };
+
+/// A day in seconds.
+const DAY: u64 = 86400;
+/// For so many days each day keeps its last map.
+const DAILY: u64 = 14;
+/// Up to so many days of age each week keeps its last map. After them each month of 30 days does.
+const WEEKLY: u64 = 63;
+/// What all maps of the past take together.
+pub const LIMIT: u64 = 104857600;
+
+/// From this size on, an item of a place with `total` bytes is in a map of the past: a year of one full drive then takes
+/// about half of `LIMIT`.
+const PAST_PARTS: u64 = 100000;
+/// The most items of a map of the past.
+pub const PAST_MOST: usize = 25000;
+
+/// The size from which on an item is in a map of the past.
+/// Memory: none.
+pub fn past_floor(total: u64) -> u64
+    ensures rule { result ≡ total / 100000 }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    total / PAST_PARTS
+}
+
+/// One map of the past: its place, when it was written, and how long its file is.
+#[derive(Clone, Copy)]
+pub struct Saved {
+    pub place: u64,
+    pub time: u64,
+    pub bytes: u64,
+}
+
+/// The maps of one place with one number are of one day, week or month, and only the last of them stays. A person whose
+/// clock is `shift` seconds ahead has the day `(time + shift) / DAY`.
+/// Memory: none.
+pub fn span(time: u64, now: u64, shift: u64) -> u64
+    ensures { result ≡ specs.span_of time now shift }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let day = time.saturating_add(shift) / DAY;
+    let age = (now.saturating_add(shift) / DAY).saturating_sub(day);
+    if age < DAILY { day * 3 } else if age < WEEKLY { day / 7 * 3 + 1 } else { day / 30 * 3 + 2 }
+}
+
+/// Whether the map at `one` is newer than that at `other`. Of two of one second the later in the list is.
+/// Memory: none.
+fn newer(files: &[Saved], one: usize, other: usize) -> bool
+    requires first { one < length files.now }
+    requires second { other < length files.now }
+    ensures { result ≡ specs.newer files.now one other }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let (left, right) = (files[one].time, files[other].time);
+    if left > right { true } else if left == right { one > other } else { false }
+}
+
+/// Whether the map at `k` replaces that at `at`: it is a newer one of the same place and span.
+/// Memory: none.
+fn replaces(files: &[Saved], k: usize, at: usize, now: u64, shift: u64) -> bool
+    requires first { k < length files.now }
+    requires second { at < length files.now }
+    ensures { result ≡ specs.replaces files.now k at now shift }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if files[k].place != files[at].place {
+        false
+    } else if span(files[k].time, now, shift) != span(files[at].time, now, shift) {
+        false
+    } else {
+        newer(files, k, at)
+    }
+}
+
+/// Whether a newer map of the same place and span is there, so that the one at `at` isn't needed.
+/// Memory: none.
+fn thinned(files: &[Saved], at: usize, now: u64, shift: u64) -> (bool, Steps)
+    requires known { at < length files.now }
+    ensures value { result.0 ≡ specs.is_replaced files.now at now shift (length files.now) }
+    ensures fast { result.1 ≡ length files.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut found = false;
+    let mut i = 0;
+    while i < files.len() {
+        steps.one();
+        if replaces(files, i, at, now, shift) {
+            found = true;
+        }
+        i += 1;
+    }
+    (found, steps)
+}
+
+/// What the map at `k` adds to what that at `at` and all newer ones take: its bytes, if no other replaces it and it isn't older.
+/// Memory: none.
+fn counted(files: &[Saved], thin: &[bool], at: usize, k: usize) -> u64
+    requires first { at < length files.now }
+    requires second { k < length files.now }
+    requires paired { length thin.now ≡ length files.now }
+    ensures { result ≡ specs.counts files.now thin.now at k }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if thin[k] {
+        0
+    } else if newer(files, at, k) {
+        0
+    } else {
+        files[k].bytes
+    }
+}
+
+/// What the map at `at` and all newer ones take, of those that no other replaces. A sum past the end of u64 stays at the end.
+/// Memory: none.
+fn weight(files: &[Saved], thin: &[bool], at: usize) -> (u64, Steps)
+    requires known { at < length files.now }
+    requires paired { length thin.now ≡ length files.now }
+    ensures value { result.0 ≡ min 18446744073709551615 (specs.taken_by files.now thin.now at (length files.now)) }
+    ensures fast { result.1 ≡ length files.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut total: u64 = 0;
+    let mut i = 0;
+    while i < files.len() {
+        steps.one();
+        total = total.saturating_add(counted(files, thin, at, i));
+        i += 1;
+    }
+    (total, steps)
+}
+
+/// Which maps go: each that a newer one of its span replaces, and then from the oldest on, until the rest takes at most
+/// `limit`. The answer has one `true` for each map that goes, in the order of `files`.
+/// Memory: two marks for each map.
+pub fn going(files: &[Saved], now: u64, shift: u64, limit: u64) -> (Vec<bool>, Steps)
+    requires bounded { limit < 18446744073709551615 }
+    ensures rule { result.0 ≡ specs.gone_up_to files.now now shift limit (length files.now) }
+    ensures fits { specs.kept_bytes files.now result.0 (length files.now) ≤ limit }
+    ensures one_a_day { specs.OneADay files.now shift result.0 }
+    ensures fast { result.1 ≤ 2 * (length files.now * length files.now) + 2 * length files.now }
+{
+    let mut steps = Steps::none();
+    let mut thin = Vec::new();
+    let mut i = 0;
+    'marks: while i < files.len() {
+        steps.one();
+        let (replaced, looked) = thinned(files, i, now, shift);
+        steps.add(looked);
+        thin.push(replaced);
+        i += 1;
+    }
+    let mut gone = Vec::new();
+    let mut k = 0;
+    'takes: while k < files.len() {
+        steps.one();
+        let (taken, added) = weight(files, &thin, k);
+        steps.add(added);
+        let goes = if thin[k] { true } else { taken > limit };
+        gone.push(goes);
+        k += 1;
+    }
+    (gone, steps)
+}
+
+/// Whether the map at `at` is at least a day old.
+/// Memory: none.
+fn is_old(files: &[Saved], at: usize, now: u64) -> bool
+    requires known { at < length files.now }
+    ensures { result ≡ specs.old files.now now at }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let time = files[at].time;
+    time <= now && now - time >= DAY
+}
+
+/// Whether the map at `i` is the better one to compare with than that at `before`: of two that are a day old the newer one,
+/// else one that is a day old, else the older one.
+/// Memory: none.
+fn takes(files: &[Saved], i: usize, before: usize, now: u64) -> bool
+    requires first { i < length files.now }
+    requires second { before < length files.now }
+    ensures { result ≡ specs.takes files.now now i before }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if is_old(files, i, now) {
+        if is_old(files, before, now) { newer(files, i, before) } else { true }
+    } else if is_old(files, before, now) {
+        false
+    } else {
+        newer(files, before, i)
+    }
+}
+
+/// The map that a new one of `place` is compared with: the newest that is at least a day old, else the oldest one.
+/// Memory: none.
+pub fn older(files: &[Saved], place: u64, now: u64) -> (Option<usize>, Steps)
+    ensures chosen { specs.Chosen files.now place now (length files.now) result.0 }
+    ensures fast { result.1 ≡ length files.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut best: Option<usize> = None;
+    let mut i = 0;
+    while i < files.len() {
+        steps.one();
+        if files[i].place == place {
+            best = match best {
+                None => Some(i),
+                Some(before) => {
+                    if takes(files, i, before, now) { Some(i) } else { Some(before) }
+                }
+            };
+        }
+        i += 1;
+    }
+    (best, steps)
+}

@@ -1,6 +1,6 @@
 # Disk map
 
-A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. F5 reads the disk again: the map stays, with the same folder open and the same focus, until the new one is done. It only reads: it can't delete or change a file of yours. It writes two things of its own: your choice between the fast and the ordinary scan, the value `Scan` below `HKEY_CURRENT_USER\Software\Disk map`, and [the kept map](#the-kept-map).
+A Windows program that shows what fills a disk. Each folder is a rectangle, as large as what it holds. A left click opens a folder, and a right click, Backspace or Esc goes back. F5 reads the disk again: the map stays, with the same folder open and the same focus, until the new one is done. It only reads: it can't delete or change a file of yours. It writes two things of its own: your choice between the fast and the ordinary scan, the value `Scan` below `HKEY_CURRENT_USER\Software\Disk map`, and [the kept map and the maps of the past](#the-kept-map-and-the-maps-of-the-past).
 
 It is written in [Rattle](https://github.com/anthropics/rattle), a language whose promises are proved. An older version in Rust is kept to compare with.
 
@@ -10,7 +10,7 @@ out\diskmap-rattle.exe D:                             # the drive D:\
 out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 ```
 
-## The kept map
+## The kept map and the maps of the past
 
 At the next start the program shows the map of the last time at once, while it reads the disk anew. The header says when that map was made and how much is read. The new map takes its place when it is done, with the same folder open.
 
@@ -18,6 +18,13 @@ At the next start the program shows the map of the last time at once, while it r
 - **What is in it:** names and sizes of your folders and files, and the used and free space of a drive. Only what is large enough to be seen is kept: about 8 MB for a full disk of 21 million files.
 - **Who can read it:** you, Windows itself and administrators. The program sends it nowhere.
 - **To delete it:** delete the folder. The next start then shows the reading of the disk, as the first one did.
+
+The program also saves a coarser map of each scan in `%LOCALAPPDATA%\Disk map\history`, to tell later what has grown.
+
+- **What is in it:** the same kind of names and sizes, only of larger items. A full drive of 3.6 TB takes about 1.6 MB.
+- **How many:** the last one of each day for two weeks, then one a week up to two months, then one a month. A year is about 33 maps of one drive.
+- **The limit:** 100 MB for all folders and drives together. The oldest go first.
+- **To delete them:** delete the folder. Nothing else is lost. The program deletes only files that it wrote there, and never sends them anywhere.
 
 ```powershell
 Remove-Item -Recurse "$env:LOCALAPPDATA\Disk map\maps"
@@ -64,6 +71,7 @@ The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` 
 | `rattle/pictures` | whether two pictures are the same, and the smallest box around the pixels that differ. The number of colours, and each byte of a BMP file | 15 of 15 |
 | `rattle/disk` | the tree of folders. Each folder has the size of all that it holds, a listing that doesn't fit changes nothing, and the large children come in one fixed order | 59 of 59 |
 | `rattle/map` | the disk map's tiles, events and drawing. No two tiles of one level overlap and none is missing, a click opens the folder under the mouse, nothing is drawn again without a change, and nothing outside of the window. No tile stands in the list that no folder added | 149 of 149 |
+| `rattle/history` | which maps of the past go: all but the last of a day, a week or a month, and then the oldest, until the rest takes at most 100 MB. Which older map a new one is compared with | 14 of 14 |
 | `rattle/scan` | reading the disk on several threads without a lock. Each folder is listed once and by its own path, and the tree is that of a single thread. The numbers in the window while it reads add up what each folder holds, and after each round they are exactly those of the tree | 43 of 43 |
 | `rattle/translate` | which entry a found file is. Links are never followed. What the theme setting of Windows means | 47 of 47 |
 | `rattle/app` | windows on top of each other with text fields. A click and typing name the field that they are for, and change only it | 17 of 17 |

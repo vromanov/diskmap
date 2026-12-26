@@ -49,6 +49,7 @@ pub fn show(folder: &str, cuts: u32) {
     let runner = Runner::start(Setup {
         root, both, cuts, verb: "runas", parameters, argument: drive, settings: lent::SETTINGS.to_string(),
         maps: store::folder(),
+        past: store::past_folder(),
     });
     run(runner, None);
 }
