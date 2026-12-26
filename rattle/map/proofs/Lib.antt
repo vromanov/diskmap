@@ -12,7 +12,7 @@ pub mod Opening
 
 from Prim.Native.Nat use suc, zero, ℕ, min, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.disk.specs use name, path, rest_of
+from Rattle.disk.specs use Followed, name, names_to, path, rest_of
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use cutting
 from Rattle.layout.types use Rect
@@ -27,7 +27,7 @@ from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i
   fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal, impl-Map-update-returns-clause-zooms-goal, impl-Map-draw_header-write-3-requires-clause-unnamed-2-goal,
   impl-Map-update-invariant_of-self-goal, impl-Map-update-in_bounds-value-2-goal,
-  impl-Map-update-opened_tile-of-requires-clause-there-goal, impl-Map-tile_of-returns-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
+  impl-Map-update-opened_tile-of-requires-clause-there-goal, impl-Map-tile_of-returns-goal, impl-Map-mark_from-returns-clause-inside-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
   impl-Map-text_room-loop-tile-preserved-goal,
   tile_for-returns-then-i-len-goal, strip_tile-returns-goal, fill_tile-returns-then-height-eq0-clause-commands-goal, fill_tile-returns-clause-commands-goal,
   draw_tile-returns-then-height-label-goal, 
@@ -55,7 +55,7 @@ from Rattle.disk.specs use children_of, large_of, rest_of as rest_below
 from Rattle.map.specs use filling
 from native.List use Perm-length-eq
 from Rattle.draw.types use Caption
-from Rattle.map.types use Event, Tile
+from Rattle.map.types use Event, Stamp, Tile
 from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use drop, get_elem?, get_elem?-eq-none, get_or, length, length-append
@@ -72,7 +72,7 @@ from RattleGenerated.Prelude use ⊤
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.map.specs use behind_bytes, behind_count, beside, beside_root, other_tile, ClosesInto, Zooms, zoom_of
 from Rattle.map.specs use DriveText, UsedText, comma_word, drive_in
-from Rattle.map.specs use AboutText, mouse_line, hinted, hinted_is, LeadText, TileText, UnnamedText, anew_word, click_hint, colon_word, count_of, full_stop, map_of_word,
+from Rattle.map.specs use AboutText, mouse_line, hinted, hinted_is, LeadText, TileText, UnnamedText, marked_node, MarkedAs, TileOf, anew_word, click_hint, colon_word, count_of, full_stop, map_of_word,
   month_word, other_about, percent_end_word, small_item, small_items, unread_one, unread_words, rest_about
 from Rattle.map.types use LastTime, Map
 from Rattle.words.specs use grouped, unit_name, AddsNumber
@@ -794,6 +794,16 @@ found_there : (tiles : List Tile) (x y : ℤ) (result : Option ℕ) (i : ℕ) �
 found_there tiles x y (some j) i (tile, at_j, _, _) is = omega (at_bound tiles j at_j, (let same : j ≡ i = grind only is in same))
 found_there _ _ _ none _ _ is = absurd (grind only is)
 
+-- A tile that was looked for and found is one of the tiles.
+tile_there : (tiles : List Tile) (node : ℕ) (found : Option ℕ) (i : ℕ) → TileOf tiles node found → found ≡ some i → i < length tiles
+tile_there tiles node (some j) i (tile, at_j, _) is = omega (at_bound tiles j at_j, (let same : j ≡ i = grind only is in same))
+tile_there tiles node none i _ is = absurd (grind only is)
+
+pub impl-Map-mark_from-returns-clause-inside {𝓁} : impl-Map-mark_from-returns-clause-inside-goal {𝓁}
+impl-Map-mark_from-returns-clause-inside known =
+  λ i is. tile_there known.args.self.now.tiles known.same_place-found.result.0 known.tile_of-mark.result.0 i
+    known.tile_of-mark.ensures.value is
+
 pub impl-Map-update-in_bounds-value {𝓁} : impl-Map-update-in_bounds-value-goal {𝓁}
 impl-Map-update-in_bounds-value known =
   let tiles = known.args.self.old.tiles in
@@ -1476,13 +1486,20 @@ impl-Map-update-returns-clause-zooms known =
 longer_by : (old added new : List ℕ) → new ≡ old ++ added → length old ≤ length new
 longer_by old added new is_new = omega (ap length is_new, length-append old added)
 
+dated_grows : (when : Option Stamp) (percent : ℕ) (old new : List ℕ)
+  → LeadText (some (record { when = when; percent = percent; })) old new → length old ≤ length new
+dated_grows none read old new (shown, (a, is_shown, _), is_new) =
+  omega (longer_by (old ++ drop 2 anew_word) a shown is_shown, length-append old (drop 2 anew_word),
+    longer_by shown percent_end_word new is_new)
+dated_grows (some when) read old new (day, hour, minute, shown, (a, is_day, _), (b, is_hour, _), (c, is_minute, _), (d, is_percent, _), is_new) =
+  omega (longer_by (old ++ map_of_word) a day is_day, length-append old map_of_word,
+    longer_by (day ++ month_word when.month) b hour is_hour, length-append day (month_word when.month),
+    longer_by (hour ++ colon_word when.minute) c minute is_minute, length-append hour (colon_word when.minute),
+    longer_by (minute ++ anew_word) d shown is_percent, length-append minute anew_word, longer_by shown percent_end_word new is_new)
+
 lead_grows : (last : Option LastTime) (old new : List ℕ) → LeadText last old new → length old ≤ length new
 lead_grows none old new same = omega (ap length same)
-lead_grows (some last) old new (day, hour, minute, percent, (a, is_day, _), (b, is_hour, _), (c, is_minute, _), (d, is_percent, _), is_new) =
-  omega (longer_by (old ++ map_of_word) a day is_day, length-append old map_of_word,
-    longer_by (day ++ month_word last.when.month) b hour is_hour, length-append day (month_word last.when.month),
-    longer_by (hour ++ colon_word last.when.minute) c minute is_minute, length-append hour (colon_word last.when.minute),
-    longer_by (minute ++ anew_word) d percent is_percent, length-append minute anew_word, longer_by percent percent_end_word new is_new)
+lead_grows (some last) old new led = dated_grows last.when last.percent old new led
 
 count_grows : (number : ℕ) (old new : List ℕ) → AddsCount number old new → length old ≤ length new
 count_grows number old new (digits, is_new, _) = longer_by old (grouped digits) new is_new
