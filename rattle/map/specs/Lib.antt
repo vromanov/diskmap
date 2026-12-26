@@ -15,7 +15,7 @@ from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
 from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, Tab
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
-from Rattle.map.types use LastTime, Stamp, Unread, Folders, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
+from Rattle.map.types use LastTime, Stamp, Unread, Folders, FoldersEachName, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
 from Rattle.map.types use header-Header, header-Note, program-Browser, program-News, program-Stage
 from Rattle.words.specs use AddsCount, AddsNumber, AddsSize, Measures
 from RattleGenerated.Prelude use ⊤
@@ -23,10 +23,10 @@ from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length, replicate
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
-from std.List use List, Perm, drop, [], ◌++◌, ◌∷◌
+from std.List use List, Perm, append_assoc, drop, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- The logical contents and capacities of a frame.
 abbrev pub PictureView : Type 0
@@ -648,6 +648,7 @@ kept_about =
 abbrev pub left_folders : Unread → Bool
 left_folders (Folders count) = ltb 0 count
 left_folders (Records _) = false
+left_folders (FoldersEachName count) = ltb 0 count
 
 -- What the hint says of the drive's other used space.
 abbrev pub rest_about : Unread → List ℕ
@@ -683,20 +684,45 @@ TileText about nodes names tile (some node) old new = (size : List ℕ) × SizeS
 abbrev pub count_of : Unread → ℕ
 count_of (Folders count) = count
 count_of (Records count) = count
+count_of (FoldersEachName count) = count
 
 -- What stands behind the number: what it counts.
 abbrev pub unread_words : Unread → List ℕ
 unread_words (Folders _) = unread_word
 unread_words (Records _) = damaged_word
+unread_words (FoldersEachName _) = unread_word
 
 abbrev pub unread_one : Unread → List ℕ
 unread_one (Folders _) = unread_one_word
 unread_one (Records _) = damaged_one_word
+unread_one (FoldersEachName _) = unread_one_word
+
+-- ".   Each name of a file counts here", behind what the mouse can do where file numbers don't name files.
+abbrev pub each_note : List ℕ
+each_note =
+  [ 46, 32, 32, 32, 69, 97, 99, 104, 32, 110, 97, 109, 101, 32, 111, 102, 32, 97, 32, 102, 105, 108, 101, 32, 99, 111, 117, 110, 116, 115, 32, 104, 101, 114, 101 ]
+
+abbrev pub mouse_line : Unread → List ℕ
+mouse_line (Folders _) = click_hint
+mouse_line (Records _) = click_hint
+mouse_line (FoldersEachName _) = click_hint ++ each_note
+
+-- `old` and then that line, in the order in which it is said.
+abbrev pub hinted : Unread → List ℕ → List ℕ
+hinted (Folders _) old = old ++ click_hint
+hinted (Records _) old = old ++ click_hint
+hinted (FoldersEachName _) old = (old ++ click_hint) ++ each_note
+
+pub hinted_is : (unread : Unread) (old : List ℕ) → hinted unread old ≡ old ++ mouse_line unread
+hinted_is (Folders _) old = refl
+hinted_is (Records _) old = refl
+hinted_is (FoldersEachName _) old = append_assoc old click_hint each_note
 
 -- What the second line of the header says: the tile under the mouse, or what the mouse can do and how much could not be read.
 abbrev pub AboutText : Map → Option ℕ → List ℕ → List ℕ → Type 0
-AboutText map none old new = (count_of map.unreadable ≡ 0 → new ≡ old ++ click_hint)
-  × (0 < count_of map.unreadable → (number : List ℕ) × AddsCount (count_of map.unreadable) ((old ++ click_hint) ++ full_stop) number
+AboutText map none old new = (count_of map.unreadable ≡ 0 → new ≡ hinted map.unreadable old)
+  × (0 < count_of map.unreadable
+     → (number : List ℕ) × AddsCount (count_of map.unreadable) (hinted map.unreadable old ++ full_stop) number
      × (new ≡ number ++ said_for (count_of map.unreadable) (unread_one map.unreadable) (unread_words map.unreadable)))
 AboutText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
   × TileText (rest_about map.unreadable) map.tree.nodes map.tree.names tile tile.node old new
@@ -826,7 +852,7 @@ hint_units_tile map (some tile) = hint_units_node map tile tile.node
 
 abbrev pub hint_units_hovered : Map → Option ℕ → ℕ
 hint_units_hovered map none =
-  length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 26 + length (unread_words map.unreadable)) 0
+  length (mouse_line map.unreadable) + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 26 + length (unread_words map.unreadable)) 0
 hint_units_hovered map (some i) = hint_units_tile map (get_elem? map.tiles i)
 
 abbrev pub about_units : Map → ℕ
@@ -1682,7 +1708,7 @@ hint_steps_tile map (some tile) = hint_steps_node map tile tile.node
 
 abbrev pub hint_steps_hovered : Map → Option ℕ → ℕ
 hint_steps_hovered map none =
-  length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 40 + length (unread_words map.unreadable)) 0
+  length (mouse_line map.unreadable) + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 40 + length (unread_words map.unreadable)) 0
 hint_steps_hovered map (some i) = hint_steps_tile map (get_elem? map.tiles i)
 
 abbrev pub about_steps : Map → ℕ

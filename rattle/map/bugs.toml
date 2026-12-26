@@ -958,3 +958,9 @@ name = "strip_count_says_plus"
 meaning = "the tile of many items of 0 bytes says only a plus and their number"
 old = "if tile.empties {"
 new = "if false {"
+
+[[bug]]
+name = "each_name_not_said"
+meaning = "on a share or a FAT drive the header doesn't say that each name of a file counts"
+old = "if let Unread::FoldersEachName(_) = self.unreadable {"
+new = "if false {"

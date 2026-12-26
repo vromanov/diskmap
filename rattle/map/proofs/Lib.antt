@@ -72,7 +72,7 @@ from RattleGenerated.Prelude use ⊤
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Rattle.map.specs use behind_bytes, behind_count, beside, beside_root, other_tile, ClosesInto, Zooms, zoom_of
 from Rattle.map.specs use DriveText, UsedText, comma_word, drive_in
-from Rattle.map.specs use AboutText, LeadText, TileText, UnnamedText, anew_word, click_hint, colon_word, count_of, full_stop, map_of_word,
+from Rattle.map.specs use AboutText, mouse_line, hinted, hinted_is, LeadText, TileText, UnnamedText, anew_word, click_hint, colon_word, count_of, full_stop, map_of_word,
   month_word, other_about, percent_end_word, small_item, small_items, unread_one, unread_words, rest_about
 from Rattle.map.types use LastTime, Map
 from Rattle.words.specs use grouped, unit_name, AddsNumber
@@ -1522,11 +1522,12 @@ about_grows : (map : Map) (hovered : Option ℕ) (old new : List ℕ) → AboutT
 about_grows map none old new (quiet, loud) =
   let side : (count_of map.unreadable ≡ 0) ⊎ (0 < count_of map.unreadable) = omega in
   elim side [
-    | inl silent ↦ longer_by old click_hint new (quiet silent)
+    | inl silent ↦ longer_by old (mouse_line map.unreadable) new (quiet silent ∙ hinted_is map.unreadable old)
     | inr told ↦
       let (number, counted, is_new) = loud told in
-      omega (count_grows (count_of map.unreadable) ((old ++ click_hint) ++ full_stop) number counted,
-        length-append (old ++ click_hint) full_stop, length-append old click_hint,
+      omega (count_grows (count_of map.unreadable) (hinted map.unreadable old ++ full_stop) number counted,
+        length-append (hinted map.unreadable old) full_stop, ap length (hinted_is map.unreadable old),
+        length-append old (mouse_line map.unreadable),
         longer_by number (said_for (count_of map.unreadable) (unread_one map.unreadable) (unread_words map.unreadable)) new is_new)
   ]
 about_grows map (some _) old new (tile, _, said) = tile_grows (rest_about map.unreadable) map.tree.nodes map.tree.names tile tile.node old new said

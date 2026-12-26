@@ -560,6 +560,9 @@ pub enum Unread {
     Folders(u64),
     /// Damaged records of a volume's file table. Each is a file or a folder, or a part of one.
     Records(u64),
+    /// Folders that could not be listed, on a disk where file numbers don't name files, such as a share or a FAT drive. There
+    /// each name of a file counts, and the header says so.
+    FoldersEachName(u64),
 }
 
 /// The local date and time at which a kept map was written.
@@ -844,6 +847,7 @@ impl Map {
     {
         match self.unreadable {
             Unread::Folders(count) => count > 0,
+            Unread::FoldersEachName(count) => count > 0,
             Unread::Records(_) => false,
         }
     }
@@ -859,10 +863,15 @@ impl Map {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let Some(i) = self.hovered else {
-            let click = b"Left click opens a folder, right click goes back".len();
+            let note = match self.unreadable {
+                Unread::FoldersEachName(_) => b".   Each name of a file counts here".len(),
+                Unread::Folders(_) | Unread::Records(_) => 0,
+            };
+            let click = b"Left click opens a folder, right click goes back".len() + note;
             let (count, words) = match self.unreadable {
                 Unread::Folders(count) => (count, b" folders could not be read".len()),
                 Unread::Records(count) => (count, b" damaged records in the file table".len()),
+                Unread::FoldersEachName(count) => (count, b" folders could not be read".len()),
             };
             let units = if count > 0 { click + b".   ".len() + 26 + words } else { click };
             return (Some(units), Steps::none());
@@ -1124,9 +1133,14 @@ impl Map {
     {
         let Some(i) = self.hovered else {
             let mut steps = out.say(b"Left click opens a folder, right click goes back");
+            if let Unread::FoldersEachName(_) = self.unreadable {
+                let note = out.say(b".   Each name of a file counts here");
+                steps.add(note);
+            }
             let count = match self.unreadable {
                 Unread::Folders(count) => count,
                 Unread::Records(count) => count,
+                Unread::FoldersEachName(count) => count,
             };
             if count > 0 {
                 let stop = out.say(b".   ");
@@ -1134,7 +1148,9 @@ impl Map {
                 let number = out.say_count(count);
                 steps.add(number);
                 let word = match self.unreadable {
-                    Unread::Folders(_) => say_for(out, count, b" folder could not be read", b" folders could not be read"),
+                    Unread::Folders(_) | Unread::FoldersEachName(_) => {
+                        say_for(out, count, b" folder could not be read", b" folders could not be read")
+                    }
                     Unread::Records(_) => {
                         say_for(out, count, b" damaged record in the file table", b" damaged records in the file table")
                     }
