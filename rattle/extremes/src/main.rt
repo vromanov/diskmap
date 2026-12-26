@@ -19,7 +19,8 @@ use flow::{Direction as FlowDirection, Node as FlowNode, Placement as FlowPlacem
 use handover::{Receiver, Sender};
 use layers::Layer;
 use layout::Rect;
-use list::{focus_into_view, visible_rows, wheel, Scroll};
+use list::{focus_into_view, visible_rows, wheel, Scroll, ScrollKey};
+use listbox::ListBox;
 use map::program::{Browser, News};
 use map::{Event, KeyboardEvent, Map, Unread};
 use ntfs::{Link, Part, parse_record, tree_from_parts};
@@ -372,6 +373,8 @@ fn main() -> u8 {
         println!("list_visible:fixed 1 0");
         println!("list_visible:growing n n");
         println!("list_focus:flat 1 0");
+        println!("listbox_events:flat 1 0");
+        println!("listbox_frame:flat 1 0");
         for shape in ["flat", "each-inside-the-last", "only-the-last", "hidden"] {
             println!("tab:{shape} n 0");
             println!("top_at:{shape} n 0");
@@ -554,6 +557,37 @@ fn main() -> u8 {
         "list_focus" => {
             let state = Scroll { offset: 0, visible: 10, total: n + 1 };
             probe::measure(1, || { black_box(focus_into_view(black_box(state), n)); });
+        }
+        // A list of `n` rows with six in sight: what a person does with it, and one frame of it.
+        "listbox_events" | "listbox_frame" => {
+            let mut list = ListBox::new();
+            list.place(Some(Rect { x: 0, y: 0, width: 152, height: 150 }), 24, 6);
+            list.resize(n as u32);
+            list.down(40, 30);
+            if what == "listbox_events" {
+                probe::measure(1, || {
+                    let list = black_box(&mut list);
+                    black_box(list.key(ScrollKey::End));
+                    black_box(list.key(ScrollKey::PageUp));
+                    black_box(list.wheel(40, 30, black_box(-1000), 3));
+                    black_box(list.down(140, 4));
+                    black_box(list.moved(140, black_box(90)));
+                    black_box(list.up(140, 90));
+                    black_box(list.key(ScrollKey::Home));
+                });
+            } else {
+                let mut picture = draw::Picture::new(0, 0);
+                picture.hold(64, 512);
+                probe::measure(1, || {
+                    picture.clear();
+                    list.frame(&mut picture);
+                    for i in 0..6 {
+                        if let Some(area) = list.label_area(black_box(i)) {
+                            black_box(area);
+                        }
+                    }
+                });
+            }
         }
         "tab" | "top_at" | "draw" => {
             let mut elements = Scene::new();

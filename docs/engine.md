@@ -41,6 +41,11 @@ mouse's button goes down.
 A button stays lit under the mouse after a click, and goes out when the mouse leaves the window. After each click `shell` gives the mouse
 back, and Windows says that as "came up outside". So a button that holds nothing ignores a release.
 
+A list (`rattle/listbox`) has a selected row, and the wheel, the keys and a bar that can be dragged move it. It holds no row: it knows how
+many there are and which are seen, and the program writes each seen label at the place that the list gives. So a million rows cost what a
+hundred cost. How far a step of the wheel goes is Windows' setting, which the wheel's input brings along. A click on the bar beside the
+thumb moves a page, and the thumb is at least a row high.
+
 `rattle/gallery` is the second program on the engine, `out/gallery.exe` (`rattle/build.sh gallery`, with `dark` or `light` for the colours).
 It shows each ready part in each state: the first sample can be used, the others stand still.
 
@@ -96,10 +101,11 @@ known. A failed run that doesn't repeat is to be reported with its whole output.
 
 | Part | Promise | State |
 |---|---|---|
-| Gallery | the mouse, Tab, Enter and Space reach the switch, the button and the checkbox that can be used, and no sample changes. Tab goes round the two halves, the button and the checkbox. The count of uses grows with each use of the button. A new size places all parts anew, each inside the window. "Draw again" is said exactly when a part's state or the count changed | proved in `rattle/gallery` |
+| Gallery | the mouse, the wheel and the keys reach the switch, the button, the checkbox and the list that can be used, and no sample changes. Tab goes round the two halves, the button, the checkbox and the list. The count of uses grows with each use of the button. A new size places all parts anew, each inside the window. "Draw again" is said exactly when a part's state or the count changed | proved in `rattle/gallery` |
 | Gallery | a picture is the background, each title and caption, each part, the count of uses and the line about the keys, each at its place and in this order. A frame takes no new memory | proved for `view` in `rattle/gallery`, for the area of each command. Which words stand in an area isn't promised |
 | Switch between two | if it says that it needn't be drawn again, it is as before. A drawing adds at most six commands and no more text than its two labels | proved in `rattle/switch` |
 | Button and checkbox | the exact state after each event. Used only by a release over one that was held, or by Enter or Space with the focus. "Draw again" exactly when the look changes. A button at most 3 commands, a checkbox 4, and no more text than the label | proved in `rattle/button` |
+| List | the exact state after each event. "Draw again" exactly when the look changes. Never more rows seen than fit or than the program has room for. The rows stay inside the list, the thumb inside its bar. A frame takes no new memory | proved in `rattle/listbox`. That its time doesn't grow with the rows is measured by `check extremes` |
 | Layout | rectangles stay in the window, none overlap, and they leave no gap | proved |
 | Layout | they keep the items' order, and each cut gives space by weight | proved |
 | Layout | the item under the mouse is the right one | proved |
