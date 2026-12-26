@@ -15,7 +15,7 @@ new = "buffer, 32768, thread,"
 name = "wrong_class"
 meaning = "the buffer holds another layout than the one that is read"
 file = "src/kernel.rt"
-old = "folder.handle.value, 14, buffer"
+old = "folder.handle.value, 10, buffer"
 new = "folder.handle.value, 15, buffer"
 
 [[bug]]
@@ -100,7 +100,7 @@ new = "thread.failed = 0;"
 name = "adapter_never_asks"
 meaning = "each folder ends at once, and Windows is not asked"
 file = "src/kernel.rt"
-old = "let answer = GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);"
+old = "let answer = GetFileInformationByHandleEx(folder.handle.value, 10, buffer, 16384, thread, &mut folder.position);"
 new = "let answer = 0u32;"
 
 [[bug]]
@@ -136,7 +136,7 @@ name = "asks_twice"
 meaning = "the first answer is thrown away, with its entries"
 file = "src/kernel.rt"
 old = "        let answer = GetFileInformationByHandleEx("
-new = """        GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);
+new = """        GetFileInformationByHandleEx(folder.handle.value, 10, buffer, 16384, thread, &mut folder.position);
         let answer = GetFileInformationByHandleEx("""
 
 [[bug]]

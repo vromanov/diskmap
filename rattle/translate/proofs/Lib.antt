@@ -166,7 +166,7 @@ add_listing-loop-at-preserved known =
     grind only (start, next_of_append done known.loop-at.at known.next.result) in
   let names = known.args.buffer.now in
   let (_, _, _, _, apart, _) = known.loop-at.invariant.1 in
-  let behind : known.loop-at.at + 34 + name_units names known.loop-at.at ≤ known.next.result = elim apart [
+  let behind : known.loop-at.at + 52 + name_units names known.loop-at.at ≤ known.next.result = elim apart [
       | inl last ↦ absurd (nonzero last)
       | inr more ↦ omega (more.0, link)
     ] in

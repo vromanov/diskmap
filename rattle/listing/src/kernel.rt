@@ -49,11 +49,11 @@ unsafe extern "C" {
         ensures asked { specs.Opened name.now.units result.value };
 
     // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex
-    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info
-    // Class 14 is `FileFullDirectoryInfo`. `bytes` is the size of the buffer. A `BOOL` is 32 bits.
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_both_dir_info
+    // Class 10 is `FileIdBothDirectoryInfo`: each entry has the file's ID. `bytes` is the size of the buffer. A `BOOL` is 32 bits.
     safe fn GetFileInformationByHandleEx(handle: usize, class: u32, buffer: &mut Buffer, bytes: u32, thread: &mut Thread, position: &mut Position) -> u32
         requires open { handle ≢ 18446744073709551615 }
-        requires fits { (class ≡ 14) × (bytes ≤ 16384) }
+        requires fits { (class ≡ 10) × (bytes ≤ 16384) }
         ensures chain { result ≢ 0 → (done : List ℕ) × (at : ℕ) × specs.Chain buffer.new.units done at }
         ensures asked { specs.Answered handle position.old.calls result buffer.new.units position.new.calls };
 
@@ -171,7 +171,7 @@ impl Kernel<Search> for Windows {
     }
 
     fn information(&self, folder: &mut Search, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
-        let answer = GetFileInformationByHandleEx(folder.handle.value, 14, buffer, 16384, thread, &mut folder.position);
+        let answer = GetFileInformationByHandleEx(folder.handle.value, 10, buffer, 16384, thread, &mut folder.position);
         thread.failed = if answer == 0 { 1 } else { 0 };
         answer
     }

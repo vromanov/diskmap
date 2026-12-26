@@ -14,14 +14,23 @@ ghost { from std.List use List };
 /// The longest path that Windows can have, in units.
 const LONGEST_PATH: usize = 32768;
 
+/// Which file an entry names. `file` is the number that the disk gives the file, the same for each of its names, or 0 if the
+/// disk gave none. `holds` is the bytes of content of this entry.
+#[derive(Clone, Copy)]
+pub struct Id {
+    pub file: u32,
+    pub holds: u64,
+}
+
 /// What a folder holds. Each entry names a part of `names`. `content` is the bytes of content of its files, which can be more
-/// than what they take on the disk.
+/// than what they take on the disk. `ids` says for each entry which file it names, in the same order.
 #[derive(Drop)]
 pub struct Listing {
     pub is_read: bool,
     pub entries: Vec<Entry>,
     pub names: Vec<u16>,
     pub content: u64,
+    pub ids: Vec<Id>,
 }
 
 /// How much was found so far. A link counts as a file.
@@ -83,7 +92,7 @@ fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> (Vec<Listing
                 let Some(listing) = answer else { return (listings, asked, steps) };
                 listing
             }
-            None => Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 },
+            None => Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() },
         };
         listings.push(listing);
     }

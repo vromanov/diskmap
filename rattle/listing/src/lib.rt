@@ -20,7 +20,7 @@ pub struct Thread {
     pub failed: u32,
 }
 
-/// 16 KB for one answer. The first field has no bytes and aligns the units to 8, as `FILE_FULL_DIR_INFO` needs it.
+/// 16 KB for one answer. The first field has no bytes and aligns the units to 8, as `FILE_ID_BOTH_DIR_INFO` needs it.
 #[repr(C)]
 #[derive(Drop)]
 pub struct Buffer {
@@ -78,9 +78,9 @@ pub trait Kernel<H> {
 
 #[total]
 fn unread() -> Listing
-    ensures { (result.is_read ≡ false) × (result.entries ≡ []) × (result.names ≡ []) × (result.content ≡ 0) }
+    ensures { (result.is_read ≡ false) × (result.entries ≡ []) × (result.names ≡ []) × (result.content ≡ 0) × (result.ids ≡ []) }
 {
-    Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 }
+    Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() }
 }
 
 /// All that a folder holds, or an unread listing. A folder with an end takes what `create` takes, for each of its buffers one step
@@ -90,10 +90,10 @@ pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
     ensures read {
         result.0.is_read ≡ true → (opened : _) × K-Kernel.Created kernel.now path.now opened
             × specs.Whole (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened
-                (record { is_read = false; entries = result.0.entries; names = result.0.names; content = result.0.content })
+                (record { is_read = false; entries = result.0.entries; names = result.0.names; content = result.0.content; ids = result.0.ids })
     }
     ensures unread {
-        result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ []) × (result.0.content ≡ 0)
+        result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ []) × (result.0.content ≡ 0) × (result.0.ids ≡ [])
             × (K-Kernel.Refused kernel.now path.now
                 ⊎ (opened : _) × K-Kernel.Created kernel.now path.now opened
                     × specs.Unreadable (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened)

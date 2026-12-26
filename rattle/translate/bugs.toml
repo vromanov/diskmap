@@ -154,7 +154,7 @@ new = "next <= at"
 name = "entry_read_twice"
 meaning = "the listing is right, but each entry of the buffer is read a second time"
 old = "        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
-new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
+new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
 
 [[bug]]
 name = "the_size_is_the_content"
@@ -167,3 +167,33 @@ name = "content_is_not_counted"
 meaning = "a folder says that its files hold nothing"
 old = "listing.content = listing.content.saturating_add(content);"
 new = "let _ = content;"
+
+[[bug]]
+name = "number_with_its_sequence"
+meaning = "the whole file ID is the record, so two names of a file differ after the record was used again"
+old = "let low = number % 281474976710656;"
+new = "let low = number;"
+
+[[bug]]
+name = "large_record_is_cut"
+meaning = "a record that doesn't fit in 32 bits is cut, and names another file"
+old = "if low < 4294967296 { low as u32 } else { 0 }"
+new = "low as u32"
+
+[[bug]]
+name = "the_number_is_the_size"
+meaning = "the file ID is read from another place of the entry"
+old = "let number = long_word(buffer, at + 48);"
+new = "let number = long_word(buffer, at + 24);"
+
+[[bug]]
+name = "a_folder_has_a_record"
+meaning = "a folder or a link can be taken for a further name of a file"
+old = "        Kind::Folder => (0, 0, 0),\n"
+new = "        Kind::Folder => (0, 0, record_of(number)),\n"
+
+[[bug]]
+name = "no_file_of_an_entry"
+meaning = "no name is ever known to be of a file that another name has"
+old = "listing.ids.push(Id { file, holds: content });"
+new = "let _ = (file, Id { file: 0, holds: 0 });"

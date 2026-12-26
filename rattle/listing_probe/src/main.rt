@@ -4,8 +4,10 @@
 //! Checks on real Windows what `listing` takes for granted about it, on the calls that `list` itself makes. It only reads.
 //!
 //!     listing_probe EMPTY_FOLDER LONG_FOLDER WALKED_FOLDER...
+//!     listing_probe --ids FOLDER...
 //!
 //! `LONG_FOLDER` has a path of more than 511 units and holds one file. Each walked folder is listed with all below it.
+//! `--ids` prints what the listing of each folder says of its entries, to hold against what else Windows says of them.
 
 use disk::Kind;
 use listing::kernel::{Search, Windows};
@@ -77,18 +79,18 @@ fn unit(buffer: &[u16], at: usize) -> usize {
 fn is_chain(buffer: &[u16]) -> bool {
     let mut at = 0;
     loop {
-        if at + 34 > buffer.len() {
+        if at + 52 > buffer.len() {
             return false;
         }
         let (next, name_bytes) = (unit(buffer, at), unit(buffer, at + 30));
-        if next % 2 != 0 || name_bytes % 2 != 0 || name_bytes / 2 >= 65536 || at + 34 + name_bytes / 2 > buffer.len() {
+        if next % 2 != 0 || name_bytes % 2 != 0 || name_bytes / 2 >= 65536 || at + 52 + name_bytes / 2 > buffer.len() {
             return false;
         }
         if next == 0 {
             return true;
         }
         let following = at + next / 2;
-        if following < at + 34 + name_bytes / 2 || following >= buffer.len() {
+        if following < at + 52 + name_bytes / 2 || following >= buffer.len() {
             return false;
         }
         at = following;
@@ -158,18 +160,46 @@ fn whole(path: &str) -> Vec<u16> {
     }
 }
 
+/// Prints what the listing of a folder says of each entry: its name, kind, bytes on the disk, bytes of content and file.
+fn print_ids(folder: &str) {
+    let (listing, steps) = listing::list(&Windows, &whole(folder));
+    steps.forget();
+    println!("== {folder}: read {}, {} entries, {} ids, content {}", listing.is_read, listing.entries.len(), listing.ids.len(), listing.content);
+    for (entry, id) in listing.entries.iter().zip(&listing.ids) {
+        let start = entry.name_at as usize;
+        let name = String::from_utf16_lossy(&listing.names[start..start + entry.name_length as usize]);
+        let kind = match entry.kind {
+            Kind::File => "file",
+            Kind::Folder => "folder",
+            Kind::Link => "link",
+            Kind::Again => "again",
+        };
+        println!("{kind} disk {} holds {} file {}: {name}", entry.size, id.holds, id.file);
+    }
+}
+
 /// Lists a folder and all below it, and gives the number of folders that were read and that were not.
-fn walk(checking: &Checking, root: &str) -> (u64, u64) {
+fn walk(checking: &Checking, root: &str, unnamed: &Count, one_each: &Count) -> (u64, u64) {
     let (mut read, mut unread) = (0, 0);
     let mut waiting = vec![whole(root)];
     while let Some(path) = waiting.pop() {
+        let odd = checking.other.get();
         let (listing, steps): (Listing, Steps) = listing::list(checking, &path);
         steps.forget();
+        if checking.other.get() != odd {
+            println!("error {} on the open folder {}", checking.last_other.get(), String::from_utf16_lossy(&path));
+        }
         if !listing.is_read {
             unread += 1;
             continue;
         }
         read += 1;
+        one_each.check(listing.ids.len() == listing.entries.len());
+        for (entry, id) in listing.entries.iter().zip(&listing.ids) {
+            if matches!(entry.kind, Kind::File) {
+                unnamed.check(id.file != 0);
+            }
+        }
         for entry in &listing.entries {
             if matches!(entry.kind, Kind::Folder) {
                 let start = entry.name_at as usize;
@@ -197,6 +227,14 @@ fn handles() -> u32 {
 
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
+    if let [option, folders @ ..] = words.as_slice() {
+        if option == "--ids" {
+            for folder in folders {
+                print_ids(folder);
+            }
+            return;
+        }
+    }
     let [empty, long, walked @ ..] = words.as_slice() else {
         println!("listing_probe EMPTY_FOLDER LONG_FOLDER WALKED_FOLDER...");
         return;
@@ -205,9 +243,9 @@ fn main() {
     // The check of a chain has to refuse what is none.
     let mut broken = [0u16; 8192];
     broken[1] = 16;
-    // Two units of name from unit 34 on, and the next entry at unit 35.
+    // Two units of name from unit 52 on, and the next entry at unit 53.
     let mut overlapping = [0u16; 8192];
-    overlapping[0] = 70;
+    overlapping[0] = 106;
     overlapping[30] = 4;
     println!("the check of a chain accepts a buffer of zeros: {}, an entry that leaves the buffer: {}, and names that overlap: {}",
              is_chain(&[0u16; 8192]), is_chain(&broken), is_chain(&overlapping));
@@ -230,10 +268,14 @@ fn main() {
         let state = if listing.is_read == is_read { "as expected" } else { "UNEXPECTED" };
         println!("{state}: {name}, {} units of path: read {}, {} entries", units.len(), listing.is_read, listing.entries.len());
     }
+    let unnamed = Count::default();
+    let one_each = Count::default();
     for root in walked {
-        let (read, unread) = walk(&checking, root);
+        let (read, unread) = walk(&checking, root, &unnamed, &one_each);
         println!("walked {root}: {read} folders read, {unread} not");
     }
+    one_each.print("a read listing has one file for each entry");
+    unnamed.print("a file has a number");
 
     let unchanged = Count::default();
     let closes = Count::default();

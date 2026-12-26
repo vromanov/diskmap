@@ -17,7 +17,7 @@ pub from Rattle.translate.specs use AddsChain, RoomChain, listing_error
 
 -- What was not read.
 abbrev pub nothing : Listing
-nothing = record { is_read = false; entries = []; names = []; content = 0 }
+nothing = record { is_read = false; entries = []; names = []; content = 0; ids = [] }
 
 -- Whether no call has given a buffer yet.
 abbrev pub is_first : List (List ℕ) → Bool
@@ -65,4 +65,4 @@ Refusal path = ((at : ℕ) × get_elem? path at ≡ some 0) ⊎ (32768 ≤ lengt
 
 -- The most steps that one buffer takes: one for the call that gives it, and those of `add_listing` on its 8192 units.
 abbrev pub buffer_steps : ℕ
-buffer_steps = 8192 - 33 + 1
+buffer_steps = 8192 - 51 + 1
