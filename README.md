@@ -187,7 +187,7 @@ coil all crates                            # the proof and the planted bugs of e
 
 `coil all` also builds three check programs, in which C code stands in for Windows. For them it needs GCC for Windows,
 MinGW-w64, tried with WinLibs GCC 13.2.0. Put `gcc.exe` on your `PATH`, or its path into the variable `COIL_GCC`.
-Without it the run stops with `no gcc.exe`.
+Without it these three get no answer, with `no gcc.exe`, and the run fails.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests on real Windows. How the reading works:
 [docs/design/reading-a-disk.md](docs/design/reading-a-disk.md).
