@@ -230,8 +230,8 @@ new = "let is_folder = kind_bits & 2 != 0;"
 [[bug]]
 name = "folder_size_counted"
 meaning = "a folder has the size of its record"
-old = "let size = if is_folder || kind_bits & 4 != 0 { 0 } else { sizes[owner] };"
-new = "let size = if kind_bits & 4 != 0 { 0 } else { sizes[owner] };"
+old = "let size = if is_folder || kind_bits & 4 != 0 { 0 } else { disk::taken_of(values[owner], big) };"
+new = "let size = if kind_bits & 4 != 0 { 0 } else { disk::taken_of(values[owner], big) };"
 
 [[bug]]
 name = "name_one_short"
@@ -346,11 +346,11 @@ new = "let disk = if owner == u32::MAX {"
 [[bug]]
 name = "content_not_summed"
 meaning = "a folder holds nothing"
-old = "Kind::File => if owner < holds.len() { holds[owner] } else { 0 },"
+old = "Kind::File => disk::held_of(values[owner], big),"
 new = "Kind::File => 0,"
 
 [[bug]]
 name = "content_is_what_is_taken"
 meaning = "a folder holds what its files take on the disk"
-old = "Kind::File => if owner < holds.len() { holds[owner] } else { 0 },"
+old = "Kind::File => disk::held_of(values[owner], big),"
 new = "Kind::File => size,"

@@ -368,3 +368,21 @@ name = "numbers_forgotten"
 meaning = "the tree does not keep what the drive says"
 old = "self.space = space;"
 new = "self.space = None;"
+
+[[bug]]
+name = "packed_takes_too_much"
+meaning = "what a file takes goes into its half although the top bit marks a place in the list"
+old = "if takes >= 2147483648 || holds"
+new = "if takes >= 4294967296 || holds"
+
+[[bug]]
+name = "packed_nothing"
+meaning = "no pair of numbers is ever packed"
+old = "Some(takes * 4294967296 + holds)"
+new = "None"
+
+[[bug]]
+name = "taken_is_held"
+meaning = "what a file takes is read from the half of what it holds"
+old = "return value / 4294967296;"
+new = "return value % 4294967296;"
