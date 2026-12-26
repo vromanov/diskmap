@@ -142,7 +142,7 @@ known. A failed run that doesn't repeat is to be reported with its whole output.
 | Text | mouse and key selection stay inside the text, and the clipboard returns the selected range | proved for `select_at`, `select_key` and `clipboard` in `rattle/text` |
 | Text | IME insertion keeps every UTF-16 surrogate pair together | proved for `ime_insert` in `rattle/text` |
 | Long lists | scrolling clamps the position, also after the list gets shorter | proved for `max_offset`, `scroll_to` and `shorten` in `rattle/list` |
-| Long lists | the visible rows take exactly one step for each row that shows | proved in `rattle/list`, measured with `rattle/extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
+| Long lists | the visible rows take exactly one step for each row that shows | proved in `rattle/list`, measured with `rattle/gui_extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
 | Pictures | comparing takes at most one step for each pixel, counting the colours and writing the file exactly one. Clearing the table of colours is a call of `std` | proved in `rattle/pictures` |
 | Long lists | wheel, keys, the bar and focus keep the position valid and show the focused row | proved for `wheel`, `key`, `bar` and `focus_into_view` in `rattle/list` |
 | Fixed frame buffers | a list has a fixed allocation, and push, clear and slices take no new memory | proved for `FrameList` in `rattle/buffer`, and used by `rattle/draw` |
@@ -282,7 +282,7 @@ The program found contracts that were weaker for a caller than they read. All bu
 - `App::update` accepted a body that does nothing for a click, a character and Backspace. Now it names the target.
 - `tile` of `layout` says nothing of whether two items stand side by side or on top of each other. Open.
 
-`rattle/lent`, `rattle/shell`, `rattle/translate` and the programs that call Windows have no part in the verdict. The program covers only the contracts that it needs, on the one disk that it makes up. A contract can't say that `main` calls a library: the verdict says that each use in the crate meets its contract. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
+`rattle/lent`, `rattle/disk_lent`, `rattle/shell`, `rattle/translate` and the programs that call Windows have no part in the verdict. The program covers only the contracts that it needs, on the one disk that it makes up. A contract can't say that `main` calls a library: the verdict says that each use in the crate meets its contract. `Folders::tell` promises nothing, so the program says nothing about the numbers that are told while a disk is read.
 
 ## The contracts against the known traps
 
@@ -313,14 +313,14 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Text field | a click takes at most one step for each letter before the caret and one more. Putting a letter in and taking it out are calls of `std`, which no bound counts | proved in `rattle/field` |
 | Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout takes at most `n + (n - 1) * (2 + log2 (2 * n))` steps: a sum for each item, then for each cut its round, its looks and one item. The item under the mouse takes at most `min(n - 1, log2 (depth bound))` cuts of `1 + log2 (2 * n)` steps. A search of the rectangles stops at the hit | proved in `rattle/layout`. Counted: 100,000 equal sizes take 440,556 steps of 1,999,981, and 1,000 take 4,483 of 12,988. The bound is true but 3 to 5 times too large, and that of the item under the mouse up to 6 times |
 | Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
-| General layout | exactly `5 * nodes - 3` steps: one for each parent, three for each child and one for each node | proved in `rattle/flow`, measured with `rattle/extremes`: about 7 ms for a million nodes |
-| Text | encoding takes one step for each scalar, the letter ends at most one. The caret takes at most one for each letter before it and one more. Fitting takes at most one for each kept letter. Wrapping takes at most five steps for two letters, lines and looks together. Copies are calls of `std`, which no bound counts | proved in `rattle/text`, measured with `rattle/extremes`: at a million letters, about 1 to 3 ms for encoding, 1 ms for the letter ends, 0.3 ms for fitting or for a click, 5 to 6 ms for wrapping and 1.5 ms for IME insertion, on a loaded machine |
+| General layout | exactly `5 * nodes - 3` steps: one for each parent, three for each child and one for each node | proved in `rattle/flow`, measured with `rattle/gui_extremes`: about 7 ms for a million nodes |
+| Text | encoding takes one step for each scalar, the letter ends at most one. The caret takes at most one for each letter before it and one more. Fitting takes at most one for each kept letter. Wrapping takes at most five steps for two letters, lines and looks together. Copies are calls of `std`, which no bound counts | proved in `rattle/text`, measured with `rattle/gui_extremes`: at a million letters, about 1 to 3 ms for encoding, 1 ms for the letter ends, 0.3 ms for fitting or for a click, 5 to 6 ms for wrapping and 1.5 ms for IME insertion, on a loaded machine |
 | Zoom | a frame copies two bitmaps and mixes one in, so its time doesn't grow with the tiles | measured on a map of 2,000 tiles at 1264 x 761: keeping the picture before 8 to 9 ms once, the first frame 11 to 12 ms, each later one 3 to 4 ms. `rattle/shell` has no proof |
-| Long lists | visible rows take time only for the rows in the window | measured with `rattle/extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
+| Long lists | visible rows take time only for the rows in the window | measured with `rattle/gui_extremes`: a fixed 10-row window stays at about 0.09 µs while the list grows to a million rows, and a growing window takes about 0.56 ms |
 | Item under the mouse | it goes down the tree of cuts, so it takes only the depth. For 100,000 points and 20 items: 725 µs before, 43 µs now | proved to be the right item |
 | Depth of the tree of cuts | `2 ^ depth <= 2 * items * (2 * total + 1) ^ 2` for every input. It was 10,000 for 9,999 empty items and one of 1 byte, which overflowed the stack of the Rust version. Now a loop with at most 323 waiting halves does the work, and a million such items take 14 ms | proved in `rattle/layout` |
 | Window with 1,000 elements | Tab 0.9 µs, click 0.8 µs, list of drawing commands 1.6 µs. With 100,000 elements 4, 57 and 116 µs | measured with `rattle/window_bench`, on Linux |
-| App events | a click takes at most one step for each window, one for each element of the largest window and one for each letter of the longest text. Tab takes at most one for each window and two for each element of the largest window. A key, Backspace and Enter take at most one for each window | proved in `rattle/app`, measured with `rattle/extremes`, on Linux |
+| App events | a click takes at most one step for each window, one for each element of the largest window and one for each letter of the longest text. Tab takes at most one for each window and two for each element of the largest window. A key, Backspace and Enter take at most one for each window | proved in `rattle/app`, measured with `rattle/gui_extremes`, on Linux |
 | Tree | finding, adding and removing by handle take a fixed number of steps | no loops, and `check promises rattle/tree` reports `once` for each operation |
 | Tree of folders | adding a listing takes two steps for each entry. All calls of `take_folder` together take one for each node. `roll_up` takes one for each node but the first, a path one for the node and one for each folder above, and the large children one for each child | proved in `rattle/disk`. The sort of the large children is a call of `std`, which no bound counts |
 | Frame lists | adding a slice takes one step for each item | proved in `rattle/buffer` |
@@ -353,7 +353,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 
 A zoom keeps two bitmaps as large as the window, at 4 bytes a pixel: 7.7 MB at 1264 x 761 and 66 MB at 3840 x 2160. That is counted, not measured. The driver orders them back when the zoom ends, and a `Canvas` that isn't given back doesn't compile.
 
-`check extremes rattle/extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for the letter ends, 3.9 MB for fitting, 23.8 MB for wrapping. IME insertion into a text of 16 million takes 125 MB. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
+`check extremes rattle/gui_extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for the letter ends, 3.9 MB for fitting, 23.8 MB for wrapping. IME insertion into a text of 16 million takes 125 MB. A scan takes 100 MB: the tree, and the listings of one round. A new layout takes 31 MB: 32 bytes for each item, as its contract says. A BMP file takes 4 bytes for each pixel.
 
 Counting a file with several names once costs memory on the ordinary way: each entry carries the number of its file, and the scan keeps one bit for each number. On `C:/Windows` (numbers up to 22 million) the peak is 123.4 MB against 111.8 MB without the numbers, 10% more, and the time is 2% more (measured 2026-12-26, medians, 30 pairs of runs in turns). About 11 MB of the peak are the listings of one round. Smaller rounds give 6 MB of them back, but take 5 to 7% longer, so the rounds stay at 4,096. The set of numbers is reserved at the start, so it is never held twice while it grows.
 
@@ -554,7 +554,7 @@ What these promises don't cover:
 
 ### Calls without a contract
 
-`rattle/lent` still calls 47 functions of Windows with no contract:
+`rattle/lent` and `rattle/disk_lent` still call 47 functions of Windows with no contract:
 
 | For | Functions |
 |---|---|
@@ -563,7 +563,7 @@ What these promises don't cover:
 | Window and input | `GetModuleHandleW`, `LoadCursorW`, `RegisterClassW`, `CreateWindowExW`, `ShowWindow`, `SetWindowPos`, `GetMessageW`, `TranslateMessage`, `DispatchMessageW`, `BeginPaint`, `EndPaint`, `InvalidateRect`, `GetDC`, `ReleaseDC`, `GetClientRect`, `GetWindowRect`, `SetTimer`, `KillTimer`, `GetKeyState`, `SystemParametersInfoW`, `GetDpiForWindow`, `SetProcessDpiAwarenessContext`, `QueryPerformanceFrequency`, `QueryPerformanceCounter`, `SetCapture`, `ReleaseCapture`, `ScreenToClient` |
 | Desktop | `DwmSetWindowAttribute`, `DwmGetColorizationColor` |
 
-The port's `windows` crate, which loads a library and calls what `lent` names, is outside this list.
+The port's `windows` crate, which loads a library and calls what the two name, is outside this list.
 
 ## What the proof says about the Windows program
 

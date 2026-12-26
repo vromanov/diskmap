@@ -198,7 +198,7 @@ fn ask_sizes(folder: &[u16], listing: &mut Listing) {
         }
         path.extend_from_slice(&listing.names[entry.name_at as usize..][..entry.name_length as usize]);
         path.push(0);
-        entry.size = lent::taken_size(&path).unwrap_or(0);
+        entry.size = disk_lent::taken_size(&path).unwrap_or(0);
     }
 }
 

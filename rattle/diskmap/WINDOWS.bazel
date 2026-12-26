@@ -4,6 +4,7 @@ rattle_binary(
     name = "diskmap",
     deps = [
         "//crates/disk",
+        "//crates/disk_lent",
         "//crates/draw",
         "//crates/engine",
         "//crates/handover",
@@ -33,6 +34,7 @@ rattle_binary(
     root = "src/helper_test.rt",
     deps = [
         "//crates/disk",
+        "//crates/disk_lent",
         "//crates/draw",
         "//crates/engine",
         "//crates/handover",

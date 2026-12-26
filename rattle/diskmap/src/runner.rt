@@ -96,7 +96,7 @@ fn has_rights(root: &[u16]) -> bool {
 
 /// Puts what the drive says on the tree of a drive's root. It is asked right after the read, as the disk changes all the time.
 pub fn measure(tree: &mut Tree, root: &[u16]) {
-    let space = lent::drive_space(root).map(|(used, free)| Space { used, free });
+    let space = disk_lent::drive_space(root).map(|(used, free)| Space { used, free });
     tree.measured(space);
 }
 
@@ -211,7 +211,7 @@ fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &
 impl Runner {
     /// Reads what is remembered and starts what has to run.
     pub fn start(setup: Setup) -> Runner {
-        let (status, number) = lent::scan_setting(&setup.settings);
+        let (status, number) = disk_lent::scan_setting(&setup.settings);
         let (ways, orders) = Ways::new(setup.both, rights::remembered(status, number));
         let walk = Walking { turn: 0, shared: Arc::new(Shared::new()) };
         let keeper = Keeper::new(setup.maps.clone(), setup.past.clone(), setup.root.clone());
@@ -256,7 +256,7 @@ impl Runner {
         }
         if let Some(way) = orders.remember {
             // A setting that can't be written changes nothing for this window.
-            let _ = lent::keep_scan_setting(&self.setup.settings, rights::written(way));
+            let _ = disk_lent::keep_scan_setting(&self.setup.settings, rights::written(way));
         }
     }
 

@@ -308,10 +308,10 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
 /// Windows names the used and the free bytes of a drive for its root, and for no folder. It only reads counters.
 fn drive(tally: &mut Tally) {
     let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
-    let root = lent::drive_space(&units(r"\\?\D:\"));
+    let root = disk_lent::drive_space(&units(r"\\?\D:\"));
     let sane = matches!(root, Some((used, free)) if used > 0 && free > 0);
     tally.check("the drive's used space", sane, format!("{root:?}"));
-    let folder = lent::drive_space(&units(r"\\?\D:\no-such-folder"));
+    let folder = disk_lent::drive_space(&units(r"\\?\D:\no-such-folder"));
     tally.check("no used space for a folder", folder.is_none(), format!("{folder:?}"));
     // The path alone is built: nothing of the drive is read.
     let files = Files::open();
@@ -494,7 +494,7 @@ fn forget_settings() {
 }
 
 fn setting() -> (u32, u32) {
-    lent::scan_setting(SETTINGS)
+    disk_lent::scan_setting(SETTINGS)
 }
 
 /// Runs the window's loop until `ends` says so, or a minute is over. Gives the trees that came.
@@ -816,7 +816,7 @@ fn window(image: &str, folder: &str) -> u8 {
     );
 
     // A no is written down as the ordinary way. The next start asks for nothing.
-    lent::keep_scan_setting(SETTINGS, rights::written(Way::ByFolders));
+    disk_lent::keep_scan_setting(SETTINGS, rights::written(Way::ByFolders));
     let mut runner = Runner::start(setup(folder, true, "open", format!("table {image}")));
     let done = run_for(&mut runner, 500);
     let fine = done.is_empty() && is_chosen(&runner, Way::ByFolders) && matches!(runner.view(), View::ProgressOf(Way::ByFolders));
@@ -824,7 +824,7 @@ fn window(image: &str, folder: &str) -> u8 {
     stopped(&mut runner);
 
     // A number that nobody wrote means the fast way.
-    lent::keep_scan_setting(SETTINGS, 7);
+    disk_lent::keep_scan_setting(SETTINGS, 7);
     let mut runner = Runner::start(setup(folder, true, "open", format!("table {image}")));
     let done = run_until(&mut runner, |runner| shows_map(runner, Way::ByTable));
     tally.check("a broken value", done.len() == 1, "the fast way, which is the default".to_string());

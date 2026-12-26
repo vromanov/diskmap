@@ -1,6 +1,6 @@
 #![dialect(Rust)]
 
-//! Measures one piece of work for `check extremes`: its time, the memory it takes, and the memory it keeps.
+//! Measures one piece of work for `check extremes`, for each `extremes` program: its time, the memory it takes, and the memory it keeps.
 
 use std::time::Instant;
 
