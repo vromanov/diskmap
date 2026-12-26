@@ -13,7 +13,7 @@ use Rattle.switch.specs as switching
 from Rattle.engine.types use Animate, Mark, Moves, Nothing, Zoom
 from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
-from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, LessMotion, Tab, Theme, Tick
+from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, Tab
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
 from Rattle.map.types use LastTime, Stamp, Unread, Folders, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
 from Rattle.map.types use header-Header, header-Note, program-Browser, program-News, program-Stage
@@ -1556,9 +1556,8 @@ Browses (Key Enter) old new answer = Enters old new answer
 Browses (Key Backspace) old new answer = Points Back false old new answer × (header new.header ≡ header old.header)
 Browses (Key Escape) old new answer = Points Back false old new answer × (header new.header ≡ header old.header)
 Browses (News-of news) old new answer = Hears news old new answer
-Browses (Theme palette) old new answer = (new ≡ old) × (answer ≡ quiet)
-Browses (LessMotion less) old new answer = (new ≡ old) × (answer ≡ quiet)
-Browses (Tick passed) old new answer = (new ≡ old) × (answer ≡ quiet)
+-- Every other input, also one that the engine learns later, leaves the map as it is.
+Browses _ old new answer = (new ≡ old) × (answer ≡ quiet)
 
 abbrev pub Fits : program-Browser → Picture → Type 0
 Fits state picture = FitsStage state.stage
