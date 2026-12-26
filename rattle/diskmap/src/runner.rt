@@ -7,7 +7,7 @@
 use crate::helper::{self, Heard, Outcome};
 use crate::keeping::Keeper;
 use crate::reader::{Pieces, Shared, read_all};
-use crate::table::read_table;
+use crate::table::{read_made_table, read_table};
 use disk::{Space, Tree};
 use lent::Files;
 use made::Drive;
@@ -39,6 +39,8 @@ pub struct Setup {
     pub past: Option<String>,
     /// A made drive that is read in place of the disk at `root`. No call to Windows asks about that place then.
     pub made: Option<Drive>,
+    /// Whether the made drive is read by its file table, and not folder by folder.
+    pub by_table: bool,
 }
 
 /// A tree that is ready to be shown, summed up.
@@ -133,11 +135,16 @@ fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
         };
         (scan, unread)
     });
-    // A made drive has no file table yet, and looking for one would open a volume.
-    let read = if setup.both || setup.made.is_some() {
-        listed()
-    } else {
-        match read_table(&setup.root, shared) {
+    // A made drive is read by the way that was asked for: looking for the table of its root would open a volume.
+    let table = match setup.made {
+        Some(drive) if setup.by_table => Some(read_made_table(drive, &setup.root, shared)),
+        Some(_) => None,
+        None if setup.both => None,
+        None => Some(read_table(&setup.root, shared)),
+    };
+    let read = match table {
+        None => listed(),
+        Some(table) => match table {
             Ok(table) => {
                 let damaged = table.scan.unreadable;
                 Some((table.scan, Unread::Records(damaged)))
@@ -146,7 +153,7 @@ fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
                 shared.table_given_up();
                 listed()
             }
-        }
+        },
     };
     let mut kept = None;
     if let Some((mut scan, unread)) = read {

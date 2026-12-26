@@ -189,7 +189,7 @@ known. A failed run that doesn't repeat is to be reported with its whole output.
 | Maps of the past | of one place only the last of a day, of a week after two weeks, of a month after two months stays. What stays takes at most 100 MB, the oldest go first | proved for `going` in `rattle/history` |
 | Maps of the past | the one to compare with is the newest that is at least a day old, else the oldest | proved for `older` in `rattle/history` |
 | Maps of the past | only a file that the program wrote is deleted: its name, its folder's name and its first 8 bytes | tested with `store_probe` on real Windows. `rattle/store` has no promise |
-| Kept map in the window | it is read before the window opens and shown with the first picture. After a finished scan the new file is written on a thread of its own, and a window that is closed meanwhile waits for it | tested on `C:\Windows`, without rights: `helper_test --same`, `--keep` and `diskmap/src/keeping.rt`. Not proved |
+| Kept map in the window | it is read before the window opens and shown with the first picture. After a finished scan the new file is written on a thread of its own, and a window that is closed meanwhile waits for it | tested without rights: `helper_test --same` on a small folder on `D:`, `--keep` and `diskmap/src/keeping.rt`. A made drive has no volume number, so no map of it is kept. Not proved |
 | Master file table | from the boot sector to one record and the reads of the whole table, each part gives what `rattle/ntfs/specs` says | proved in `rattle/ntfs` |
 | Master file table | a file takes what all its data streams take, and record 8, the list of bad clusters, takes 0. A folder holds the sum of the lengths of its files' streams without a name | proved in `rattle/ntfs` |
 | Master file table | what a file takes and holds goes into 8 bytes only if both come back as they were. A file of 2 GiB or more has its place in a list | the first is proved in `rattle/disk`. The list is in `rattle/diskmap/src/table.rt`, without a proof |
@@ -408,8 +408,11 @@ about that program on Linux, and it says what has to hold on Windows. One false 
   one call: asking twice and passing on the second answer is refused.
 
 `out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes, with class 19 and then with class 14. It only
-reads. Build it with `rattle/build.sh listing_probe`. Measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, all of
-`C:/Windows` and `C:/Program Files`:
+reads. Build it with `rattle/build.sh listing_probe`. No test reads the drive `C:`, so a new run takes folders on `D:`:
+`listing_probe EMPTY_FOLDER LONG_FOLDER A_FILE WALKED_FOLDER...`. Such a run on small folders kept every contract.
+
+The numbers below are older than that rule. They were measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, on
+all of `C:/Windows` and `C:/Program Files`:
 
 | Checked | Class 19, with file numbers | Class 14 |
 |---|---|---|
@@ -422,7 +425,7 @@ reads. Build it with `rattle/build.sh listing_probe`. Measured on 2026-12-26, Wi
 - `CreateFileW` left the path as it was in 3,000 of 3,000 calls, `CloseHandle` gave a result other than 0 in 2,000 of 2,000, and
   the process had 78 handles before and after.
 - A call that failed on an open folder left error 18 in 191,610 cases and 87 once, for the path that was a file.
-- A big folder, an empty one and a path of 674 units were read. A folder without rights, a missing one, a file and a network path that
+- In that run, a big folder, an empty one and a path of 674 units were read. A folder without rights, a missing one, a file and a network path that
   doesn't exist were unread.
 - `listing_probe --ids FOLDER` says which class reads a folder, and prints each entry's sizes and file number. On a folder with a
   file in its record, a compressed, a sparse, a packed and a hard-linked file, the numbers are those of `fsutil file queryfileid`,
@@ -587,16 +590,23 @@ folder that can't be read.
 Proved: the folders in a folder are exactly those whose parent it is, the files of the folders follow each other with no
 gap, and the stated totals are the sums over all listings.
 
-`rattle/made_disk` stands where Windows stands: it fills the buffers that `GetFileInformationByHandleEx` fills, so the
-program's own listing and translation code reads them. Proved there: each call ends, gets on, and gives a chain of entries
-or an error. That an entry says what the item is, no promise says. `made_check` finds such a fault:
+Two more libraries let the program read it, each with its own code for what Windows says:
 
-    out/made_check.exe SEED FILES [FOLDERS]
+| Library | What it gives | Proved |
+|---|---|---|
+| `rattle/made_disk` | the buffers that `GetFileInformationByHandleEx` fills, for listing folder by folder | each call ends, gets on, and gives a chain of entries or an error |
+| `rattle/made_volume` | the bytes of an NTFS volume with its table of files, a record at a time | each read ends and stays inside its records |
 
-It scans the made drive and compares the tree with the stated totals. It ends with 1 if they differ. Measured on 2026-12-26,
-with two other programs on the computer: 20,000,000 files, totals in 69 ms, the scan in 2.5 s, the same to the byte.
+That the buffers and the bytes say what the drive has, no promise says. This finds such a fault:
 
-The disk map opens a made drive with `out/diskmap-rattle.exe --made SEED FILES [FOLDERS]`, such as `--made 1 100000`, and
-`--made 1 20000000` for a large one. It reads by the ordinary way only, keeps no map, and says that a fifth of the drive is
-free. Without `FOLDERS` there is one folder for each 100 files.
+    out/diskmap-rattle.exe --made-check SEED FILES [FOLDERS]
+
+It reads the made drive both ways, with the program's own listing, translation and table reader, and compares each tree with
+the drive's totals. It ends with 1 if they differ. The table shows the locked folder too, so its totals are those of
+`Drive::unlocked`. Measured on 2026-12-26, with two other programs on the computer: 20,000,000 files, 1.2 s folder by folder
+and 1.4 s by the table, both the same to the byte.
+
+The window opens a made drive with `--made SEED FILES [FOLDERS]`, or with `--made-table` to read it by the table, such as
+`--made 1 100000`. It keeps no map, opens no volume, and says that a fifth of the drive is free. Without `FOLDERS` there is
+one folder for each 100 files.
 

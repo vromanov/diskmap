@@ -39,9 +39,30 @@ fn parameters(number: &[u16], drive: &str) -> Vec<u16> {
     rights::command_line(number, drive.encode_utf16().next().unwrap_or(0))
 }
 
+/// The made drive of `SEED FILES [FOLDERS]`, or `None` if these are no such numbers. Without `FOLDERS` there is one
+/// folder for each 100 files.
+pub fn made_drive(numbers: &[&str]) -> Option<Drive> {
+    let number = |at: usize| numbers.get(at).and_then(|word| word.parse::<u32>().ok());
+    let (seed, files) = (number(0)?, number(1)?);
+    let folders = match numbers.len() {
+        2 => files / 100 + 1,
+        3 => number(2)?,
+        _ => return None,
+    };
+    Some(Drive::new(seed as u64, files, folders))
+}
+
+/// The made drive that a name of the form `made:SEED:FILES[:FOLDERS]` means where a folder is asked for, or `None`.
+pub fn made_named(name: &str) -> Option<Drive> {
+    made_drive(&name.strip_prefix("made:")?.split(':').collect::<Vec<_>>())
+}
+
 /// Opens the window, reads the folder in the background, and returns when the window is closed. A process with the rights
 /// that still reads then ends, as the end of this program closes its pipe.
 pub fn show(folder: &str, cuts: u32) {
+    if let Some(drive) = made_named(folder) {
+        return show_made(drive, false, cuts);
+    }
     let files = Files::open();
     let root = long_path(&files, &wide(folder));
     let both = both_ways(&root);
@@ -51,16 +72,16 @@ pub fn show(folder: &str, cuts: u32) {
         root, both, cuts, verb: "runas", parameters, argument: drive, settings: lent::SETTINGS.to_string(),
         maps: store::folder(),
         past: store::past_folder(),
-        made: None,
+        made: None, by_table: false,
     });
     run(runner, None);
 }
 
-/// The window on a made drive. Nothing of it reads a disk, and no map is kept.
-pub fn show_made(drive: Drive, cuts: u32) {
+/// The window on a made drive, read folder by folder or by its file table. Nothing of it reads a disk, and no map is kept.
+pub fn show_made(drive: Drive, by_table: bool, cuts: u32) {
     let runner = Runner::start(Setup {
         root: made_disk::root().to_vec(), both: false, cuts, verb: "runas", parameters, argument: String::new(),
-        settings: lent::SETTINGS.to_string(), maps: None, past: None, made: Some(drive),
+        settings: lent::SETTINGS.to_string(), maps: None, past: None, made: Some(drive), by_table,
     });
     run(runner, None);
 }

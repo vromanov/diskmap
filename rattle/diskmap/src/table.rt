@@ -1,8 +1,9 @@
-//! Reads an NTFS table through the Windows edge, on at most sixteen threads.
+//! Reads an NTFS table on at most sixteen threads: that of a volume through the Windows edge, or that of a made drive.
 
 #![dialect(Rust)]
 
 use crate::reader::Shared;
+use made::Drive;
 use ntfs::{self, Boot, Job, MftLayout, OpenAnswer, Part, Run, Way};
 use scan::Scan;
 use steps::Steps;
@@ -18,6 +19,56 @@ const THREAD_CUTS: u32 = 4;
 const PIECES: usize = 1024;
 /// A number of a record from here on is a place in the list of large files: see `disk::taken_of`.
 const IN_BIG: u64 = 1 << 63;
+
+/// Where the bytes of a volume come from.
+enum Source {
+    Volume(VolumeHandle),
+    Made(Drive),
+}
+
+/// What one thread reads into, piece after piece.
+struct Buffered {
+    volume: Option<Reader>,
+    made: Vec<u8>,
+}
+
+impl Source {
+    fn reader(&self) -> Option<Buffered> {
+        let volume = match self {
+            Source::Volume(handle) => Some(handle.reader().ok()?),
+            Source::Made(_) => None,
+        };
+        Some(Buffered { volume, made: Vec::new() })
+    }
+
+    fn read_at(&self, offset: u64, size: usize) -> Option<Vec<u8>> {
+        match self {
+            Source::Volume(handle) => forget(handle.read_at(offset, size)).ok(),
+            Source::Made(drive) => {
+                let mut bytes = vec![0u8; size];
+                made_volume::read(drive, offset, &mut bytes).forget();
+                Some(bytes)
+            }
+        }
+    }
+
+    fn read_into<'a>(&self, reader: &'a mut Buffered, offset: u64, size: usize) -> Option<&'a mut [u8]> {
+        match self {
+            Source::Volume(handle) => forget(handle.read_into(reader.volume.as_mut()?, offset, size)).ok(),
+            Source::Made(drive) => {
+                reader.made.resize(size, 0);
+                made_volume::read(drive, offset, &mut reader.made).forget();
+                Some(&mut reader.made)
+            }
+        }
+    }
+
+    fn close(self) {
+        if let Source::Volume(handle) = self {
+            handle.close();
+        }
+    }
+}
 
 pub struct TableScan {
     pub scan: Scan,
@@ -40,7 +91,7 @@ fn at_step<T>(step: &str, value: Option<T>) -> Result<T, String> {
     }
 }
 
-fn read_runs(handle: &VolumeHandle, runs: &[Run], cluster: u64, size: u64) -> Option<Vec<u8>> {
+fn read_runs(handle: &Source, runs: &[Run], cluster: u64, size: u64) -> Option<Vec<u8>> {
     let wanted = usize::try_from(size).ok()?;
     let mut out = Vec::with_capacity(wanted);
     for run in runs {
@@ -57,7 +108,7 @@ fn read_runs(handle: &VolumeHandle, runs: &[Run], cluster: u64, size: u64) -> Op
             out.resize(out.len() + count, 0);
         } else {
             let offset = (run.lcn as u64).checked_mul(cluster)?;
-            let mut part = forget(handle.read_at(offset, count)).ok()?;
+            let mut part = handle.read_at(offset, count)?;
             out.append(&mut part);
         }
     }
@@ -68,7 +119,7 @@ fn read_runs(handle: &VolumeHandle, runs: &[Run], cluster: u64, size: u64) -> Op
     Some(out)
 }
 
-fn extension_list(handle: &VolumeHandle, layout: &MftLayout, cluster: u64) -> Option<Vec<u8>> {
+fn extension_list(handle: &Source, layout: &MftLayout, cluster: u64) -> Option<Vec<u8>> {
     if !layout.resident_list.is_empty() {
         return Some(layout.resident_list.clone());
     }
@@ -77,7 +128,7 @@ fn extension_list(handle: &VolumeHandle, layout: &MftLayout, cluster: u64) -> Op
 
 /// What every thread reads, and the queue of the pieces.
 struct Table<'a> {
-    handle: &'a VolumeHandle,
+    handle: &'a Source,
     boot: Boot,
     bitmap: &'a [u8],
     count: u32,
@@ -94,11 +145,11 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn parse_piece(&self, reader: &mut Reader, jobs: &[Job]) -> Option<Part> {
+    fn parse_piece(&self, reader: &mut Buffered, jobs: &[Job]) -> Option<Part> {
         let record_size = self.boot.record_size;
         let mut part = Part::new();
         for job in jobs {
-            let bytes = forget(self.handle.read_into(reader, job.offset, job.length)).ok()?;
+            let bytes = self.handle.read_into(reader, job.offset, job.length)?;
             let mut at = 0;
             while at + record_size <= bytes.len() {
                 let number = job.first as usize + at / record_size;
@@ -163,7 +214,7 @@ impl<'a> Table<'a> {
     }
 
     fn take_pieces(&self) -> Option<Vec<(usize, Part)>> {
-        let mut reader = self.handle.reader().ok()?;
+        let mut reader = self.handle.reader()?;
         let mut parts = Vec::new();
         loop {
             let index = self.next.fetch_add(1, Ordering::Relaxed);
@@ -204,10 +255,10 @@ fn parse_all(table: &Table) -> Option<Vec<Part>> {
 const UPCASE: u64 = 10;
 
 /// What each unit of a name counts as when this volume orders names: the table of record 10.
-fn read_upcase(handle: &VolumeHandle, table: &[Run], boot: Boot) -> Option<Vec<u16>> {
+fn read_upcase(handle: &Source, table: &[Run], boot: Boot) -> Option<Vec<u16>> {
     let logical = UPCASE.checked_mul(boot.record_size as u64)?;
     let offset = forget(ntfs::position(table, logical, boot.cluster_size))?;
-    let mut raw = forget(handle.read_at(offset, boot.record_size)).ok()?;
+    let mut raw = handle.read_at(offset, boot.record_size)?;
     if !forget(ntfs::repair_record(&mut raw)) {
         return None;
     }
@@ -216,11 +267,11 @@ fn read_upcase(handle: &VolumeHandle, table: &[Run], boot: Boot) -> Option<Vec<u
     Some(bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect())
 }
 
-fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<TableScan, String> {
+fn read_open(handle: &Source, root: &[u16], shared: &Shared) -> Result<TableScan, String> {
     let head_start = Instant::now();
-    let header = at_step("head read", forget(handle.read_at(0, 512)).ok())?;
+    let header = at_step("head read", handle.read_at(0, 512))?;
     let boot = at_step("head parse", ntfs::boot_sector(&header))?;
-    let mut first = at_step("record 0 read", forget(handle.read_at(boot.mft_offset, boot.record_size)).ok())?;
+    let mut first = at_step("record 0 read", handle.read_at(boot.mft_offset, boot.record_size))?;
     if !forget(ntfs::repair_record(&mut first)) {
         return Err("record 0 repair: bad update sequence".into());
     }
@@ -234,7 +285,7 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
         let logical = number.checked_mul(boot.record_size as u64)
             .ok_or_else(|| "MFT extension: offset overflow".to_string())?;
         let offset = at_step("MFT extension position", forget(ntfs::position(&layout.data, logical, boot.cluster_size)))?;
-        let mut raw = at_step("MFT extension read", forget(handle.read_at(offset, boot.record_size)).ok())?;
+        let mut raw = at_step("MFT extension read", handle.read_at(offset, boot.record_size))?;
         if !forget(ntfs::repair_record(&mut raw)) {
             return Err("MFT extension repair: bad update sequence".into());
         }
@@ -333,7 +384,13 @@ pub fn read_table(root: &[u16], shared: &Shared) -> Result<TableScan, String> {
     if no_buffering {
         shared.table_has(0);
     }
-    let result = read_open(&handle, root, shared);
-    handle.close();
+    let source = Source::Volume(handle);
+    let result = read_open(&source, root, shared);
+    source.close();
     result
+}
+
+/// `read_table` for the volume that a made drive makes of itself. Nothing is opened.
+pub fn read_made_table(drive: Drive, root: &[u16], shared: &Shared) -> Result<TableScan, String> {
+    read_open(&Source::Made(drive), root, shared)
 }

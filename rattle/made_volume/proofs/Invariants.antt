@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.made_volume.crate.given use file_name-given, folder_of-given, put-given, read-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub put {𝓁} : put-given {𝓁, _}
+put = record {
+  loop-i = λ now. (now.i ≤ now.bytes) × (now.at + now.bytes ≤ 1024);
+  loop-i-measure = λ now. now.bytes - now.i;
+}
+
+abbrev pub file_name {𝓁} : file_name-given {𝓁, _}
+file_name = record {
+  loop-i = λ now. (now.i ≤ now.length) × (now.length ≤ 18) × (now.at + 136 ≤ 1024);
+  loop-i-measure = λ now. now.length - now.i;
+}
+
+abbrev pub folder_of {𝓁} : folder_of-given {𝓁, _}
+folder_of = record {
+  loop-high = λ now. (now.low < now.high) × (now.high ≤ now.drive.now.folders);
+  loop-high-measure = λ now. now.high - now.low;
+}
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  loop-number = λ now.
+    (length now.out.old ≤ 1073741824) × (now.end ≡ now.offset + length now.out.old) × (now.offset ≤ 107374182400)
+    × (now.number ≤ 107374182400);
+  loop-number-measure = λ now. 107374182400 - now.number;
+  loop-unit = λ now.
+    (length now.out.old ≤ 1073741824) × (now.end ≡ now.offset + length now.out.old) × (now.offset ≤ 107374182400)
+    × (now.unit ≤ 107374182400);
+  loop-unit-measure = λ now. 107374182400 - now.unit;
+}

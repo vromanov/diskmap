@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "made_volume",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/disk",
+        "//crates/made",
+        "//crates/made_disk",
+        "//crates/steps",
+        "@rattle//library/std",
+    ],
+)
