@@ -1,14 +1,15 @@
 -- Going up one tree and down another by the names.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_take
-from Rattle.disk.specs use children_in, down_names, first_in, name, names_to, parent_in
-from Rattle.disk.types use Node
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_take, has_some
+from Rattle.disk.specs use children_in, down_names, first_in, name, names_to, parent_in, wanted_kind
+from Rattle.disk.types use Folder, Kind, Node
 from native.Bool use eqb-eq-false_iff
 from native.List use drop, get_elem?, length, length-drop, length-take, take
 from std.Bool use cond
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
 
 at_dropped : {A : Type 0} (list : List A) (n i : ℕ) → get_elem? (drop n list) i ≡ get_elem? list (n + i)
 at_dropped list zero i = ap (get_elem? list) (let same : i ≡ zero + i = omega in same)
@@ -53,6 +54,18 @@ take_snoc (x ∷ rest) (suc j) v found = ap (λ list. x ∷ list) (take_snoc res
 pub take_all : {A : Type 0} (list : List A) → take (length list) list ≡ list
 take_all [] = refl
 take_all (x ∷ rest) = ap (λ list. x ∷ list) (take_all rest)
+
+-- The kind that the next name wants, from how many names are left below it.
+pub kind_left : (others : List Node) (names chain : List ℕ) (l : ℕ) (last kind : Kind) → l < length chain
+  → (l ≡ 0 → kind ≡ last) → (0 < l → kind ≡ Folder) → kind ≡ wanted_kind (down_names others names (take l chain)) last
+kind_left others names chain zero last kind _ bottom _ = bottom refl
+kind_left others names chain (suc m) last kind short _ above =
+  let (c, there) = has_some chain m (omega (short)) in
+  let cut : take (suc m) chain ≡ take m chain ++ [ c ] = take_snoc chain m c there in
+  let spelt : down_names others names (take (suc m) chain)
+      ≡ name others names c ∷ down_names others names (take m chain) =
+    ap (down_names others names) cut ∙ down_snoc others names (take m chain) c in
+  above (grind (auto)) ∙ sym (ap (λ list. wanted_kind list last) spelt)
 
 pub names_root : (fuel : ℕ) (nodes : List Node) (names : List ℕ) → names_to fuel nodes names 0 ≡ []
 names_root zero nodes names = refl

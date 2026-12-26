@@ -196,15 +196,15 @@ new = "&self.nodes[first + node.children as usize / 2..first + node.children as 
 name = "opens_a_file_by_name"
 meaning = "a file with the folder's name is opened as the folder"
 file = "src/lib.rt"
-old = "                Kind::File => false,\n                Kind::Link => false,\n                Kind::Again => false,\n            };\n            if is_folder && self.name(child) == name {"
-new = "                Kind::File => true,\n                Kind::Link => false,\n                Kind::Again => false,\n            };\n            if is_folder && self.name(child) == name {"
+old = "        Kind::Folder => match other { Kind::Folder => true, Kind::File => false,"
+new = "        Kind::Folder => match other { Kind::Folder => true, Kind::File => true,"
 
 [[bug]]
 name = "any_folder_will_do"
 meaning = "the first folder is opened, whatever its name is"
 file = "src/lib.rt"
-old = "if is_folder && self.name(child) == name {"
-new = "if is_folder && name.len() == name.len() {"
+old = "if is_of_kind(children[k].kind, kind) && self.name(child) == name {"
+new = "if is_of_kind(children[k].kind, kind) && name.len() == name.len() {"
 
 [[bug]]
 name = "forgets_the_folder"
@@ -386,3 +386,10 @@ name = "taken_is_held"
 meaning = "what a file takes is read from the half of what it holds"
 old = "return value / 4294967296;"
 new = "return value % 4294967296;"
+
+[[bug]]
+name = "only_folders_are_followed"
+meaning = "a file is not found again by its name"
+file = "src/lib.rt"
+old = '''            let kind = if left == 0 { last } else { Kind::Folder };'''
+new = '''            let kind = Kind::Folder;'''

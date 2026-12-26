@@ -5,7 +5,7 @@ mod specs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
-from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, empties_of, hidden_at, large_of, name, other_used, others_of, path, rest_of
+from Rattle.disk.specs use Followed, last_kind, names_to, Descending, IsChild, children_of, counted, empties_of, hidden_at, large_of, name, other_used, others_of, path, rest_of
 from Rattle.disk.types use Child, Hidden, Node, Space, Tree, Kind, File, Folder, Link, Again
 pub from Rattle.kept.specs use RootFolder, Short
 from Rattle.kept.specs use Coarse, RootFolder, Short
@@ -1519,12 +1519,12 @@ marked_node map = Of map.hovered
     Of none = none
     Of (some i) = Node (get_elem? map.tiles i)
 
--- The mark of `before` is on `map`: on the tile of the same names, or of the nearest folder above it that is still there.
--- Nothing is marked where nothing was, or where only the shown folder is left of it.
+-- The mark of `before` is on `map`: on the tile of the same names and kind, be it a folder or a file. Where the tree has no
+-- such item, the nearest folder above it that is still there is looked for, and it has the mark if it has a tile.
 abbrev pub MarkedAs : Map → Map → Option ℕ → Option ℕ → Type 0
 MarkedAs before map none mark = mark ≡ none
 MarkedAs before map (some node) mark = (found : ℕ)
-  × Followed map.tree.nodes map.tree.names 0 (names_to (suc node) before.tree.nodes before.tree.names node) found
+  × Followed map.tree.nodes map.tree.names 0 (names_to (suc node) before.tree.nodes before.tree.names node) (last_kind (get_elem? before.tree.nodes node)) found
   × TileOf map.tiles found mark
 
 -- `mark` is the tile of `map` for what had the focus on `before`.
@@ -1558,7 +1558,7 @@ Coarser before width height dpi next =
   Coarse before.tree next.tree × (next.unreadable ≡ before.unreadable)
     × (next.last ≡ some (record { when = none; percent = 0; }))
     × (next.width ≡ width) × (next.height ≡ height) × (next.dpi ≡ dpi)
-    × Followed next.tree.nodes next.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) next.folder
+    × Followed next.tree.nodes next.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) (last_kind (get_elem? before.tree.nodes before.folder)) next.folder
     × MarkedTile before next next.hovered
     × Full next.tree.nodes next.tree.hidden (beside_root next.tree.nodes next.tree.space next.folder) next.folder (under_header width height dpi) (scaled 20 dpi) (length next.tiles) next.tiles
 
@@ -1585,7 +1585,7 @@ Replaces way tree unreadable old new answer = At old.stage
     At : program-Stage → Type 0
     At (program-Stage.Shown before) = (map : Map)
       × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.last ≡ none) × MarkKept old.stage map map.hovered
-      × Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) map.folder
+      × Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) (last_kind (get_elem? before.tree.nodes before.folder)) map.folder
       × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space map.folder) map.folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
       × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; })
       × (answer ≡ drawn_anew old.width old.height Nothing)

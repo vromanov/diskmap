@@ -4,10 +4,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, min, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
   impl-Tree-empties-given,
-  impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given,
+  impl-Tree-named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given,
   lexical-given, impl-Tree-comes_before-given, impl-Tree-once-given
 from Rattle.disk.specs use KeptAt, all_holds, chain_of, is_yes, lexical as specs-lexical, named_file, once_from, path_order
-from Rattle.disk.specs use counted, empty_from, folder_numbers, spread, EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
+from Rattle.disk.specs use counted, empty_from, folder_numbers, spread, EntriesNamed, NamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
 from native.List use drop, length, replicate, take
 from std.List use List, ◌++◌
 from Rattle.disk.crate.proofs.Folders use zeros
@@ -113,11 +113,11 @@ impl-Tree-restore = record {
   loop-i-measure = λ now. length now.self.nodes - now.i;
 }
 
--- No child before `k` is a folder with the name.
-abbrev pub impl-Tree-folder_named {𝓁} : impl-Tree-folder_named-given {𝓁, _}
-impl-Tree-folder_named = record {
+-- No child before `k` has the name and the kind.
+abbrev pub impl-Tree-named {𝓁} : impl-Tree-named-given {𝓁, _}
+impl-Tree-named = record {
   loop-k = λ now. (now.k ≤ length now.children.now)
-    × ((j : ℕ) → j < now.k → FolderNamedIn now.self.now.nodes now.self.now.names now.args.at now.args.name.now (now.first + j) → ⊥)
+    × ((j : ℕ) → j < now.k → NamedIn now.self.now.nodes now.self.now.names now.args.at now.args.name.now now.args.kind (now.first + j) → ⊥)
     × (now.steps ≡ now.k);
   loop-k-measure = λ now. length now.children - now.k;
 }
@@ -138,9 +138,9 @@ impl-Tree-same_place = record {
     × ((i c : ℕ) → get_elem? now.chain i ≡ some c → c < length now.other.now.nodes)
     × (length now.chain ≤ depth now.args.other.now.nodes now.args.folder)
     × ((found : ℕ) → Followed now.self.now.nodes now.self.now.names now.at
-          (down_names now.other.now.nodes now.other.now.names (take now.left now.chain)) found
+          (down_names now.other.now.nodes now.other.now.names (take now.left now.chain)) now.last found
         → Followed now.self.now.nodes now.self.now.names 0
-          (names_to (suc now.args.folder) now.other.now.nodes now.other.now.names now.args.folder) found)
+          (names_to (suc now.args.folder) now.other.now.nodes now.other.now.names now.args.folder) now.last found)
     × (now.steps + now.left * length now.self.now.nodes ≤ length now.chain + length now.chain * length now.self.now.nodes);
   loop-left-measure = λ now. now.left;
 }

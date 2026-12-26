@@ -52,6 +52,19 @@ pub struct Node {
     pub kind: Kind,
 }
 
+fn is_of_kind(one: Kind, other: Kind) -> bool
+    ensures yes { result ≡ true → one ≡ other }
+    ensures no { result ≡ false → one ≡ other → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match one {
+        Kind::Folder => match other { Kind::Folder => true, Kind::File => false, Kind::Link => false, Kind::Again => false },
+        Kind::File => match other { Kind::Folder => false, Kind::File => true, Kind::Link => false, Kind::Again => false },
+        Kind::Link => match other { Kind::Folder => false, Kind::File => false, Kind::Link => true, Kind::Again => false },
+        Kind::Again => match other { Kind::Folder => false, Kind::File => false, Kind::Link => false, Kind::Again => true },
+    }
+}
+
 /// What a folder holds that has no node of its own: how many items, and their bytes. A scanned tree has none.
 #[derive(Clone, Copy)]
 pub struct Hidden {
@@ -701,12 +714,12 @@ impl Tree {
         &self.names[start..start + node.name_length as usize]
     }
 
-    /// The first child of `at` that is a folder with this name. Comparing two names counts as no step.
+    /// The first child of `at` with this name and of this kind. Comparing two names counts as no step.
     /// Memory: none.
-    fn folder_named(&self, at: u32, name: &[u16]) -> (Option<u32>, Steps)
+    fn named(&self, at: u32, name: &[u16], kind: Kind) -> (Option<u32>, Steps)
         requires known { at < length self.now.nodes }
-        ensures found { (c : ℕ) → result.0 ≡ Some c → specs.FolderNamedIn self.now.nodes self.now.names at name.now c }
-        ensures none { result.0 ≡ None → (c : ℕ) → specs.FolderNamedIn self.now.nodes self.now.names at name.now c → ⊥ }
+        ensures found { (c : ℕ) → result.0 ≡ Some c → specs.NamedIn self.now.nodes self.now.names at name.now kind c }
+        ensures none { result.0 ≡ None → (c : ℕ) → specs.NamedIn self.now.nodes self.now.names at name.now kind c → ⊥ }
         ensures fast { result.1 ≤ length self.now.nodes }
     {
         let (first, children) = self.children(at);
@@ -715,13 +728,7 @@ impl Tree {
         while k < children.len() {
             steps.one();
             let child = first + k as u32;
-            let is_folder = match children[k].kind {
-                Kind::Folder => true,
-                Kind::File => false,
-                Kind::Link => false,
-                Kind::Again => false,
-            };
-            if is_folder && self.name(child) == name {
+            if is_of_kind(children[k].kind, kind) && self.name(child) == name {
                 return (Some(child), steps);
             }
             k += 1;
@@ -736,11 +743,13 @@ impl Tree {
         requires known { folder < length other.now.nodes }
         ensures there { result.0 < length self.now.nodes }
         ensures followed {
-            specs.Followed self.now.nodes self.now.names 0 (specs.names_to (suc folder) other.now.nodes other.now.names folder) result.0
+            specs.Followed self.now.nodes self.now.names 0 (specs.names_to (suc folder) other.now.nodes other.now.names folder)
+                (specs.last_kind (item_at other.now.nodes folder)) result.0
         }
         ensures fast { result.1 ≤ (specs.depth other.now.nodes folder + 1) * (length self.now.nodes + 1) }
     {
         let mut steps = Steps::none();
+        let last = other.node(folder).kind;
         let mut chain = Vec::new();
         let mut up = folder;
         while up != 0 {
@@ -752,7 +761,9 @@ impl Tree {
         let mut left = chain.len();
         while left > 0 {
             left -= 1;
-            let (child, looked) = self.folder_named(at, other.name(chain[left]));
+            // The names above are those of folders. The last one can be that of a file.
+            let kind = if left == 0 { last } else { Kind::Folder };
+            let (child, looked) = self.named(at, other.name(chain[left]), kind);
             steps.add(looked);
             match child {
                 Some(child) => at = child,

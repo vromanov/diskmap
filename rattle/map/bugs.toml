@@ -1012,3 +1012,10 @@ old = '''    let (folder, found) = tree.same_place(&before.tree, before.folder);
 new = '''    let (_, found) = tree.same_place(&before.tree, before.folder);
     steps.add(found);
     let (mut map, built) = Map::at(tree, before.unreadable, 0, width, height, dpi);'''
+
+[[bug]]
+name = "mark_of_a_file_is_lost"
+meaning = "the mark of a file moves to its folder when the map is read anew"
+file = "src/lib.rt"
+old = '''        let (found, mut steps) = self.tree.same_place(&before.tree, node);'''
+new = '''        let (found, mut steps) = self.tree.same_place(&before.tree, before.tree.node(node).parent);'''
