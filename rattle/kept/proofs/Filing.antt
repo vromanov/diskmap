@@ -15,11 +15,6 @@ from native.List use get_or, length, length-append, take
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-pub no_value : {A : Type 0} (value : A) → none ≡ some value → ⊥
-no_value value wrong =
-  let impossible : zero ≡ suc zero = ap (λ found. elim found [ | none ↦ zero | some _ ↦ suc zero ]) wrong in
-  omega (impossible)
-
 taken_at : (bytes : List ℕ) (count i : ℕ) (byte : ℕ) → i < count → get_elem? bytes i ≡ some byte
   → get_elem? (take count bytes) i ≡ some byte
 taken_at bytes zero i byte below found = absurd (omega (below))

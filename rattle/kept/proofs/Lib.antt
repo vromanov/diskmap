@@ -2,12 +2,12 @@ from Rattle.disk.specs use spread
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 pub mod Filing
 pub mod Keeping
 pub mod Lists
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.specs.Lemmas use got-or, take_all
 from RattleGenerated.Prelude use false, true
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
@@ -32,8 +32,8 @@ from Rattle.kept.crate.needs use pick-loop-child-init-goal, pick-name-requires-g
   keep-returns-then-is_none-clause-fast-goal, keep-returns-then-is_none-clause-given-goal, file-sum-loop-i-preserved-goal, file-encode-loop-byte-preserved-goal,
   file-encode-loop-i-2-init-goal, file-encode-loop-i-2-preserved-goal, file-encode-loop-block-init-goal,
   file-encode-loop-block-preserved-goal, file-encode-returns-clause-framed-goal
-from Rattle.kept.crate.proofs.Lists use got-or, joined_short, listed_long, listed_named, name_long, name_short, picked_room, take_all, take_front, take_gives, walked_one
-from Rattle.kept.crate.proofs.Keeping use moved_to, one_folder, skip_built, some_when_not_none, start_built, walked_so_far, walked_upto
+from Rattle.kept.crate.proofs.Lists use joined_short, listed_long, listed_named, name_long, name_short, picked_room, take_front, take_gives, walked_one
+from Rattle.kept.crate.proofs.Keeping use moved_to, one_folder, skip_built, some_when_not_none, walked_so_far, walked_upto
 from Rattle.disk.specs use counted, held_by
 from Rattle.kept.specs use Short, walked, bytes_of, chosen, dropped_of, entry_in, entry_size, hidden_for, joined, keeps, left, listed,
   picked, total_in, totals_for
@@ -44,6 +44,11 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.kept.crate.proofs.Lists as Lists_lemmas
+
+pub ruleset default_tactic = (auto, one_byte, walked_upto, walked_so_far, Lists_lemmas.cut_behind, picked_room, listed_long)
+
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- Sorting the children of one folder
@@ -374,39 +379,6 @@ pick-returns-clause-sorted known _ =
   , hidden-end ∙ tally ∙ ap hidden_for dropped
   )
 
-----------------------------------------------------------------------------------------------------------------------------------
--- The loop over the folders of the small tree
-
-pub keep-loop-i-init {𝓁} : keep-loop-i-init-goal {𝓁}
-keep-loop-i-init known =
-  let nodes = known.args.tree.now.nodes in
-  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
-  let names = known.args.tree.now.names in
-  let root = known.node-root.result in
-  let tree = known.in-Some.field-0 in
-  let word = known.name.result.now in
-  let made = known.new-small.ensures.made tree known.in-Some.is in
-  let spelt : word ≡ name nodes names 0 = known.name.ensures.value in
-  let units-are : tree.names ≡ name nodes names 0 = made.0 ∙ spelt in
-  let small-is : tree.nodes ≡ [ alone (length tree.names) ] = made.2 ∙ ap (λ n. [ alone (length n) ]) (sym made.0) in
-  let from-is : known.borrow-push.new ≡ [ 0 ] =
-    known.push.ensures.value ∙ ap (λ list. list ++ [ 0 ]) known.new-from.ensures.value in
-  let inside = known.content-content.result in
-  let total : Total = record {
-    size = root.size; content = inside; files = root.files; hidden = record { items = 0; bytes = 0; };
-  } in
-  let summed : total.content ≡ get_or contents 0 0 = sym (got-or contents 0 inside known.content-content.ensures.value) in
-  let totals-is : known.borrow-push-2.new ≡ [ total ] =
-    known.push-2.ensures.value ∙ ap (λ list. list ++ [ total ]) known.new-totals.ensures.value in
-  let built = start_built nodes contents names known.args.floor known.args.most tree.nodes tree.names known.borrow-push.new
-    known.borrow-push-2.new root total known.node-root.ensures.value known.in-Folder.is known.requires.root units-are small-is
-    from-is totals-is refl refl summed in
-  let none : walked nodes (take zero known.borrow-push.new) ≡ zero = refl in
-  let one : length known.borrow-push.new ≡ suc zero = ap length from-is in
-  let word_short : Short nodes → length tree.names ≤ 255 * length tree.nodes = λ short.
-    omega (ap length units-are, name_short nodes names 0 known.ranges.tree-invariant.named short, ap length small-is) in
-  (built, omega (known.none-steps.ensures.value, none, one), word_short)
-
 true_is_false : true ≡ false → ⊥
 true_is_false wrong =
   let impossible : zero ≡ suc zero = ap (λ b. cond b zero (suc zero)) wrong in
@@ -562,55 +534,6 @@ keep-loop-i-preserved known =
       )
   ]
 
-pub keep-returns-clause-fast {𝓁} : keep-returns-clause-fast-goal {𝓁}
-keep-returns-clause-fast known =
-  let nodes = known.args.tree.now.nodes in
-  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
-  let from = known.loop-i.from in
-  let i = known.loop-i.i in
-  let (built, spent, brief) = known.loop-i.invariant in
-  let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
-  omega (spent, walked_so_far nodes from i once, reached, room, from_long)
-
-pub keep-returns-then-not-fitted-clause-fast {𝓁} : keep-returns-then-not-fitted-clause-fast-goal {𝓁}
-keep-returns-then-not-fitted-clause-fast known =
-  let nodes = known.args.tree.now.nodes in
-  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
-  let from = known.loop-i.from in
-  let i = known.loop-i.i in
-  let x = known.element-value.value in
-  let (built, spent, brief) = known.loop-i.invariant in
-  let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
-  let i_from : i < length from = omega (known.loop-i-test.is, known.len.ensures.value) in
-  let at_x : get_elem? from i ≡ some x =
-    ap (λ list. get_elem? list i) (sym known.deref-folder.ensures.value) ∙ known.element-value.is in
-  omega (spent, walked_upto nodes from i x once at_x, known.one.ensures.value, known.add.ensures.value,
-    known.pick-fitted.ensures.fast, i_from, from_long, room)
-
-pub keep-returns-then-is_none-clause-fast {𝓁} : keep-returns-then-is_none-clause-fast-goal {𝓁}
-keep-returns-then-is_none-clause-fast known =
-  let nodes = known.args.tree.now.nodes in
-  let contents = (spread known.args.tree.now.nodes known.args.tree.now.held) in
-  let names = known.args.tree.now.names in
-  let from = known.loop-i.from in
-  let i = known.loop-i.i in
-  let x = known.element-value.value in
-  let (built, spent, brief) = known.loop-i.invariant in
-  let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
-  let i_from : i < length from = omega (known.loop-i-test.is, known.len.ensures.value) in
-  let at_x : get_elem? from i ≡ some x =
-    ap (λ list. get_elem? list i) (sym known.deref-folder.ensures.value) ∙ known.element-value.is in
-  let (from_is, more_is, entries_is, names_is, hidden_is) = known.pick-fitted.ensures.sorted known.if-not-fitted.is in
-  let picks = chosen nodes known.args.floor known.args.most (length from) x in
-  let entries_long : length known.deref.result.now ≡ length picks =
-    ap length (known.deref.ensures.value ∙ entries_is) ∙ listed_long nodes names 0 picks in
-  let fits : length from + length picks ≤ known.args.most =
-    picked_room known.args.floor known.args.most (length from) (first_in (get_elem? nodes x))
-      (children_in nodes (get_elem? nodes x)) (omega (from_long, room)) in
-  omega (spent, walked_upto nodes from i x once at_x, known.one.ensures.value, known.add.ensures.value,
-    known.add-then-is_folder.ensures.value, known.pick-fitted.ensures.fast, known.add_children-added.ensures.fast,
-    entries_long, fits, i_from, from_long, room)
-
 none_when : (found : Option ℕ) → elim found [ | some _ ↦ false | none ↦ true ] ≡ true → found ≡ none
 none_when none _ = refl
 none_when (some value) wrong = absurd (true_is_false (sym wrong))
@@ -674,28 +597,6 @@ keep-returns-then-is_none-clause-given known short rooted most_small _ =
     none_when known.add_children-added.result.0 (sym known.is_none.ensures.value ∙ known.if-is_none.is) in
   (known.add_children-added.ensures.refused nothing).1
     (nodes_fit, names_fit, inside, (s, at_s, is_folder, leaves i s (omega) at_s))
-
-----------------------------------------------------------------------------------------------------------------------------------
--- The file
-
-pub file-sum-loop-i-preserved {𝓁} : file-sum-loop-i-preserved-goal {𝓁}
-file-sum-loop-i-preserved known =
-  let bytes = known.args.data.now in
-  let count = known.args.count in
-  let i = known.loop-i.i in
-  let (below, inside, so_far, counted) = known.loop-i.invariant in
-  let next : known.i.result ≡ i + 1 = known.i.is in
-  let value : known.wrapping_add-total.result
-      ≡ (known.loop-i.total * 1099511628211 % 2 ^ 64 + known.element-data.value) % 2 ^ 64 =
-    grind (default_tactic, known.wrapping_mul.ensures.value, known.wrapping_add-total.ensures.value) in
-  let step = one_byte bytes count i known.loop-i.total known.element-data.value known.wrapping_add-total.result
-    known.loop-i-test.is known.element-data.is value in
-  ( omega (next, known.loop-i-test.is)
-  , inside
-  , let one_on : known.i.result ≡ suc i = omega (next) in
-    ap (λ n. sum_of known.wrapping_add-total.result (drop n (take count bytes))) one_on ∙ step ∙ so_far
-  , omega (known.one.ensures.value, counted, next)
-  )
 
 pub file-encode-loop-byte-preserved {𝓁} : file-encode-loop-byte-preserved-goal {𝓁}
 file-encode-loop-byte-preserved known =

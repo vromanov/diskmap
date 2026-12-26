@@ -4,6 +4,7 @@ mod Lists ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.disk.specs.Lemmas use bool_cases, take_all
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use all_placed, held, held_by, name, placed
@@ -32,10 +33,6 @@ pub take_front : {A : Type 0} (front back : List A) (count : ℕ) → count ≤ 
 take_front front back zero inside = refl
 take_front [] back (suc count) inside = absurd (omega (inside))
 take_front (first ∷ rest) back (suc count) inside = ap (λ list. first ∷ list) (take_front rest back count (omega (inside)))
-
-pub take_all : {A : Type 0} (list : List A) → take (length list) list ≡ list
-take_all [] = refl
-take_all (first ∷ rest) = ap (λ list. first ∷ list) (take_all rest)
 
 behind : {A : Type 0} (front back : List A) → drop (length front) (take (length front + length back) (front ++ back)) ≡ back
 behind [] back = ap (λ n. take n back) (zero_plus (length back)) ∙ take_all back
@@ -89,10 +86,6 @@ head_or_tail first rest (suc j) x found = inr (j, refl, found)
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- What is picked
-
-bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
-bool_cases true = inl refl
-bool_cases false = inr refl
 
 step_yes : (floor most have at : ℕ) (node : Node) (rest : List Node) → keeps floor most have node.size ≡ true
   → picked floor most have at (node ∷ rest) ≡ (at ∷ picked floor most (have + 1) (at + 1) rest)
@@ -184,11 +177,6 @@ pub listed_long : (nodes : List Node) (units : List ℕ) (at : ℕ) (numbers : L
   → length (listed nodes units at numbers) ≡ length numbers
 listed_long nodes units at [] = refl
 listed_long nodes units at (i ∷ rest) = ap suc (listed_long nodes units (at + length (name nodes units i)) rest)
-
-pub got-or : (items : List ℕ) (at value : ℕ) → get_elem? items at ≡ some value → get_or items at 0 ≡ value
-got-or [] at value found = absurd (omega (at_bound [] at found))
-got-or (item ∷ rest) zero value found = grind (found)
-got-or (item ∷ rest) (suc at) value found = got-or rest at value found
 
 pub totals_long : (nodes : List Node) (contents numbers : List ℕ) → length (totals_for nodes contents numbers) ≡ length numbers
 totals_long nodes contents [] = refl
