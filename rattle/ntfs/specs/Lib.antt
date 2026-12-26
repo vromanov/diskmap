@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌, min, bit_and
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use name_in
-from Rattle.disk.types use Node, Entry, Kind, File, Folder, Link as Shortcut
+from Rattle.disk.types use Again, Node, Entry, Kind, File, Folder, Link as Shortcut
 from RattleGenerated.Prelude use ⊤, Result, Ok, Err
 from Rattle.ntfs.types use Boot, Run, MftLayout, Link, PartError, Part, Update, Job, OpenAnswer, Way, Gathered, Seen, NamesTooLong, LinkIndexTooLarge, TooManyParts, Refused, Volume, Image, Table, Scan
 from RattleIntegers.Integer use ℤ, pos, negsuc
@@ -993,6 +993,7 @@ abbrev pub is_file : Kind → Bool
 is_file File = true
 is_file Folder = false
 is_file Shortcut = false
+is_file Again = false
 
 -- What a listed name adds to the content of its folder: what its record holds if it is a file, and nothing otherwise.
 abbrev pub held_in : List Item → ℕ → ℕ
@@ -1042,7 +1043,7 @@ abbrev pub Line : Type 0
 Line = ℕ × Item
 
 abbrev pub is_a_folder : Kind → Bool
-is_a_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Shortcut ↦ false ]
+is_a_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Shortcut ↦ false | Again ↦ false ]
 
 abbrev pub under : ℕ → List Item → List Line
 under above [] = []

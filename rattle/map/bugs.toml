@@ -63,8 +63,8 @@ new = "height: tile.area.height - 3,"
 [[bug]]
 name = "link_opened"
 meaning = "a link shows what the folder with the same number holds"
-old = "        Kind::Link => return None,\n    }\n    if tile.depth"
-new = "        Kind::Link => {}\n    }\n    if tile.depth"
+old = "        Kind::Link => return None,\n        Kind::Again => return None,\n    }\n    if tile.depth"
+new = "        Kind::Link => {}\n        Kind::Again => return None,\n    }\n    if tile.depth"
 
 [[bug]]
 name = "one_level_less"

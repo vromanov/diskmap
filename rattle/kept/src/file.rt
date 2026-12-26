@@ -9,7 +9,7 @@ use steps::Steps;
 use super::Small;
 
 /// The mark and the version, which is the last byte.
-const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 2];
+const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 3];
 
 /// Before the table: the mark with the version, the serial number, the time and the number of rows.
 const HEAD: usize = 29;
@@ -69,7 +69,7 @@ pub fn encode(small: &Small, serial: u64, time: u64, out: &mut Vec<u8>) -> (bool
                 }
                 rows += 1;
             }
-            Kind::File | Kind::Link => {
+            Kind::File | Kind::Link | Kind::Again => {
                 let total = small.totals[i];
                 if total.size != node.size || total.files != node.files || total.hidden.items != 0 || total.hidden.bytes != 0 {
                     return (false, steps);
@@ -97,7 +97,7 @@ pub fn encode(small: &Small, serial: u64, time: u64, out: &mut Vec<u8>) -> (bool
                 handover::put64(out, total.hidden.bytes);
                 handover::put64(out, total.content);
             }
-            Kind::File | Kind::Link => {}
+            Kind::File | Kind::Link | Kind::Again => {}
         }
         i += 1;
     }
@@ -188,7 +188,7 @@ pub fn decode(data: &[u8], serial: u64) -> (Option<Loaded>, Steps)
                 totals.push(Total { size, content, files, hidden: Hidden { items, bytes } });
                 row += 1;
             }
-            Kind::File | Kind::Link => {
+            Kind::File | Kind::Link | Kind::Again => {
                 totals.push(Total { size: node.size, content: 0, files: node.files, hidden: Hidden { items: 0, bytes: 0 } });
             }
         }

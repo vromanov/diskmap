@@ -52,12 +52,13 @@ fn tree(wanted: usize, seed: u64, spread: u64) -> Tree {
             let kind = match random.below(16) {
                 0 | 1 => Kind::Folder,
                 2 => Kind::Link,
+                3 => Kind::Again,
                 _ => Kind::File,
             };
             let power = random.below(spread);
             let size = match kind {
                 Kind::File => random.below(2u64 << power),
-                Kind::Folder | Kind::Link => 0,
+                Kind::Folder | Kind::Link | Kind::Again => 0,
             };
             entries.push(Entry { name_at, name_length: length as u16, kind, size });
         }
@@ -81,6 +82,7 @@ fn code(kind: Kind) -> u8 {
         Kind::File => 0,
         Kind::Folder => 1,
         Kind::Link => 2,
+        Kind::Again => 3,
     }
 }
 

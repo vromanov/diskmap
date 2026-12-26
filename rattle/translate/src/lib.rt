@@ -85,6 +85,7 @@ pub fn add_found(listing: &mut Listing, attributes: u32, size: u64, content: u64
         Kind::File => (size, content),
         Kind::Folder => (0, 0),
         Kind::Link => (0, 0),
+        Kind::Again => (0, 0),
     };
     listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });
     listing.names.extend_from_slice(&name[..count]);

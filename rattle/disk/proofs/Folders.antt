@@ -5,7 +5,7 @@ mod Folders ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
 from Rattle.disk.specs use can_hold, is_folder, spread_long, HeldFrom, UnderFolders, below, all_placed, blank, counted, first_or_zero, folder_numbers, placed, places, rank, spread
-from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
+from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link, Node
 from Rattle.disk.crate.proofs.Rolling use SamePlaces
 use Rattle.disk.crate.proofs.Rolling as rolling
 from native.Bool use eqb, ltb, ltb-eq-true_iff
@@ -20,12 +20,14 @@ places_one : (kind : Kind) → counted kind ≡ 0 → places kind ≡ 1
 places_one Folder _ = refl
 places_one File is = absurd omega
 places_one Link is = absurd omega
+places_one Again is = absurd omega
 
 -- A node takes one place or none.
 places_small : (kind : Kind) → places kind < 2
 places_small Folder = omega
 places_small File = omega
 places_small Link = omega
+places_small Again = omega
 
 drop_nil : (r : ℕ) → drop {A = ℕ} r [] ≡ []
 drop_nil zero = refl
@@ -45,6 +47,7 @@ one_long : (kind : Kind) (a b : ℕ) → (length (cond (eqb (places kind) 0) [] 
 one_long Folder _ _ = (refl, refl)
 one_long File _ _ = (refl, refl)
 one_long Link _ _ = (refl, refl)
+one_long Again _ _ = (refl, refl)
 
 -- The first number of a list of folder numbers, and the others.
 numbers_split : (kind : Kind) (at : ℕ) (more : List ℕ) (p x : ℕ)
@@ -52,6 +55,7 @@ numbers_split : (kind : Kind) (at : ℕ) (more : List ℕ) (p x : ℕ)
   → ((p ≡ 0) × (places kind ≡ 1) × (x ≡ at)) ⊎ ((q : ℕ) × (p ≡ places kind + q) × (get_elem? more q ≡ some x))
 numbers_split File _ _ p _ here = inr (p, (let e : p ≡ 0 + p = omega in e), here)
 numbers_split Link _ _ p _ here = inr (p, (let e : p ≡ 0 + p = omega in e), here)
+numbers_split Again _ _ p _ here = inr (p, (let e : p ≡ 0 + p = omega in e), here)
 numbers_split Folder _ _ zero _ here = inl (refl, refl, grind only here)
 numbers_split Folder _ _ (suc q) _ here = inr (q, (let e : suc q ≡ 1 + q = omega in e), here)
 
@@ -59,6 +63,7 @@ numbers_skip : (kind : Kind) (at : ℕ) (more : List ℕ) (r x : ℕ) → get_el
   → get_elem? (cond (eqb (places kind) 0) [] [ at ] ++ more) (places kind + r) ≡ some x
 numbers_skip File _ more r _ here = ap (get_elem? more) (let e : 0 + r ≡ r = omega in e) ∙ here
 numbers_skip Link _ more r _ here = ap (get_elem? more) (let e : 0 + r ≡ r = omega in e) ∙ here
+numbers_skip Again _ more r _ here = ap (get_elem? more) (let e : 0 + r ≡ r = omega in e) ∙ here
 numbers_skip Folder at more r _ here = ap (get_elem? (at ∷ more)) (let e : 1 + r ≡ suc r = omega in e) ∙ here
 
 -- A folder's content stands in `held` at the number of folders before it.

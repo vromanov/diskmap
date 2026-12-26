@@ -2,7 +2,7 @@
 from Rattle.disk.specs use OnlyFolders
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.disk.specs use all_placed, alone, blank, counted, name, name_in, placed
-from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
+from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link, Node
 from Rattle.handover.specs use
     Shape, State, all_named, all_under, body, counted_of, end_bytes, family, feed, first_folder, fits, folder_bytes, found_in,
     free, grown, head, is_folder, kids_of, listing_bytes, marked, moved_to, name_units, next_after, opened, reports_bytes,
@@ -109,6 +109,7 @@ pub counted-same : (kind : Kind) → counted_of kind ≡ counted kind
 counted-same File = refl
 counted-same Folder = refl
 counted-same Link = refl
+counted-same Again = refl
 
 -- What `tight` says of the first node.
 pub tight-first : (at : ℕ) (node : Node) (nodes : List Node) → tight at (node ∷ nodes) ≡ true

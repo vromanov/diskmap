@@ -1,5 +1,5 @@
 from Prim.Native.Nat use min, ◌^◌, ◌-◌, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
-from Rattle.disk.types use Entry, File, Folder, Kind, Link
+from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link
 from Rattle.scan.types use Listing
 from native.Bool use eqb
 from native.List use get_elem?, get_or, length, drop
@@ -28,6 +28,7 @@ abbrev pub size_of : Kind → ℕ → ℕ
 size_of File size = size
 size_of Folder size = 0
 size_of Link size = 0
+size_of Again size = 0
 
 -- `.` is the folder itself, and `..` the one above.
 abbrev pub is_dots : List ℕ → Bool

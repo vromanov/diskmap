@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
 from std.Logic use ◌⊎◌, inl, inr
 from Rattle.disk.specs use name, name_in
-from Rattle.disk.types use File, Folder, Kind, Link, Node
+from Rattle.disk.types use Again, File, Folder, Kind, Link, Node
 from Rattle.handover.specs use
     body, claimed, code_of, entry_bytes, folder_bytes, is_folder, kids_of, le16, le32, le64, listing_bytes, records, units_bytes
 from Rattle.handover.crate.proofs.Lists use drop-head, drop-past, take-clipped, units-long
@@ -23,6 +23,7 @@ pub folder-kind : (kind : Kind) → is_folder kind ≡ true → kind ≡ Folder
 folder-kind File folder = grind (folder)
 folder-kind Folder folder = refl
 folder-kind Link folder = grind (folder)
+folder-kind Again folder = grind (folder)
 
 pub listed-folder : (names : List ℕ) (nodes : List Node) (node : Node) → is_folder node.kind ≡ true
   → eqb node.first_child 0 ≡ false → folder_bytes names nodes node ≡ listing_bytes names (kids_of nodes node)
@@ -80,10 +81,12 @@ no-records names nodes child left (inl none) =
 no-records names nodes child left (inr past) =
   ap (λ items. records names (take left items)) (drop-past nodes child past) ∙ grind (elements)
 
-pub file-node : (names : List ℕ) (nodes : List Node) (node : Node) → (node.kind ≡ File) ⊎ (node.kind ≡ Link)
+pub file-node : (names : List ℕ) (nodes : List Node) (node : Node)
+  → (node.kind ≡ File) ⊎ ((node.kind ≡ Link) ⊎ (node.kind ≡ Again))
   → folder_bytes names nodes node ≡ []
 file-node names nodes node (inl file) = grind (file)
-file-node names nodes node (inr link) = grind (link)
+file-node names nodes node (inr (inl link)) = grind (link)
+file-node names nodes node (inr (inr again)) = grind (again)
 
 pub unread-node : (names : List ℕ) (nodes : List Node) (node : Node) → node.kind ≡ Folder → node.first_child ≡ 0
   → folder_bytes names nodes node ≡ [ 3 ]

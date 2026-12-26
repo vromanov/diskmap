@@ -8,7 +8,7 @@ from Rattle.core.specs.Sequences.Search use Finds
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
 from Rattle.disk.specs use counted, first_or_zero, folder_numbers, places, rank, spread
-from Rattle.disk.types use File, Folder, Kind, Link, Node
+from Rattle.disk.types use Again, File, Folder, Kind, Link, Node
 from Rattle.disk.crate.needs use impl-Tree-place-unreachable!abort-allowed-goal, impl-Tree-place-returns-clause-ranked-goal,
   impl-Tree-content-returns-then-counted-ne0-goal, impl-Tree-content-returns-goal,
   impl-Tree-set_content-returns-then-counted-ne0-clause-done-goal, impl-Tree-set_content-returns-clause-done-goal
@@ -27,11 +27,13 @@ pub places_folder : (kind : Kind) → counted kind ≡ 0 → places kind ≡ 1
 places_folder Folder _ = refl
 places_folder File is = absurd omega
 places_folder Link is = absurd omega
+places_folder Again is = absurd omega
 
 pub places_other : (kind : Kind) → (counted kind ≡ 0 → ⊥) → places kind ≡ 0
 places_other Folder not = absurd (not refl)
 places_other File _ = refl
 places_other Link _ = refl
+places_other Again _ = refl
 
 pub split : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
 split zero zero = inr omega

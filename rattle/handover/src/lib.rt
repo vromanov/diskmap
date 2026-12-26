@@ -131,7 +131,7 @@ pub fn start(out: &mut Vec<u8>)
     out.push(82);
     out.push(69);
     out.push(69);
-    out.push(2);
+    out.push(3);
 }
 
 /// Writes how far the reading is. It can stand wherever a message can.
@@ -209,6 +209,7 @@ fn put_entry(out: &mut Vec<u8>, kind: Kind, size: u64, name: &[u16]) -> Steps
         Kind::File => 0,
         Kind::Folder => 1,
         Kind::Link => 2,
+        Kind::Again => 3,
     };
     out.push(code);
     put64(out, size);
@@ -250,7 +251,7 @@ pub fn sendable(tree: &Tree) -> (bool, Steps)
     let root = tree.node(0);
     let folder = match root.kind {
         Kind::Folder => true,
-        Kind::File | Kind::Link => false,
+        Kind::File | Kind::Link | Kind::Again => false,
     };
     if !folder || root.parent != 0 || root.size != 0 {
         return (false, steps);
@@ -263,7 +264,7 @@ pub fn sendable(tree: &Tree) -> (bool, Steps)
         let node = tree.node(i as u32);
         let counted: u32 = match node.kind {
             Kind::Folder => 0,
-            Kind::File | Kind::Link => 1,
+            Kind::File | Kind::Link | Kind::Again => 1,
         };
         if node.name_at as u64 != at || node.files != counted || i >= end {
             return (false, steps);
@@ -288,7 +289,7 @@ pub fn sendable(tree: &Tree) -> (bool, Steps)
                     end += children;
                 }
             }
-            Kind::File | Kind::Link => {
+            Kind::File | Kind::Link | Kind::Again => {
                 if first != 0 || children != 0 {
                     return (false, steps);
                 }
@@ -381,7 +382,7 @@ impl Sender {
         }
         let node = tree.node(self.at as u32);
         match node.kind {
-            Kind::File | Kind::Link => {
+            Kind::File | Kind::Link | Kind::Again => {
                 self.at += 1;
                 Steps::none()
             }
@@ -731,11 +732,19 @@ impl Machine {
         ensures fast { result + 2 * length self.new.entries ≤ 2 * length self.old.entries + 2 }
         ensures same_next { specs.next_of (specs.state self.new) ≡ specs.next_of (specs.state self.old) }
     {
-        if group[0] > 2 {
+        if group[0] > 3 {
             self.phase = Phase::Refused(Refusal::BadKind);
             return Steps::none();
         }
-        let kind = if group[0] == 0 { Kind::File } else if group[0] == 1 { Kind::Folder } else { Kind::Link };
+        let kind = if group[0] == 0 {
+            Kind::File
+        } else if group[0] == 1 {
+            Kind::Folder
+        } else if group[0] == 2 {
+            Kind::Link
+        } else {
+            Kind::Again
+        };
         let size = u64_at(group, 1);
         let length = u16_at(group, 9);
         if length as u32 > part.units {
@@ -809,7 +818,7 @@ impl Machine {
         match self.phase {
             Phase::AtMark(at) => self.on_mark(at, group[0]),
             Phase::AtVersion => {
-                self.phase = if group[0] == 2 { Phase::AtTag } else { Phase::Refused(Refusal::OtherVersion) };
+                self.phase = if group[0] == 3 { Phase::AtTag } else { Phase::Refused(Refusal::OtherVersion) };
             }
             Phase::AtTag => return self.on_tag(group[0]),
             Phase::AtProgress => {

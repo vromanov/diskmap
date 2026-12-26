@@ -301,7 +301,10 @@ impl-Tree-folder_named-returns-then-eq-clause-found known c is_c =
       | inl way ↦ way.in-Folder.is
       | inr other ↦ elim other [
           | inl way ↦ absurd (grind only (way.is_folder-is, known.if-is_folder.is))
-          | inr way ↦ absurd (grind only (way.is_folder-is, known.if-is_folder.is))
+          | inr way ↦ elim way [
+              | inl link ↦ absurd (grind only (link.is_folder-is, known.if-is_folder.is))
+              | inr again ↦ absurd (grind only (again.is_folder-is, known.if-is_folder.is))
+            ]
         ]
     ] in
   let equal : known.name.result.now ≡ known.args.name.now = grind (with_lists, known.eq.ensures.value, known.if-eq.is) in
@@ -334,7 +337,10 @@ impl-Tree-folder_named-loop-k-preserved known =
             | inl found ↦ absurd (grind only (found.is_folder-is, way.if-is_folder.is))
             | inr other ↦ elim other [
                 | inl file ↦ absurd (grind only (sym file.in-File.is ∙ folder_kind))
-                | inr link ↦ absurd (grind only (sym link.in-Link.is ∙ folder_kind))
+                | inr more ↦ elim more [
+                    | inl link ↦ absurd (grind only (sym link.in-Link.is ∙ folder_kind))
+                    | inr again ↦ absurd (grind only (sym again.in-Again.is ∙ folder_kind))
+                  ]
               ]
           ]
         | inr way ↦

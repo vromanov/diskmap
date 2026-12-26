@@ -69,7 +69,7 @@ fn print_table(folder: &str) -> Result<(), String> {
     for i in 0..scan.tree.len() {
         match scan.tree.node(i as u32).kind {
             Kind::Folder => folders += 1,
-            Kind::File | Kind::Link => files += 1,
+            Kind::File | Kind::Link | Kind::Again => files += 1,
         }
     }
     println!("folders {}", folders);

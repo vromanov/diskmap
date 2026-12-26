@@ -102,3 +102,15 @@ name = "progress_swapped"
 meaning = "the done and the total count of the progress change places"
 old = "self.progress = Some(Progress { done: u64_at(group, 0), total: u64_at(group, 8) });"
 new = "self.progress = Some(Progress { done: u64_at(group, 8), total: u64_at(group, 0) });"
+
+[[bug]]
+name = "further_name_sent_as_link"
+meaning = "a further name of a file goes out as a link"
+old = "Kind::Again => 3,"
+new = "Kind::Again => 2,"
+
+[[bug]]
+name = "further_name_read_as_link"
+meaning = "a further name of a file comes in as a link"
+old = "} else if group[0] == 2 {"
+new = "} else if group[0] >= 2 {"

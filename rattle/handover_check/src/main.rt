@@ -51,6 +51,7 @@ fn tree(wanted: usize, seed: u64) -> Tree {
             let kind = match random.below(10) {
                 0 | 1 => Kind::Folder,
                 2 => Kind::Link,
+                3 => Kind::Again,
                 _ => Kind::File,
             };
             let size = random.below(u64::MAX);
@@ -110,6 +111,7 @@ fn kind_code(kind: Kind) -> u8 {
         Kind::File => 0,
         Kind::Folder => 1,
         Kind::Link => 2,
+        Kind::Again => 3,
     }
 }
 
@@ -220,7 +222,7 @@ fn forget_peak() {
 
 /// Streams that must be refused, each for its own reason. The number of the first that isn't, or zero.
 fn wrong_reason() -> u8 {
-    let start = [68u8, 77, 65, 80, 84, 82, 69, 69, 1];
+    let start = [68u8, 77, 65, 80, 84, 82, 69, 69, 3];
     let root = [6u8, 1, 0, 67, 0];
     let listing = |count: u32, units: u32| {
         let mut bytes = vec![2u8];
@@ -248,7 +250,7 @@ fn wrong_reason() -> u8 {
         (join(&[&listing(0, 0)]), 3),
         (join(&[&root, &[3], &[3]]), 3),
         (join(&[&root, &root]), 4),
-        (join(&[&root, &listing(1, 0), &entry(3, 0)]), 5),
+        (join(&[&root, &listing(1, 0), &entry(4, 0)]), 5),
         (join(&[&root, &listing(1, 1), &entry(0, 2)]), 6),
         (join(&[&root, &listing(1, 5), &entry(0, 0)]), 6),
         (join(&[&[4, 0, 0, 0, 0]]), 8),

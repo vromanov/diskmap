@@ -1,7 +1,7 @@
 -- How the chunks and the tree of the receiver fit to what the bytes mean.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.disk.specs use EntriesNamed, Fits, FolderAt, NoFolder, counted
-from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
+from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link, Node
 from Rattle.handover.specs use
     Shape, State, act, all_named, feed, first_folder, fits, found_in, free, holding, is_folder, need, next_after, step, stepped
 from RattleGenerated.Prelude use Bool
@@ -64,11 +64,13 @@ pub folder-is : (kind : Kind) → counted kind ≡ 0 → is_folder kind ≡ true
 folder-is File zeroed = absurd (grind only (zeroed))
 folder-is Folder zeroed = refl
 folder-is Link zeroed = absurd (grind only (zeroed))
+folder-is Again zeroed = absurd (grind only (zeroed))
 
 pub folder-not : (kind : Kind) → 0 < counted kind → is_folder kind ≡ false
 folder-not File counted-one = refl
 folder-not Folder counted-one = absurd (grind only (counted-one))
 folder-not Link counted-one = refl
+folder-not Again counted-one = refl
 
 -- The first folder stands `at` places on, and before it there is none.
 pub scan-found : (nodes : List Node) (base at : ℕ) → NoFolder 0 at nodes → FolderAt nodes at
@@ -164,6 +166,7 @@ pub folder-counted : (kind : Kind) → is_folder kind ≡ true → counted kind 
 folder-counted File folder = absurd (grind (folder))
 folder-counted Folder folder = refl
 folder-counted Link folder = absurd (grind (folder))
+folder-counted Again folder = absurd (grind (folder))
 
 pub free-sound : (found : Option Node) → free found ≡ true
   → (node : Node) × (found ≡ some node) × (counted node.kind ≡ 0) × (node.children ≡ 0)

@@ -120,6 +120,7 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, place: Place, i: usize, c
         Kind::Folder => 45 + place.depth * 12,
         Kind::File => 85,
         Kind::Link => 85,
+        Kind::Again => 85,
     };
     let colour = mixed(base, percent);
     Tile { node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour }
@@ -186,6 +187,7 @@ fn opened(tree: &Tree, label: u32, tile: Tile, i: usize) -> Option<Place>
         Kind::Folder => {}
         Kind::File => return None,
         Kind::Link => return None,
+        Kind::Again => return None,
     }
     if tile.depth + 1 >= DEEPEST || tile.area.width <= label * 3 || tile.area.height <= label * 2 {
         return None;
@@ -696,6 +698,7 @@ impl Map {
             Kind::Folder => node,
             Kind::File => tile.inside,
             Kind::Link => tile.inside,
+            Kind::Again => tile.inside,
         }
     }
 

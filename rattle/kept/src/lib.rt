@@ -81,6 +81,7 @@ fn pick(tree: &Tree, folder: u32, floor: u64, most: usize, from: &mut Vec<u32>, 
                 Kind::Folder => 0,
                 Kind::File => child.size,
                 Kind::Link => child.size,
+                Kind::Again => child.size,
             };
             out.entries.push(Entry { name_at: out.names.len() as u32, name_length: child.name_length, kind: child.kind, size });
             out.names.extend_from_slice(tree.name(at));
@@ -133,6 +134,7 @@ pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
         Kind::Folder => {}
         Kind::File => return (None, steps),
         Kind::Link => return (None, steps),
+        Kind::Again => return (None, steps),
     }
     let Some(mut small) = Tree::new(tree.name(0)) else { return (None, steps) };
     let mut from = Vec::new();
@@ -149,6 +151,7 @@ pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
             Kind::Folder => true,
             Kind::File => false,
             Kind::Link => false,
+            Kind::Again => false,
         };
         if is_folder {
             let (fitted, picked) = pick(tree, folder, floor, most, &mut from, &mut totals, &mut out);

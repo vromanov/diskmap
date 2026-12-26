@@ -193,7 +193,10 @@ pick-loop-child-preserved known =
         | inl folder ↦ folder.size-is ∙ sym (ap (λ kind. entry_size kind child.size) folder.in-Folder.is)
         | inr other ↦ elim other [
             | inl one ↦ one.size-is ∙ sym (ap (λ kind. entry_size kind child.size) one.in-File.is)
-            | inr link ↦ link.size-is ∙ sym (ap (λ kind. entry_size kind child.size) link.in-Link.is)
+            | inr more ↦ elim more [
+                | inl link ↦ link.size-is ∙ sym (ap (λ kind. entry_size kind child.size) link.in-Link.is)
+                | inr again ↦ again.size-is ∙ sym (ap (λ kind. entry_size kind child.size) again.in-Again.is)
+              ]
           ]
       ] in
       let inside = way.content-content.result in
@@ -444,9 +447,14 @@ keep-loop-i-preserved known =
             | inl file ↦
               let wrong : true ≡ false = sym way.if-is_folder.is ∙ file.is_folder-is in
               absurd (true_is_false wrong)
-            | inr link ↦
-              let wrong : true ≡ false = sym way.if-is_folder.is ∙ link.is_folder-is in
-              absurd (true_is_false wrong)
+            | inr more ↦ elim more [
+                | inl link ↦
+                  let wrong : true ≡ false = sym way.if-is_folder.is ∙ link.is_folder-is in
+                  absurd (true_is_false wrong)
+                | inr again ↦
+                  let wrong : true ≡ false = sym way.if-is_folder.is ∙ again.is_folder-is in
+                  absurd (true_is_false wrong)
+              ]
           ]
       ] in
       let listing = way.borrow-pick-then-is_folder-2.new in
@@ -529,9 +537,14 @@ keep-loop-i-preserved known =
             | inl file ↦
               let one_is : counted s.kind ≡ suc zero = ap counted (matched.0 ∙ file.in-File-kind.is) in
               omega (is_folder, one_is)
-            | inr link ↦
-              let one_is : counted s.kind ≡ suc zero = ap counted (matched.0 ∙ link.in-Link-kind.is) in
-              omega (is_folder, one_is)
+            | inr more ↦ elim more [
+                | inl link ↦
+                  let one_is : counted s.kind ≡ suc zero = ap counted (matched.0 ∙ link.in-Link-kind.is) in
+                  omega (is_folder, one_is)
+                | inr again ↦
+                  let one_is : counted s.kind ≡ suc zero = ap counted (matched.0 ∙ again.in-Again-kind.is) in
+                  omega (is_folder, one_is)
+              ]
           ]
       ] in
       let stepped = skip_built nodes contents names floor most small.nodes small.names from totals i s built at_s no_folder in
@@ -627,9 +640,14 @@ keep-returns-then-is_none-clause-given known short rooted most_small _ =
         | inl file ↦
           let wrong : true ≡ false = sym known.if-is_folder.is ∙ file.is_folder-is in
           absurd (true_is_false wrong)
-        | inr link ↦
-          let wrong : true ≡ false = sym known.if-is_folder.is ∙ link.is_folder-is in
-          absurd (true_is_false wrong)
+        | inr more ↦ elim more [
+            | inl link ↦
+              let wrong : true ≡ false = sym known.if-is_folder.is ∙ link.is_folder-is in
+              absurd (true_is_false wrong)
+            | inr again ↦
+              let wrong : true ≡ false = sym known.if-is_folder.is ∙ again.is_folder-is in
+              absurd (true_is_false wrong)
+          ]
       ]
   ] in
   let (from_is, more_is, entries_is, names_is, hidden_is) = known.pick-fitted.ensures.sorted known.if-not-fitted.is in

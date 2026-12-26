@@ -15,6 +15,8 @@ pub enum Kind {
     Folder,
     /// A link or a junction, which is shown and never followed.
     Link,
+    /// A further name of a file that has another name in the tree. It takes nothing, because that name has the bytes.
+    Again,
 }
 
 const BACKSLASH: u16 = 92;
@@ -125,6 +127,7 @@ fn counted(kind: Kind) -> u32
         Kind::Folder => 0,
         Kind::File => 1,
         Kind::Link => 1,
+        Kind::Again => 1,
     }
 }
 
@@ -487,6 +490,7 @@ impl Tree {
                 Kind::Folder => true,
                 Kind::File => false,
                 Kind::Link => false,
+                Kind::Again => false,
             };
             if is_folder && self.name(child) == name {
                 return (Some(child), steps);

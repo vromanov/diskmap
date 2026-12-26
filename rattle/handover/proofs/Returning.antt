@@ -3,7 +3,7 @@ from Rattle.disk.specs use can_hold, OnlyFolders
 from native.List use get_or
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from Rattle.disk.specs use all_placed, alone, counted, name, name_in, placed
-from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
+from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link, Node
 from Rattle.handover.specs use
     Shape, State, act, add_entry, add_root, after_take, all_named, all_under, body, claimed, close_listing, code_of, counted_of,
     end_bytes, entry_at, entry_bytes, family, feed, first_folder, fits, folder_bytes, found_in, free, grown, head,
@@ -146,10 +146,11 @@ abbrev pub inside : Shape → Option Progress → Open → List Entry → List �
 inside shape progress part entries names =
   record { phase = AtEntry part; held = []; shape = some shape; entries = entries; names = names; progress = progress; }
 
-pub kind-back : (kind : Kind) → (kind_of (code_of kind) ≡ kind) × (ltb 2 (code_of kind) ≡ false)
+pub kind-back : (kind : Kind) → (kind_of (code_of kind) ≡ kind) × (ltb 3 (code_of kind) ≡ false)
 kind-back File = (refl, refl)
 kind-back Folder = (refl, refl)
 kind-back Link = (refl, refl)
+kind-back Again = (refl, refl)
 
 -- The first eleven bytes of an entry.
 abbrev pub front : Kind → ℕ → ℕ → List ℕ
@@ -169,7 +170,7 @@ pub entry-front : (s : State) (part : Open) (kind : Kind) (size count : ℕ) →
         (moved_to (AtName part (record { kind = kind; size = size; length = count; })) s)
 entry-front s part kind size count room =
   let bytes = front kind size count in
-  let known : ltb 2 (code_of kind) ≡ false = (kind-back kind).1 in
+  let known : ltb 3 (code_of kind) ≡ false = (kind-back kind).1 in
   let number : u16_of bytes 9 ≡ count = u16-back count in
   let inside-units : ltb part.units count ≡ false = grind (room) in
   let header : head_of bytes ≡ record { kind = kind; size = size; length = count; } = front-read kind size count in

@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.types use Child, Entry, File, Folder, Hidden, Kind, Link, Node, Total
+from Rattle.disk.types use Again, Child, Entry, File, Folder, Hidden, Kind, Link, Node, Total
 from native.Bool use eqb, leb, ltb, ltb-eq-true_iff
 from native.List use drop, get_elem?, get_or, length, set, take
 from std.Bool use Bool, cond, false, true
@@ -55,12 +55,14 @@ abbrev pub counted : Kind → ℕ
 counted Folder = 0
 counted File = 1
 counted Link = 1
+counted Again = 1
 
 -- A folder has one place in the list of contents, and no other node has one.
 abbrev pub places : Kind → ℕ
 places Folder = 1
 places File = 0
 places Link = 0
+places Again = 0
 
 abbrev pub first_or_zero : List ℕ → ℕ
 first_or_zero [] = 0
@@ -112,6 +114,7 @@ only_first : (kind : Kind) (held : List ℕ)
 only_first Folder held = or_true (eqb (first_or_zero held) 0)
 only_first File _ = refl
 only_first Link _ = refl
+only_first Again _ = refl
 
 only_at : (nodes : List Node) (held : List ℕ) (k : ℕ) → k < length nodes
   → cond (eqb (get_or (spread nodes held) k 0) 0) true (is_folder (get_elem? nodes k)) ≡ true

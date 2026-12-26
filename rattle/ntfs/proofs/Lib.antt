@@ -134,7 +134,7 @@ from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight, Owned, sta
   length_shown_nodes, length_shown_lines, length_line_owners, length_under, back_at, line_of, folder_counts,
   walk_done, walk_zero
 from Rattle.disk.specs use Fits, Grown, alone
-from Rattle.disk.types use Kind, File, Folder, Link as Shortcut
+from Rattle.disk.types use Again, Kind, File, Folder, Link as Shortcut
 from native.List use replicate, length-replicate
 from Rattle.ntfs.specs use Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners,
   is_a_folder, under, next_folder, listing, AllResolve, Listable, tabled
@@ -153,7 +153,7 @@ from Rattle.ntfs.crate.needs use take_name-returns-else-get-clause-refused-goal,
 from Rattle.ntfs.crate.proofs.Walk use folder_yes, folder_no, outside, unused, seen_before, name_outside, shown,
   shown_item, takes_name, miss_part, miss_link, nothing, at_flag, sort_link, sort_folder, sort_file, bytes_none,
   bytes_plain, text_length, one_entry, none_past, takes_hold, stays, summed_more, summed_none, of_file, of_folder,
-  of_shortcut, past_or
+  of_shortcut, of_again, past_or
 from Rattle.ntfs.specs use taken_hold, collected_hold, held_in, is_file, summed
 from Rattle.core.specs.Sequences.Slice use between as slice_of
 from Rattle.ntfs.specs use a_folder, sort_of, bytes_of, taken as taken_at, Resolves, Roomy, texts, entries_for, owners_of
@@ -3572,7 +3572,10 @@ take_name-returns-clause-summed known =
       | inr other ↦
         elim other [
           | inl folder ↦ folder.held-is ∙ sym (of_folder (sort_of f) h (sym sorted ∙ folder.in-Folder.is))
-          | inr link_one ↦ link_one.held-is ∙ sym (of_shortcut (sort_of f) h (sym sorted ∙ link_one.in-Link.is))
+          | inr more ↦ elim more [
+              | inl link_one ↦ link_one.held-is ∙ sym (of_shortcut (sort_of f) h (sym sorted ∙ link_one.in-Link.is))
+              | inr again ↦ again.held-is ∙ sym (of_again (sort_of f) h (sym sorted ∙ again.in-Again.is))
+            ]
         ]
     ] in
   let whole : taken_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot

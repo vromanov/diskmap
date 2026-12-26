@@ -214,7 +214,10 @@ impl-Sender-put_folder-returns-clause-same known =
     | inl way ↦
       let none : folder_bytes names nodes node ≡ [] = elim way.in-File.is [
         | inl file ↦ file-node names nodes node (inl file.is)
-        | inr link ↦ file-node names nodes node (inr link.is)
+        | inr more ↦ elim more [
+            | inl link ↦ file-node names nodes node (inr (inl link.is))
+            | inr again ↦ file-node names nodes node (inr (inr again.is))
+          ]
       ] in
       grind (append_assoc, whole, none, next, known.requires, way.end-self, way.end-out)
     | inr way ↦
@@ -530,7 +533,10 @@ sendable-returns-then-children-ne0-2 known =
   let found = known.node-node.ensures.value in
   let file : is_folder node.kind ≡ false = elim known.in-File-kind-2.is [
     | inl way ↦ grind (way.is)
-    | inr way ↦ grind (way.is)
+    | inr more ↦ elim more [
+        | inl one ↦ grind (one.is)
+        | inr two ↦ grind (two.is)
+      ]
   ] in
   let failed : family nodes i end (node ∷ drop (suc i) nodes) ≡ false =
     elim known.after-if-first-ne0-in-File.branch [
@@ -593,7 +599,10 @@ sendable-nodes-preserved known =
       | inr way ↦
         let file : is_folder node.kind ≡ false = elim way.in-File-kind-2.is [
           | inl kind ↦ grind (kind.is)
-          | inr kind ↦ grind (kind.is)
+          | inr more ↦ elim more [
+              | inl one ↦ grind (one.is)
+              | inr two ↦ grind (two.is)
+            ]
         ] in
         let zero-first : eqb node.first_child 0 ≡ true =
           (eqb-eq-true_iff node.first_child 0).1 (grind (way.if-first-ne0.is, known.first.is)) in

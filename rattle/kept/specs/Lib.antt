@@ -7,7 +7,7 @@ from Prim.Native.Nat use ℕ, min, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use children_in, counted, first_in, name
 from Rattle.handover.specs use le64, u64_of
-from Rattle.disk.types use Entry, File, Folder, Hidden, Kind, Link, Node, Total
+from Rattle.disk.types use Again, Entry, File, Folder, Hidden, Kind, Link, Node, Total
 from native.Bool use leb, ltb
 from RattleGenerated.Prelude use Bool, false
 from native.List use get_or, get_elem?, length, take
@@ -61,6 +61,7 @@ abbrev pub entry_size : Kind → ℕ → ℕ
 entry_size Folder _ = 0
 entry_size File size = size
 entry_size Link size = size
+entry_size Again size = size
 
 abbrev pub entry_in : ℕ → Option Node → Entry
 entry_in at none = record { name_at = at; name_length = 0; kind = File; size = 0; }
@@ -135,9 +136,9 @@ abbrev pub sum_of : ℕ → List ℕ → ℕ
 sum_of total [] = total
 sum_of total (byte ∷ rest) = sum_of ((total * 1099511628211 % 2 ^ 64 + byte) % 2 ^ 64) rest
 
--- The mark `DMKEPTMP`, and the version 2.
+-- The mark `DMKEPTMP`, and the version 3.
 abbrev pub mark : List ℕ
-mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 2 ]
+mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 3 ]
 
 -- A whole file of this version for this volume. Its last eight bytes are the sum of all before them.
 abbrev pub Framed : List ℕ → ℕ → Type 0

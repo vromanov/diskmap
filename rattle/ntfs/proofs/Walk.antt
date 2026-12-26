@@ -2,7 +2,7 @@
 from native.Nat use le-min
 from Prim.Native.Nat use ℕ, zero, suc, bit_and, min, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.types use Entry, Node, Kind, File, Folder, Link as Shortcut
+from Rattle.disk.types use Again, Entry, Node, Kind, File, Folder, Link as Shortcut
 from Rattle.disk.specs use counted, all_placed, placed, name_in, FolderAt, NoFolder, Grown, alone
 from Rattle.ntfs.crate.proofs.Table use length_set_of, before, before_next, before_zero, same_or_not, entry_same, entry_other
 from RattleGenerated.Prelude use ⊤
@@ -152,6 +152,9 @@ of_folder kind held is = ap (λ k. cond (is_file k) held 0) is
 
 pub of_shortcut : (kind : Kind) (held : ℕ) → kind ≡ Shortcut → cond (is_file kind) held 0 ≡ 0
 of_shortcut kind held is = ap (λ k. cond (is_file k) held 0) is
+
+pub of_again : (kind : Kind) (held : ℕ) → kind ≡ Again → cond (is_file kind) held 0 ≡ 0
+of_again kind held is = ap (λ k. cond (is_file k) held 0) is
 
 pub past_or : (held : List ℕ) (i : ℕ) → length held ≤ i → get_or held i 0 ≡ 0
 past_or [] zero _ = refl
@@ -485,12 +488,14 @@ unfolding counted is_a_folder
 folder_counts File none_counted = absurd (grind (none_counted))
 folder_counts Folder none_counted = refl
 folder_counts Shortcut none_counted = absurd (grind (none_counted))
+folder_counts Again none_counted = absurd (grind (none_counted))
 
 pub file_counts : (kind : Kind) → 0 < counted kind → is_a_folder kind ≡ false
 unfolding counted is_a_folder
 file_counts File some_counted = refl
 file_counts Folder some_counted = absurd (grind (some_counted))
 file_counts Shortcut some_counted = refl
+file_counts Again some_counted = refl
 
 one_later : (first k : ℕ) → first + 1 + k ≡ first + suc k
 one_later first k = omega

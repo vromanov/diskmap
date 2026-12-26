@@ -229,6 +229,7 @@ fn one_more(before: Progress, kind: Kind, size: u64) -> Progress
         Kind::Folder => now.folders = now.folders.saturating_add(1),
         Kind::File => now.files = now.files.saturating_add(1),
         Kind::Link => now.files = now.files.saturating_add(1),
+        Kind::Again => now.files = now.files.saturating_add(1),
     }
     now.bytes = now.bytes.saturating_add(size);
     now

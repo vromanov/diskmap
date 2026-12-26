@@ -1269,6 +1269,7 @@ fn take_name(
         Kind::File => if owner < holds.len() { holds[owner] } else { 0 },
         Kind::Folder => 0,
         Kind::Link => 0,
+        Kind::Again => 0,
     };
     *content = content.saturating_add(held);
     names.extend_from_slice(&part.names[name_start..name_start + name_length]);

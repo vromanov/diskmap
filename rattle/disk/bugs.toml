@@ -196,8 +196,8 @@ new = "&self.nodes[first + node.children as usize / 2..first + node.children as 
 name = "opens_a_file_by_name"
 meaning = "a file with the folder's name is opened as the folder"
 file = "src/lib.rt"
-old = "                Kind::File => false,\n                Kind::Link => false,\n            };\n            if is_folder && self.name(child) == name {"
-new = "                Kind::File => true,\n                Kind::Link => false,\n            };\n            if is_folder && self.name(child) == name {"
+old = "                Kind::File => false,\n                Kind::Link => false,\n                Kind::Again => false,\n            };\n            if is_folder && self.name(child) == name {"
+new = "                Kind::File => true,\n                Kind::Link => false,\n                Kind::Again => false,\n            };\n            if is_folder && self.name(child) == name {"
 
 [[bug]]
 name = "any_folder_will_do"
@@ -278,3 +278,9 @@ meaning = "a file says that it got a content"
 file = "src/lib.rt"
 old = "return content == 0;"
 new = "return true;"
+
+[[bug]]
+name = "further_name_taken_for_a_folder"
+meaning = "a further name of a file counts as no file, as a folder does"
+old = "Kind::Again => 1,"
+new = "Kind::Again => 0,"

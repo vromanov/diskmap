@@ -3,7 +3,7 @@ pub from Rattle.disk.specs use spread
 from Rattle.disk.specs use spread
 from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.disk.specs use can_hold, OnlyFolders, EntriesNamed, all_placed, alone, blank, name, name_in
-from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node, Tree
+from Rattle.disk.types use Entry, Again, File, Folder, Kind, Link, Node, Tree
 from Rattle.handover.types use
     AtContent, Contents, AtEnd, AtEntry, AtFailure, AtListing, AtMark, AtName, AtProgress, AtRootLength, AtRootName, AtTag, AtVersion,
     BadKind, Done, Head, MissingFolder, NameOutside, NotOurs, Open, OtherVersion, Phase, Progress, Received, Receiver,
@@ -54,9 +54,9 @@ units_of (low ∷ high ∷ rest) = (low + high * 256) ∷ units_of rest
 abbrev pub mark : List ℕ
 mark = [ 68, 77, 65, 80, 84, 82, 69, 69 ]
 
--- The mark and version 2.
+-- The mark and version 3.
 abbrev pub head : List ℕ
-head = mark ++ [ 2 ]
+head = mark ++ [ 3 ]
 
 abbrev pub progress_bytes : ℕ → ℕ → List ℕ
 progress_bytes done total = 1 ∷ (le64 done ++ le64 total)
@@ -71,6 +71,7 @@ abbrev pub code_of : Kind → ℕ
 code_of File = 0
 code_of Folder = 1
 code_of Link = 2
+code_of Again = 3
 
 abbrev pub entry_bytes : Kind → ℕ → List ℕ → List ℕ
 entry_bytes kind size text = code_of kind ∷ (le64 size ++ (le16 (length text) ++ units_bytes text))
@@ -101,6 +102,7 @@ folder_bytes names all node = elim node.kind [
   | File ↦ []
   | Folder ↦ cond (eqb node.first_child 0) [ 3 ] (listing_bytes names (kids_of all node))
   | Link ↦ []
+  | Again ↦ []
 ]
 
 abbrev pub body : List ℕ → List Node → List Node → List ℕ
@@ -175,10 +177,10 @@ paid sender nodes written = 2 * written + 2 * sender.at + passed sender.stage + 
 -- Which trees come out of the receiver as they are
 
 abbrev pub is_folder : Kind → Bool
-is_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Link ↦ false ]
+is_folder kind = elim kind [ | File ↦ false | Folder ↦ true | Link ↦ false | Again ↦ false ]
 
 abbrev pub counted_of : Kind → ℕ
-counted_of kind = elim kind [ | File ↦ 1 | Folder ↦ 0 | Link ↦ 1 ]
+counted_of kind = elim kind [ | File ↦ 1 | Folder ↦ 0 | Link ↦ 1 | Again ↦ 1 ]
 
 -- How many units the names of these nodes take.
 abbrev pub name_units : List Node → ℕ
@@ -441,14 +443,14 @@ add_entry s part head at =
       (close_listing (with_listing (s.entries ++ [ entry_at head at ]) s.names s) part.folder (part.units - head.length)))
 
 abbrev pub kind_of : ℕ → Kind
-kind_of code = cond (eqb code 0) File (cond (eqb code 1) Folder Link)
+kind_of code = cond (eqb code 0) File (cond (eqb code 1) Folder (cond (eqb code 2) Link Again))
 
 abbrev pub head_of : List ℕ → Head
 head_of bytes = record { kind = kind_of (get_or bytes 0 0); size = u64_of bytes 1; length = u16_of bytes 9; }
 
 abbrev pub on_entry : State → Open → List ℕ → State
 on_entry s part bytes =
-  cond (ltb 2 (get_or bytes 0 0)) (refuse BadKind s)
+  cond (ltb 3 (get_or bytes 0 0)) (refuse BadKind s)
   (cond (ltb part.units (u16_of bytes 9)) (refuse NameOutside s)
   (cond (eqb (u16_of bytes 9) 0) (add_entry s part (head_of bytes) (length s.names))
   (moved_to (AtName part (head_of bytes)) s)))
@@ -506,7 +508,7 @@ on_listing s folder bytes = cond (eqb (u32_of bytes 0) 0)
 abbrev pub act : State → List ℕ → State
 act s bytes = elim s.phase [
   | AtMark at ↦ on_mark s at (get_or bytes 0 0)
-  | AtVersion ↦ moved_to (cond (eqb (get_or bytes 0 0) 2) AtTag (Refused OtherVersion)) s
+  | AtVersion ↦ moved_to (cond (eqb (get_or bytes 0 0) 3) AtTag (Refused OtherVersion)) s
   | AtTag ↦ on_tag s (get_or bytes 0 0)
   | AtProgress ↦ moved_to AtTag (with_progress (u64_of bytes 0) (u64_of bytes 8) s)
   | AtRootLength ↦ on_root_length s (u16_of bytes 0) s.shape
