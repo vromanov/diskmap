@@ -1609,6 +1609,10 @@ filling children = 4 * children + cutting children
 abbrev pub fill_steps : List Node → ℕ → ℕ
 fill_steps nodes folder = filling (children_of nodes folder + 2) + filling (children_of nodes folder + 1) + children_of nodes folder
 
+-- Two passes over the children, to sort them and to list those of 0 bytes. All else is paid by the `made` tiles.
+abbrev pub used_steps : List Node → (folder made : ℕ) → ℕ
+used_steps nodes folder made = 2 * children_of nodes folder + 3 * made + 2 * cutting made
+
 abbrev pub opening_steps : List Node → Option Place → ℕ
 opening_steps nodes none = 0
 opening_steps nodes (some place) = fill_steps nodes place.folder

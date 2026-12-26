@@ -14,6 +14,7 @@ from Prim.Native.Nat use suc, zero, ℕ, min, ◌%◌, ◌+◌, ◌-◌, ◌*◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use name, path, rest_of
 from Rattle.disk.types use Child, Node
+from Rattle.layout.specs use cutting
 from Rattle.layout.types use Rect
 from Rattle.map.crate.needs use program-impl-Browser-point-returns-clause-does-goal,
   program-impl-Browser-hover-returns-clause-does-goal, program-impl-Browser-click_at-returns-clause-does-goal,
@@ -21,7 +22,7 @@ from Rattle.map.crate.needs use program-impl-Browser-point-returns-clause-does-g
 from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
   fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-loop-part-init-goal, fill-loop-part-preserved-goal,
   fill-strip_tile-requires-clause-inside-goal, fill-overflow_add-i-goal,
-  fill-returns-clause-filled-goal, fill-returns-clause-fast-goal,
+  fill-returns-clause-filled-goal, fill-returns-clause-fast-goal, fill-returns-clause-tight-goal,
   arrange-returns-clause-fast-goal, impl-Map-say_total-returns-clause-texts-goal, impl-Map-say_total-returns-clause-fast-goal,
   fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal, impl-Map-update-returns-clause-zooms-goal, impl-Map-draw_header-write-3-requires-clause-unnamed-2-goal,
@@ -530,6 +531,74 @@ fill-returns-clause-fast known =
     known.add-7.ensures.value, known.largest-shares.ensures.fast, known.empties-empties.ensures.fast, taken,
     known.loop-cut.invariant.3, known.loop-cut.invariant.2, ap length is_end, known.tile-cuts.ensures.one_each,
     known.loop-part.invariant.3, known.loop-part.invariant.2, ap length is_part_end, known.tile-parts.ensures.one_each, ones_long)
+
+pub fill-returns-clause-tight {𝓁} : fill-returns-clause-tight-goal {𝓁}
+fill-returns-clause-tight known =
+  let nodes = known.args.tree.now.nodes in
+  let place = known.args.place in
+  let folder = place.folder in
+  let large = known.largest-shares.result.0.large in
+  let sizes = known.if-other-gt0.sizes in
+  let items = known.if-each.items in
+  let count = known.after-if-caption-gt0.count in
+  let others = known.saturating_add-others.result in
+  let at = known.len-at.result in
+  let area : Rect = moved place.area known.strip_of-main.result.1 in
+  let cuts = known.tile-cuts.result.0 in
+  let parts = known.tile-parts.result.0 in
+  let old = known.args.tiles.old in
+  let is_last : known.loop-child.child-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let is_cut_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
+  let is_part_end : known.loop-part.part-iterator ≡ [] = grind (default_tactic, known.next-3.ensures.value, known.in-None-next-2.is) in
+  let done : known.args.tiles.new
+      ≡ (old ++ tiles_from nodes place large others at 0 cuts) ++ strip_from place area items count 0 parts =
+    known.end-tiles ∙ sym (append-nil known.loop-part.tiles)
+      ∙ ap (λ list. known.loop-part.tiles ++ strip_from place area items count known.loop-part.j list) (sym is_part_end)
+      ∙ known.loop-part.invariant.0 in
+  let made : length known.args.tiles.new ≡ (length old + length cuts) + length parts =
+    ap length done
+      ∙ length-append (old ++ tiles_from nodes place large others at 0 cuts) (strip_from place area items count 0 parts)
+      ∙ ap (λ n. n + length (strip_from place area items count 0 parts))
+          (length-append old (tiles_from nodes place large others at 0 cuts))
+      ∙ ap (λ n. (length old + n) + length (strip_from place area items count 0 parts))
+          (filling.tiles_long nodes place large others at 0 cuts)
+      ∙ ap (λ n. (length old + length cuts) + n) (filling.strip_long place area items count 0 parts) in
+  let n = length known.args.tiles.new - length old in
+  let split : n ≡ length cuts + length parts = omega made in
+  let taken : known.loop-child.taken ≡ length large = omega (known.loop-child.invariant.1, ap length is_last) in
+  let named : length known.loop-child.sizes ≤ length sizes = elim known.if-rest-gt0.branch [
+      | inl way ↦ elim known.if-other-gt0.branch [
+          | inl more ↦
+            omega (ap length way.sizes-is, ap length way.push-then-rest-gt0.ensures.value,
+              length-append known.loop-child.sizes [ known.saturating_add-rest.result ], ap length more.sizes-is,
+              ap length more.push-then-other-gt0.ensures.value, length-append known.if-rest-gt0.sizes [ place.other ])
+          | inr skip ↦
+            omega (ap length way.sizes-is, ap length way.push-then-rest-gt0.ensures.value,
+              length-append known.loop-child.sizes [ known.saturating_add-rest.result ], ap length skip.sizes-is)
+        ]
+      | inr way ↦ elim known.if-other-gt0.branch [
+          | inl more ↦
+            omega (ap length way.sizes-is, ap length more.sizes-is, ap length more.push-then-other-gt0.ensures.value,
+              length-append known.if-rest-gt0.sizes [ place.other ])
+          | inr skip ↦ omega (ap length way.sizes-is, ap length skip.sizes-is)
+        ]
+    ] in
+  let written : length known.deref.result.now ≡ length sizes = ap length known.deref.ensures.value in
+  let parted : length known.deref-3.result.now ≡ known.after-if-width-eq0.pieces =
+    ap length known.deref-3.ensures.value ∙ known.vec!from_zero-ones.ensures.len in
+  let few_large : length large ≤ length cuts =
+    omega (named, known.loop-child.invariant.2, taken, known.tile-cuts.ensures.one_each, written) in
+  let first : known.tile-cuts.result.1 ≤ length cuts + cutting n =
+    omega (known.tile-cuts.ensures.fast, known.tile-cuts.ensures.one_each, written, split, ap cutting (sym known.tile-cuts.ensures.one_each),
+      counting.cutting_grows (length cuts) n (omega split)) in
+  let second : known.tile-parts.result.1 ≤ length parts + cutting n =
+    omega (known.tile-parts.ensures.fast, known.tile-parts.ensures.one_each, parted, split, ap cutting (sym known.tile-parts.ensures.one_each),
+      counting.cutting_grows (length parts) n (omega split)) in
+  omega (first, second, few_large, split, known.none-steps.ensures.value, known.add.ensures.value, known.add-2.ensures.value,
+    known.add-3.ensures.value, known.add-4.ensures.value, known.add-5.ensures.value, known.add-6.ensures.value,
+    known.add-7.ensures.value, known.largest-shares.ensures.fast, known.empties-empties.ensures.fast, taken,
+    known.loop-cut.invariant.3, known.loop-cut.invariant.2, ap length is_cut_end,
+    known.loop-part.invariant.3, known.loop-part.invariant.2, ap length is_part_end)
 
 pub fill-returns-clause-group {𝓁} : fill-returns-clause-group-goal {𝓁}
 fill-returns-clause-group known =

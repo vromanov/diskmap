@@ -210,6 +210,7 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     ensures filled { specs.Filled tree.now.nodes tree.now.hidden place tiles.old tiles.new }
     ensures group { specs.Group tree.now.nodes place tiles.old tiles.new }
     ensures fast { result ≤ specs.fill_steps tree.now.nodes place.folder }
+    ensures tight { result ≤ specs.used_steps tree.now.nodes place.folder (length tiles.new - length tiles.old) }
 {
     let mut steps = Steps::none();
     let (width, height) = (place.area.width, place.area.height);
