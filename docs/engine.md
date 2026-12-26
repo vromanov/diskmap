@@ -29,9 +29,22 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 ## Ready parts and the gallery
 
 A ready part is a proved library in the way of `rattle/switch`. The program puts it to a place that `flow` gives, passes it the events that
-are its own, and lets it draw with its labels. A part says whether it has to be drawn again, and if it says no, it is exactly as before:
-`self.new ≡ self.old`, not only what one sees of it. So a program that holds parts can promise the same of itself. The program decides
-which part hears a key, and it moves the focus from part to part.
+are its own, and lets it draw with its labels. A part says "draw again" exactly when it looks different. `draw` reads nothing but its place
+and its look, so a part that says no has the same picture, although it can have changed inside: a button that is held and dragged off
+looks at rest. The program decides which part hears a key, and it moves the focus from part to part.
+
+A button and a checkbox (`rattle/button`) act when the left button of the mouse comes up over them after it went down over them, and on
+Enter or Space when they have the focus. One that can't be used or isn't shown takes nothing. Proved: the exact state after each event,
+when a part counts as used, "draw again" exactly when the look changes, and the exact commands of `draw`. The switch acts when the
+mouse's button goes down.
+
+A button stays lit under the mouse after a click, and goes out when the mouse leaves the window. After each click `shell` gives the mouse
+back, and Windows says that as "came up outside". So a button that holds nothing ignores a release.
+
+A list (`rattle/listbox`) has a selected row, and the wheel, the keys and a bar that can be dragged move it. It holds no row: it knows how
+many there are and which are seen, and the program writes each seen label at the place that the list gives. So a million rows cost what a
+hundred cost. How far a step of the wheel goes is Windows' setting, which the wheel's input brings along. A click on the bar beside the
+thumb moves a page, and the thumb is at least a row high.
 
 `rattle/gallery` is the second program on the engine, `out/gallery.exe` (`rattle/build.sh gallery`, with `dark` or `light` for the colours).
 It shows each ready part in each state: the first sample can be used, the others stand still.
@@ -53,15 +66,20 @@ The scripts of the gallery are in `rattle/gallery/scripts`. Each part gets one, 
 | `type TEXT` | the finished characters, as an input method delivers them |
 | `move X Y`, `press X Y`, `release X Y`, `click X Y`, `right X Y` | the mouse, in the pixels of the inside. A held button looks held |
 | `wheel X Y STEPS` | above 0 it is turned toward the person |
+| `leave` | the mouse goes out of the window |
 | `still` | waits until two pictures in a row are the same, at most 5 s |
+| `wait MS` | does nothing for MS milliseconds, at most 600000 |
+| `until NAME SECONDS` | waits until the window is like NAME, a picture of this run or a .png file, at most SECONDS. For work that pauses, such as a long reading, where `still` ends too early |
 | `picture NAME` | saves NAME.png in FOLDER, which is `out/hands/SCRIPT'S NAME` if it isn't given |
 | `same NAME OTHER`, `differs NAME OTHER` | OTHER is a picture of this run, or a .png that `picture` saved, from the script's folder |
 | `close` | closes the window. A program that doesn't end in 5 s is ended |
 
-- It ends with 0 if all is as asked. It ends with 1 if a `same`, a `differs`, a `still` or the program failed. It ends with 2 if the
+- It ends with 0 if all is as asked. It ends with 1 if a `same`, a `differs`, a `still`, an `until` or the program failed. It ends with 2 if the
   script is wrong: it names the line and what to write. All lines are read before the program starts.
 - The program gets an empty folder of its own for kept maps, which is deleted after the run. The person's maps are not touched.
 - The program ends with `hands`, also when `hands` is stopped. They share a job.
+- No step changes files. To change them while the window is open, let the script take `picture ready` and then `until changed.png 30`.
+  An outside program waits for ready.png to appear, and then changes the files.
 - `theme` is a message of our own, `WM_CHOOSE_COLOURS`, that every window of the engine understands.
 
 What a hidden desktop can't show:
@@ -71,7 +89,8 @@ What a hidden desktop can't show:
 | a part of the window beyond the screen | it is black. So `hands` puts the inside at the screen's corner and refuses a larger one | tried: 2528 x 1522 on a 2560 x 1440 screen |
 | the theme of the title bar | it stays as Windows is set, also after `theme light`. The pictures don't have the title bar | tried with a whole-window picture |
 | a real change of the monitor's scale | the program hears the message and draws larger. Windows does not enlarge the title bar | tried: `scale 200` |
-| a missing `SetCapture` | a message goes to the window wherever the point is, so a drag beyond the window always arrives | from how `rattle/driver` posts it. No part drags yet |
+| a missing `SetCapture` | a message goes to the window wherever the point is, so a drag beyond the window always arrives | from how `rattle/driver` posts it |
+| the asking for `WM_MOUSELEAVE` | `leave` posts the message itself. `shell` asks Windows for it only while the real mouse is over the window | from `lent::Screen::watch_mouse_leaving`. Not tried with a real mouse |
 | an input method (IME) | `type` posts finished characters. Composing and its window don't happen | from how it posts them. No input method was tried |
 | a UAC prompt | it belongs to another desktop | not tried: tests ask for no rights |
 
@@ -82,9 +101,11 @@ known. A failed run that doesn't repeat is to be reported with its whole output.
 
 | Part | Promise | State |
 |---|---|---|
-| Gallery | a click, Tab, Enter and Space reach the one switch that can be used, and nothing else changes. Past its last half Tab starts again. A new size places all parts anew, each inside the window. "Draw again" is said exactly when something changed | proved in `rattle/gallery` |
-| Gallery | a picture is the background, each title and caption, each switch and the line about the keys, each at its place and in this order. A frame takes no new memory | proved for `view` in `rattle/gallery`, for the area of each command. Which words stand in an area isn't promised |
+| Gallery | the mouse, the wheel and the keys reach the switch, the button, the checkbox and the list that can be used, and no sample changes. Tab goes round the two halves, the button, the checkbox and the list. The count of uses grows with each use of the button. A new size places all parts anew, each inside the window. "Draw again" is said exactly when a part's state or the count changed | proved in `rattle/gallery` |
+| Gallery | a picture is the background, each title and caption, each part, the count of uses and the line about the keys, each at its place and in this order. A frame takes no new memory | proved for `view` in `rattle/gallery`, for the area of each command. Which words stand in an area isn't promised |
 | Switch between two | if it says that it needn't be drawn again, it is as before. A drawing adds at most six commands and no more text than its two labels | proved in `rattle/switch` |
+| Button and checkbox | the exact state after each event. Used only by a release over one that was held, or by Enter or Space with the focus. "Draw again" exactly when the look changes. A button at most 3 commands, a checkbox 4, and no more text than the label | proved in `rattle/button` |
+| List | the exact state after each event. "Draw again" exactly when the look changes. Never more rows seen than fit or than the program has room for. The rows stay inside the list, the thumb inside its bar. A frame takes no new memory | proved in `rattle/listbox`. That its time doesn't grow with the rows is measured by `check extremes` |
 | Layout | rectangles stay in the window, none overlap, and they leave no gap | proved |
 | Layout | they keep the items' order, and each cut gives space by weight | proved |
 | Layout | the item under the mouse is the right one | proved |
@@ -197,6 +218,7 @@ known. A failed run that doesn't repeat is to be reported with its whole output.
 | Messages | the wheel counts in whole steps toward the person, and what is less than a step is kept, so small turns of a touch pad add up and none gets lost | proved for `turned` in `rattle/engine` |
 | Messages | a typed letter above `0xFFFF`, which Windows sends as two halves, comes as one character. A half with no other half and a control character don't come | proved for `typed` in `rattle/engine`. That `shell` keeps the first half between the two messages isn't proved |
 | Messages | a release of the button also comes when Windows takes the mouse away, as a point outside of every window | proved for `input_of`. That `shell` takes the mouse while the button is down isn't proved |
+| Messages | a mouse that left the window is a move to a point outside of every window | proved for `input_of`. That `shell` asks Windows to say it isn't proved |
 | Disk map's program | what each input changes, when a move is animated, what is drawn while the disk is read and after, and that the picture has room | proved in `rattle/map`, for `Browser` |
 | Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic. A folder that the listing with file numbers doesn't read is listed without them, so numbers never turn it into an unread or an empty one | proved in `rattle/listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
 | Pipe to the process with rights | the pipe is made for this computer only, with one place, only if no other has its name, and only for reading. Its client can't let the server act in its name. The numbers and program names that trust is decided on are answers of named calls | proved in `rattle/pipe`, if Windows keeps the contracts below |
