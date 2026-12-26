@@ -136,9 +136,9 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, at: usize, place: Place, 
     let node = large[i].node;
     let percent = match tree.node(node).kind {
         Kind::Folder => 45 + place.depth * 12,
-        Kind::File => 85,
-        Kind::Link => 85,
-        Kind::Again => 85,
+        Kind::File => 82,
+        Kind::Link => 82,
+        Kind::Again => 82,
     };
     let colour = mixed(base, percent);
     Tile { node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour, other: 0 }
