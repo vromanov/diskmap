@@ -55,8 +55,14 @@ fn first_wrong() -> u8 {
     }
 }
 
-/// Prints what it found, since `check run` passes whatever a program returns.
+unsafe extern "C" {
+    /// Ends the made-up Windows: the program fails if a handle or an event is still open.
+    safe fn standin_end();
+}
+
+/// Prints what it found, since only a broken contract changes the exit code.
 #[unconfined]
 fn main() {
     println!("listing_check: first wrong answer {}, where 0 is none", first_wrong());
+    standin_end();
 }

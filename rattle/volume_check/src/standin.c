@@ -17,6 +17,7 @@ static uint32_t last_error;
 
 static void broken(const char *contract) {
     fprintf(stderr, "a contract is broken: %s\n", contract);
+    fflush(stderr);
     _exit(3);
 }
 
@@ -25,7 +26,8 @@ static void all_closed(void) {
         if (handles[i].is_open || events[i].is_open) broken("a handle or an event is still open at the end");
 }
 
-__attribute__((constructor)) static void start(void) { atexit(all_closed); }
+// The check's last call. A Rattle program ends without telling its libraries, so nothing else would run at its end.
+void standin_end(void) { all_closed(); }
 
 // The byte of the made-up volume at this place.
 static uint8_t byte_at(uint64_t at) { return (uint8_t)(at % 251); }
