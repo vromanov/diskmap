@@ -1,7 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 pub mod Order
 pub mod Marks
@@ -24,6 +23,10 @@ from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 from native.List use length
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, thins_long, fits_all)
+
 
 some_same : {A : Type 0} {a b : A} → some a ≡ some b → a ≡ b
 some_same is = grind (default_tactic, is)
@@ -86,30 +89,6 @@ is_old-returns known =
         | inr deep ↦ grind (default_tactic, one, way.value-is, deep.if-time-now.is, deep.if-now-ge86400.is)
       ]
   ]
-
-pub going-weight-taken-requires-clause-paired {𝓁} : going-weight-taken-requires-clause-paired-goal {𝓁}
-going-weight-taken-requires-clause-paired known =
-  let (low, listed, _) = known.marks.invariant in
-  let done : known.marks.i ≡ length known.args.files.now =
-    omega (low, known.takes.invariant.0, known.len.ensures.value, known.marks-test.is) in
-  grind (default_tactic, known.deref.ensures.value, listed, done,
-    thins_long known.args.files.now known.args.now known.args.shift (length known.args.files.now))
-
-pub going-in_bounds-value {𝓁} : going-in_bounds-value-goal {𝓁}
-going-in_bounds-value known =
-  let (low, listed, _) = known.marks.invariant in
-  let done : known.marks.i ≡ length known.args.files.now =
-    omega (low, known.len.ensures.value, known.marks-test.is) in
-  grind (default_tactic, known.deref-2.ensures.value, listed, done, known.takes-test.is, known.len-2.ensures.value,
-    thins_long known.args.files.now known.args.now known.args.shift (length known.args.files.now))
-
-pub going-returns-clause-fits {𝓁} : going-returns-clause-fits-goal {𝓁}
-going-returns-clause-fits known =
-  let (low, _, made, _) = known.takes.invariant in
-  let done : known.takes.k ≡ length known.args.files.now =
-    omega (low, known.len-2.ensures.value, known.takes-test.is) in
-  let fits = fits_all known.args.files.now known.args.now known.args.shift known.args.limit in
-  grind (default_tactic, made, done, fits)
 
 pub going-returns-clause-one_a_day {𝓁} : going-returns-clause-one_a_day-goal {𝓁}
 going-returns-clause-one_a_day known =
