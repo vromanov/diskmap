@@ -23,8 +23,9 @@ pub enum News {
     /// How many pieces of the volume's file table are read, and how many it has. Both are 0 until the pieces are known. A `Found`
     /// after this says that the table was given up, and that the folders are listed.
     Table { read: u32, pieces: u32 },
-    /// All is read, this way.
-    Done { way: Way, tree: Tree, unreadable: Unread },
+    /// All is read, this way. `coarse` is what `kept::coarse` gives for the tree, made by the thread that read it, or `None`
+    /// if that gives nothing. F5 shows it, and making it takes too long for the thread of the window.
+    Done { way: Way, tree: Tree, coarse: Option<Tree>, unreadable: Unread },
     /// The scan that the person asked for gives no new map, so the one from before stays.
     Kept,
     /// What the header says of the two ways: the chosen one, if there are two, and why the fast one gave no tree.
@@ -33,6 +34,15 @@ pub enum News {
     Last { tree: Tree, when: Stamp },
     /// A reading that the person asked for with F5 has started.
     Again,
+}
+
+/// A whole tree that the program has no more use for. Freeing one can take a second, so the program never does it: it sets
+/// the tree aside here until the edge takes it and frees it on a thread of its own.
+#[derive(Drop)]
+pub enum Gone {
+    OfMap(Map),
+    /// A tree that was never shown.
+    Unshown(Tree),
 }
 
 /// What the window shows.
@@ -69,6 +79,10 @@ pub struct Browser {
     aside: Option<Map>,
     /// How often the person asked with F5 for the disk to be read again, counted around.
     reads: u32,
+    /// The coarse tree of the latest tree that was read, which F5 shows.
+    small: Option<Tree>,
+    /// The whole trees that wait to be freed.
+    gone: Vec<Gone>,
     /// A map always has the size of the window.
     ghost sized: { specs.SameSize stage width height dpi },
     ghost below: { specs.BelowHundred stage },
@@ -126,27 +140,22 @@ fn replacing(tree: Tree, unreadable: Unread, folder: u32, width: u32, height: u3
     (map, steps)
 }
 
-/// The map of the coarse tree of `before`'s, in the folder that is open there or the nearest one above it, with its mark,
-/// and as a map from the last time that is read anew. `None` only for a tree that no scan gives.
-/// Memory: the coarse tree, and that of `arrange` and of `Tree::same_place`.
-fn coarser(before: &Map, width: u32, height: u32, dpi: u32) -> (Option<Map>, Steps)
-    ensures made { (next : types.Map) → result.0 ≡ Some next → specs.Coarser before.now width height dpi next }
-    ensures given {
-        specs.Short before.now.tree.nodes → specs.RootFolder before.now.tree.nodes → result.0 ≡ None → ⊥
-    }
+/// The map of `tree`, the coarse one of `before`'s, in the folder that is open there or the nearest one above it, with its
+/// mark, and as a map from the last time that is read anew.
+/// Memory: that of `arrange` and of `Tree::same_place`.
+fn coarser(before: &Map, tree: Tree, width: u32, height: u32, dpi: u32) -> (Map, Steps)
+    ensures made { specs.Coarser before.now tree width height dpi result.0 }
     ensures fast { result.1 ≤ specs.coarser_steps before.now result.0 }
 {
-    let (tree, mut steps) = kept::coarse(&before.tree);
-    let Some(tree) = tree else { return (None, steps) };
-    let (folder, found) = tree.same_place(&before.tree, before.folder);
-    steps.add(found);
+    let _nodes = tree.len();
+    let (folder, mut steps) = tree.same_place(&before.tree, before.folder);
     let (mut map, built) = Map::at(tree, before.unreadable, folder, width, height, dpi);
     steps.add(built);
     let (mark, looked) = map.mark_from(before);
     steps.add(looked);
     map.hovered = mark;
     map.last = Some(LastTime { when: None, percent: 0 });
-    (Some(map), steps)
+    (map, steps)
 }
 
 /// The answer to an input that changed nothing.
@@ -176,8 +185,51 @@ impl Browser {
     {
         Browser {
             stage: Stage::Waiting { files: 0, folders: 0, bytes: 0 }, width: 0, height: 0, dpi: 96, header: Header::new(),
-            made: Way::ByFolders, opened: false, asked: false, aside: None, reads: 0,
+            made: Way::ByFolders, opened: false, asked: false, aside: None, reads: 0, small: None, gone: Vec::new(),
         }
+    }
+
+    /// Gives the whole trees that wait to be freed, for the edge to free them where nobody waits for it.
+    /// Memory: none.
+    pub fn take_gone(&mut self) -> Vec<Gone>
+        ensures given { result ≡ self.old.gone }
+        ensures emptied { specs.Emptied self.old self.new }
+    {
+        core::mem::replace(&mut self.gone, Vec::new())
+    }
+
+    /// Sets a map aside to be freed.
+    /// Memory: a place in the list.
+    fn let_go(&mut self, map: Option<Map>)
+        ensures kept { specs.LetsGo map self.old self.new }
+    {
+        if let Some(map) = map {
+            self.gone.push(Gone::OfMap(map));
+        }
+    }
+
+    /// Puts the map aside, behind another screen.
+    /// Memory: that of `let_go`.
+    fn put_aside(&mut self, map: Map)
+        ensures kept { specs.PutsAside map self.old self.new }
+    {
+        let before = core::mem::replace(&mut self.aside, Some(map));
+        self.let_go(before);
+    }
+
+    /// Puts a map of the window's size on the screen. One that was shown is let go of, and so is one that was aside.
+    /// Memory: that of `let_go`.
+    fn swap_in(&mut self, map: Map)
+        requires wide { map.width ≡ self.old.width }
+        requires high { map.height ≡ self.old.height }
+        requires sharp { map.dpi ≡ self.old.dpi }
+        ensures kept { specs.SwapsIn map self.old self.new }
+    {
+        if let Stage::Shown(before) = core::mem::replace(&mut self.stage, Stage::Shown(map)) {
+            self.let_go(Some(before));
+        }
+        let aside = core::mem::replace(&mut self.aside, None);
+        self.let_go(aside);
     }
 
     /// How often the person turned the switch, counted around. The edge turns the ways as often.
@@ -208,8 +260,9 @@ impl Browser {
     }
 
     /// The disk is read anew, as the person asked: the map that is shown stays and says how far that is, until the new one
-    /// takes its place. It is made of the coarse tree of `kept`, so that no whole tree is held while the next one is read.
-    /// Memory: that of the coarse tree and of its map, while the old one is still there.
+    /// takes its place. It is made of the coarse tree that came with the whole one, and the whole one is let go of, so that it
+    /// is not held while the next one is read.
+    /// Memory: that of the map of the coarse tree.
     fn again(&mut self) -> (Answer, Steps)
         ensures does { specs.HearsAgain self.old self.new result.0 }
         ensures answers { specs.Answers self.old self.new result.0 }
@@ -220,15 +273,20 @@ impl Browser {
         if let Some(_) = before.last {
             return (nothing(), Steps::none());
         }
-        let (next, steps) = coarser(before, self.width, self.height, self.dpi);
-        match next {
-            Some(next) => self.stage = Stage::Shown(next),
+        let steps = match core::mem::replace(&mut self.small, None) {
+            Some(small) => {
+                let Stage::Shown(before) = &self.stage else { return (nothing(), Steps::none()) };
+                let (next, made) = coarser(before, small, self.width, self.height, self.dpi);
+                self.swap_in(next);
+                made
+            }
             None => {
                 if let Stage::Shown(map) = &mut self.stage {
                     map.last = Some(LastTime { when: None, percent: 0 });
                 }
+                Steps::none()
             }
-        }
+        };
         (self.changed(Animate::Nothing), steps)
     }
 
@@ -533,10 +591,10 @@ impl Browser {
         };
         let (mut map, steps) = Map::new(tree, Unread::Folders(0), self.width, self.height, self.dpi);
         map.last = Some(LastTime { when: Some(when), percent });
-        self.stage = Stage::Shown(map);
+        self.swap_in(map);
         self.opened = false;
         self.asked = false;
-        self.aside = None;
+        self.small = None;
         (self.changed(Animate::Nothing), steps)
     }
 
@@ -566,7 +624,7 @@ impl Browser {
         }
         let old = core::mem::replace(&mut self.stage, Stage::Waiting { files: found, folders: seen, bytes: size });
         if let Stage::Shown(map) = old {
-            self.aside = Some(map);
+            self.put_aside(map);
         }
         self.changed(Animate::Nothing)
     }
@@ -610,7 +668,7 @@ impl Browser {
         };
         let old = core::mem::replace(&mut self.stage, next);
         if let Stage::Shown(map) = old {
-            self.aside = Some(map);
+            self.put_aside(map);
         }
         self.changed(Animate::Nothing)
     }
@@ -619,8 +677,8 @@ impl Browser {
     /// folder in it or it was made the same way. It always takes the place of a map from the last time, and then it shows
     /// the folder that was open there.
     /// Memory: that of `Map::new`.
-    fn done(&mut self, way: Way, tree: Tree, unreadable: Unread) -> (Answer, Steps)
-        ensures does { specs.HearsDone way tree unreadable self.old self.new result.0 }
+    fn done(&mut self, way: Way, tree: Tree, coarse: Option<Tree>, unreadable: Unread) -> (Answer, Steps)
+        ensures does { specs.HearsDone way tree coarse unreadable self.old self.new result.0 }
         ensures answers { specs.Answers self.old self.new result.0 }
         ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
         ensures fast { result.1 ≤ specs.built self.new.stage + specs.finding tree self.old.stage self.new.stage }
@@ -629,7 +687,9 @@ impl Browser {
         if !self.shows_last() {
             if let Stage::Shown(_) = self.stage {
                 if !self.asked && (self.opened || is_same_way(way, self.made)) {
-                    return (nothing(), Steps::none());
+                    // Nothing looks different, but the tree has to be given out.
+                    self.gone.push(Gone::Unshown(tree));
+                    return (self.changed(Animate::Nothing), Steps::none());
                 }
             }
         }
@@ -644,12 +704,12 @@ impl Browser {
         // The focus of a map that is read again stays on what had it.
         let (map, built) = replacing(tree, unreadable, folder, self.width, self.height, self.dpi, &self.stage);
         steps.add(built);
-        self.stage = Stage::Shown(map);
+        self.swap_in(map);
+        self.small = coarse;
         self.made = way;
         // A folder that is open in the new map is in use, as one that the person opened there.
         self.opened = folder != 0;
         self.asked = false;
-        self.aside = None;
         (self.changed(Animate::Nothing), steps)
     }
 
@@ -669,7 +729,9 @@ impl Browser {
         let mut steps = Steps::none();
         if let Some(mut map) = core::mem::replace(&mut self.aside, None) {
             // A map is put aside only while another screen is shown.
-            if let Stage::Shown(_) = self.stage {} else {
+            if let Stage::Shown(_) = self.stage {
+                self.let_go(Some(map));
+            } else {
                 if map.width != self.width || map.height != self.height || map.dpi != self.dpi {
                     let (_, _, updated) = map.update(Event::Sized { width: self.width, height: self.height, dpi: self.dpi });
                     steps.add(updated);
@@ -691,7 +753,7 @@ impl Browser {
         match news {
             News::Found { files, folders, bytes } => (self.found(files, folders, bytes), Steps::none()),
             News::Table { read, pieces } => (self.table(read, pieces), Steps::none()),
-            News::Done { way, tree, unreadable } => self.done(way, tree, unreadable),
+            News::Done { way, tree, coarse, unreadable } => self.done(way, tree, coarse, unreadable),
             News::Kept => self.kept(),
             News::Last { tree, when } => self.last(tree, when),
             News::Again => self.again(),

@@ -58,7 +58,15 @@ pub fn show(folder: &str, cuts: u32) {
 pub fn run(mut runner: Runner, theme: Option<Theme>) {
     let mut obeyed = Obeyed::default();
     let keeper = runner.keeper();
-    shell::run_as("Disk map", theme, Browser::new(), move |program: &Browser| news(&mut runner, &mut obeyed, program));
+    shell::run_taking("Disk map", theme, Browser::new(), move |program: &mut Browser| {
+        // The whole trees that the map has set aside are freed on a thread of their own: the freeing took 0.3 s for
+        // 20 million nodes while a reading ran, and the window would not answer meanwhile.
+        let gone = program.take_gone();
+        if !gone.is_empty() {
+            std::thread::spawn(move || drop(gone));
+        }
+        news(&mut runner, &mut obeyed, program)
+    });
     // The window is gone. A file that is still being written is finished.
     keeper.finish();
 }
@@ -98,7 +106,7 @@ pub fn news(runner: &mut Runner, obeyed: &mut Obeyed, program: &Browser) -> Opti
         runner.opened();
     }
     if let Some(done) = runner.poll() {
-        return Some(News::Done { way: done.way, tree: done.tree, unreadable: done.unread });
+        return Some(News::Done { way: done.way, tree: done.tree, coarse: done.coarse, unreadable: done.unread });
     }
     let (chosen, lost) = (runner.switch(), runner.lost());
     if !is_same_choice(chosen, program.chosen()) || !is_same_note(trouble(lost), program.lost()) {

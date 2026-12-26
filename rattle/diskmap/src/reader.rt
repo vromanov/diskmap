@@ -38,7 +38,7 @@ pub struct Shared {
     progress: Mutex<Progress>,
     /// There while the file table of a volume is read, and not while folders are listed.
     table: Mutex<Option<Pieces>>,
-    done: Mutex<Option<(Scan, Unread)>>,
+    done: Mutex<Option<(Scan, Unread, Option<Tree>)>>,
     pace: AtomicU8,
     /// The folders that Windows was asked to list.
     listed: AtomicU32,
@@ -120,12 +120,12 @@ impl Shared {
         *self.progress.lock().unwrap()
     }
 
-    pub fn finish(&self, scan: Scan, unread: Unread) {
-        *self.done.lock().unwrap() = Some((scan, unread));
+    pub fn finish(&self, scan: Scan, unread: Unread, coarse: Option<Tree>) {
+        *self.done.lock().unwrap() = Some((scan, unread, coarse));
     }
 
-    /// What was read, once and when it is ready, with what could not be.
-    pub fn take(&self) -> Option<(Scan, Unread)> {
+    /// What was read, once and when it is ready, with what could not be, and its coarse tree.
+    pub fn take(&self) -> Option<(Scan, Unread, Option<Tree>)> {
         self.done.lock().unwrap().take()
     }
 }

@@ -1,6 +1,3 @@
-from RattleGenerated.Prelude use ThisTarget
-mod Colours ⦃this_target : ThisTarget⦄ where
-
 -- The colours of the tiles: each can hold its caption.
 
 from Rattle.draw.types use Dark, Light, Palette

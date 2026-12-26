@@ -145,7 +145,7 @@ same_map old new folder width height dpi =
 -- After the tree came, only its coming arranges the map. The three inputs behind it look at its tiles at most.
 pub fed_last : (tree : Tree) → Shape tree.nodes → tree.space ≡ none → (files folders bytes width steps : ℕ) (old new : program-Browser)
   → At (program-Stage.Waiting files folders bytes) width 600 96 old
-  → Spent Passed Most (News-of (program-News.Done ByFolders tree (Folders 0)) ∷ Key Escape ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))
+  → Spent Passed Most (News-of (program-News.Done ByFolders tree none (Folders 0)) ∷ Key Escape ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))
       ∷ Tick 15 ∷ []) old new steps
   → steps ≤ 4 + arrange_steps + 3 * 5
 fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) no_drive files folders bytes width steps old new at_old paid =
@@ -158,8 +158,8 @@ fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) no
   let (map, last, at_one, at_two, at_three, still, tree_is, _, folder, _, full, same_folder, same_tiles, same_width, same_height,
     same_dpi, _, _) = walk in
   -- No map from the last time is shown before the tree comes, so no folder is looked for.
-  let came : Most old (News-of (program-News.Done ByFolders tree (Folders 0))) one ≡ arranging_of map =
-    let spent_is : Most old (News-of (program-News.Done ByFolders tree (Folders 0))) one
+  let came : Most old (News-of (program-News.Done ByFolders tree none (Folders 0))) one ≡ arranging_of map =
+    let spent_is : Most old (News-of (program-News.Done ByFolders tree none (Folders 0))) one
       ≡ Rattle.map.specs.built one.stage + Rattle.map.specs.finding tree old.stage one.stage = refl in
     let built_is : Rattle.map.specs.built one.stage ≡ arranging_of map = ap (λ s. Rattle.map.specs.built s) at_one.0 in
     let none_looked : Rattle.map.specs.finding tree old.stage one.stage ≡ 0 =
@@ -252,7 +252,7 @@ pub walked : (tree : Tree) → Shape tree.nodes → tree.space ≡ none → (fil
   → Spent Passed Most (Window-sized 640 480 96 ∷ News-of (program-News.Found files folders bytes) ∷ []) start middle first
   → stepped ≤ Most middle (Window-sized width 600 96) shown
   → made ≤ stage_room shown.stage + (stage_view shown.stage + 160)
-  → Spent Passed Most (News-of (program-News.Done ByFolders tree (Folders 0)) ∷ Key Escape
+  → Spent Passed Most (News-of (program-News.Done ByFolders tree none (Folders 0)) ∷ Key Escape
       ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) ∷ Tick 15 ∷ []) shown end last
   → drawn_last ≤ stage_room end.stage + (stage_view end.stage + 160)
   → first + stepped + made + last + drawn_last ≤ show_steps

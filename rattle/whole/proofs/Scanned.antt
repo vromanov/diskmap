@@ -1,6 +1,3 @@
-from RattleGenerated.Prelude use ThisTarget
-mod Scanned ⦃this_target : ThisTarget⦄ where
-
 -- What the finished tree of the made-up disk is, from what `scan` says: which folders it took, what each was answered, and what
 -- adding the answers one after the other made of the tree.
 
