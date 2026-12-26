@@ -4,9 +4,11 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.types use Child, Node
 from Rattle.layout.specs use AllApart, Apart
 from Rattle.layout.types use Rect
-from Rattle.map.specs use AllChildren, AllInside, Group, Inside, IsKnown, moved, sizes_from, tile_for, tile_of, tiles_from
+from Rattle.map.specs use AllChildren, AllInside, Group, Inside, IsKnown, moved, other_tile, sizes_from, tile_for, tile_of, tiles_from
 from Rattle.map.types use Place, Tile
+from native.Bool use eqb
 from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from std.Option use Option, none, some
@@ -29,26 +31,26 @@ with_rest [] rest = refl
 with_rest (child ∷ children) rest = ap (λ list. child.size ∷ list) (with_rest children rest)
 
 -- Each tile is that of a cut.
-at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
-  → get_elem? (tiles_from nodes place large others i cuts) j ≡ some tile
-  → (cut : Rect) × (get_elem? cuts j ≡ some cut) × (tile ≡ tile_for nodes place large others (i + j) cut)
-at_tiles _ _ _ _ _ [] _ _ found = absurd (grind only found)
-at_tiles nodes place large others i (cut ∷ _) zero tile found =
-  (cut, refl, (let same : tile ≡ tile_for nodes place large others i cut = grind only found in same)
-    ∙ ap (λ n. tile_for nodes place large others n cut) (let same : i ≡ i + 0 = omega in same))
-at_tiles nodes place large others i (_ ∷ rest) (suc j) tile found =
-  let (cut, at_j, is) = at_tiles nodes place large others (i + 1) rest j tile found in
-  (cut, at_j, is ∙ ap (λ n. tile_for nodes place large others n cut) (let same : i + 1 + j ≡ i + suc j = omega in same))
+at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
+  → get_elem? (tiles_from nodes place large others at i cuts) j ≡ some tile
+  → (cut : Rect) × (get_elem? cuts j ≡ some cut) × (tile ≡ tile_for nodes place large others at (i + j) cut)
+at_tiles _ _ _ _ _ _ [] _ _ found = absurd (grind only found)
+at_tiles nodes place large others at i (cut ∷ _) zero tile found =
+  (cut, refl, (let same : tile ≡ tile_for nodes place large others at i cut = grind only found in same)
+    ∙ ap (λ n. tile_for nodes place large others at n cut) (let same : i ≡ i + 0 = omega in same))
+at_tiles nodes place large others at i (_ ∷ rest) (suc j) tile found =
+  let (cut, at_j, is) = at_tiles nodes place large others at (i + 1) rest j tile found in
+  (cut, at_j, is ∙ ap (λ n. tile_for nodes place large others at n cut) (let same : i + 1 + j ≡ i + suc j = omega in same))
 
 -- What every tile of a group has, whichever item it is for.
 Same : List Node → Place → Rect → Tile → Type 0
 Same nodes place cut tile = (tile.area ≡ moved place.area cut) × (tile.depth ≡ place.depth) × (tile.holder ≡ place.holder)
   × (tile.inside ≡ place.folder) × IsKnown nodes tile
 
-same_for : (nodes : List Node) (place : Place) (large : List Child) (others i : ℕ) (cut : Rect) → AllChildren nodes place.folder large
-  → Same nodes place cut (tile_for nodes place large others i cut)
+same_for : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cut : Rect) → AllChildren nodes place.folder large
+  → Same nodes place cut (tile_for nodes place large others at i cut)
 unfolding Same
-same_for nodes place large others i cut real = by_item (get_elem? large i) refl
+same_for nodes place large others at i cut real = chosen (eqb i at)
   where
   by_item : (item : Option Child) → get_elem? large i ≡ item → Same nodes place cut (tile_of nodes place others i cut item)
   by_item none _ = (refl, refl, refl, refl, λ n found. absurd (grind only found))
@@ -56,26 +58,29 @@ same_for nodes place large others i cut real = by_item (get_elem? large i) refl
     let (node, at_node, _, _) = real i child at_i in
     (refl, refl, refl, refl, λ n found.
       let same : child.node ≡ n = grind only found in omega (at_bound nodes child.node at_node, same))
+  chosen : (is : Bool) → Same nodes place cut (cond is (other_tile place i cut) (tile_of nodes place others i cut (get_elem? large i)))
+  chosen true = (refl, refl, refl, refl, λ n found. absurd (grind only found))
+  chosen false = by_item (get_elem? large i) refl
 
 pub group : (nodes : List Node) (place : Place) (large : List Child) (others : ℕ) (cuts : List Rect) (old new : List Tile)
   → AllChildren nodes place.folder large → AllInside place.area.width place.area.height cuts → AllApart cuts
-  → new ≡ old ++ tiles_from nodes place large others 0 cuts → Group nodes place old new
+  → (at : ℕ) → new ≡ old ++ tiles_from nodes place large others at 0 cuts → Group nodes place old new
 unfolding Same
-group nodes place large others cuts old new real inside apart is_new =
-  ( tiles_from nodes place large others 0 cuts
+group nodes place large others cuts old new real inside apart at is_new =
+  ( tiles_from nodes place large others at 0 cuts
   , is_new
   , (λ i tile at_i.
-      let (cut, at_cut, is) = at_tiles nodes place large others 0 cuts i tile at_i in
-      let (area, depth, holder, folder, known) = subst (Same nodes place cut) (sym is) (same_for nodes place large others (0 + i) cut real) in
+      let (cut, at_cut, is) = at_tiles nodes place large others at 0 cuts i tile at_i in
+      let (area, depth, holder, folder, known) = subst (Same nodes place cut) (sym is) (same_for nodes place large others at (0 + i) cut real) in
       let (wide, high) = inside i cut at_cut in
       ( ( omega (ap (λ r. r.x) area), omega (ap (λ r. r.x) area, ap (λ r. r.width) area, wide)
         , omega (ap (λ r. r.y) area), omega (ap (λ r. r.y) area, ap (λ r. r.height) area, high))
       , depth, holder, folder, known))
   , (λ i j one other differ at_i at_j.
-      let (cut, at_cut, is) = at_tiles nodes place large others 0 cuts i one at_i in
-      let (cut2, at_cut2, is2) = at_tiles nodes place large others 0 cuts j other at_j in
-      let area = (subst (Same nodes place cut) (sym is) (same_for nodes place large others (0 + i) cut real)).0 in
-      let area2 = (subst (Same nodes place cut2) (sym is2) (same_for nodes place large others (0 + j) cut2 real)).0 in
+      let (cut, at_cut, is) = at_tiles nodes place large others at 0 cuts i one at_i in
+      let (cut2, at_cut2, is2) = at_tiles nodes place large others at 0 cuts j other at_j in
+      let area = (subst (Same nodes place cut) (sym is) (same_for nodes place large others at (0 + i) cut real)).0 in
+      let area2 = (subst (Same nodes place cut2) (sym is2) (same_for nodes place large others at (0 + j) cut2 real)).0 in
       let free = apart i j cut cut2 differ at_cut at_cut2 in
       omega (free, ap (λ r. r.x) area, ap (λ r. r.width) area, ap (λ r. r.y) area, ap (λ r. r.height) area,
         ap (λ r. r.x) area2, ap (λ r. r.width) area2, ap (λ r. r.y) area2, ap (λ r. r.height) area2))

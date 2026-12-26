@@ -27,7 +27,7 @@ pub struct Shown {
 /// its root and moves the mouse outside of the window. An answer that the libraries do not promise gives a `Shown` of zeros.
 /// Memory: the map, and two pictures.
 pub fn show(tree: Tree, files: u64, folders: u64, bytes: u64, width: u32) -> (Shown, Steps)
-    requires { (files < 10) × specs.Shape tree.nodes }
+    requires { (files < 10) × specs.Shape tree.nodes × (tree.space ≡ None) }
     ensures { result.0 ≡ specs.shown width files }
     ensures fast { result.1 ≤ specs.show_steps }
 {

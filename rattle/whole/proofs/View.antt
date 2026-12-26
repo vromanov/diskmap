@@ -7,9 +7,10 @@ from Rattle.disk.types use Node, Tree
 from Rattle.draw.specs use filled
 from Rattle.draw.types use Command, Picture
 from Rattle.engine.types use Answer, Escape, Input, Key, LessMotion, Nothing, Moved as Mouse-moved, News as News-of, Sized as Window-sized, Tick
+from native.Bool use eqb
 from Rattle.map.specs use shows_old, count_of, blurred, caption_units, click_hint, draw_units, drawn_anew, drops, fast_word, header, header_units,
   holds_map, is_marked, is_over, is_shown_stage, no_header, note, note_at, note_of, ordinary_word, placed, pointed, same_way, scaled,
-  under_header, unfocused_over, Fresh, Full, HeaderState, Made, hint_units, path_text, tiles_units, total_units, unread, whole,
+  under_header, unfocused_over, beside_root, Fresh, Full, HeaderState, Made, hint_units, path_text, tiles_units, total_units, unread, whole,
   without_mark, Blank, Browses, Draws, DrawsHeader, DrawsNote, DrawsTiles, Pictured, PicturedStage, SameTree, Under
 use Rattle.switch.specs as switching
 from Rattle.rights.types use ByFolders
@@ -116,7 +117,7 @@ idle part is stage x y said absent width height dpi =
 abbrev pub Finished : Tree → (width : ℕ) → program-Browser → Type 0
 Finished tree width state = (map : Map) × At (program-Stage.Shown map) width 600 96 state × (map.tree ≡ tree)
   × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.hovered ≡ none) × (map.last ≡ none)
-  × Full map.tree.nodes map.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+  × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
 
 -- What the four inputs behind the tree leave: its map, which the last move of the mouse leaves as it was but for the mark.
 abbrev pub Through : Tree → (width : ℕ) → (one two three new : program-Browser) → Type 0
@@ -124,7 +125,7 @@ Through tree width one two three new = (map : Map) × (last : Map)
   × At (program-Stage.Shown map) width 600 96 one × At (program-Stage.Shown map) width 600 96 two
   × At (program-Stage.Shown last) width 600 96 three × (new ≡ three)
   × (map.tree ≡ tree) × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.last ≡ none)
-  × Full map.tree.nodes map.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+  × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
   × (last.folder ≡ map.folder) × (last.tiles ≡ map.tiles) × (last.width ≡ map.width) × (last.height ≡ map.height)
   × (last.dpi ≡ map.dpi) × (last.hovered ≡ none) × SameTree map last
 
@@ -142,14 +143,14 @@ through tree files folders bytes width start one two three new (read, wide, high
   let not_old : shows_old start.stage ≡ false = ap shows_old read in
   let (_, _, taken) = done in
   let (map, tree_is, unreadable, folder, hovered, last_none, full, one_is, _) = taken not_old empty in
-  let wide_full : Full map.tree.nodes map.tree.hidden 0 (under_header width start.height start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles =
-    subst (λ w. Full map.tree.nodes map.tree.hidden 0 (under_header w start.height start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles)
+  let wide_full : Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width start.height start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles =
+    subst (λ w. Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header w start.height start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles)
       wide full in
-  let high_full : Full map.tree.nodes map.tree.hidden 0 (under_header width 600 start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles =
-    subst (λ h. Full map.tree.nodes map.tree.hidden 0 (under_header width h start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles)
+  let high_full : Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width 600 start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles =
+    subst (λ h. Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width h start.dpi) (scaled 20 start.dpi) (length map.tiles) map.tiles)
       high wide_full in
-  let filled_in : Full map.tree.nodes map.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles =
-    subst (λ d. Full map.tree.nodes map.tree.hidden 0 (under_header width 600 d) (scaled 20 d) (length map.tiles) map.tiles) dense high_full in
+  let filled_in : Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles =
+    subst (λ d. Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width 600 d) (scaled 20 d) (length map.tiles) map.tiles) dense high_full in
   let at_one : At (program-Stage.Shown map) width 600 96 one =
     ( ap (λ s. s.stage) one_is, ap (λ s. s.width) one_is ∙ wide, ap (λ s. s.height) one_is ∙ high,
       ap (λ s. s.dpi) one_is ∙ dense, ap (λ s. header s.header) one_is ∙ bare ) in
@@ -179,9 +180,9 @@ finished : (tree : Tree) (width : ℕ) (one two three new : program-Browser) →
 finished tree width one two three new
   (map, last, _, _, at_three, still, tree_is, unreadable, folder, last_none, full, same_folder, same_tiles, _, _, _, clear,
     (same_tree, same_count, same_last)) =
-  let kept : Full last.tree.nodes last.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length last.tiles) last.tiles =
-    subst (λ l. Full last.tree.nodes last.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length l) l) (sym same_tiles)
-      (subst (λ t. Full t.nodes t.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles) (sym same_tree) full) in
+  let kept : Full last.tree.nodes last.tree.hidden (beside_root last.tree.nodes last.tree.space 0) 0 (under_header width 600 96) (scaled 20 96) (length last.tiles) last.tiles =
+    subst (λ l. Full last.tree.nodes last.tree.hidden (beside_root last.tree.nodes last.tree.space 0) 0 (under_header width 600 96) (scaled 20 96) (length l) l) (sym same_tiles)
+      (subst (λ t. Full t.nodes t.hidden (beside_root t.nodes t.space 0) 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles) (sym same_tree) full) in
   ( last, subst (λ b. At (program-Stage.Shown last) width 600 96 b) (sym still) at_three, same_tree ∙ tree_is,
     same_count ∙ unreadable, same_folder ∙ folder, clear, same_last ∙ last_none, kept )
 
@@ -208,41 +209,46 @@ short_mark false false _ short = short
 short_mark false true given short = omega (short, length-drop 4 given)
 
 captions : (nodes : List Node) (names : List ℕ) → ((i : ℕ) → length (name nodes names i) ≤ 1) → (tiles : List Tile)
-  → ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Known tile) → tiles_units nodes names tiles ≤ 30 * length tiles
+  → ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Known tile) → tiles_units nodes names tiles ≤ 45 * length tiles
 captions _ _ _ [] _ = omega
 captions nodes names short (tile ∷ tiles) known =
   let rest = captions nodes names short tiles (λ k t at_k. known (suc k) t at_k) in
-  let head : caption_units nodes names tile ≤ 30 = elim (known 0 tile refl) [
+  let head : caption_units nodes names tile ≤ 45 = elim (known 0 tile refl) [
     | inl nothing ↦
-      let is : caption_units nodes names tile ≡ 27 = ap (Rattle.map.specs.caption_units_node nodes names) nothing in
-      omega only is
+      let is : caption_units nodes names tile ≡ cond (eqb tile.other 0) 27 45 =
+        ap (Rattle.map.specs.caption_units_node nodes names tile.other) nothing in
+      grind only is
     | inr (n, is_n, _, _) ↦
       let is : caption_units nodes names tile ≡ length (name nodes names n) + 29 =
-        ap (Rattle.map.specs.caption_units_node nodes names) is_n in
+        ap (Rattle.map.specs.caption_units_node nodes names tile.other) is_n in
       omega (is, short n)
   ] in
   omega (head, rest)
 
 -- The picture of the finished tree can be held: it has few tiles and short texts.
 pub small : (tree : Tree) → Shape tree.nodes → (width : ℕ) (map : Map) → map.tree ≡ tree → map.unreadable ≡ Folders 0 → map.folder ≡ 0
-  → map.hovered ≡ none → map.last ≡ none → Full map.tree.nodes map.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
-  → (3 * length map.tiles + 4 ≤ 19) × (draw_units map ≤ 400)
-small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) width map tree_is unreadable folder hovered not_kept full =
+  → map.hovered ≡ none → map.last ≡ none → tree.space ≡ none → Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+  → (3 * length map.tiles + 4 ≤ 19) × (draw_units map ≤ 500)
+small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) width map tree_is unreadable folder hovered not_kept no_drive full =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
   let nodes_are : map.tree.nodes ≡ nodes = ap (λ t. t.nodes) tree_is ∙ shape in
-  let made = subst (λ l. Made l map.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles) nodes_are full.2 in
+  let drive : beside_root map.tree.nodes map.tree.space 0 ≡ 0 =
+    ap (λ space. beside_root map.tree.nodes space 0) (ap (λ t. t.space) tree_is ∙ no_drive) in
+  let made = subst (λ l. Made l map.tree.hidden 0 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles) nodes_are
+    (subst (λ other. Made map.tree.nodes map.tree.hidden other 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles)
+      drive full.2) in
   let (five, known) = few a b c d map.tree.hidden a1 a2 b1 b2 c_file d_file (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles made in
   let names : List ℕ = map.tree.names in
   let short : (i : ℕ) → length (name nodes names i) ≤ 1 = short_name a b c d n1 n2 n3 n4 names in
-  let tiles : tiles_units map.tree.nodes names map.tiles ≤ 150 =
-    subst (λ l. tiles_units l names map.tiles ≤ 150) (sym nodes_are)
+  let tiles : tiles_units map.tree.nodes names map.tiles ≤ 225 =
+    subst (λ l. tiles_units l names map.tiles ≤ 225) (sym nodes_are)
       (omega (captions nodes names short map.tiles known, five)) in
   let root_path : length (path_text nodes names 0) ≤ 1 =
     short_mark (ltb 32768 (length (name nodes names 0))) (ltb 4 (length (name nodes names 0))) (name nodes names 0) (short 0) in
   let path : length (path_text map.tree.nodes names map.folder) ≤ 1 =
     subst (λ f. length (path_text map.tree.nodes names f) ≤ 1) (sym folder)
       (subst (λ l. length (path_text l names 0) ≤ 1) (sym nodes_are) root_path) in
-  let total : total_units ≡ 108 = refl in
+  let total : total_units ≡ 174 = refl in
   let click : length click_hint ≡ 48 = refl in
   let hint : hint_units map ≤ 48 =
     let no_lead : Rattle.map.specs.lead_units map.last ≡ 0 = ap (λ l. Rattle.map.specs.lead_units l) not_kept in

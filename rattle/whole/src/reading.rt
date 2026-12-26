@@ -28,14 +28,14 @@ impl Folders for MadeUp {
             entries.push(Entry { name_at: 1, name_length: 1, kind: Kind::File, size: self.file_size });
             names.push(100);
             names.push(97);
-            return (Some(Listing { is_read: true, entries, names, content: self.file_size }), once);
+            return (Some(Listing { is_read: true, entries, names, content: self.file_size, ids: Vec::new() }), once);
         }
         if path.len() == 3 && path[0] == 82 && path[1] == 92 && path[2] == 100 {
             entries.push(Entry { name_at: 0, name_length: 1, kind: Kind::File, size: 2 });
             names.push(98);
-            return (Some(Listing { is_read: true, entries, names, content: 2 }), once);
+            return (Some(Listing { is_read: true, entries, names, content: 2, ids: Vec::new() }), once);
         }
-        (Some(Listing { is_read: false, entries, names, content: 0 }), once)
+        (Some(Listing { is_read: false, entries, names, content: 0, ids: Vec::new() }), once)
     }
 
     /// Steps: none. There is no window to tell.
@@ -64,6 +64,7 @@ pub struct Read {
 pub fn read_disk(file_size: u64) -> (Read, Steps)
     requires { file_size < 2 ^ 32 }
     ensures { (result.0.report ≡ specs.report file_size) × specs.Shape result.0.tree.nodes }
+    ensures no_drive { result.0.tree.space ≡ None }
     ensures fast { result.1 ≤ specs.read_steps }
     total_if { 5 < this-call.lock_limit }
 {
@@ -79,6 +80,8 @@ pub fn read_disk(file_size: u64) -> (Read, Steps)
     steps.add(walked);
     let summed = tree.roll_up();
     steps.add(summed);
+    // The made-up disk is no drive, so no tile stands for its other used space.
+    tree.measured(None);
     let top = tree.node(0);
     let report = Report { bytes: top.size, files: top.files, nodes: tree.len(), unreadable };
     (Read { tree, report }, steps)

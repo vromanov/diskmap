@@ -90,8 +90,46 @@ pub fn numbers_name_files(path: &[u16; 7], drive: u32, system: &[u16; 16]) -> bo
     ensures { result ≡ specs.numbers_name_files path.now drive system.now }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
-    // Removable, fixed or a RAM disk.
-    on_a_letter(path) && (drive == 2 || drive == 3 || drive == 6) && is_ntfs(system)
+    on_a_letter(path) && local_drive(drive) && is_ntfs(system)
+}
+
+/// Whether what `GetDriveTypeW` says is a drive of this computer: removable, fixed or a RAM disk.
+/// Steps: constant.
+/// Memory: none.
+fn local_drive(drive: u32) -> bool
+    ensures { result ≡ specs.local_drive drive }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    drive == 2 || drive == 3 || drive == 6
+}
+
+/// Whether `path`, as `long_path` gives it, is the root of a drive of this computer: `\\?\X:\`. `drive` is what
+/// `GetDriveTypeW` says of its letter.
+/// Steps: constant.
+/// Memory: none.
+pub fn is_drive_root(path: &[u16], drive: u32) -> bool
+    ensures { result ≡ specs.is_drive_root path.now drive }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if path.len() != 7 {
+        return false;
+    }
+    let start = [path[0], path[1], path[2], path[3], path[4], path[5], path[6]];
+    on_a_letter(&start) && local_drive(drive)
+}
+
+/// The used and the free bytes of a drive, from what `GetDiskSpaceInformationW` writes. The first two numbers are all allocation
+/// units and the free ones, and the two halves of the last are the sectors of a unit and the bytes of a sector. So used counts
+/// what Windows reserves, as Explorer does, and a quota changes neither. Each result stops at the largest number.
+/// Steps: constant.
+/// Memory: none.
+pub fn space_of(info: &[u64; 12]) -> (u64, u64)
+    ensures { result ≡ specs.space_of info.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let unit = (info[11] % 4294967296).saturating_mul(info[11] / 4294967296);
+    let used = info[0].saturating_sub(info[1]).saturating_mul(unit);
+    (used, info[1].saturating_mul(unit))
 }
 
 /// Whether programs are dark, from what `RegGetValueW` answered for `AppsUseLightTheme`: its status and the number that it

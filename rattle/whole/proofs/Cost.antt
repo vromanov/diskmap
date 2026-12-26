@@ -10,7 +10,7 @@ from Rattle.engine.types use Answer, Escape, Input, Key, Moved as Mouse-moved, N
 from Rattle.engine.specs use Fed, Spent
 from Rattle.map.specs use count_of, arranging, arranging_of, browsing, spent, Fresh, caption_steps, caption_steps_node, click_hint, draw_steps, drawing,
   filling, fill_steps, full_stop, hint_steps, hint_steps_hovered, hint_walk, hint_walk_hovered, looking, opened, opening_steps, path_text,
-  reading_steps, rearranged, room_steps, same_view, scaled, stage_room, stage_view, tile_steps, total_steps, under_header, unread, unread_words, Browses,
+  beside_root, reading_steps, rearranged, room_steps, same_view, scaled, stage_room, stage_view, tile_steps, total_steps, under_header, unread, unread_words, Browses,
   Full, Made
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.map.types use Folders, program-Browser, program-News, program-Stage, Map, Place, Tile
@@ -33,7 +33,7 @@ Most old input new = spent input old new
 -- What opening the tile at `n` costs: nothing, unless it is the tile of `d`.
 abbrev Price : List Node → ℕ → List Tile → ℕ → Type 0
 Price nodes label tiles n = (tile_steps nodes label (get_elem? tiles n) n ≡ 0)
-  ⊎ ((tile : Tile) × (get_elem? tiles n ≡ some tile) × (tile.node ≡ some 1) × (tile_steps nodes label (get_elem? tiles n) n ≤ 12))
+  ⊎ ((tile : Tile) × (get_elem? tiles n ≡ some tile) × (tile.node ≡ some 1) × (tile_steps nodes label (get_elem? tiles n) n ≤ 20))
 
 price : (a b c d : Node) → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File → d.kind ≡ File → (label : ℕ) (tiles : List Tile)
   → ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Known tile) → (n : ℕ) → Price (a ∷ b ∷ c ∷ d ∷ []) label tiles n
@@ -46,11 +46,11 @@ price a b c d first count c_file d_file label tiles known n = at (get_elem? tile
     of tile found none closed =
       inl (ap (λ t. tile_steps nodes label t n) found ∙ ap (opening_steps nodes) closed)
     of tile found (some place) is_open =
-      let (one, folder) = opens a b c d c_file d_file label tile n place (known n tile found) is_open in
-      let most : fill_steps nodes 1 ≡ 12 =
-        subst (λ f. std.Path.◌≡◌ (Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes f (f + b.children)) + 1)) 12)
+      let (one, folder, _) = opens a b c d c_file d_file label tile n place (known n tile found) is_open in
+      let most : fill_steps nodes 1 ≡ 20 =
+        subst (λ f. std.Path.◌≡◌ (Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes f (f + b.children)) + 2)) 20)
           (sym first)
-          (subst (λ m. Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes 3 (3 + m)) + 1) ≡ 12) (sym count)
+          (subst (λ m. Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes 3 (3 + m)) + 2) ≡ 20) (sym count)
             refl) in
       let cost : tile_steps nodes label (get_elem? tiles n) n ≡ fill_steps nodes place.folder =
         ap (λ t. tile_steps nodes label t n) found ∙ ap (opening_steps nodes) is_open in
@@ -59,11 +59,11 @@ price a b c d first count c_file d_file label tiles known n = at (get_elem? tile
     at none nothing = inl (ap (λ t. tile_steps nodes label t n) nothing)
     at (some tile) found = of tile found (opened nodes label tile n) refl
 
--- A round for each tile, and 12 once.
+-- A round for each tile, and 20 once.
 abbrev Looked : List Node → ℕ → List Tile → ℕ → Type 0
 Looked nodes label tiles n = (looking nodes label tiles n ≤ n)
   ⊎ ((j : ℕ) × (tile : Tile) × (j < n) × (get_elem? tiles j ≡ some tile) × (tile.node ≡ some 1)
-      × (looking nodes label tiles n ≤ n + 12))
+      × (looking nodes label tiles n ≤ n + 20))
 
 looked : (nodes : List Node) (label : ℕ) (tiles : List Tile) → ((n : ℕ) → Price nodes label tiles n)
   → ((i j : ℕ) (one other : Tile) → get_elem? tiles i ≡ some one → get_elem? tiles j ≡ some other → one.node ≡ some 1
@@ -89,23 +89,27 @@ looked nodes label tiles prices single (suc n) =
 -- The map of the made-up tree has at most five tiles, and takes few steps to arrange.
 pub arranged : (a b c d : Node) → a.first_child ≡ 1 → a.children ≡ 2 → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File
   → d.kind ≡ File → (width : ℕ) (map : Map) → map.tree.nodes ≡ a ∷ b ∷ c ∷ d ∷ [] → map.folder ≡ 0
-  → Full map.tree.nodes map.tree.hidden 0 (under_header width 600 96) (scaled 20 96) (length map.tiles) map.tiles
+  → map.tree.space ≡ none
+  → Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header width 600 96) (scaled 20 96)
+      (length map.tiles) map.tiles
   → (length map.tiles ≤ 5) × (arranging_of map ≤ arrange_steps)
-arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder full =
+arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder no_drive full =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
   let label : ℕ = scaled 20 map.dpi in
   let area = under_header width 600 96 in
-  let made = subst (λ l. Made l map.tree.hidden 0 area (scaled 20 96) (length map.tiles) map.tiles) nodes_are full.2 in
+  let drive : beside_root map.tree.nodes map.tree.space 0 ≡ 0 = ap (λ space. beside_root map.tree.nodes space 0) no_drive in
+  let made = subst (λ l. Made l map.tree.hidden 0 0 area (scaled 20 96) (length map.tiles) map.tiles) nodes_are
+    (subst (λ other. Made map.tree.nodes map.tree.hidden other 0 area (scaled 20 96) (length map.tiles) map.tiles) drive full.2) in
   let (five, known) = few a b c d map.tree.hidden a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
   let single = only_one a b c d map.tree.hidden a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
-  let most : looking nodes label map.tiles (length map.tiles) ≤ length map.tiles + 12 =
+  let most : looking nodes label map.tiles (length map.tiles) ≤ length map.tiles + 20 =
     elim (looked nodes label map.tiles (price a b c d b1 b2 c_file d_file label map.tiles known) single (length map.tiles)) [
       | inl cheap ↦ omega cheap
       | inr (_, _, _, _, _, paid) ↦ paid
     ] in
-  let root : fill_steps nodes 0 ≡ 20 =
-    subst (λ f. filling (length (between nodes f (f + a.children)) + 1) ≡ 20) (sym a1)
-      (subst (λ m. filling (length (between nodes 1 (1 + m)) + 1) ≡ 20) (sym a2) refl) in
+  let root : fill_steps nodes 0 ≡ 31 =
+    subst (λ f. filling (length (between nodes f (f + a.children)) + 2) ≡ 31) (sym a1)
+      (subst (λ m. filling (length (between nodes 1 (1 + m)) + 2) ≡ 31) (sym a2) refl) in
   let same : arranging_of map ≡ 2 + fill_steps nodes 0 + looking nodes label map.tiles (length map.tiles) =
     ap (λ l. arranging l map.folder label map.tiles) nodes_are ∙ ap (λ f. arranging nodes f label map.tiles) folder in
   (five, omega (same, root, most, five))
@@ -137,12 +141,12 @@ same_map old new folder width height dpi =
   ap (λ yes. cond yes 0 (arranging_of new + length new.tiles)) same
 
 -- After the tree came, only its coming arranges the map. The three inputs behind it look at its tiles at most.
-pub fed_last : (tree : Tree) → Shape tree.nodes → (files folders bytes width steps : ℕ) (old new : program-Browser)
+pub fed_last : (tree : Tree) → Shape tree.nodes → tree.space ≡ none → (files folders bytes width steps : ℕ) (old new : program-Browser)
   → At (program-Stage.Waiting files folders bytes) width 600 96 old
   → Spent Passed Most (News-of (program-News.Done ByFolders tree (Folders 0)) ∷ Key Escape ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1))
       ∷ Tick 15 ∷ []) old new steps
   → steps ≤ 4 + arrange_steps + 3 * 5
-fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) files folders bytes width steps old new at_old paid =
+fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) no_drive files folders bytes width steps old new at_old paid =
   let (one, m1, first, rest1, t1) = paid in
   let (two, m2, second, rest2, t2) = rest1 in
   let (three, m3, third, rest3, t3) = rest2 in
@@ -166,43 +170,46 @@ fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) fi
   let tick : Most three (Tick 15) four ≡ length last.tiles + rearranged last last =
     ap (λ s. browsing s four.stage) at_three.0 ∙ ap (λ s. browsing (program-Stage.Shown last) s) at_four in
   let nodes_are : map.tree.nodes ≡ a ∷ b ∷ c ∷ d ∷ [] = ap (λ t. t.nodes) tree_is ∙ shape in
-  let (five, arranged_in) = arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder full in
+  let (five, arranged_in) = arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder (ap (λ t. t.space) tree_is ∙ no_drive) full in
   let count : length last.tiles ≡ length map.tiles = ap length same_tiles in
   omega (t1, t2, t3, t4, end.1, came, back, pointing, tick, same_map map map refl refl refl refl,
     same_map map last same_folder same_width same_height same_dpi, same_map last last refl refl refl refl, arranged_in, five,
     count)
 
--- A round for each tile and its caption, which is at most 41 rounds.
+-- A round for each tile and its caption, which is at most 42 rounds.
 drawn : (nodes : List Node) (names : List ℕ) → ((i : ℕ) → length (name nodes names i) ≤ 1) → (tiles : List Tile)
-  → drawing nodes names tiles ≤ 42 * length tiles
+  → drawing nodes names tiles ≤ 43 * length tiles
 drawn _ _ _ [] = omega
 drawn nodes names short (tile ∷ tiles) =
   let rest = drawn nodes names short tiles in
-  let head : caption_steps nodes names tile ≤ 41 = caption tile.node in
+  let head : caption_steps nodes names tile ≤ 42 = caption tile.other tile.node in
   omega (head, rest)
   where
-    caption : (node : Option ℕ) → caption_steps_node nodes names node ≤ 41
-    caption none = omega
-    caption (some n) = omega (short n)
+    caption : (other : ℕ) (node : Option ℕ) → caption_steps_node nodes names other node ≤ 42
+    caption zero none = omega
+    caption (suc bytes) none =
+      let is : caption_steps_node nodes names (suc bytes) none ≡ 42 = grind in
+      omega (is)
+    caption _ (some n) = omega (short n)
 
 -- What the last frame costs: a round for each tile and for the path of the root, then the tiles and the header.
-pub shown_cost : (tree : Tree) → Shape tree.nodes → (width : ℕ) (state : program-Browser) → Finished tree width state
-  → stage_room state.stage + stage_view state.stage ≤ 6 + (5 * 42 + 2 + total_steps + length click_hint)
-shown_cost tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) width state
+pub shown_cost : (tree : Tree) → Shape tree.nodes → tree.space ≡ none → (width : ℕ) (state : program-Browser) → Finished tree width state
+  → stage_room state.stage + stage_view state.stage ≤ 6 + (5 * 43 + 2 + total_steps + length click_hint)
+shown_cost tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) no_drive width state
   (map, at, tree_is, unreadable, folder, hovered, not_kept, full) =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
   let nodes_are : map.tree.nodes ≡ nodes = ap (λ t. t.nodes) tree_is ∙ shape in
   let names : List ℕ = map.tree.names in
   let short : (i : ℕ) → length (name nodes names i) ≤ 1 = short_name a b c d n1 n2 n3 n4 names in
-  let (five, _) = arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder full in
+  let (five, _) = arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder (ap (λ t. t.space) tree_is ∙ no_drive) full in
   let at_state : state.stage ≡ program-Stage.Shown map = at.0 in
   let room : stage_room state.stage ≡ room_steps map = ap stage_room at_state in
   let view : stage_view state.stage ≡ draw_steps map = ap stage_view at_state in
   let root : depth map.tree.nodes map.folder ≡ 0 =
     ap (depth map.tree.nodes) folder in
   let walk : hint_walk map ≡ 0 = ap (hint_walk_hovered map) hovered in
-  let tiles : drawing map.tree.nodes names map.tiles ≤ 5 * 42 =
-    subst (λ l. drawing l names map.tiles ≤ 5 * 42) (sym nodes_are) (omega (drawn nodes names short map.tiles, five)) in
+  let tiles : drawing map.tree.nodes names map.tiles ≤ 5 * 43 =
+    subst (λ l. drawing l names map.tiles ≤ 5 * 43) (sym nodes_are) (omega (drawn nodes names short map.tiles, five)) in
   let root_path : length (path_text nodes names 0) ≤ 1 =
     short_mark (ltb 32768 (length (name nodes names 0))) (ltb 4 (length (name nodes names 0))) (name nodes names 0) (short 0) in
   let path : length (path_text map.tree.nodes names map.folder) ≤ 1 =
@@ -233,7 +240,7 @@ middle_waits files folders bytes start middle fresh (one, (first, resizing), (tw
 
 -- All of `view::show`: the two batches of inputs, the resize between them and the two frames. A frame may cost 160 steps more
 -- than the map's own picture, for the header's part.
-pub walked : (tree : Tree) → Shape tree.nodes → (files folders bytes width : ℕ) (start middle shown end : program-Browser)
+pub walked : (tree : Tree) → Shape tree.nodes → tree.space ≡ none → (files folders bytes width : ℕ) (start middle shown end : program-Browser)
   → Fresh start
   → Fed Passed (Window-sized 640 480 96 ∷ News-of (program-News.Found files folders bytes) ∷ []) start middle
   → At (program-Stage.Waiting files folders bytes) width 600 96 shown → Finished tree width end
@@ -245,7 +252,7 @@ pub walked : (tree : Tree) → Shape tree.nodes → (files folders bytes width :
       ∷ Mouse-moved (neg_ℤ (pos 1)) (neg_ℤ (pos 1)) ∷ Tick 15 ∷ []) shown end last
   → drawn_last ≤ stage_room end.stage + (stage_view end.stage + 160)
   → first + stepped + made + last + drawn_last ≤ show_steps
-walked tree shape files folders bytes width start middle shown end fresh fed shown_at finished_is
+walked tree shape no_drive files folders bytes width start middle shown end fresh fed shown_at finished_is
   first stepped made last drawn_last paid_first paid_step paid_frame paid_last paid_picture =
   let middle_at = middle_waits files folders bytes start middle fresh fed in
   let one = fed_first files folders bytes first start middle fresh middle_at.0 paid_first in
@@ -254,6 +261,6 @@ walked tree shape files folders bytes width start middle shown end fresh fed sho
       ∙ ap (λ s. browsing (program-Stage.Waiting files folders bytes) s) shown_at.0 in
   let reading : stage_room shown.stage + stage_view shown.stage ≡ reading_steps =
     ap (λ s. stage_room s + stage_view s) shown_at.0 in
-  let after = fed_last tree shape files folders bytes width last shown end shown_at paid_last in
-  let picture = shown_cost tree shape width end finished_is in
+  let after = fed_last tree shape no_drive files folders bytes width last shown end shown_at paid_last in
+  let picture = shown_cost tree shape no_drive width end finished_is in
   omega (one, paid_step, free, paid_frame, reading, after, paid_picture, picture)

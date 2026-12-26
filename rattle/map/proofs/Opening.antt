@@ -69,19 +69,19 @@ still_on nodes label i j tiles now k tile more keeps (holder, place, less, seen,
   (holder, place, less, omega (seen, more), keeps tile.holder holder at_holder, opens, inside, depth, holds)
 
 -- One more tile has been looked at.
-made_step : (nodes : List Node) (hidden : List Hidden) (folder : ℕ) (area : Rect) (label i : ℕ) (before now : List Tile) (tile : Tile)
-  → get_elem? before i ≡ some tile → Made nodes hidden folder area label i before → Step nodes hidden before now (opened nodes label tile i)
-  → Made nodes hidden folder area label (i + 1) now
-made_step nodes hidden folder area label i before now tile at_i made step =
+made_step : (nodes : List Node) (hidden : List Hidden) (other folder : ℕ) (area : Rect) (label i : ℕ) (before now : List Tile) (tile : Tile)
+  → get_elem? before i ≡ some tile → Made nodes hidden other folder area label i before → Step nodes hidden before now (opened nodes label tile i)
+  → Made nodes hidden other folder area label (i + 1) now
+made_step nodes hidden other folder area label i before now tile at_i made step =
   let one-more : suc i ≡ i + 1 = omega in
-  let next : Made nodes hidden folder area label (suc i) now = (before, tile, at_i, made, step) in
-  subst (λ n. Made nodes hidden folder area label n now) one-more next
+  let next : Made nodes hidden other folder area label (suc i) now = (before, tile, at_i, made, step) in
+  subst (λ n. Made nodes hidden other folder area label n now) one-more next
 
-mod _ (nodes : List Node) (hidden : List Hidden) (folder : ℕ) (area : Rect) (label : ℕ) where
+mod _ (nodes : List Node) (hidden : List Hidden) (other : ℕ) (folder : ℕ) (area : Rect) (label : ℕ) where
 
   -- The outermost tiles.
-  pub begun : (tiles : List Tile) → Group nodes (outermost folder area) [] tiles → Filled nodes hidden (outermost folder area) [] tiles
-    → Standing nodes folder area label 0 tiles × Full nodes hidden folder area label 0 tiles × Levels 0 (length tiles) 1 tiles
+  pub begun : (tiles : List Tile) → Group nodes (outermost folder area other) [] tiles → Filled nodes hidden (outermost folder area other) [] tiles
+    → Standing nodes folder area label 0 tiles × Full nodes hidden other folder area label 0 tiles × Levels 0 (length tiles) 1 tiles
   begun tiles (made, is_made, each, apart) filled =
     let same : made ≡ tiles = sym is_made in
     let at : (k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → get_elem? made k ≡ some tile =
@@ -96,11 +96,11 @@ mod _ (nodes : List Node) (hidden : List Hidden) (folder : ℕ) (area : Rect) (l
     )
 
   mod _ (i end level : ℕ) (tiles : List Tile) (tile : Tile) (at_i : get_elem? tiles i ≡ some tile) (before : i < end)
-    (standing : Standing nodes folder area label i tiles) (full : Full nodes hidden folder area label i tiles) (levels : Levels i end level tiles) where
+    (standing : Standing nodes folder area label i tiles) (full : Full nodes hidden other folder area label i tiles) (levels : Levels i end level tiles) where
 
     -- The tile stays closed.
     pub skipped : opened nodes label tile i ≡ none
-      → Standing nodes folder area label (i + 1) tiles × Full nodes hidden folder area label (i + 1) tiles × Levels (i + 1) end level tiles
+      → Standing nodes folder area label (i + 1) tiles × Full nodes hidden other folder area label (i + 1) tiles × Levels (i + 1) end level tiles
     skipped closed =
       ( ( (λ k one at_k. let (known, inside, lies) = standing.0 k one at_k in (known, inside, elim lies [
               | inl top ↦ inl top
@@ -116,14 +116,14 @@ mod _ (nodes : List Node) (hidden : List Hidden) (folder : ℕ) (area : Rect) (l
               absurd (grind only never)
             | inr other ↦ full.1 k one place (omega (seen, other)) at_k opens
           ])
-        , made_step nodes hidden folder area label i tiles tiles tile at_i full.2 (subst (Step nodes hidden tiles tiles) (sym closed) refl))
+        , made_step nodes hidden other folder area label i tiles tiles tile at_i full.2 (subst (Step nodes hidden tiles tiles) (sym closed) refl))
       , (λ k one at_k. let (above, here, most) = levels k one at_k in ((λ late. above (omega late)), here, most))
       )
 
     -- The tile gets the tiles of all that its folder holds.
     pub added : (place : Place) (new : List Tile) → 3 ≤ label → opened nodes label tile i ≡ some place → end ≤ length tiles
       → Group nodes place tiles new → Filled nodes hidden place tiles new
-      → Standing nodes folder area label (i + 1) new × Full nodes hidden folder area label (i + 1) new × Levels (i + 1) end level new
+      → Standing nodes folder area label (i + 1) new × Full nodes hidden other folder area label (i + 1) new × Levels (i + 1) end level new
     added place new least opens room (made, is_new, each, apart) filled =
       let (within, place_depth, place_holder, _) = place_inside label tile i place least (is_open nodes label tile i place opens) in
       let tile_depth : tile.depth + 1 ≡ level = (levels i tile at_i).0 omega before in
@@ -203,7 +203,7 @@ mod _ (nodes : List Node) (hidden : List Hidden) (folder : ℕ) (area : Rect) (l
               let (front, now, rest, is_now, its_filled) = full.1 k one its_place (omega (seen, other)) was its_opens in
               (front, now, rest ++ made, is_new ∙ ap (λ list. list ++ made) is_now ∙ append_assoc now rest made, its_filled)
           ])
-        , made_step nodes hidden folder area label i tiles new tile at_i full.2 (subst (Step nodes hidden tiles new) (sym opens) filled))
+        , made_step nodes hidden other folder area label i tiles new tile at_i full.2 (subst (Step nodes hidden tiles new) (sym opens) filled))
       , (λ k one at_k. elim (who k one at_k) [
           | inl was ↦ let (above, here, most) = levels k one was in ((λ late. above (omega late)), here, most)
           | inr (late, there) ↦
@@ -233,19 +233,19 @@ deep_closed nodes label tile i deep = by_node tile.node refl
       ∙ ap (λ yes. cond yes (some (place_in label tile i folder)) none) no
 
 -- When all tiles that are left stay closed, the list is what all of its tiles added.
-pub made_all : (nodes : List Node) (hidden : List Hidden) (folder : ℕ) (area : Rect) (label : ℕ) (tiles : List Tile) (left i : ℕ)
-  → i + left ≡ length tiles → Made nodes hidden folder area label i tiles
+pub made_all : (nodes : List Node) (hidden : List Hidden) (other folder : ℕ) (area : Rect) (label : ℕ) (tiles : List Tile) (left i : ℕ)
+  → i + left ≡ length tiles → Made nodes hidden other folder area label i tiles
   → ((k : ℕ) (tile : Tile) → i ≤ k → get_elem? tiles k ≡ some tile → opened nodes label tile k ≡ none)
-  → Made nodes hidden folder area label (length tiles) tiles
-made_all nodes hidden folder area label tiles zero i sum made _ =
+  → Made nodes hidden other folder area label (length tiles) tiles
+made_all nodes hidden other folder area label tiles zero i sum made _ =
   let done : i ≡ length tiles = omega sum in
-  subst (λ n. Made nodes hidden folder area label n tiles) done made
-made_all nodes hidden folder area label tiles (suc left) i sum made closed =
+  subst (λ n. Made nodes hidden other folder area label n tiles) done made
+made_all nodes hidden other folder area label tiles (suc left) i sum made closed =
   let inside : i < length tiles = omega sum in
   let (tile, at_i) = has_some tiles i inside in
   let stays : Step nodes hidden tiles tiles (opened nodes label tile i) =
     subst (Step nodes hidden tiles tiles) (sym (closed i tile omega at_i)) refl in
-  made_all nodes hidden folder area label tiles left (i + 1) (omega sum)
-    (made_step nodes hidden folder area label i tiles tiles tile at_i made stays)
+  made_all nodes hidden other folder area label tiles left (i + 1) (omega sum)
+    (made_step nodes hidden other folder area label i tiles tiles tile at_i made stays)
     (λ k one late at_k. closed k one (omega late) at_k)
 

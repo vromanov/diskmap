@@ -20,7 +20,7 @@ from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
 from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal, impl-Tree-hidden-returns-goal, are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
   impl-Tree-largest-loop-node-preserved-goal, impl-Tree-largest-returns-clause-all-goal,
   impl-Tree-largest-returns-clause-descending-goal, impl-Tree-largest-returns-clause-real-goal,
-  impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal,
+  impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal, impl-Tree-path_into-returns-then-end-eq0-clause-too_short-goal,
 from Rattle.disk.crate.needs use impl-Tree-folder_named-returns-then-eq-clause-found-goal, impl-Tree-folder_named-loop-k-preserved-goal,
   impl-Tree-folder_named-returns-clause-none-goal, impl-Tree-same_place-loop-up-init-goal, impl-Tree-same_place-loop-up-preserved-goal,
   impl-Tree-same_place-loop-left-init-goal, impl-Tree-same_place-loop-left-preserved-goal,
@@ -165,6 +165,34 @@ impl-Tree-path_into-up-preserved known =
             ∙ ap (λ back. separator (name nodes names node.parent) ++ back) (sym is_written) ∙ sym is_tail)
   , omega (known.one.ensures.value, known.up.invariant.4, paths.depth_step nodes first i node late at_i)
   )
+
+-- The name was written up to the start of `out`, and the folder's mark before it has no room.
+pub impl-Tree-path_into-returns-then-end-eq0-clause-too_short {𝓁}
+  : impl-Tree-path_into-returns-then-end-eq0-clause-too_short-goal {𝓁}
+impl-Tree-path_into-returns-then-end-eq0-clause-too_short known _ =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let i = known.up.at in
+  let node = known.element-value.value in
+  let tail = drop known.up.end known.up.out in
+  let first = known.ranges.self-invariant.parents_first in
+  let late : 0 < i = omega known.if-at-eq0.is in
+  let at_i = ap (λ list. get_elem? list i) (sym known.deref-at.ensures.value) ∙ known.element-value.is in
+  let is_above : known.name-above.result.now ≡ name nodes names node.parent = known.name-above.ensures.value in
+  let mark : separator (name nodes names node.parent) ≡ [ 92 ] = ap separator (sym is_above) ∙ elim known.after-if-len-eq0-2.branch [
+      | inl empty ↦ paths.no_name known.name-above.result.now (sym known.len-4.ensures.value ∙ empty.if-len-eq0.is)
+      | inr other ↦ paths.ends_with_other known.name-above.result.now other.element-above.value _
+          (ap (λ n. n - 1) other.len-else-len-eq0.ensures.value) other.element-above.is other.if-above-ne92.is
+    ] in
+  let whole = known.up.invariant.3
+    ∙ ap (λ front. front ++ tail)
+        (paths.path_step nodes names first i node late at_i
+          ∙ ap (λ mid. path nodes names node.parent ++ (mid ++ name nodes names i)) mark) in
+  let is_name : length known.name-name.result.now ≡ length (name nodes names i) = ap length known.name-name.ensures.value in
+  omega (ap length whole, length-append (path nodes names node.parent ++ ([ 92 ] ++ name nodes names i)) tail,
+    length-append (path nodes names node.parent) ([ 92 ] ++ name nodes names i), length-append [ 92 ] (name nodes names i),
+    length-drop known.up.end known.up.out, known.up.out-keeps_length, is_name, known.end.is, known.len.ensures.value,
+    known.len-2.ensures.value, known.if-len-end.is, known.if-end-eq0.is, known.up.invariant.1)
 
 pub impl-Tree-largest-loop-node-preserved {𝓁} : impl-Tree-largest-loop-node-preserved-goal {𝓁}
 impl-Tree-largest-loop-node-preserved known =

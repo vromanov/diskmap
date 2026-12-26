@@ -19,7 +19,7 @@ mod runner;
 mod table;
 mod window;
 
-use disk::Kind;
+use disk::{Kind, Tree};
 use lent::Files;
 use reader::{Shared, long_path, read_all};
 use std::sync::Arc;
@@ -32,6 +32,16 @@ const CUTS: u32 = 3;
 /// The most cuts that `--scan` takes, for measuring: 64 threads.
 const MOST_CUTS: u32 = 6;
 
+/// For a drive's root: what the drive says is used and free, and what it uses beyond the files.
+fn print_space(tree: &mut Tree, root: &[u16]) {
+    runner::measure(tree, root);
+    if let Some(space) = tree.space() {
+        println!("used {}", space.used);
+        println!("free {}", space.free);
+        println!("other {}", tree.other_used());
+    }
+}
+
 fn print_scan(folder: &str, cuts: u32) {
     let files = Files::open();
     let shared = Arc::new(Shared::new());
@@ -43,6 +53,7 @@ fn print_scan(folder: &str, cuts: u32) {
     done.tree.roll_up().forget();
     let summed = start.elapsed().as_micros();
     let progress = shared.progress();
+    print_space(&mut done.tree, &root);
     println!("folders {}", progress.folders);
     println!("files {}", progress.files);
     println!("bytes {}", done.tree.node(0).size);
@@ -55,7 +66,8 @@ fn print_scan(folder: &str, cuts: u32) {
 fn print_table(folder: &str) -> Result<(), String> {
     let files = Files::open();
     let start = Instant::now();
-    let mut done = table::read_table(&long_path(&files, &wide(folder)), &Shared::new())?;
+    let root = long_path(&files, &wide(folder));
+    let mut done = table::read_table(&root, &Shared::new())?;
     let scan_us = start.elapsed().as_micros();
     let head_us = done.head_us;
     let read_us = done.read_us;
@@ -72,6 +84,7 @@ fn print_table(folder: &str) -> Result<(), String> {
             Kind::File | Kind::Link | Kind::Again => files += 1,
         }
     }
+    print_space(&mut scan.tree, &root);
     println!("folders {}", folders);
     println!("files {}", files);
     println!("bytes {}", scan.tree.node(0).size);

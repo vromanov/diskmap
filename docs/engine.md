@@ -73,6 +73,9 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Names of one file, listed | file numbers count only if the folder's resolved path starts with a drive letter, the drive is removable, fixed or a RAM disk, and the file system is named `NTFS` | proved in `rattle/translate`, of what Windows says |
 | Sizes on the disk | the size of an entry of a listing is `AllocationSize`, and the folder's content is the sum of `EndOfFile` of its files | proved in `rattle/translate`. That Windows fills these fields is measured, not promised |
 | Disk map | the header says what the opened folder takes on the disk, and what it holds only if the two read differently | proved in `rattle/map` |
+| Disk map | at the root of a drive one tile, `Other used space`, stands for what the drive uses beyond the files, so the tiles stand for all that is in use. If the files take more than the drive uses, there is no such tile. Below a root there is none | proved for `arrange` and `draw` in `rattle/map`, and for `other_used` in `rattle/disk` |
+| Disk map | at the root of a drive the header also says what is free. It says what is used only if the files take more than that. Without the drive's numbers it says neither | proved in `rattle/map` |
+| Small map's file | it keeps the drive's used and free bytes, so the kept map has that tile too | proved in `rattle/kept` |
 | Tree of folders | a small tree can stand for a whole one: each node gets the size and the number of files that it has there, and each folder says how many items it holds without nodes, and their bytes. Nothing else of the tree changes | proved in `rattle/disk` |
 | Tree of folders | the folder that is open in one tree is found in another by its names, folder by folder, and the nearest one above it stands for a folder that is gone | proved in `rattle/disk` |
 | Small map | `keep` keeps the scanned folder and then each child of at least the given size, in the order of the whole tree, up to a given number of nodes. Each kept node has the kind, name, size and number of files that it has in the whole tree, under the same parent. Each folder says how many children are left out, and their bytes | proved in `rattle/kept` |
@@ -106,11 +109,12 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Tree through a pipe | any bytes give the tree that `rattle/handover/specs` says, or its reason. The tree is built with `Tree::new`, `take_folder` and `add_children` only | proved in `rattle/handover` |
 | Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/draw` |
 | Edge | a found file is the right entry, and a link is never followed | proved in `rattle/translate` |
+| Edge | a drive's numbers are asked only for `X:\` of a removable, fixed or RAM drive. Used is all allocation units but the free ones, and free the free ones | proved for `is_drive_root` and `space_of` in `rattle/translate`. The call is in `rattle/lent`, which has no promise: `helper_test` makes it for `C:` |
 | Edge | one buffer of `FileFullDirectoryInfo` or `FileIdExtdDirectoryInfo` entries adds exactly its valid chain, in order, and accepts it when names have room. With file numbers each entry gets the number of its file: the low 48 bits of the file ID, or 0 for a folder, a link or a number over 32 bits. Without them each gets 0 | proved in `rattle/translate` |
 | Picture of commands | room grows and never shrinks, and a picture that is large enough stays as it is. A text of a command is a part of the texts | proved in `rattle/draw` |
 | Colours | a fill without a mark keeps the theme's colour at every strength | proved for `fill_colour` in `rattle/draw` |
 | Driver | each input reaches the program exactly once, and a list of inputs in its order | proved for `step` and `feed` in `rattle/engine`, for any program |
-| The whole check program | reading the made-up disk takes at most 36 steps, showing its map 761 and one use of each library 85 | proved in `rattle/whole`. Counted before the kept map: 36, 144 and 50 |
+| The whole check program | reading the made-up disk takes at most 41 steps, showing its map 986 and one use of each library 85 | proved in `rattle/whole`. Counted before the kept map: 36, 144 and 50 |
 | Driver | the timer of the animation runs exactly while an animation is active | proved in `rattle/engine` |
 | Driver | nothing is drawn again without a change, and the area that the program names is drawn again. If only the animation or the theme changed, the whole window is | proved in `rattle/engine` |
 | Driver | a user's input ends a running animation, and less motion ends it at once | proved in `rattle/engine` |

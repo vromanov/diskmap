@@ -59,6 +59,14 @@ pub struct Hidden {
     pub bytes: u64,
 }
 
+/// What a drive says of itself, in bytes.
+#[derive(Clone, Copy)]
+pub struct Space {
+    /// What is in use: by the files, and by all else that the drive keeps.
+    pub used: u64,
+    pub free: u64,
+}
+
 /// What a node of a small tree is in the whole one: its sizes, its number of files, and what it holds beside its nodes.
 #[derive(Clone, Copy)]
 pub struct Total {
@@ -82,6 +90,8 @@ pub struct Tree {
     /// they take on the disk. After `roll_up`, those of all files below it. A file or a link has none, because only a folder's
     /// content is shown. So 12 bytes for each folder stand beside the nodes, and a node keeps its 32 bytes.
     held: Vec<u64>,
+    /// What the drive said right after this tree was read, if the tree is that of a drive's root.
+    space: Option<Space>,
     ghost listed: { folders ≡ specs.folder_numbers 0 nodes },
     ghost beside: { length held ≡ length folders },
     ghost under_folders: { specs.UnderFolders nodes },
@@ -235,7 +245,7 @@ impl Tree {
         let mut held = Vec::new();
         held.reserve(FIRST_FOLDERS);
         held.push(0);
-        Some(Tree { nodes, names, next: 0, hidden: Vec::new(), folders, held })
+        Some(Tree { nodes, names, next: 0, hidden: Vec::new(), folders, held, space: None })
     }
 
     /// Makes room at once for this many more nodes and units of names, so that neither list grows by copying while they come.
@@ -334,6 +344,40 @@ impl Tree {
             }
         }
         (None, steps)
+    }
+
+    /// Steps: constant.
+    pub fn space(&self) -> Option<Space>
+        ensures { result ≡ self.now.space }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.space
+    }
+
+    /// Keeps what the drive said. Nothing else of the tree changes.
+    /// Steps: constant.
+    pub fn measured(&mut self, space: Option<Space>)
+        ensures said { self.new.space ≡ space }
+        ensures tree {
+            (self.new.nodes ≡ self.old.nodes) × (self.new.names ≡ self.old.names) × (self.new.hidden ≡ self.old.hidden)
+            × (self.new.next ≡ self.old.next) × (self.new.held ≡ self.old.held)
+        }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        self.space = space;
+    }
+
+    /// What the drive uses beyond the files of this tree: what was not read, and what Windows keeps for itself. So it and the size of
+    /// the root add up to what is in use. 0 for a tree of no drive's root, and when the files take more than the drive uses.
+    /// Steps: constant.
+    pub fn other_used(&self) -> u64
+        ensures { result ≡ specs.other_used self.now.nodes self.now.space }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let Some(space) = self.space else { return 0 };
+        // `len` gives the proof that there is a first node.
+        let _nodes = self.len();
+        space.used.saturating_sub(self.nodes[0].size)
     }
 
     /// Steps: constant.

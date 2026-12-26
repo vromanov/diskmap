@@ -10,10 +10,10 @@ pub mod Tiles
 pub mod View
 pub mod Cost
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌≤◌, ◌-◌, ◌<◌, zero, suc
 from Rattle.disk.specs use alone
-from Rattle.disk.types use Tree
-from Rattle.scan.specs use AddCost, ReadCost, Added, Answered, Taken
+from Rattle.disk.types use Tree, Node
+from Rattle.scan.specs use RoundCost, ReadCost, Added, Answered, Taken
 from Rattle.whole.specs use root_listing, sub_listing
 from Rattle.scan.types use Listing
 from Rattle.whole.specs use answer
@@ -38,10 +38,12 @@ from std.List use List, [], ◌∷◌
 from native.List use get_elem?
 from std.Option use Option, none, some
 from std.Bool use Bool, cond, ◌||◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from RattleGenerated.Prelude use Some, true, false
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
-from Rattle.scan.specs use as_folder, total, Costs, Finished, Once
+from Rattle.scan.specs use as_folder, total, Costs, Finished, Once, marked_listing, marked_all, known_behind
+from Rattle.whole.specs use unread
+from native.Bool use eqb
 from std.Option use some
 from native.List use drop
 
@@ -50,18 +52,74 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 abbrev Lists : types.reading-MadeUp → List ℕ → Listing → Type 0
 Lists disk p l = l ≡ answer disk.file_size p
 
+-- The made-up disk gives no file numbers, so no listing of it has a further name of a file.
+as_listed : (known : List ℕ) (flag : Bool) (one other : Listing) → marked_listing known one ≡ one → marked_listing known other ≡ other
+  → marked_listing known (cond flag one other) ≡ cond flag one other
+as_listed _ true _ _ same _ = same
+as_listed _ false _ _ _ same = same
+
+unmarked_root : (size : ℕ) (known : List ℕ) → marked_listing known (root_listing size) ≡ root_listing size
+unmarked_root size known =
+  let root = root_listing size in
+  let all : size - 0 ≡ size = omega in
+  ap (λ c. record root { content = c; }) all
+
+unmarked_answer : (size : ℕ) (known path : List ℕ) → marked_listing known (answer size path) ≡ answer size path
+unmarked_answer _ _ [] = refl
+unmarked_answer size known (a ∷ []) = as_listed known (eqb a 82) (root_listing size) unread (unmarked_root size known) refl
+unmarked_answer _ _ (_ ∷ _ ∷ []) = refl
+unmarked_answer _ known (a ∷ b ∷ c ∷ []) =
+  as_listed known (eqb a 82) _ unread (as_listed known (eqb b 92) _ unread (as_listed known (eqb c 100) sub_listing unread refl refl) refl)
+    refl
+unmarked_answer _ _ (_ ∷ _ ∷ _ ∷ _ ∷ _) = refl
+
+either_side : (a b : ℕ) → (a ≤ b) ⊎ (b < a)
+either_side zero _ = inl omega
+either_side (suc a) zero = inr omega
+either_side (suc a) (suc b) = elim (either_side a b) [
+  | inl low ↦ inl (omega low)
+  | inr high ↦ inr (omega high)
+]
+
+not_marked : {yes no : Listing} (flag : Bool) → flag ≡ false → cond flag yes no ≡ no
+not_marked false _ = refl
+not_marked true wrong = grind (wrong)
+
+-- A path that is too long for Windows is not read, and a listing that was not read has nothing to mark.
+unmarked_given : (size : ℕ) (known path : List ℕ) (listing : Listing)
+  → (length path ≤ 32768 → listing ≡ answer size path) × (32768 < length path → listing.is_read ≡ false)
+  → marked_listing known listing ≡ listing
+unmarked_given size known path listing (short, long) = elim (either_side (length path) 32768) [
+  | inl fits ↦
+    let is = short fits in
+    ap (marked_listing known) is ∙ unmarked_answer size known path ∙ sym is
+  | inr over ↦ not_marked listing.is_read (long over)
+]
+
+unmarked : (size : ℕ) (nodes : List Node) (names folders : List ℕ) (listings : List Listing) (known : List ℕ)
+  → Answered Lists record { file_size = size; } nodes names folders listings → marked_all known listings ≡ listings
+unmarked _ _ _ [] [] _ _ = refl
+unmarked _ _ _ [] (_ ∷ _) _ wrong = absurd wrong
+unmarked _ _ _ (_ ∷ _) [] _ wrong = absurd wrong
+unmarked size nodes names (folder ∷ folders) (listing ∷ listings) known (is, rest) =
+  let same : marked_listing known listing ≡ listing = unmarked_given size known _ listing is in
+  ap (λ first. first ∷ marked_all (known_behind known listing) listings) same
+    ∙ ap (λ later. listing ∷ later) (unmarked size nodes names folders listings (known_behind known listing) rest)
+
 -- Whatever the scan says that it did, on the made-up disk it listed `R` and `R\d` and left their four nodes.
 made_up : (size : ℕ) (first tree : Tree) (bad : ℕ) (folders : List ℕ) (listings : List Listing) → first.names ≡ [ 82 ]
   → first.next ≡ 0 → first.nodes ≡ [ alone 1 ] → Taken tree.nodes first.next folders (length tree.nodes)
   → Answered Lists record { file_size = size; } tree.nodes tree.names folders listings
-  → Added folders listings first.nodes first.names 0 tree.nodes tree.names bad
+  → Added folders (marked_all [] listings) first.nodes first.names 0 tree.nodes tree.names bad
   → (tree.nodes ≡ finished size) × (bad ≡ 0) × (folders ≡ [ 0, 1 ]) × (listings ≡ [ root_listing size, sub_listing ])
 made_up size first tree bad folders listings names_are next_is nodes_are taken answered added =
   scanned Lists record { file_size = size; } size (λ p l found. found) tree.nodes tree.names bad folders listings
     (subst (λ low. Taken tree.nodes low folders (length tree.nodes)) next_is taken)
     answered
     (subst (λ names. Added folders listings [ alone 1 ] names 0 tree.nodes tree.names bad) names_are
-      (subst (λ nodes. Added folders listings nodes first.names 0 tree.nodes tree.names bad) nodes_are added))
+      (subst (λ nodes. Added folders listings nodes first.names 0 tree.nodes tree.names bad) nodes_are
+        (subst (λ given. Added folders given first.nodes first.names 0 tree.nodes tree.names bad)
+          (unmarked size tree.nodes tree.names folders listings [] answered) added)))
 
 -- The scan lists two folders, and `roll_up` takes a round for each node but the first.
 pub reading-read_disk-returns-clause-fast {𝓁} : reading-read_disk-returns-clause-fast-goal {𝓁}
@@ -83,7 +141,7 @@ reading-read_disk-returns-clause-fast known =
     (names_are ∙ root_is) next_is (nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is) taken answered added in
   let reading : ReadCost tree.nodes folders ≡ 5 =
     subst (λ l. ReadCost l folders ≡ 5) (sym done.0) (subst (λ f. ReadCost (finished size) f ≡ 5) (sym done.2) refl) in
-  let adding : AddCost listings ≡ 8 = subst (λ l. AddCost l ≡ 8) (sym done.3) refl in
+  let adding : RoundCost listings ≡ 13 = subst (λ l. RoundCost l ≡ 13) (sym done.3) refl in
   let four : length tree.nodes ≡ 4 = ap length done.0 in
   let two : length folders ≡ 2 = ap length done.2 in
   let once : total as_folder (drop first.next tree.nodes) ≡ 2 =
@@ -101,13 +159,15 @@ reading-read_disk-returns known =
   let root_is : known.deref.result.now ≡ [ 82 ] =
     grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
   let scanned = known.in-Some-found.field-0 in
-  let finished : Finished Lists (λ _. ⊥) record { file_size = size; } first (some scanned) =
+  let read_all : Finished Lists (λ _. ⊥) record { file_size = size; } first (some scanned) =
     subst (Finished Lists (λ _. ⊥) record { file_size = size; } first) known.in-Some-found.is known.scan-found.ensures.read in
-  let (folders, listings, taken, answered, added) = finished.0 in
+  let (folders, listings, taken, answered, added) = read_all.0 in
   let is_finished = made_up size first scanned.tree scanned.unreadable folders listings
     (names_are ∙ root_is) next_is (nodes_are ∙ ap (λ text. [ alone (length text) ]) root_is) taken answered added in
-  let summed = rolled size known.borrow-roll_up.new.nodes known.requires
-    (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up-summed.ensures.sizes)
+  let unmeasured : known.borrow-measured.new.nodes ≡ known.borrow-roll_up.new.nodes = known.measured.ensures.tree.0 in
+  let summed = rolled size known.borrow-measured.new.nodes known.requires
+    (subst (λ new. Rattle.disk.specs.RolledUp (finished size) new) (sym unmeasured)
+      (subst (λ old. Rattle.disk.specs.RolledUp old known.borrow-roll_up.new.nodes) is_finished.0 known.roll_up-summed.ensures.sizes))
     _ known.node-top.ensures.value in
   (grind (Rattle.whole.specs.report, summed.0, summed.1, summed.2, is_finished.1, known.len.ensures.value), summed.3)
 
@@ -124,7 +184,7 @@ view-show-returns-then-not-drawn-2 known =
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
   let (map, at_end, tree_is, unreadable, folder, hovered, not_kept, full) = last in
-  let (few, short) = small known.args.tree known.requires.1 known.args.width map tree_is unreadable folder hovered not_kept full in
+  let (few, short) = small known.args.tree known.requires.1 known.args.width map tree_is unreadable folder hovered not_kept known.requires.2 full in
   let refused = known.frame-drawn-2.ensures.refused known.if-not-drawn-2.is in
   let large = subst (λ b. Rattle.map.specs.TooLarge b)
     (ap (λ s. record known.borrow-feed-3.new { stage = s; }) at_end.0) refused in
@@ -265,7 +325,7 @@ view-show-returns-then-not-drawn-2-clause-fast known =
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
-  let paid = walked known.args.tree known.requires.1 known.args.files known.args.folders known.args.bytes known.args.width
+  let paid = walked known.args.tree known.requires.1 known.requires.2 known.args.files known.args.folders known.args.bytes known.args.width
     known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
     known.new-browser.ensures.value
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
@@ -294,7 +354,7 @@ view-show-returns-else-as_slice-2-clause-fast known =
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
-  let paid = walked known.args.tree known.requires.1 known.args.files known.args.folders known.args.bytes known.args.width
+  let paid = walked known.args.tree known.requires.1 known.requires.2 known.args.files known.args.folders known.args.bytes known.args.width
     known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
     known.new-browser.ensures.value
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)
@@ -323,7 +383,7 @@ view-show-returns-clause-fast known =
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
-  let paid = walked known.args.tree known.requires.1 known.args.files known.args.folders known.args.bytes known.args.width
+  let paid = walked known.args.tree known.requires.1 known.requires.2 known.args.files known.args.folders known.args.bytes known.args.width
     known.new-browser.result known.borrow-feed.new known.borrow-step.new known.borrow-feed-3.new
     known.new-browser.ensures.value
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.new-browser.result known.borrow-feed.new)

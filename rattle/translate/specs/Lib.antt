@@ -52,6 +52,18 @@ on_a_letter path = eqb (get_or path 0 0) 92 && eqb (get_or path 1 0) 92 && eqb (
 abbrev pub local_drive : ℕ → Bool
 local_drive drive = eqb drive 2 || eqb drive 3 || eqb drive 6
 
+abbrev pub is_drive_root : List ℕ → ℕ → Bool
+is_drive_root path drive = eqb (length path) 7 && on_a_letter path && local_drive drive
+
+-- The bytes of an allocation unit: the sectors of one, times the bytes of a sector.
+abbrev pub unit_of : List ℕ → ℕ
+unit_of info = min (2 ^ 64 - 1) ((get_or info 11 0 % 4294967296) * (get_or info 11 0 / 4294967296))
+
+-- Used is all but the free units, and free the free ones.
+abbrev pub space_of : List ℕ → ℕ × ℕ
+space_of info =
+  (min (2 ^ 64 - 1) ((get_or info 0 0 - get_or info 1 0) * unit_of info), min (2 ^ 64 - 1) (get_or info 1 0 * unit_of info))
+
 abbrev pub is_ntfs : List ℕ → Bool
 is_ntfs system = eqb (get_or system 0 0) 78 && eqb (get_or system 1 0) 84 && eqb (get_or system 2 0) 70
   && eqb (get_or system 3 0) 83 && eqb (get_or system 4 0) 0

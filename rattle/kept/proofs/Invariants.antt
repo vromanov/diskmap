@@ -100,8 +100,8 @@ mod _ where
     loop-i = λ now. (now.i ≤ now.count) × (now.rows ≤ now.i);
     loop-i-measure = λ now. now.count - now.i;
     loop-byte = λ now. now.out.old ++ now.byte-iterator ≡ mark;
-    loop-i-2 = λ now. (now.i ≤ now.count) × Begun now.out.old now.serial now.time;
+    loop-i-2 = λ now. (now.i ≤ now.count) × Begun now.out.old now.serial now.time now.tree.now.space;
     loop-i-2-measure = λ now. now.count - now.i;
-    loop-block = λ now. Begun now.out.old now.serial now.time;
+    loop-block = λ now. Begun now.out.old now.serial now.time now.tree.now.space;
     loop-block-measure = λ now. length (rest now.sender now.tree.nodes (spread now.tree.nodes now.tree.held) now.tree.names);
   }

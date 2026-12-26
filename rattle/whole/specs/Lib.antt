@@ -26,16 +26,16 @@ entry_file at size = record { name_at = at; name_length = 1; kind = File; size =
 -- `R` holds the folder `d` and the file `a`.
 abbrev pub root_listing : ℕ → Listing
 root_listing size = record {
-  is_read = true; entries = entry_folder 0 ∷ entry_file 1 size ∷ []; names = 100 ∷ 97 ∷ []; content = size;
+  is_read = true; entries = entry_folder 0 ∷ entry_file 1 size ∷ []; names = 100 ∷ 97 ∷ []; content = size; ids = [];
 }
 
 -- `R\d` holds the file `b` of 2 bytes.
 abbrev pub sub_listing : Listing
-sub_listing = record { is_read = true; entries = entry_file 0 2 ∷ []; names = 98 ∷ []; content = 2; }
+sub_listing = record { is_read = true; entries = entry_file 0 2 ∷ []; names = 98 ∷ []; content = 2; ids = []; }
 
 -- Any other path is not read.
 abbrev pub unread : Listing
-unread = record { is_read = false; entries = []; names = []; content = 0; }
+unread = record { is_read = false; entries = []; names = []; content = 0; ids = []; }
 
 -- What the made-up disk answers: the listing of `R`, that of `R\d`, or none.
 abbrev pub answer : ℕ → List ℕ → Listing
@@ -129,14 +129,14 @@ laid = record { first_x = 0; first_width = 5; second_x = 5; second_width = 5; }
 
 -- `roll_up` takes 3 for the four nodes. The scan counts 2 for the two folders that it lists, and 31 for its own work: see `Walked`.
 abbrev pub read_steps : ℕ
-read_steps = 36
+read_steps = 41
 
--- To arrange the map of the made-up tree: 2 rounds, 20 to fill the root, one for each of at most five tiles, and 12 to fill `d`.
+-- To arrange the map of the made-up tree: 2 rounds, 31 to fill the root, one for each of at most five tiles, and 20 to fill `d`.
 abbrev pub arrange_steps : ℕ
-arrange_steps = 2 + 20 + 5 + 12
+arrange_steps = 2 + 31 + 5 + 20
 
 -- The walk of `view::show`. Its first two inputs take 2 rounds, and each frame and input costs what `map` says for it: the
 -- reading line once, then the four later inputs, of which one arranges the map and three look at five tiles at most.
 -- The last frame needs a round for each of those and for the path of the root, then draws 28 units for each, and the header.
 abbrev pub show_steps : ℕ
-show_steps = 2 + reading_steps + (4 + arrange_steps + 3 * 5) + 6 + (5 * 42 + 2 + total_steps + length click_hint) + 2 * 160
+show_steps = 2 + reading_steps + (4 + arrange_steps + 3 * 5) + 6 + (5 * 43 + 2 + total_steps + length click_hint) + 2 * 160

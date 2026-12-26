@@ -8,7 +8,7 @@ use crate::helper::{self, Heard, Outcome};
 use crate::keeping::Keeper;
 use crate::reader::{Pieces, Shared, read_all};
 use crate::table::read_table;
-use disk::Tree;
+use disk::{Space, Tree};
 use lent::Files;
 use map::{Stamp, Unread};
 use rights::{Happened, Order, Orders, View, Way, Ways, Why};
@@ -84,6 +84,12 @@ fn has_rights(root: &[u16]) -> bool {
     handle.is_some()
 }
 
+/// Puts what the drive says on the tree of a drive's root. It is asked right after the read, as the disk changes all the time.
+pub fn measure(tree: &mut Tree, root: &[u16]) {
+    let space = lent::drive_space(root).map(|(used, free)| Space { used, free });
+    tree.measured(space);
+}
+
 /// Gives the memory that the read freed back to Windows, before the kept map is packed: the allocator keeps freed large blocks. Without
 /// this, on `C:/Windows` the window held 130 MB and not 88, and its peak was 136 MB and not 128. The call took 5 to 9 ms there.
 fn give_back() {
@@ -114,6 +120,7 @@ fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
     if let Some((mut scan, unread)) = read {
         give_back();
         scan.tree.roll_up().forget();
+        measure(&mut scan.tree, &setup.root);
         kept = keeper.pack(&scan.tree);
         shared.finish(scan, unread);
     }
@@ -149,6 +156,7 @@ fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &
         Outcome::Tree(mut received) => {
             give_back();
             received.tree.roll_up().forget();
+            measure(&mut received.tree, &setup.root);
             kept = keeper.pack(&received.tree);
             Outcome::Tree(received)
         }

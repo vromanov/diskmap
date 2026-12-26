@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.types use Again, Child, Entry, File, Folder, Hidden, Kind, Link, Node, Total
+from Rattle.disk.types use Again, Child, Entry, File, Folder, Hidden, Kind, Link, Node, Space, Total
 from native.Bool use eqb, leb, ltb, ltb-eq-true_iff
 from native.List use drop, get_elem?, get_or, length, replicate, set, take
 from std.Bool use Bool, cond, false, true, ◌&&◌
@@ -454,3 +454,11 @@ abbrev pub OneEach : List ℕ → ℕ → List Node → Type 0
 OneEach files count nodes = (j k file : ℕ) → named_file files count nodes j ≡ some file
   → named_file files count nodes k ≡ some file → 0 < j → 0 < k → j ≡ k
 
+-- What the drive uses beyond the files of the tree: nothing without the drive's numbers, and nothing when the files take more.
+abbrev pub used_beyond : ℕ → Option Node → ℕ
+used_beyond used none = 0
+used_beyond used (some root) = used - root.size
+
+abbrev pub other_used : List Node → Option Space → ℕ
+other_used nodes none = 0
+other_used nodes (some space) = used_beyond space.used (get_elem? nodes 0)

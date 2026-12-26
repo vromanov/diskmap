@@ -1,18 +1,19 @@
-//! The bytes of a small map's file: a mark, a version, the serial number of the volume, the time, a table with the totals of
-//! the folders, the tree as `handover` sends it, and a sum over all of it. All numbers are little-endian. A file that is
+//! The bytes of a small map's file: a mark, a version, the serial number of the volume, the time, what the drive said, a table with
+//! the totals of the folders, the tree as `handover` sends it, and a sum over all of it. All numbers are little-endian. A file that is
 //! cut off, changed, of another version or of another volume gives no map.
 
-use disk::{Hidden, Kind, Total, Tree};
+use disk::{Hidden, Kind, Space, Total, Tree};
 use handover::{Receiver, Sender};
 use steps::Steps;
 
 use super::Small;
 
 /// The mark and the version, which is the last byte.
-const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 3];
+const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 4];
 
-/// Before the table: the mark with the version, the serial number, the time and the number of rows.
-const HEAD: usize = 29;
+/// Before the table: the mark with the version, the serial number, the time, whether the drive's numbers are there (1 or 0), its
+/// used and its free bytes, and the number of rows.
+const HEAD: usize = 49;
 
 /// One row of the table: the size, the number of files, the number of hidden items, their bytes and what the folder holds.
 const ROW: usize = 32;
@@ -46,7 +47,10 @@ fn sum(data: &[u8], count: usize) -> (u64, Steps)
 /// no such tree.
 /// Memory: the file in `out`, and one block of the stream.
 pub fn encode(small: &Small, serial: u64, time: u64, out: &mut Vec<u8>) -> (bool, Steps)
-    ensures framed { result.0 ≡ true → specs.Framed out.new serial × (specs.time_in out.new ≡ time) }
+    ensures framed {
+        result.0 ≡ true
+            → specs.Framed out.new serial × (specs.time_in out.new ≡ time) × (specs.space_in out.new ≡ small.now.tree.space)
+    }
 {
     let mut steps = Steps::none();
     out.clear();
@@ -84,6 +88,13 @@ pub fn encode(small: &Small, serial: u64, time: u64, out: &mut Vec<u8>) -> (bool
     }
     handover::put64(out, serial);
     handover::put64(out, time);
+    let (known, used, free) = match tree.space() {
+        Some(space) => (1, space.used, space.free),
+        None => (0, 0, 0),
+    };
+    handover::put32(out, known);
+    handover::put64(out, used);
+    handover::put64(out, free);
     handover::put32(out, rows);
     let mut i = 0;
     while i < count {
@@ -148,7 +159,9 @@ fn framed(data: &[u8], serial: u64) -> (bool, Steps)
 /// Memory: the tree, and 32 bytes for each of its nodes.
 pub fn decode(data: &[u8], serial: u64) -> (Option<Loaded>, Steps)
     ensures only {
-        (loaded : _) → result.0 ≡ Some loaded → specs.Framed data.now serial × (loaded.time ≡ specs.time_in data.now)
+        (loaded : _) → result.0 ≡ Some loaded
+            → specs.Framed data.now serial × (loaded.time ≡ specs.time_in data.now)
+            × (loaded.tree.space ≡ specs.space_in data.now)
     }
 {
     let (good, mut steps) = framed(data, serial);
@@ -156,7 +169,11 @@ pub fn decode(data: &[u8], serial: u64) -> (Option<Loaded>, Steps)
         return (None, steps);
     }
     let time = handover::u64_at(data, 17);
-    let rows = handover::u32_at(data, 25) as usize;
+    let known = handover::u32_at(data, 25);
+    if known > 1 {
+        return (None, steps);
+    }
+    let rows = handover::u32_at(data, 45) as usize;
     let end = data.len() - 8;
     if rows > (end - HEAD) / ROW {
         return (None, steps);
@@ -202,5 +219,11 @@ pub fn decode(data: &[u8], serial: u64) -> (Option<Loaded>, Steps)
     if !restored {
         return (None, steps);
     }
+    let space = if known == 1 {
+        Some(Space { used: handover::u64_at(data, 29), free: handover::u64_at(data, 37) })
+    } else {
+        None
+    };
+    tree.measured(space);
     (Some(Loaded { tree, time }), steps)
 }

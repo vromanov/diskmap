@@ -26,6 +26,9 @@ const DEEPEST: u32 = 3;
 /// An item gets a tile of its own from so many pixels on.
 const LEAST_PIXELS: u32 = 12;
 
+/// The colour of what the drive uses beyond the files.
+const OTHER: u32 = 0x808080;
+
 /// A folder or a file in the window. The smallest ones of a folder share one, which has no node.
 #[derive(Clone, Copy)]
 pub struct Tile {
@@ -42,6 +45,8 @@ pub struct Tile {
     /// The colour of the outermost tile, before it is mixed with the background.
     pub base: u32,
     pub colour: u32,
+    /// The bytes of what the drive uses beyond the files, for the tile that stands for it. 0 for every other tile.
+    pub other: u64,
 }
 
 /// Where the content of a folder goes.
@@ -52,6 +57,8 @@ struct Place {
     depth: u32,
     holder: usize,
     base: u32,
+    /// What the drive uses beyond the files, which shares this place with what the folder holds. 0 below a root.
+    other: u64,
 }
 
 /// Between a colour and the background: 0 is the background, and 100 the colour. Each of the three parts is mixed alone.
@@ -99,21 +106,32 @@ fn least_size(total: u64, width: u32, height: u32) -> u64
     if least == 0 { 1 } else { least as u64 }
 }
 
-/// The tile for item `i` of a folder: one of its large children, or all others together. `cut` is its part of the place.
+/// The tile for item `i` of a folder: one of its large children, or all others together. Item `at` stands for what the drive
+/// uses beyond the files. `cut` is its part of the place.
 /// Steps: constant.
-fn tile_for(tree: &Tree, large: &[Child], others: u32, place: Place, i: usize, cut: Rect) -> Tile
+fn tile_for(tree: &Tree, large: &[Child], others: u32, at: usize, place: Place, i: usize, cut: Rect) -> Tile
     requires room { specs.InWindow place.area }
     requires inside { (cut.x + cut.width ≤ place.area.width) × (cut.y + cut.height ≤ place.area.height) }
     requires shallow { place.depth < 3 }
     requires real { specs.AllChildren tree.now.nodes place.folder large.now }
-    ensures { result ≡ specs.tile_for tree.now.nodes place large.now others i cut }
-    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
+    ensures { result ≡ specs.tile_for tree.now.nodes place large.now others at i cut }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _ _. no_effects) this-clauses run }
 {
     let area = Rect { x: place.area.x + cut.x, y: place.area.y + cut.y, width: cut.width, height: cut.height };
+    if i == at {
+        let colour = mixed(OTHER, 45);
+        return Tile {
+            node: None, inside: place.folder, items: 0, area, depth: place.depth, holder: place.holder, base: OTHER, colour,
+            other: place.other,
+        };
+    }
     let base = if place.depth == 0 { base_colour(i) } else { place.base };
     if i >= large.len() {
         let colour = mixed(base, 25);
-        return Tile { node: None, inside: place.folder, items: others, area, depth: place.depth, holder: place.holder, base, colour };
+        return Tile {
+            node: None, inside: place.folder, items: others, area, depth: place.depth, holder: place.holder, base, colour,
+            other: 0,
+        };
     }
     let node = large[i].node;
     let percent = match tree.node(node).kind {
@@ -123,7 +141,7 @@ fn tile_for(tree: &Tree, large: &[Child], others: u32, place: Place, i: usize, c
         Kind::Again => 85,
     };
     let colour = mixed(base, percent);
-    Tile { node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour }
+    Tile { node: Some(node), inside: place.folder, items: 1, area, depth: place.depth, holder: place.holder, base, colour, other: 0 }
 }
 
 /// Adds the tiles for what a folder holds, cut out of its place by size. A place under 4 pixels wide or high gets none.
@@ -141,7 +159,8 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     if width < 4 || height < 4 {
         return steps;
     }
-    let least = least_size(tree.node(place.folder).size, width, height);
+    let whole = tree.node(place.folder).size.saturating_add(place.other);
+    let least = least_size(whole, width, height);
     let (shares, sorted) = tree.largest(place.folder, least);
     steps.add(sorted);
     let mut sizes = Vec::new();
@@ -158,13 +177,18 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     if rest > 0 {
         sizes.push(rest);
     }
+    // What the drive uses beyond the files comes last, so its tile is the last one. No tile has the number `at` without it.
+    let at = sizes.len();
+    if place.other > 0 {
+        sizes.push(place.other);
+    }
     let (cuts, laid) = layout::tile(&sizes, width, height);
     steps.add(laid);
     let mut i = 0;
     let mut written = Steps::none();
     for &cut in &cuts {
         written.one();
-        tiles.push(tile_for(tree, &shares.large, others, place, i, cut));
+        tiles.push(tile_for(tree, &shares.large, others, at, place, i, cut));
         i += 1;
     }
     steps.add(written);
@@ -198,7 +222,7 @@ fn opened(tree: &Tree, label: u32, tile: Tile, i: usize) -> Option<Place>
         width: tile.area.width - 6,
         height: tile.area.height - label - 3,
     };
-    Some(Place { folder, area, depth: tile.depth + 1, holder: i, base: tile.base })
+    Some(Place { folder, area, depth: tile.depth + 1, holder: i, base: tile.base, other: 0 })
 }
 
 /// The tiles of a whole window: what `folder` holds, then what each of its large folders holds, and so on down to `DEEPEST`.
@@ -210,11 +234,13 @@ fn arrange(tree: &Tree, folder: u32, area: Rect, label: u32, tiles: &mut Vec<Til
     requires label { (3 ≤ label) × (label < 2 ^ 16) }
     requires room { specs.InWindow area }
     ensures standing { specs.Standing tree.now.nodes folder area label (length tiles.new) tiles.new }
-    ensures full { specs.Full tree.now.nodes tree.now.hidden folder area label (length tiles.new) tiles.new }
+    ensures full { specs.Full tree.now.nodes tree.now.hidden (specs.beside_root tree.now.nodes tree.now.space folder) folder area label (length tiles.new) tiles.new }
     ensures fast { result ≤ specs.arranging tree.now.nodes folder label tiles.new }
 {
     tiles.clear();
-    let mut steps = fill(tree, Place { folder, area, depth: 0, holder: 0, base: 0 }, tiles);
+    // At the root of a drive, what it uses beyond the files shares the window with them.
+    let other = if folder == 0 { tree.other_used() } else { 0 };
+    let mut steps = fill(tree, Place { folder, area, depth: 0, holder: 0, base: 0, other }, tiles);
     let mut i = 0;
     let mut level = 1;
     while level < DEEPEST {
@@ -361,13 +387,14 @@ fn fill_tile(tile: Tile, hovered: bool, out: &mut Picture)
     }
 }
 
-/// Adds the caption of a tile to the texts: the name, and the size if the tile is wide. The small items get their count.
+/// Adds the caption of a tile to the texts: the name, and the size if the tile is wide. The small items get their count, and
+/// the drive's other used space its name.
 /// Memory: that of the caption.
 fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture) -> Steps
     requires { specs.IsKnown tree.now.nodes tile }
     requires room { length out.old.texts.items + specs.caption_units tree.now.nodes tree.now.names tile ≤ out.old.texts.capacity }
     ensures commands { out.new.commands.items ≡ out.old.commands.items }
-    ensures texts { specs.Captioned tree.now.nodes tree.now.names wide tile.items tile.node out.old.texts.items out.new.texts.items }
+    ensures texts { specs.Captioned tree.now.nodes tree.now.names tile.other wide tile.items tile.node out.old.texts.items out.new.texts.items }
     ensures capacity {
         (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
     }
@@ -376,6 +403,16 @@ fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture) -> Steps
     spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
     let Some(node) = tile.node else {
+        if tile.other > 0 {
+            let mut steps = out.say(b"Other used space");
+            if wide {
+                let gap = out.say(b"   ");
+                steps.add(gap);
+                let size = out.say_size(tile.other);
+                steps.add(size);
+            }
+            return steps;
+        }
         let mut steps = out.say(b"+");
         let number = out.say_count(tile.items as u64);
         steps.add(number);
@@ -484,7 +521,7 @@ pub struct Map {
         specs.Standing tree.nodes folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
     },
     ghost full: {
-        specs.Full tree.nodes tree.hidden folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
+        specs.Full tree.nodes tree.hidden (specs.beside_root tree.nodes tree.space folder) folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
     },
     ghost hovered_there: { (i : ℕ) → hovered ≡ Some i → i < length tiles },
 }
@@ -498,7 +535,7 @@ impl Map {
             × (result.0.dpi ≡ dpi) × (result.0.hovered ≡ None) × (result.0.last ≡ None)
         }
         ensures tiles {
-            specs.Full result.0.tree.nodes result.0.tree.hidden 0 (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles) result.0.tiles
+            specs.Full result.0.tree.nodes result.0.tree.hidden (specs.beside_root result.0.tree.nodes result.0.tree.space 0) 0 (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles) result.0.tiles
         }
         ensures fast { result.1 ≤ specs.arranging_of result.0 }
     {
@@ -516,7 +553,7 @@ impl Map {
             × (result.0.dpi ≡ dpi) × (result.0.hovered ≡ None) × (result.0.last ≡ None)
         }
         ensures tiles {
-            specs.Full result.0.tree.nodes result.0.tree.hidden folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles)
+            specs.Full result.0.tree.nodes result.0.tree.hidden (specs.beside_root result.0.tree.nodes result.0.tree.space folder) folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles)
                 result.0.tiles
         }
         ensures fast { result.1 ≤ specs.arranging_of result.0 }
@@ -728,8 +765,12 @@ impl Map {
                 (units.checked_add(29), steps)
             }
             None => {
-                let (units, steps) = path_units(&self.tree, tile.inside, room);
-                (units.checked_add(26 + b" small items in ".len()), steps)
+                if tile.other > 0 {
+                    (Some(26 + b"   Other used space: folders that could not be read, and what Windows keeps for itself".len()), Steps::none())
+                } else {
+                    let (units, steps) = path_units(&self.tree, tile.inside, room);
+                    (units.checked_add(26 + b" small items in ".len()), steps)
+                }
             }
         }
     }
@@ -767,7 +808,8 @@ impl Map {
         ensures fast { result.1 ≤ specs.room_steps self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        let total = 26 + b" on the disk, holds ".len() + 26 + b" in ".len() + 26 + b" files".len();
+        let drive = b", ".len() + 26 + b" used".len() + b", ".len() + 26 + b" free".len();
+        let total = 26 + b" on the disk, holds ".len() + 26 + b" in ".len() + 26 + b" files".len() + drive;
         let (folder, mut steps) = path_units(&self.tree, self.folder, room);
         let (hint, walked) = self.hint_room(room);
         steps.add(walked);
@@ -777,7 +819,7 @@ impl Map {
         for &tile in &self.tiles {
             steps.one();
             let caption = match tile.node {
-                None => 27,
+                None => if tile.other > 0 { 45 } else { 27 },
                 Some(node) => {
                     let Some(caption) = self.tree.name(node).len().checked_add(29) else { return (None, steps) };
                     caption
@@ -897,13 +939,15 @@ impl Map {
         }
     }
 
-    /// Adds what the shown folder takes on the disk, what it holds if that reads differently, and the number of its files.
+    /// Adds what the shown folder takes on the disk, what it holds if that reads differently, and the number of its files. At the
+    /// root of a drive it adds what is free, and what is used if the files take more than that.
     /// Memory: that of the texts.
     fn say_total(&self, out: &mut Picture) -> Steps
         requires room { length out.old.texts.items + specs.total_units ≤ out.old.texts.capacity }
         ensures commands { out.new.commands.items ≡ out.old.commands.items }
         ensures texts {
-            specs.TotalText (item_at self.now.tree.nodes self.now.folder) (specs.held_in self.now) out.old.texts.items out.new.texts.items
+            specs.TotalText (item_at self.now.tree.nodes self.now.folder) (specs.held_in self.now) (specs.drive_in self.now)
+                out.old.texts.items out.new.texts.items
         }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
@@ -929,6 +973,25 @@ impl Map {
         steps.add(number);
         let files = say_for(out, whole.files as u64, b" file", b" files");
         steps.add(files);
+        // At the root of a drive also what is free, and what is used if the files take more.
+        if self.folder == 0 {
+            if let Some(space) = self.tree.space() {
+                if whole.size > space.used {
+                    let comma = out.say(b", ");
+                    steps.add(comma);
+                    let used = out.say_size(space.used);
+                    steps.add(used);
+                    let word = out.say(b" used");
+                    steps.add(word);
+                }
+                let comma = out.say(b", ");
+                steps.add(comma);
+                let free = out.say_size(space.free);
+                steps.add(free);
+                let word = out.say(b" free");
+                steps.add(word);
+            }
+        }
         steps
     }
 
@@ -974,6 +1037,12 @@ impl Map {
                 steps.add(gap);
                 let path = say_path(out, &self.tree, node);
                 steps.add(path);
+                steps
+            }
+            None if tile.other > 0 => {
+                let mut steps = out.say_size(tile.other);
+                let words = out.say(b"   Other used space: folders that could not be read, and what Windows keeps for itself");
+                steps.add(words);
                 steps
             }
             None => {

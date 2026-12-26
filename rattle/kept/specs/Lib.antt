@@ -1,14 +1,14 @@
 pub from Rattle.disk.specs use spread
 from Rattle.disk.specs use spread
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, ⊤
 mod specs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, min, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌-◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use children_in, counted, first_in, name
-from Rattle.handover.specs use le64, u64_of
-from Rattle.disk.types use Again, Entry, File, Folder, Hidden, Kind, Link, Node, Total
-from native.Bool use leb, ltb
+from Rattle.handover.specs use le32, le64, u32_of, u64_of
+from Rattle.disk.types use Again, Entry, File, Folder, Hidden, Kind, Link, Node, Space, Total
+from native.Bool use eqb, leb, ltb
 from RattleGenerated.Prelude use Bool, false
 from native.List use get_or, get_elem?, length, take
 from std.Bool use cond
@@ -136,18 +136,32 @@ abbrev pub sum_of : ℕ → List ℕ → ℕ
 sum_of total [] = total
 sum_of total (byte ∷ rest) = sum_of ((total * 1099511628211 % 2 ^ 64 + byte) % 2 ^ 64) rest
 
--- The mark `DMKEPTMP`, and the version 3.
+-- The mark `DMKEPTMP`, and the version 4.
 abbrev pub mark : List ℕ
-mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 3 ]
+mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 4 ]
 
 -- A whole file of this version for this volume. Its last eight bytes are the sum of all before them.
 abbrev pub Framed : List ℕ → ℕ → Type 0
-Framed bytes serial = (37 ≤ length bytes) × (take 9 bytes ≡ mark) × (u64_of bytes 9 ≡ serial)
+Framed bytes serial = (57 ≤ length bytes) × (take 9 bytes ≡ mark) × (u64_of bytes 9 ≡ serial)
   × (u64_of bytes (length bytes - 8) ≡ sum_of 0 (take (length bytes - 8) bytes))
 
--- A file that was started: the mark, the serial number, the time and at least the number of rows.
-abbrev pub Begun : List ℕ → ℕ → ℕ → Type 0
-Begun bytes serial time = (tail : List ℕ) × (4 ≤ length tail) × (bytes ≡ mark ++ (le64 serial ++ (le64 time ++ tail)))
+-- What the header says of the drive: whether its numbers are there, the used bytes and the free ones.
+abbrev pub spaced : Option Space → List ℕ
+spaced none = le32 0 ++ (le64 0 ++ le64 0)
+spaced (some space) = le32 1 ++ (le64 space.used ++ le64 space.free)
+
+abbrev pub space_in : List ℕ → Option Space
+space_in bytes = cond (eqb (u32_of bytes 25) 1) (some record { used = u64_of bytes 29; free = u64_of bytes 37; }) none
+
+-- The drive's numbers, as far as the header can hold them.
+abbrev pub SpaceFits : Option Space → Type 0
+SpaceFits none = ⊤
+SpaceFits (some space) = (space.used < 2 ^ 64) × (space.free < 2 ^ 64)
+
+-- A file that was started: the mark, the serial number, the time, the drive's numbers and at least the number of rows.
+abbrev pub Begun : List ℕ → ℕ → ℕ → Option Space → Type 0
+Begun bytes serial time space = (tail : List ℕ) × (4 ≤ length tail)
+  × (bytes ≡ mark ++ (le64 serial ++ (le64 time ++ (spaced space ++ tail)))) × SpaceFits space
 
 abbrev pub time_in : List ℕ → ℕ
 time_in bytes = u64_of bytes 17

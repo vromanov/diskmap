@@ -2,8 +2,8 @@ pub from Rattle.disk.specs use spread
 from Rattle.disk.specs use spread
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
-from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, hidden_at, large_of, name, others_of, path, rest_of
-from Rattle.disk.types use Child, Hidden, Node, Tree
+from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, hidden_at, large_of, name, other_used, others_of, path, rest_of
+from Rattle.disk.types use Child, Hidden, Node, Space, Tree
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
 from Rattle.draw.specs use filled, written
@@ -63,27 +63,43 @@ moved area cut = record { x = area.x + cut.x; y = area.y + cut.y; width = cut.wi
 abbrev pub tile_of : List Node → Place → (others i : ℕ) → Rect → Option Child → Tile
 tile_of nodes place others i cut none = record {
   node = none; inside = place.folder; items = others; area = moved place.area cut; depth = place.depth;
-  holder = place.holder; base = base_in place i; colour = mixed (base_in place i) 25;
+  holder = place.holder; base = base_in place i; colour = mixed (base_in place i) 25; other = 0;
 }
 tile_of nodes place others i cut (some child) = record {
   node = some child.node; inside = place.folder; items = 1; area = moved place.area cut; depth = place.depth;
   holder = place.holder; base = base_in place i;
-  colour = mixed (base_in place i) (percent_of place.depth (get_elem? nodes child.node));
+  colour = mixed (base_in place i) (percent_of place.depth (get_elem? nodes child.node)); other = 0;
 }
 
--- The tile for item `i`: a large child, or behind the last one all others together.
-abbrev pub tile_for : List Node → Place → List Child → (others i : ℕ) → Rect → Tile
-tile_for nodes place large others i cut = tile_of nodes place others i cut (get_elem? large i)
+-- The tile for what the drive uses beyond the files, in grey. It stands for no item.
+abbrev pub other_tile : Place → ℕ → Rect → Tile
+other_tile place i cut = record {
+  node = none; inside = place.folder; items = 0; area = moved place.area cut; depth = place.depth;
+  holder = place.holder; base = 8421504; colour = mixed 8421504 45; other = place.other;
+}
 
-abbrev pub tiles_from : List Node → Place → List Child → (others i : ℕ) → List Rect → List Tile
-tiles_from nodes place large others i [] = []
-tiles_from nodes place large others i (cut ∷ cuts) =
-  tile_for nodes place large others i cut ∷ tiles_from nodes place large others (i + 1) cuts
+-- The tile for item `i`: a large child, behind the last one all others together, and as item `at` the drive's other used space.
+abbrev pub tile_for : List Node → Place → List Child → (others at i : ℕ) → Rect → Tile
+tile_for nodes place large others at i cut =
+  cond (eqb i at) (other_tile place i cut) (tile_of nodes place others i cut (get_elem? large i))
+
+abbrev pub tiles_from : List Node → Place → List Child → (others at i : ℕ) → List Rect → List Tile
+tiles_from nodes place large others at i [] = []
+tiles_from nodes place large others at i (cut ∷ cuts) =
+  tile_for nodes place large others at i cut ∷ tiles_from nodes place large others at (i + 1) cuts
 
 -- What the cuts are by: the large children, and the others together if they have anything.
 abbrev pub sizes_from : List Child → (rest : ℕ) → List ℕ
 sizes_from [] rest = cond (eqb rest 0) [] [ rest ]
 sizes_from (child ∷ children) rest = child.size ∷ sizes_from children rest
+
+-- What the drive uses beyond the files stands behind all else, if there is any.
+abbrev pub beside : ℕ → List ℕ
+beside other = cond (eqb other 0) [] [ other ]
+
+-- Only the root of a drive has it.
+abbrev pub beside_root : List Node → Option Space → ℕ → ℕ
+beside_root nodes space folder = cond (eqb folder 0) (other_used nodes space) 0
 
 -- From this size on an item gets 12 pixels of its folder's place, and no empty one does.
 abbrev pub IsLeast : (total pixels least : ℕ) → Type 0
@@ -112,16 +128,19 @@ behind_bytes nodes hidden folder least =
 abbrev pub behind_count : List Node → List Hidden → (folder least : ℕ) → ℕ
 behind_count nodes hidden folder least = min (2 ^ 32 - 1) (others_of nodes folder least + (hidden_at hidden folder).items)
 
--- The place got a tile for each large child of its folder, from the largest to the smallest, and one for all others.
+-- The place got a tile for each large child of its folder, from the largest to the smallest, one for all others, and at the root
+-- of a drive one for what it uses beyond the files.
 abbrev pub Filled : List Node → List Hidden → Place → List Tile → List Tile → Type 0
 Filled nodes hidden place old new = (place.area.width < 4 → new ≡ old) × (place.area.height < 4 → new ≡ old)
   × ((folder : Node) → get_elem? nodes place.folder ≡ some folder → 4 ≤ place.area.width → 4 ≤ place.area.height
      → (least : ℕ) × (large : List Child) × (cuts : List Rect)
-       × IsLeast folder.size (place.area.width * place.area.height) least
+       × IsLeast (min (folder.size + place.other) (2 ^ 64 - 1)) (place.area.width * place.area.height) least
        × Perm (large_of nodes place.folder least) large
        × Descending large
-       × CutBySize place.area.width place.area.height (sizes_from large (behind_bytes nodes hidden place.folder least)) cuts
-       × (new ≡ old ++ tiles_from nodes place large (behind_count nodes hidden place.folder least) 0 cuts))
+       × CutBySize place.area.width place.area.height
+           (sizes_from large (behind_bytes nodes hidden place.folder least) ++ beside place.other) cuts
+       × (new ≡ old ++ tiles_from nodes place large (behind_count nodes hidden place.folder least)
+           (length (sizes_from large (behind_bytes nodes hidden place.folder least))) 0 cuts))
 
 -- `r` lies in `area`.
 abbrev pub Inside : Rect → Rect → Type 0
@@ -151,7 +170,7 @@ abbrev pub place_in : (label : ℕ) → Tile → (i folder : ℕ) → Place
 place_in label tile i folder = record {
   folder = folder;
   area = record { x = tile.area.x + 3; y = tile.area.y + label; width = tile.area.width - 6; height = tile.area.height - label - 3; };
-  depth = tile.depth + 1; holder = i; base = tile.base;
+  depth = tile.depth + 1; holder = i; base = tile.base; other = 0;
 }
 
 abbrev pub has_room : (label : ℕ) → Tile → Bool
@@ -181,8 +200,8 @@ Standing nodes folder area label i tiles =
   × ((j k : ℕ) (one other : Tile) → j ≢ k → one.depth ≡ other.depth → get_elem? tiles j ≡ some one → get_elem? tiles k ≡ some other
      → Apart one.area other.area)
 
-abbrev pub outermost : ℕ → Rect → Place
-outermost folder area = record { folder = folder; area = area; depth = 0; holder = 0; base = 0; }
+abbrev pub outermost : ℕ → Rect → ℕ → Place
+outermost folder area other = record { folder = folder; area = area; depth = 0; holder = 0; base = 0; other = other; }
 
 -- What one tile adds to the list: nothing if it stays closed, or else what its folder holds.
 abbrev pub Step : List Node → List Hidden → List Tile → List Tile → Option Place → Type 0
@@ -190,19 +209,19 @@ Step nodes hidden before now none = now ≡ before
 Step nodes hidden before now (some place) = Filled nodes hidden place before now
 
 -- The list is the outermost tiles and then what each of the first `i` tiles adds, in that order. There is no other tile.
-abbrev pub Made : List Node → List Hidden → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
-Made nodes hidden folder area label zero tiles = Filled nodes hidden (outermost folder area) [] tiles
-Made nodes hidden folder area label (suc i) tiles = (before : List Tile) × (tile : Tile) × (get_elem? before i ≡ some tile)
-  × Made nodes hidden folder area label i before × Step nodes hidden before tiles (opened nodes label tile i)
+abbrev pub Made : List Node → List Hidden → (other folder : ℕ) → Rect → (label i : ℕ) → List Tile → Type 0
+Made nodes hidden other folder area label zero tiles = Filled nodes hidden (outermost folder area other) [] tiles
+Made nodes hidden other folder area label (suc i) tiles = (before : List Tile) × (tile : Tile) × (get_elem? before i ≡ some tile)
+  × Made nodes hidden other folder area label i before × Step nodes hidden before tiles (opened nodes label tile i)
 
 -- The outermost tiles are all that the folder holds. Of the first `i` tiles, each that can be opened has all that its folder holds.
 -- And no tile stands in the list that none of these added.
-abbrev pub Full : List Node → List Hidden → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
-Full nodes hidden folder area label i tiles =
-  ((top rest : List Tile) × (tiles ≡ top ++ rest) × Filled nodes hidden (outermost folder area) [] top)
+abbrev pub Full : List Node → List Hidden → (other folder : ℕ) → Rect → (label i : ℕ) → List Tile → Type 0
+Full nodes hidden other folder area label i tiles =
+  ((top rest : List Tile) × (tiles ≡ top ++ rest) × Filled nodes hidden (outermost folder area other) [] top)
   × ((k : ℕ) (tile : Tile) (place : Place) → k < i → get_elem? tiles k ≡ some tile → opened nodes label tile k ≡ some place
      → (front new rest : List Tile) × (tiles ≡ new ++ rest) × Filled nodes hidden place front new)
-  × Made nodes hidden folder area label i tiles
+  × Made nodes hidden other folder area label i tiles
 
 -- The tiles from `from` on and before `end` are those of the level above, and behind them stand those of this level.
 abbrev pub Levels : (from end level : ℕ) → List Tile → Type 0
@@ -325,20 +344,27 @@ has_caption label area = ltb (label * 2) area.width && leb label area.height
 abbrev pub caption_area : (label : ℕ) → Rect → Rect
 caption_area label area = record { x = area.x + 5; y = area.y; width = area.width - 8; height = label; }
 
--- The caption has the name of the node, and behind three spaces its size if the tile is wide. The small items have `+` and their count.
-abbrev pub Captioned : List Node → (names : List ℕ) → (wide : Bool) → (items : ℕ) → Option ℕ → List ℕ → List ℕ → Type 0
-Captioned nodes names wide items none old new = AddsCount items (old ++ [ 43 ]) new
-Captioned nodes names false items (some node) old new = new ≡ old ++ name nodes names node
-Captioned nodes names true items (some node) old new =
+-- The caption has the name of the node, and behind three spaces its size if the tile is wide. The small items have `+` and their count,
+-- and the drive's other used space, of `other` bytes, has its name.
+abbrev pub other_word : List ℕ
+other_word =
+  [ 79, 116, 104, 101, 114, 32, 117, 115, 101, 100, 32, 115, 112, 97, 99, 101 ]
+
+abbrev pub Captioned : List Node → (names : List ℕ) → (other : ℕ) → (wide : Bool) → (items : ℕ) → Option ℕ → List ℕ → List ℕ → Type 0
+Captioned nodes names zero wide items none old new = AddsCount items (old ++ [ 43 ]) new
+Captioned nodes names (suc _) false items none old new = new ≡ old ++ other_word
+Captioned nodes names (suc bytes) true items none old new = AddsSize (suc bytes) ((old ++ other_word) ++ [ 32, 32, 32 ]) new
+Captioned nodes names _ false items (some node) old new = new ≡ old ++ name nodes names node
+Captioned nodes names _ true items (some node) old new =
   AddsSize (size_in (get_elem? nodes node)) ((old ++ name nodes names node) ++ [ 32, 32, 32 ]) new
 
 -- The most text units that a caption can add. A count needs at most 26 units, and so does a size.
-abbrev pub caption_units_node : List Node → List ℕ → Option ℕ → ℕ
-caption_units_node nodes names none = 27
-caption_units_node nodes names (some node) = length (name nodes names node) + 29
+abbrev pub caption_units_node : List Node → List ℕ → (other : ℕ) → Option ℕ → ℕ
+caption_units_node nodes names other none = cond (eqb other 0) 27 45
+caption_units_node nodes names other (some node) = length (name nodes names node) + 29
 
 abbrev pub caption_units : List Node → List ℕ → Tile → ℕ
-caption_units nodes names tile = caption_units_node nodes names tile.node
+caption_units nodes names tile = caption_units_node nodes names tile.other tile.node
 
 -- The most text units that all tile captions can add.
 abbrev pub tiles_units : List Node → List ℕ → List Tile → ℕ
@@ -352,7 +378,7 @@ DrawsTile nodes names label hovered tile old new =
     [ written (caption_area label tile.area) Caption (length old.texts.items) (length new.texts.items) ] [])
   × (has_caption label tile.area ≡ false → new.texts.items ≡ old.texts.items)
   × (has_caption label tile.area ≡ true
-     → Captioned nodes names (ltb (label * 7) tile.area.width) tile.items tile.node old.texts.items new.texts.items)
+     → Captioned nodes names tile.other (ltb (label * 7) tile.area.width) tile.items tile.node old.texts.items new.texts.items)
 
 abbrev pub in_word : List ℕ
 in_word =
@@ -473,15 +499,56 @@ HoldsText folder content old new =
   ⊎ (((tenths unit : ℕ) → Measures (size_in folder) tenths unit → Measures content tenths unit → ⊥)
     × AddsSize content (old ++ holds_word) new)
 
-abbrev pub TotalText : Option Node → (content : ℕ) → List ℕ → List ℕ → Type 0
-TotalText folder content old new = (size sizes number : List ℕ) × AddsSize (size_in folder) old size
-  × HoldsText folder content size sizes
-  × AddsCount (count_in folder) (sizes ++ in_word) number × (new ≡ number ++ said_for (count_in folder) file_word files_word)
+-- ", "
+abbrev pub comma_word : List ℕ
+comma_word = [ 44, 32 ]
 
--- The size and the path of a node, or how many small items a folder has and the path of the folder.
-abbrev pub TileText : List Node → (names : List ℕ) → Tile → Option ℕ → List ℕ → List ℕ → Type 0
-TileText nodes names tile none old new = (number : List ℕ) × AddsCount tile.items old number
+-- " used"
+abbrev pub used_word : List ℕ
+used_word = [ 32, 117, 115, 101, 100 ]
+
+-- " free"
+abbrev pub free_word : List ℕ
+free_word = [ 32, 102, 114, 101, 101 ]
+
+-- What is used is said only if the files of `size` bytes take more.
+abbrev pub UsedText : (size used : ℕ) → List ℕ → List ℕ → Type 0
+UsedText size used old new = ((size ≤ used) × (new ≡ old))
+  ⊎ ((used < size) × (said : List ℕ) × AddsSize used (old ++ comma_word) said × (new ≡ said ++ used_word))
+
+-- At the root of a drive: what is used if the files take more, and then what is free.
+abbrev pub DriveText : (size : ℕ) → Option Space → List ℕ → List ℕ → Type 0
+DriveText size none old new = new ≡ old
+DriveText size (some space) old new = (used freed : List ℕ) × UsedText size space.used old used
+  × AddsSize space.free (used ++ comma_word) freed × (new ≡ freed ++ free_word)
+
+-- The drive's numbers, where the shown folder is the root.
+abbrev pub drive_in : Map → Option Space
+drive_in map = cond (eqb map.folder 0) map.tree.space none
+
+abbrev pub TotalText : Option Node → (content : ℕ) → Option Space → List ℕ → List ℕ → Type 0
+TotalText folder content drive old new = (size sizes number files : List ℕ) × AddsSize (size_in folder) old size
+  × HoldsText folder content size sizes
+  × AddsCount (count_in folder) (sizes ++ in_word) number × (files ≡ number ++ said_for (count_in folder) file_word files_word)
+  × DriveText (size_in folder) drive files new
+
+-- "   Other used space: ..."
+abbrev pub other_about : List ℕ
+other_about =
+  [ 32, 32, 32, 79, 116, 104, 101, 114, 32, 117, 115, 101, 100, 32, 115, 112, 97, 99, 101, 58, 32, 102, 111, 108, 100, 101,
+    114, 115, 32, 116, 104, 97, 116, 32, 99, 111, 117, 108, 100, 32, 110, 111, 116, 32, 98, 101, 32, 114, 101, 97, 100, 44,
+    32, 97, 110, 100, 32, 119, 104, 97, 116, 32, 87, 105, 110, 100, 111, 119, 115, 32, 107, 101, 101, 112, 115, 32, 102, 111,
+    114, 32, 105, 116, 115, 101, 108, 102 ]
+
+-- A tile without a node: the small items of a folder, their number and its path, or the drive's other used space.
+abbrev pub UnnamedText : (other : ℕ) → List Node → (names : List ℕ) → Tile → List ℕ → List ℕ → Type 0
+UnnamedText zero nodes names tile old new = (number : List ℕ) × AddsCount tile.items old number
   × (new ≡ (number ++ said_for tile.items small_item small_items) ++ path_text nodes names tile.inside)
+UnnamedText (suc bytes) nodes names tile old new = (size : List ℕ) × AddsSize (suc bytes) old size × (new ≡ size ++ other_about)
+
+-- The size and the path of a node, or what a tile without one says.
+abbrev pub TileText : List Node → (names : List ℕ) → Tile → Option ℕ → List ℕ → List ℕ → Type 0
+TileText nodes names tile none old new = UnnamedText tile.other nodes names tile old new
 TileText nodes names tile (some node) old new = (size : List ℕ) × AddsSize (size_in (get_elem? nodes node)) old size
   × (new ≡ (size ++ [ 32, 32, 32 ]) ++ path_text nodes names node)
 
@@ -616,10 +683,12 @@ lead_steps (some _) =
 -- The most text units that the size and the file count can add.
 abbrev pub total_units : ℕ
 total_units = 26 + length holds_word + 26 + length in_word + 26 + length files_word
+  + (length comma_word + 26 + length used_word) + (length comma_word + 26 + length free_word)
 
 -- The most text units that the hint under the header can add.
 abbrev pub hint_units_node : Map → Tile → Option ℕ → ℕ
-hint_units_node map tile none = 26 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside)
+hint_units_node map tile none =
+  cond (eqb tile.other 0) (26 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside)) (26 + length other_about)
 hint_units_node map tile (some node) = 26 + 3 + length (path_text map.tree.nodes map.tree.names node)
 
 abbrev pub hint_units_tile : Map → Option Tile → ℕ
@@ -669,7 +738,7 @@ abbrev pub DrawsHeader : Map → (reserve : ℕ) → PictureView → PictureView
 DrawsHeader map reserve old new = (has_header map.width map.height map.dpi ≡ false → new ≡ old)
   × (has_header map.width map.height map.dpi ≡ true → (first second : List ℕ)
      × (first ≡ old.texts.items ++ path_text map.tree.nodes map.tree.names map.folder)
-     × TotalText (get_elem? map.tree.nodes map.folder) (held_in map) first second
+     × TotalText (get_elem? map.tree.nodes map.folder) (held_in map) (drive_in map) first second
      × HintText map map.hovered second new.texts.items
      × (new.commands.items ≡ ((old.commands.items
           ++ [ written (path_line map.width map.dpi) Title (length old.texts.items) (length first) ])
@@ -1274,7 +1343,7 @@ Replaces way tree unreadable old new answer = At old.stage
     At (program-Stage.Shown before) = (map : Map)
       × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.last ≡ none) × (map.hovered ≡ none)
       × Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) map.folder
-      × Full map.tree.nodes map.tree.hidden map.folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+      × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space map.folder) map.folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
       × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; })
       × (answer ≡ drawn_anew old.width old.height Nothing)
     At _ = ⊥
@@ -1319,7 +1388,7 @@ Hears news old new answer = Heard news
       × (shows_old old.stage ≡ false → drops old way ≡ true → (new ≡ old) × (answer ≡ quiet))
       × (shows_old old.stage ≡ false → drops old way ≡ false → (map : Map)
          × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none) × (map.last ≡ none)
-         × Full map.tree.nodes map.tree.hidden 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+         × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
          × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = false; asked = false; aside = none; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard (program-News.Last tree when) =
@@ -1327,7 +1396,7 @@ Hears news old new answer = Heard news
       × (is_shown_stage old.stage ≡ false → (map : Map)
          × (map.tree ≡ tree) × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
          × (map.last ≡ some (record { when = when; percent = read_so_far old.stage (size_in (get_elem? tree.nodes 0)); }))
-         × Full map.tree.nodes map.tree.hidden 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+         × Full map.tree.nodes map.tree.hidden (beside_root map.tree.nodes map.tree.space 0) 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
          × (new ≡ record old { stage = program-Stage.Shown map; opened = false; asked = false; aside = none; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard program-News.Kept =
@@ -1417,7 +1486,7 @@ abbrev pub filling : ℕ → ℕ
 filling children = 4 * children + cutting children
 
 abbrev pub fill_steps : List Node → ℕ → ℕ
-fill_steps nodes folder = filling (children_of nodes folder + 1)
+fill_steps nodes folder = filling (children_of nodes folder + 2)
 
 abbrev pub opening_steps : List Node → Option Place → ℕ
 opening_steps nodes none = 0
@@ -1451,12 +1520,12 @@ abbrev pub path_steps : List Node → (names : List ℕ) → ℕ → ℕ
 path_steps nodes names node = depth nodes node + 1 + length (path_text nodes names node)
 
 -- A name, three spaces and a size. Or a plus and a number of at most 10 digits.
-abbrev pub caption_steps_node : List Node → List ℕ → Option ℕ → ℕ
-caption_steps_node nodes names none = 41
-caption_steps_node nodes names (some node) = length (name nodes names node) + 26
+abbrev pub caption_steps_node : List Node → List ℕ → (other : ℕ) → Option ℕ → ℕ
+caption_steps_node nodes names other none = cond (eqb other 0) 41 42
+caption_steps_node nodes names other (some node) = length (name nodes names node) + 26
 
 abbrev pub caption_steps : List Node → List ℕ → Tile → ℕ
-caption_steps nodes names tile = caption_steps_node nodes names tile.node
+caption_steps nodes names tile = caption_steps_node nodes names tile.other tile.node
 
 -- A round for each tile and its caption.
 abbrev pub drawing : List Node → List ℕ → List Tile → ℕ
@@ -1465,9 +1534,11 @@ drawing nodes names (tile ∷ tiles) = 1 + caption_steps nodes names tile + draw
 
 abbrev pub total_steps : ℕ
 total_steps = 8 + 23 + length holds_word + 23 + length in_word + 40 + length files_word
+  + (length comma_word + 23 + length used_word) + (length comma_word + 23 + length free_word)
 
 abbrev pub hint_steps_node : Map → Tile → Option ℕ → ℕ
-hint_steps_node map tile none = 40 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside
+hint_steps_node map tile none =
+  cond (eqb tile.other 0) (40 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside) (23 + length other_about)
 hint_steps_node map tile (some node) = 26 + path_steps map.tree.nodes map.tree.names node
 
 abbrev pub hint_steps_tile : Map → Option Tile → ℕ

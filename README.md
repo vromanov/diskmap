@@ -14,7 +14,7 @@ out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 At the next start the program shows the map of the last time at once, while it reads the disk anew. The header says when that map was made and how much is read. The new map takes its place when it is done, with the same folder open.
 
 - **Where:** `%LOCALAPPDATA%\Disk map\maps`, one file for each folder or drive that you scanned.
-- **What is in it:** names and sizes of your folders and files. Only what is large enough to be seen is kept: about 8 MB for a full disk of 21 million files.
+- **What is in it:** names and sizes of your folders and files, and the used and free space of a drive. Only what is large enough to be seen is kept: about 8 MB for a full disk of 21 million files.
 - **Who can read it:** you, Windows itself and administrators. The program sends it nowhere.
 - **To delete it:** delete the folder. The next start then shows the reading of the disk, as the first one did.
 
@@ -114,6 +114,7 @@ This comparison is finished and not updated any more. The script that ran all ve
 - A size is what Windows says the file takes on the disk. The header adds what the opened folder holds if that reads differently, such as `41.9 MB on the disk, holds 99.1 MB`. Two cases are not there yet:
   - A file that takes nothing on the disk, such as an empty or wholly sparse one, has no tile.
   - Without the fast scan, a file that Windows compressed itself (`compact /exe`) is counted as taking nothing, because the folder listing says 0 for it.
+- At the root of a drive, one more tile, `Other used space`, stands for what Windows counts as used and the reading didn't find: folders that you can't read, and what Windows keeps for itself. The header says what is free. Windows is asked right after the reading, so on a busy disk the numbers are those of that moment.
 - A file with several hard links counts once. The name with the fewest folders above it has its size, and among those the first by name. A further name has no size, so it has no tile yet.
 - On a network share, and on a file system other than NTFS, each name of a file counts.
 - Links and junctions are shown with no size, and never followed.

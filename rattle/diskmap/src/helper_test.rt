@@ -305,6 +305,16 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
     tally.check("another program's pipe", fine, format!("diskmap wrote {bytes} bytes and ended with {code:?}"));
 }
 
+/// Windows names the used and the free bytes of a drive for its root, and for no folder. It only reads counters.
+fn drive(tally: &mut Tally) {
+    let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+    let root = lent::drive_space(&units(r"\\?\C:\"));
+    let sane = matches!(root, Some((used, free)) if used > 0 && free > 0);
+    tally.check("the drive's used space", sane, format!("{root:?}"));
+    let folder = lent::drive_space(&units(r"\\?\C:\Windows"));
+    tally.check("no used space for a folder", folder.is_none(), format!("{folder:?}"));
+}
+
 fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
     let mut tally = Tally { failed: 0, all: 0 };
 
@@ -392,6 +402,7 @@ fn cases(image: &str, squatter: &str, diskmap: &str) -> u8 {
     );
 
     shipped(&mut tally, diskmap);
+    drive(&mut tally);
     println!("{} of {} cases as expected", tally.all - tally.failed as u32, tally.all);
     tally.failed
 }

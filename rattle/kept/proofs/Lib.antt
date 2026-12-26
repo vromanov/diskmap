@@ -13,12 +13,12 @@ from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use children_in, first_in, name
-from Rattle.disk.types use Entry, Node, Total
+from Rattle.disk.types use Entry, Node, Space, Total
 from Rattle.disk.specs use alone, EntriesNamed
 from Rattle.kept.specs use totals_for
 from Rattle.kept.crate.invariants use Built
 from Rattle.kept.crate.proofs.Filing use begun_more, framed_of, one_byte
-from Rattle.kept.specs use Begun, mark
+from Rattle.kept.specs use Begun, SpaceFits, mark, spaced
 from Rattle.handover.specs use head, le32, le64
 from Rattle.kept.specs use sum_of
 from Rattle.kept.crate.proofs.Keeping use grown, same_value, sorted_out
@@ -713,15 +713,44 @@ file-encode-loop-i-2-init known =
   let marked : out ≡ mark = sym (append-nil out) ∙ ap (λ list. out ++ list) (sym done) ∙ known.loop-byte.invariant in
   let serial = known.args.serial in
   let time = known.args.time in
+  let space = known.args.small.now.tree.space in
+  let is_space : known.space.result ≡ space = known.space.ensures.value in
+  let flag = known.match-space.value-field-0 in
+  let used = known.match-space.value-field-1 in
+  let free = known.match-space.value-field-2 in
+  let drive : ℕ → ℕ → ℕ → List ℕ = λ a b c. le32 a ++ (le64 b ++ le64 c) in
+  let said : spaced space ≡ drive flag used free = elim known.match-space.branch [
+      | inl way ↦
+        ap spaced (sym is_space ∙ way.in-Some-space.is)
+          ∙ sym (ap (λ a. drive a used free) way.value-field-0-is ∙ ap (λ b. drive 1 b free) way.value-field-1-is
+            ∙ ap (drive 1 way.in-Some-space.field-0.used) way.value-field-2-is)
+      | inr way ↦
+        ap spaced (sym is_space ∙ way.in-None-space.is)
+          ∙ sym (ap (λ a. drive a used free) way.value-field-0-is ∙ ap (λ b. drive 0 b free) way.value-field-1-is
+            ∙ ap (drive 0 0) way.value-field-2-is)
+    ] in
+  let fits : SpaceFits space = elim known.match-space.branch [
+      | inl way ↦ subst SpaceFits (sym (sym is_space ∙ way.in-Some-space.is))
+          (way.ranges-space.space-used, way.ranges-space.space-free)
+      | inr way ↦ subst SpaceFits (sym (sym is_space ∙ way.in-None-space.is)) tt
+    ] in
   let rows = le32 known.loop-i.rows in
   let four : length rows ≡ 4 = refl in
-  let spelt : known.borrow-put32.new ≡ mark ++ (le64 serial ++ (le64 time ++ rows)) =
-    known.put32.ensures.value ∙ ap (λ list. list ++ rows) known.put64-2.ensures.value
-      ∙ ap (λ list. (list ++ le64 time) ++ rows) known.put64.ensures.value
-      ∙ ap (λ list. ((list ++ le64 serial) ++ le64 time) ++ rows) marked
-      ∙ append_assoc (mark ++ le64 serial) (le64 time) rows
-      ∙ append_assoc mark (le64 serial) (le64 time ++ rows) in
-  (omega, (rows, omega (four), spelt))
+  let a = le64 serial in
+  let b = le64 time in
+  let c = le32 flag in
+  let d = le64 used in
+  let e = le64 free in
+  let spelt : known.borrow-put32-2.new ≡ mark ++ (le64 serial ++ (le64 time ++ (spaced space ++ rows))) =
+    known.put32-2.ensures.value
+      ∙ ap (λ list. list ++ rows) known.put64-4.ensures.value
+      ∙ ap (λ list. (list ++ e) ++ rows) known.put64-3.ensures.value
+      ∙ ap (λ list. ((list ++ d) ++ e) ++ rows) known.put32.ensures.value
+      ∙ ap (λ list. (((list ++ c) ++ d) ++ e) ++ rows) known.put64-2.ensures.value
+      ∙ ap (λ list. ((((list ++ b) ++ c) ++ d) ++ e) ++ rows) known.put64.ensures.value
+      ∙ ap (λ list. (((((list ++ a) ++ b) ++ c) ++ d) ++ e) ++ rows) marked
+      ∙ ap (λ mid. mark ++ (le64 serial ++ (le64 time ++ (mid ++ rows)))) (sym said) in
+  (omega, (rows, omega (four), spelt, fits))
 
 pub file-encode-loop-i-2-preserved {𝓁} : file-encode-loop-i-2-preserved-goal {𝓁}
 file-encode-loop-i-2-preserved known =
@@ -732,29 +761,29 @@ file-encode-loop-i-2-preserved known =
   ( omega (next, known.loop-i-2-test.is)
   , elim known.match-kind-2.branch [
       | inl way ↦
-        let first = begun_more serial time known.loop-i-2.out (le64 way.element-value.value.size)
+        let first = begun_more serial time _ known.loop-i-2.out (le64 way.element-value.value.size)
           way.borrow-put64-in-Folder.new begun way.put64-in-Folder.ensures.value in
-        let second = begun_more serial time way.borrow-put64-in-Folder.new (le32 way.element-value.value.files)
+        let second = begun_more serial time _ way.borrow-put64-in-Folder.new (le32 way.element-value.value.files)
           way.borrow-put32-in-Folder.new first way.put32-in-Folder.ensures.value in
-        let third = begun_more serial time way.borrow-put32-in-Folder.new (le32 way.element-value.value.hidden.items)
+        let third = begun_more serial time _ way.borrow-put32-in-Folder.new (le32 way.element-value.value.hidden.items)
           way.borrow-put32-in-Folder-2.new second way.put32-in-Folder-2.ensures.value in
-        let fourth = begun_more serial time way.borrow-put32-in-Folder-2.new (le64 way.element-value.value.hidden.bytes)
+        let fourth = begun_more serial time _ way.borrow-put32-in-Folder-2.new (le64 way.element-value.value.hidden.bytes)
           way.borrow-put64-in-Folder-2.new third way.put64-in-Folder-2.ensures.value in
-        let fifth = begun_more serial time way.borrow-put64-in-Folder-2.new (le64 way.element-value.value.content)
+        let fifth = begun_more serial time _ way.borrow-put64-in-Folder-2.new (le64 way.element-value.value.content)
           way.borrow-put64-in-Folder-3.new fourth way.put64-in-Folder-3.ensures.value in
-        subst (λ list. Begun list serial time) (sym way.out-is) fifth
-      | inr way ↦ subst (λ list. Begun list serial time) (sym way.out-is) begun
+        subst (λ list. Begun list serial time known.args.small.now.tree.space) (sym way.out-is) fifth
+      | inr way ↦ subst (λ list. Begun list serial time known.args.small.now.tree.space) (sym way.out-is) begun
     ]
   )
 
 pub file-encode-loop-block-init {𝓁} : file-encode-loop-block-init-goal {𝓁}
 file-encode-loop-block-init known =
   let (below, begun) = known.loop-i-2.invariant in
-  begun_more known.args.serial known.args.time known.loop-i-2.out head known.borrow-start.new begun known.start.ensures.value
+  begun_more known.args.serial known.args.time _ known.loop-i-2.out head known.borrow-start.new begun known.start.ensures.value
 
 pub file-encode-loop-block-preserved {𝓁} : file-encode-loop-block-preserved-goal {𝓁}
 file-encode-loop-block-preserved known =
-  begun_more known.args.serial known.args.time known.loop-block.out known.deref.result.now
+  begun_more known.args.serial known.args.time _ known.loop-block.out known.deref.result.now
     known.borrow-extend_from_slice.new known.loop-block.invariant (equal_appends known.extend_from_slice.ensures.value)
 
 pub file-encode-returns-clause-framed {𝓁} : file-encode-returns-clause-framed-goal {𝓁}
@@ -767,5 +796,5 @@ file-encode-returns-clause-framed known _ =
       ∙ ap (λ n. sum_of 0 (take n known.deref-2.result.now)) (known.len-2.ensures.value)
       ∙ ap (λ list. sum_of 0 (take (length out) list)) elements
       ∙ ap (sum_of 0) (take_all out) in
-  framed_of known.args.serial known.args.time total out known.args.out.new known.loop-block.invariant summed
-    known.put64-3.ensures.value
+  framed_of known.args.serial known.args.time total known.args.small.now.tree.space out known.args.out.new known.loop-block.invariant summed
+    known.put64-5.ensures.value
