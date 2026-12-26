@@ -18,7 +18,7 @@ out\diskmap-rattle.exe --scan "C:\Program Files"      # prints totals and times
 | The loop of every program: inputs, driver, drawing commands and themes | `rattle/engine`, `rattle/draw`, `rattle/animation` | yes |
 | What a folder's listing of Windows means | `rattle/translate` | yes |
 | The window of every program | `rattle/shell` | no. It decides nothing |
-| Listing a folder and reading a volume through Windows | `rattle/listing`, `rattle/volume` | yes, if Windows keeps the contracts that the verdict prints |
+| Listing a folder, reading a volume, and the pipe to the process with rights | `rattle/listing`, `rattle/volume`, `rattle/pipe` | yes, if Windows keeps the contracts that the verdict prints |
 | Every other function of Windows that the program calls | `rattle/lent` | no. A handle, a font or a bitmap that is not given back doesn't compile |
 | The start of the program, and reading the disk | `rattle/diskmap` | no |
 | The older version in Rust, not updated any more | `src`, `layout`, `windows` | no |

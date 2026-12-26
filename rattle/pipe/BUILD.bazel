@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "pipe",
+    visibility = ["//visibility:public"],
+    cc_deps = [],
+    deps = [
+        "//crates/steps",
+        "@rattle//library/std",
+    ],
+)

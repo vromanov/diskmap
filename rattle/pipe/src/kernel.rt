@@ -1,0 +1,143 @@
+//! Windows' functions for handing a tree from a process with rights to the window, with what Microsoft's documents promise
+//! of them. Nothing here can be proved: a verdict takes these contracts as axioms and prints them. `requires` only limits what
+//! this code may call. An `ensures` names what a call answered and claims nothing about it.
+//!
+//! Arguments after those of Windows are for the proof only, and Windows doesn't read them. A `block` that is passed as `&mut`
+//! makes a proof forget its bytes at that call, as Windows writes them while a read goes on.
+
+use crate::{Info, Long, Overlapped, Raw, Thread};
+
+ghost { from native.List use get_elem?, length };
+
+unsafe extern "C" {
+    // https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-createnamedpipew
+    // `PIPE_ACCESS_INBOUND`, `FILE_FLAG_FIRST_PIPE_INSTANCE` and `FILE_FLAG_OVERLAPPED`, bytes with
+    // `PIPE_REJECT_REMOTE_CLIENTS`, one instance, the default security.
+    pub(crate) safe fn CreateNamedPipeW(name: &Long, open_mode: u32, pipe_mode: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, security: usize, thread: &mut Thread) -> Raw
+        requires ends { (i : ℕ) × get_elem? name.now.units i ≡ Some 0 }
+        requires alone { (open_mode ≡ 1074266113) × (pipe_mode ≡ 8) × (instances ≡ 1) × (security ≡ 0) }
+        ensures asked { specs.Piped name.now.units result.value };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw
+    pub(crate) safe fn CreateEventW(security: usize, manual: u32, initial: u32, name: usize, thread: &mut Thread) -> Raw
+        requires plain { (security ≡ 0) × (manual ≡ 1) × (initial ≡ 0) × (name ≡ 0) }
+        ensures asked { specs.Made result.value };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle
+    pub(crate) safe fn CloseHandle(handle: usize, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires set { handle ≢ 0 }
+        ensures asked { specs.Closed handle result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror
+    pub(crate) safe fn GetLastError(thread: &Thread) -> u32
+        requires after_failure { thread.now.failed ≡ 1 }
+        ensures asked { specs.LastError result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject
+    // 0 is `WAIT_OBJECT_0`.
+    pub(crate) safe fn WaitForSingleObject(handle: usize, milliseconds: u32, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        ensures asked { specs.Waited handle milliseconds result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-connectnamedpipe
+    // `busy`: whether an operation of `pending` goes on.
+    pub(crate) safe fn ConnectNamedPipe(handle: usize, pending: &mut Overlapped, busy: bool, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires idle { busy ≡ false }
+        ensures asked { specs.Connecting handle result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile
+    // Windows writes at most `bytes` bytes from `place` on, maybe after this call has returned. `block` is the buffer that
+    // starts at `place`. `count` is NULL, as the document advises for an overlapped read.
+    pub(crate) safe fn ReadFile(handle: usize, place: *mut u8, bytes: u32, count: usize, pending: &mut Overlapped, busy: bool, block: &mut [u8], thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires inside { bytes ≤ length block.old }
+        requires overlapped { count ≡ 0 }
+        requires idle { busy ≡ false }
+        ensures asked { specs.Started handle bytes result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresult
+    // With `wait` it returns only when the operation has ended.
+    pub(crate) safe fn GetOverlappedResult(handle: usize, pending: &mut Overlapped, count: &mut u32, wait: u32, block: &mut [u8], thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires waits { wait ≡ 1 }
+        ensures asked { specs.Finished handle count.new result block.new };
+
+    // https://learn.microsoft.com/en-us/windows/win32/fileio/cancelioex-func
+    // It only asks: the operation has ended when `GetOverlappedResult` says so.
+    pub(crate) safe fn CancelIoEx(handle: usize, pending: &mut Overlapped, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        ensures asked { specs.Cancelled handle result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientprocessid
+    pub(crate) safe fn GetNamedPipeClientProcessId(handle: usize, id: &mut u32, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        ensures asked { specs.ClientOf handle id.new result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid
+    pub(crate) safe fn GetNamedPipeServerProcessId(handle: usize, id: &mut u32, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        ensures asked { specs.ServerOf handle id.new result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocess
+    // `PROCESS_QUERY_LIMITED_INFORMATION`, not inherited.
+    pub(crate) safe fn OpenProcess(access: u32, inherit: u32, id: u32, thread: &mut Thread) -> Raw
+        requires little { (access ≡ 4096) × (inherit ≡ 0) }
+        ensures asked { specs.Opened id result.value };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew
+    // `size` says the room in units, and then how many were written. `process` can be the pseudo handle of this process.
+    pub(crate) safe fn QueryFullProcessImageNameW(process: usize, flags: u32, name: &mut Long, size: &mut u32, thread: &mut Thread) -> u32
+        requires path_form { flags ≡ 0 }
+        requires fits { size.old ≤ 32768 }
+        ensures asked { specs.Image process size.new result name.new.units };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+    // `GENERIC_WRITE`, `OPEN_EXISTING`, `SECURITY_SQOS_PRESENT` with `SECURITY_IDENTIFICATION`: the server of the pipe can
+    // learn who opened it, and can't act in that name.
+    pub(crate) safe fn CreateFileW(name: &Long, access: u32, share: u32, security: usize, disposition: u32, flags: u32, template: usize, thread: &mut Thread) -> Raw
+        requires ends { (i : ℕ) × get_elem? name.now.units i ≡ Some 0 }
+        requires writes { (access ≡ 1073741824) × (share ≡ 0) × (security ≡ 0) × (disposition ≡ 3) × (template ≡ 0) }
+        requires no_more { flags ≡ 1114112 }
+        ensures asked { specs.Joined name.now.units result.value };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile
+    // The handle is synchronous, so the call returns when it has written. `place` is `block` from the index `at` on.
+    pub(crate) safe fn WriteFile(handle: usize, place: *const u8, bytes: u32, count: &mut u32, pending: usize, at: usize, block: &[u8], thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires inside { at + bytes ≤ length block.now }
+        requires synchronous { pending ≡ 0 }
+        ensures asked { specs.Wrote handle block.now at bytes count.new result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellexecuteexw
+    // https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow
+    // `SEE_MASK_NOCLOSEPROCESS`, `SEE_MASK_NOASYNC` and `SEE_MASK_FLAG_NO_UI`, in no folder, hidden.
+    pub(crate) safe fn ShellExecuteExW(info: &mut Info<'_>, thread: &mut Thread) -> u32
+        requires shaped { (info.old.size ≡ 112) × (info.old.mask ≡ 1344) × (info.old.window ≡ 0) × (info.old.directory ≡ 0) × (info.old.show ≡ 0) }
+        requires verb_ends { (i : ℕ) × get_elem? info.old.verb.now.units i ≡ Some 0 }
+        requires file_ends { (i : ℕ) × get_elem? info.old.file.now.units i ≡ Some 0 }
+        requires parameters_end { (i : ℕ) × get_elem? info.old.parameters.now.units i ≡ Some 0 }
+        ensures asked { specs.Launched info.old.verb.now.units info.old.file.now.units info.old.parameters.now.units info.new.process result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex
+    pub(crate) safe fn CoInitializeEx(reserved: usize, flags: u32, thread: &mut Thread) -> u32
+        requires none { reserved ≡ 0 };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessid
+    pub(crate) safe fn GetProcessId(process: usize, thread: &mut Thread) -> u32
+        requires open { process ≢ 18446744073709551615 }
+        ensures asked { specs.Numbered process result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getexitcodeprocess
+    pub(crate) safe fn GetExitCodeProcess(process: usize, code: &mut u32, thread: &mut Thread) -> u32
+        requires open { process ≢ 18446744073709551615 }
+        ensures asked { specs.Exited process code.new result };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom
+    // `BCRYPT_USE_SYSTEM_PREFERRED_RNG` with no algorithm.
+    pub(crate) safe fn BCryptGenRandom(algorithm: usize, bytes: &mut [u8; 16], length: u32, flags: u32, thread: &mut Thread) -> u32
+        requires system { (algorithm ≡ 0) × (flags ≡ 2) }
+        requires fits { length ≤ 16 }
+        ensures asked { specs.Drawn bytes.new result };
+}

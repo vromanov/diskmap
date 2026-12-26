@@ -1,0 +1,70 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use ⊤
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+from native.List use get_elem?, length, take
+
+pub mod Sealed
+
+pub from Rattle.pipe.specs.Sealed use Cancelled, ClientOf, Closed, Connecting, Drawn, Exited, Finished, Image, Joined, LastError,
+  Launched, Made, Numbered, Opened, Piped, ServerOf, Started, Waited, Wrote
+
+-- `INVALID_HANDLE_VALUE`, which is also the pseudo handle of this process.
+abbrev pub invalid : ℕ
+invalid = 18446744073709551615
+
+-- What Windows gets starts with the text, and a zero follows.
+abbrev pub Named : (text name : List ℕ) → Type 0
+Named text name = (take (length text) name ≡ text) × (get_elem? name (length text) ≡ some 0)
+
+-- A client is connected to this pipe: `ConnectNamedPipe` said so, or it said that one had connected before, or the wait for it
+-- ended well.
+abbrev pub Linked : ℕ → Type 0
+Linked handle =
+  ((result : ℕ) × Connecting handle result × result ≢ 0)
+    ⊎ (Connecting handle 0 × LastError 535)
+    ⊎ ((count : ℕ) × (result : ℕ) × (block : List ℕ) × Finished handle count result block × result ≢ 0)
+
+-- Windows started an operation that goes on: a read, or the wait for a client. It said so, or it said `ERROR_IO_PENDING`.
+abbrev pub Pending : ℕ → Type 0
+Pending handle =
+  ((bytes : ℕ) × (result : ℕ) × Started handle bytes result × result ≢ 0)
+    ⊎ ((bytes : ℕ) × Started handle bytes 0 × LastError 997)
+    ⊎ (Connecting handle 0 × LastError 997)
+
+-- The bytes of one read: as many as the wait for it counted, from the start of the buffer as it was then.
+abbrev pub Got : (handle : ℕ) → (piece : List ℕ) → Type 0
+Got handle piece =
+  (count : ℕ) × (result : ℕ) × (block : List ℕ) × Finished handle count result block × result ≢ 0 × count ≤ length block
+    × piece ≡ take count block
+
+-- A call of a read failed, or counted more than the buffer has.
+abbrev pub Broke : ℕ → Type 0
+Broke handle =
+  ((bytes : ℕ) × Started handle bytes 0 × (error : ℕ) × LastError error × error ≢ 997)
+    ⊎ ((count : ℕ) × (block : List ℕ) × Finished handle count 0 block)
+    ⊎ ((count : ℕ) × (result : ℕ) × (block : List ℕ) × Finished handle count result block × length block < count)
+
+-- Nothing is pending any more: the cancel was asked, and the wait for the end has returned.
+abbrev pub Ended : ℕ → Type 0
+Ended handle =
+  ((asked : ℕ) × Cancelled handle asked) × ((count : ℕ) × (result : ℕ) × (block : List ℕ) × Finished handle count result block)
+
+-- The writes that took the first `done` bytes of `block`, newest first: each started where the one before it ended.
+abbrev pub Written : (handle : ℕ) → (block : List ℕ) → (counts : List ℕ) → (done : ℕ) → Type 0
+Written _ _ [] done = done ≡ 0
+Written handle block (count ∷ earlier) done =
+  (before : ℕ) × (asked : ℕ) × (result : ℕ) × Written handle block earlier before × done ≡ before + count × count ≤ asked
+    × Wrote handle block before asked count result × result ≢ 0
+
+-- All bytes were written, with at least one call.
+abbrev pub Sent : (handle : ℕ) → (block : List ℕ) → Type 0
+Sent handle block = (count : ℕ) × (earlier : List ℕ) × Written handle block (count ∷ earlier) (length block)
+
+-- A write failed, took no byte where some were left, or counted more than it was asked.
+abbrev pub Unsent : (handle : ℕ) → (block : List ℕ) → Type 0
+Unsent handle block =
+  (at : ℕ) × (asked : ℕ) × (count : ℕ) × (result : ℕ) × Wrote handle block at asked count result
+    × ((result ≡ 0) ⊎ (count ≡ 0) ⊎ (asked < count))

@@ -24,7 +24,7 @@ use engine::{Input, Program};
 use map::program::Browser;
 use handover::{Receiver, Sender};
 use lent::Files;
-use lent::pipe::{self, Client, Process, Read, Server};
+use pipe::{self, Client, Process, Read, Server};
 use rights::{View, Way, Why};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -107,7 +107,7 @@ fn send(client: &Client, tree: &Tree) -> u8 {
         if block.is_empty() {
             return helper::DONE;
         }
-        if !client.write(&block) {
+        if !helper::send(client, &block) {
             return helper::PIPE_BROKEN;
         }
     }
@@ -117,7 +117,7 @@ fn send(client: &Client, tree: &Tree) -> u8 {
 fn stay_mute(client: &Client) -> u8 {
     loop {
         sleep(100);
-        if !client.write(&[]) {
+        if !helper::send(client, &[]) {
             return helper::PIPE_BROKEN;
         }
     }
@@ -147,7 +147,7 @@ fn child(mode: &str, number: &[u16], argument: &str) -> u8 {
             }
             loop {
                 match server.read(100) {
-                    Read::Bytes(count) if count > 0 => return 9,
+                    Read::Bytes(piece) if !piece.is_empty() => return 9,
                     Read::Closed => return 0,
                     _ => {}
                 }
@@ -164,10 +164,10 @@ fn child(mode: &str, number: &[u16], argument: &str) -> u8 {
         "quit" => 0,
         "reason" => {
             handover::failure(&mut block, 7);
-            if client.write(&block) { helper::DONE } else { helper::PIPE_BROKEN }
+            if helper::send(&client, &block) { helper::DONE } else { helper::PIPE_BROKEN }
         }
         "garbage" => {
-            client.write(b"these bytes are another program's");
+            helper::send(&client, b"these bytes are another program's");
             stay_mute(&client)
         }
         "half" => {
@@ -176,15 +176,15 @@ fn child(mode: &str, number: &[u16], argument: &str) -> u8 {
             let mut body = Vec::new();
             Sender::new(0).next_block(&tree, &mut body).forget();
             block.extend_from_slice(&body[..body.len() / 2]);
-            if client.write(&block) { helper::DONE } else { helper::PIPE_BROKEN }
+            if helper::send(&client, &block) { helper::DONE } else { helper::PIPE_BROKEN }
         }
         "mute" => {
-            client.write(&block);
+            helper::send(&client, &block);
             stay_mute(&client)
         }
         "big" => {
             handover::progress(&mut block, 1, 1);
-            if !client.write(&block) {
+            if !helper::send(&client, &block) {
                 return helper::PIPE_BROKEN;
             }
             send(&client, big.as_ref().unwrap())
@@ -273,7 +273,7 @@ fn shipped(tally: &mut Tally, diskmap: &str) {
     while !server.connected(100) && began.elapsed() < Duration::from_secs(20) {}
     loop {
         match server.read(100) {
-            Read::Bytes(count) => bytes += count,
+            Read::Bytes(piece) => bytes += piece.len(),
             Read::Closed => break,
             Read::Nothing => {
                 if began.elapsed() > Duration::from_secs(20) {

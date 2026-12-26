@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.steps.contracts use Steps-read-Hidden
+from Rattle.pipe.crate.given use impl-Client-write-given
+from Rattle.pipe.specs use Written
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌, List, ℕ
+from native.List use length
+
+abbrev pub impl-Client-write {𝓁} : impl-Client-write-given {𝓁, _}
+impl-Client-write = record {
+  loop-self = λ now.
+    (counts : List ℕ) × Written now.self.now.pipe.value now.bytes.now counts now.done
+      × (now.done ≤ length now.bytes.now) × (now.steps ≤ now.done);
+}

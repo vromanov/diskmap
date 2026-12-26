@@ -106,6 +106,8 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Messages | a message of Windows is the right input | proved for `input_of` and `class_of` in `rattle/engine` |
 | Disk map's program | what each input changes, when a move is animated, what is drawn while the disk is read and after, and that the picture has room | proved in `rattle/map`, for `Browser` |
 | Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic | proved in `rattle/listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
+| Pipe to the process with rights | the pipe is made for this computer only, with one place, only if no other has its name, and only for reading. Its client can't let the server act in its name. The numbers and program names that trust is decided on are answers of named calls | proved in `rattle/pipe`, if Windows keeps the contracts below |
+| Pipe to the process with rights | a read gives the bytes that the wait for it counted, from the start of a buffer of 1 MB, never more. No read starts while one goes on, and dropping the server cancels it and waits. A write that says yes wrote all. No handle stays open, and no panic | proved in `rattle/pipe`, if Windows keeps the contracts below |
 | Reading a volume | a piece of the asked length, which is the reader's block at the asked offset's place after reads that each started where the one before ended, or a reason: the error of a call that failed, a read that gave too little or too much, or a piece out of range. No read asks for more than the block has room for, and no handle or event stays open. No panic | proved in `rattle/volume`, if Windows keeps the contracts below. That a function ends isn't proved, as no contract says that a call of Windows returns |
 | Edge | `WM_DPICHANGED` gives the new DPI from the low word of `wparam` | proved for `dpi_of` in `rattle/engine` |
 | Edge | what Windows lends is given back: a handle, a font, a bitmap, the right to paint | the compiler refuses a program that forgets it, by the types in `rattle/lent` |
@@ -195,6 +197,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Reading the disk | the calls of the disk are at most the folders of the tree, so each is listed once. The work of the scan itself is at most two steps for each node, four for each folder, the depth of each folder and two for each listed entry | proved in `rattle/scan`, and counted on all made-up disks of up to 6 nodes |
 | Listing a folder | `add_listing` takes one step for each entry and each unit of its name: for any buffer at least 33 less than its length, as a chain whose names overlap is refused | proved in `rattle/translate` |
 | Listing a folder | `list` takes what `create` takes and, for a folder with an end, for each of its buffers and the last call at most 8,160 steps, one of them for the call, and one step for the call that says the end. A call of Windows counts as nothing | proved in `rattle/listing` |
+| Pipe to the process with rights | `write` takes at most one call for each byte and one more. Every other function makes a fixed number of calls | proved in `rattle/pipe`. A call of Windows counts as nothing |
 | Reading a volume | at most one read for each byte from the piece's page to its end: at most the piece's length and 4,095 | proved in `rattle/volume`. A call of Windows counts as nothing |
 | Master file table | a number takes one step for each byte, a run list at most its length and 16, a repair at most one for each 256 bytes, a record at most four for each byte, the reads at most one for each run and two for each record, the tree at most three for each part, two for each link, four for each usable name, one for each record and one for each folder that is read | proved in `rattle/ntfs` |
 | Tree through a pipe | the receiver takes at most 4 steps for each byte and one for each node. The sender's steps are paid by the bytes of its blocks and the nodes that it passes. `sendable` takes at most 2 for each node | proved in `rattle/handover`. Measured on Linux, both sides together: 1 million nodes (58 MB of stream) take 90 to 110 ms, 22 million (1.28 GB) take 2.7 s |
@@ -323,6 +326,83 @@ What these promises don't cover:
 - That one handle serves several threads at once. The probe tries it.
 - Which error Windows gives. Past the file cache, a piece that runs over the end gives 87 (`ERROR_INVALID_PARAMETER`), not 38.
 - A real volume: the probe asks for no rights. Nor a disk with sectors of 4,096 bytes.
+
+### The pipe and the process
+
+`rattle/pipe` declares twenty functions of Windows in `src/kernel.rt`, in the same way as `rattle/volume`. `rattle/pipe_check` runs both
+ends of a pipe on a made-up Windows written in C, and its verdict prints the twenty axioms.
+
+| Function | A call has to have |
+|---|---|
+| [`CreateNamedPipeW`](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-createnamedpipew) | a zero in the name. Inbound, first instance, overlapped, no remote clients, one instance, the default security |
+| [`ConnectNamedPipe`](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-connectnamedpipe) | an open handle, and no operation going on |
+| [`ReadFile`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile) | an open handle, no operation going on, and `bytes` inside the buffer |
+| [`GetOverlappedResult`](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresult) | an open handle, and it waits |
+| [`CancelIoEx`](https://learn.microsoft.com/en-us/windows/win32/fileio/cancelioex-func) | an open handle. It only asks: the wait after it says that the operation has ended |
+| [`CreateFileW`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) | a zero in the name. Only writing, `SECURITY_SQOS_PRESENT` with `SECURITY_IDENTIFICATION` |
+| [`WriteFile`](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile) | an open handle, no `OVERLAPPED`, and `bytes` inside the list |
+| [`GetNamedPipeClientProcessId`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientprocessid), [`...ServerProcessId`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid) | an open handle |
+| [`OpenProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocess) | only `PROCESS_QUERY_LIMITED_INFORMATION` |
+| [`QueryFullProcessImageNameW`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew) | the Win32 form, and no more room than the list has |
+| [`ShellExecuteExW`](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellexecuteexw) | 112 bytes, its mask, hidden, no folder, and a zero in each of the three texts |
+| [`GetProcessId`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessid), [`GetExitCodeProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getexitcodeprocess) | an open handle |
+| [`WaitForSingleObject`](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject) | an open handle |
+| [`CreateEventW`](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw) | no name, reset by hand, not set |
+| [`CloseHandle`](https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle) | a handle that is neither 0 nor `INVALID_HANDLE_VALUE` |
+| [`GetLastError`](https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror) | a call that failed directly before it |
+| [`CoInitializeEx`](https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex) | no reserved value |
+| [`BCryptGenRandom`](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom) | the system's source, and no more bytes than the array has |
+
+Taken for granted with them, and not written as a clause: `ReadFile` writes at most `bytes` bytes, nothing writes into the buffer once the
+wait has returned, and `ShellExecuteExW` and `QueryFullProcessImageNameW` write inside what they get.
+
+Who is trusted rests on these answers. `rights` decides on them, and the contracts of `rattle/pipe` say where each comes from:
+
+| Decision | Number or name | The answer of Windows |
+|---|---|---|
+| The window takes a client: `rights::trusts_client` | `Server::client` | `GetNamedPipeClientProcessId` for the pipe |
+| | `Process::id` | `GetProcessId` for the handle that `ShellExecuteExW` gave |
+| The process with rights writes: `rights::trusts_server` | `Client::server_image` | `GetNamedPipeServerProcessId`, `OpenProcess` for that number, `QueryFullProcessImageNameW` for that handle |
+| | `own_image` | `QueryFullProcessImageNameW` for this process |
+
+The client's check says that the server runs the same program. It doesn't say that this server started it: a second copy of the disk map
+that made the same name would pass. No argument of the disk map names a pipe for it to make, so another program can't ask for that.
+
+`out/pipe_probe.exe FOLDER` checks the calls on real Windows. It starts copies of itself with the verb `open`. Build it with
+`rattle/build.sh pipe_probe`. Measured on 2026-12-26, Windows 10.0.26300, no administrator:
+
+| Checked | Kept in |
+|---|---|
+| A second pipe of the name, a second client and the name through `\\localhost` are refused | errors 231, 231 and 5 |
+| The client's number is that of this process, and of a started process as `GetProcessId` says it | 2 of 2 |
+| A copy of the program under another name sees another program at the server's end | 1 of 1 |
+| A read gives the next bytes that were written, and no others, of 40 million | 40 of 40 pieces |
+| Two reads of 200 ms with nothing to read | 416 ms |
+| `ReadFile` writes the pipe's bytes, and only where it is told | 6 of 6 reads |
+| After a cancel and a wait, a write changes nothing in the buffer | 100 of 100 |
+| As many handles after 1,000 rounds of pipes, and after 20 starts and 20 failed ones | 302 and 302 |
+
+What these promises don't cover:
+
+- That the address that `ReadFile` and `WriteFile` get is the buffer's, moved by the index: two lines, read and not proved.
+- That the `OVERLAPPED` stays at its address while an operation goes on. It is in a `Box`, which is read, not proved.
+- Which bytes a write sends: that the other end reads them is the probe's, not a contract's.
+- That a call of Windows returns, so no function with a call is proved to end. A `write` to a pipe that nobody reads waits.
+- That a process number isn't given to another process between `GetNamedPipeServerProcessId` and `OpenProcess`.
+- What the started process does, and `runas`: the probe and the tests start with `open`.
+
+### Calls without a contract
+
+`rattle/lent` still calls 44 functions of Windows with no contract:
+
+| For | Functions |
+|---|---|
+| Settings and paths | `RegGetValueW`, `RegSetKeyValueW`, `GetFullPathNameW` |
+| Drawing and text | `CreateFontW`, `CreateCompatibleDC`, `CreateCompatibleBitmap`, `SelectObject`, `DeleteObject`, `DeleteDC`, `GetStockObject`, `GetTextExtentExPointW`, `SetDCBrushColor`, `SetTextColor`, `SetBkMode`, `FillRect`, `DrawTextW`, `BitBlt`, `AlphaBlend` |
+| Window and input | `GetModuleHandleW`, `LoadCursorW`, `RegisterClassW`, `CreateWindowExW`, `ShowWindow`, `SetWindowPos`, `GetMessageW`, `TranslateMessage`, `DispatchMessageW`, `BeginPaint`, `EndPaint`, `InvalidateRect`, `GetDC`, `ReleaseDC`, `GetClientRect`, `GetWindowRect`, `SetTimer`, `KillTimer`, `GetKeyState`, `SystemParametersInfoW`, `GetDpiForWindow`, `SetProcessDpiAwarenessContext`, `QueryPerformanceFrequency`, `QueryPerformanceCounter` |
+| Desktop | `DwmSetWindowAttribute`, `DwmGetColorizationColor` |
+
+The port's `windows` crate, which loads a library and calls what `lent` names, is outside this list.
 
 ## What the proof says about the Windows program
 

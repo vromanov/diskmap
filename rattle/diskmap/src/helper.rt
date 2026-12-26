@@ -1,5 +1,5 @@
 //! The tree of a volume from a process of its own that has the rights: the window's side and that process' side. `rights`
-//! decides, `handover` makes and reads the bytes, and `lent::pipe` calls Windows.
+//! decides, `handover` makes and reads the bytes, and `pipe` calls Windows.
 
 #![dialect(Rust)]
 
@@ -7,7 +7,7 @@ use crate::reader::{Shared, long_path};
 use crate::table::read_table;
 use handover::{Progress, Received, Receiver, Sender};
 use lent::Files;
-use lent::pipe::{self, Client, Process, Read, Server};
+use pipe::{self, Client, Process, Read, Server};
 use rights::{Event, Next, Watch, Why};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +27,13 @@ pub const BAD_COMMAND: u8 = 1;
 pub const NO_PIPE: u8 = 2;
 pub const NOT_OUR_SERVER: u8 = 3;
 pub const PIPE_BROKEN: u8 = 4;
+
+/// Writes all the bytes to the pipe. `false`: it is broken.
+pub fn send(client: &Client, bytes: &[u8]) -> bool {
+    let (is_sent, steps) = client.write(bytes);
+    steps.forget();
+    is_sent
+}
 
 /// What the wait for a tree ends with.
 pub enum Outcome {
@@ -93,12 +100,12 @@ pub fn ask(
             } else {
                 match server.read(LOOK) {
                     Read::Nothing => {}
-                    Read::Bytes(count) => {
-                        receiver.take(server.bytes(count)).forget();
+                    Read::Bytes(piece) => {
+                        receiver.take(piece).forget();
                         if let Some(progress) = receiver.progress() {
                             heard(Heard::Progress(progress));
                         }
-                        next = watch.next(Event::Took { bytes: count, refusal: receiver.refusal() }, now());
+                        next = watch.next(Event::Took { bytes: piece.len(), refusal: receiver.refusal() }, now());
                     }
                     Read::Closed => {
                         let told = receiver.finish();
@@ -146,7 +153,7 @@ pub fn hand_over(number: &[u16], root: Vec<u16>) -> u8 {
     let mut block = Vec::new();
     handover::start(&mut block);
     handover::progress(&mut block, 0, 0);
-    if !client.write(&block) {
+    if !send(&client, &block) {
         return PIPE_BROKEN;
     }
     let shared = Arc::new(Shared::new());
@@ -171,7 +178,7 @@ pub fn hand_over(number: &[u16], root: Vec<u16>) -> u8 {
         }
         // With nothing to say this writes no bytes, which still shows a window that is gone. The process then ends in the
         // middle of its reading.
-        if !client.write(&block) {
+        if !send(&client, &block) {
             return PIPE_BROKEN;
         }
     };
@@ -180,14 +187,14 @@ pub fn hand_over(number: &[u16], root: Vec<u16>) -> u8 {
         Ok(scan) => scan,
         Err(_) => {
             handover::failure(&mut block, rights::NO_TABLE);
-            return if client.write(&block) { DONE } else { PIPE_BROKEN };
+            return if send(&client, &block) { DONE } else { PIPE_BROKEN };
         }
     };
     let (is_sendable, steps) = handover::sendable(&scan.tree);
     steps.forget();
     if !is_sendable {
         handover::failure(&mut block, rights::NOT_SENDABLE);
-        return if client.write(&block) { DONE } else { PIPE_BROKEN };
+        return if send(&client, &block) { DONE } else { PIPE_BROKEN };
     }
     let mut sender = Sender::new(scan.unreadable.min(u32::MAX as u64) as u32);
     loop {
@@ -195,7 +202,7 @@ pub fn hand_over(number: &[u16], root: Vec<u16>) -> u8 {
         if block.is_empty() {
             return DONE;
         }
-        if !client.write(&block) {
+        if !send(&client, &block) {
             return PIPE_BROKEN;
         }
     }

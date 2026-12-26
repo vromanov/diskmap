@@ -1,0 +1,74 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use refl, inl, inr, List, [], ◌∷◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use ◌++◌
+from std.Option use some
+from native.List use get_elem?, length, take, drop, replicate, drop-replicate, length-take_of_le
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Rattle.pipe.specs use Named
+from Rattle.pipe.crate.needs use long-returns-clause-named-goal, impl-Client-write-loop-self-init-goal,
+    impl-Client-write-loop-self-preserved-goal
+
+pub ruleset default_tactic = (auto)
+
+kept : (text rest : List ℕ) → take (length text) (text ++ rest) ≡ text
+kept [] _ = refl
+kept (first ∷ text) rest = ap (λ tail. first ∷ tail) (kept text rest)
+
+joined : (text rest : List ℕ) → get_elem? (text ++ rest) (length text) ≡ get_elem? rest 0
+joined [] _ = refl
+joined (_ ∷ text) rest = joined text rest
+
+-- The array of zeros, from the index `n` on, starts with a zero.
+zero_at : (n : ℕ) → n < 32768 → get_elem? (drop n (replicate {A = ℕ} 32768 0)) 0 ≡ some 0
+zero_at n inside =
+  ap (λ units. get_elem? units 0) (drop-replicate {A = ℕ} n 32768 0) ∙ at_replicate {A = ℕ} (32768 - n) 0 0 (omega (inside))
+
+pub long-returns-clause-named {𝓁} : long-returns-clause-named-goal {𝓁}
+long-returns-clause-named known name found =
+  let text = known.args.text.now in
+  let units = known.borrow-split_at_mut.new in
+  let same : name.units ≡ units = grind (found) in
+  let whole : units ≡ text ++ drop (length text) (replicate {A = ℕ} 32768 0) =
+    known.split_at_mut-front.ensures.writes_back
+      ∙ ap (λ f. f ++ known.split_at_mut-front.result.1.new) (known.end-front ∙ known.copy_from_slice.ensures.value)
+      ∙ ap (λ r. text ++ r) (known.end-value-field-1 ∙ known.split_at_mut-front.ensures.rest
+          ∙ ap (λ n. drop n (replicate {A = ℕ} 32768 0)) known.len-2.ensures.value) in
+  let starts : take (length text) units ≡ text =
+    ap (λ all. take (length text) all) whole ∙ kept text (drop (length text) (replicate {A = ℕ} 32768 0)) in
+  let zero : get_elem? units (length text) ≡ some 0 =
+    ap (λ all. get_elem? all (length text)) whole ∙ joined text (drop (length text) (replicate {A = ℕ} 32768 0))
+      ∙ zero_at (length text) (omega (known.if-len-ge32768.is, known.len.ensures.value)) in
+  ( subst (λ all. take (length text) all ≡ text) (sym same) starts
+  , subst (λ all. get_elem? all (length text) ≡ some 0) (sym same) zero )
+
+-- One more write, which starts where the ones before it ended.
+pub impl-Client-write-loop-self-preserved {𝓁} : impl-Client-write-loop-self-preserved-goal {𝓁}
+impl-Client-write-loop-self-preserved known =
+  let (counts, written, within, counted) = known.loop-self.invariant in
+  let done = known.loop-self.done in
+  let left = known.left.result in
+  let asked = known.if-left-gt1073741824.asked in
+  let count = known.borrow-WriteFile.new in
+  let size : (asked ≤ left) × (asked ≡ 0 → left ≡ 0) =
+    elim known.if-left-gt1073741824.branch [
+    | inl way ↦ (omega (way.if-left-gt1073741824.is, way.asked-is), λ none. omega (way.asked-is, none))
+    | inr way ↦ (omega (way.asked.is, way.asked-is), λ none. omega (way.asked.is, way.asked-is, none))
+    ] in
+  let (fits, empty) = size in
+  let room : known.done.result ≤ length known.args.bytes.now =
+    omega (known.done.is, known.if-count-asked.is, fits, known.left.is, known.len.ensures.value, within) in
+  let more : known.borrow-one.new ≤ known.done.result =
+    elim known.not-then-count-eq0.branch [
+    | inl way ↦ omega (known.one.ensures.value, known.done.is, way.if-count-eq0.is, counted)
+    | inr way ↦ absurd (grind (known.if-done-len.is, known.done.is, way.if-count-eq0.is, empty way.if-asked-ne0.is,
+                   known.left.is, known.len.ensures.value, known.len-2.ensures.value, within))
+    ] in
+  ( count ∷ counts
+  , ( done, asked, known.WriteFile.result, written, known.done.is, known.if-count-asked.is, known.WriteFile.ensures.asked
+    , known.if-WriteFile-eq0.is )
+  , room, more )

@@ -1,0 +1,65 @@
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use ⊤
+from std.List use List
+
+mod Sealed where
+
+-- What a call of Windows gave. Each is defined as true, so a contract that ensures one claims nothing about Windows. None is
+-- `abbrev` or `unfoldable`, so no proof outside of this module sees that: only the call's contract gives one.
+pub Piped : (name : List ℕ) → (handle : ℕ) → Type 0
+Piped _ _ = ⊤
+
+pub Made : (event : ℕ) → Type 0
+Made _ = ⊤
+
+pub Closed : (handle : ℕ) → (result : ℕ) → Type 0
+Closed _ _ = ⊤
+
+pub LastError : (error : ℕ) → Type 0
+LastError _ = ⊤
+
+pub Waited : (handle : ℕ) → (milliseconds : ℕ) → (result : ℕ) → Type 0
+Waited _ _ _ = ⊤
+
+pub Connecting : (handle : ℕ) → (result : ℕ) → Type 0
+Connecting _ _ = ⊤
+
+pub Started : (handle : ℕ) → (bytes : ℕ) → (result : ℕ) → Type 0
+Started _ _ _ = ⊤
+
+-- The wait for an operation: how many bytes it says, and what the block holds then.
+pub Finished : (handle : ℕ) → (count : ℕ) → (result : ℕ) → (block : List ℕ) → Type 0
+Finished _ _ _ _ = ⊤
+
+pub Cancelled : (handle : ℕ) → (result : ℕ) → Type 0
+Cancelled _ _ = ⊤
+
+pub ClientOf : (handle : ℕ) → (id : ℕ) → (result : ℕ) → Type 0
+ClientOf _ _ _ = ⊤
+
+pub ServerOf : (handle : ℕ) → (id : ℕ) → (result : ℕ) → Type 0
+ServerOf _ _ _ = ⊤
+
+pub Opened : (id : ℕ) → (handle : ℕ) → Type 0
+Opened _ _ = ⊤
+
+pub Image : (process : ℕ) → (size : ℕ) → (result : ℕ) → (name : List ℕ) → Type 0
+Image _ _ _ _ = ⊤
+
+pub Joined : (name : List ℕ) → (handle : ℕ) → Type 0
+Joined _ _ = ⊤
+
+pub Wrote : (handle : ℕ) → (block : List ℕ) → (at : ℕ) → (bytes : ℕ) → (count : ℕ) → (result : ℕ) → Type 0
+Wrote _ _ _ _ _ _ = ⊤
+
+pub Launched : (verb : List ℕ) → (program : List ℕ) → (parameters : List ℕ) → (process : ℕ) → (result : ℕ) → Type 0
+Launched _ _ _ _ _ = ⊤
+
+pub Numbered : (process : ℕ) → (id : ℕ) → Type 0
+Numbered _ _ = ⊤
+
+pub Exited : (process : ℕ) → (code : ℕ) → (result : ℕ) → Type 0
+Exited _ _ _ = ⊤
+
+pub Drawn : (bytes : List ℕ) → (result : ℕ) → Type 0
+Drawn _ _ = ⊤

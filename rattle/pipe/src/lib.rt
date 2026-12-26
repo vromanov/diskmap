@@ -1,0 +1,491 @@
+#![targets("x86_64-linux")]
+
+//! The functions of Windows for handing a tree from a process with rights to the window: a named pipe, the start of the
+//! process and a random number. Nothing here decides who is trusted: `rights` does. Each number and name that it decides on
+//! says here which answer of Windows it is.
+//!
+//! A handle is closed when its value is dropped, so each is closed once and never used after. A read that goes on holds the
+//! buffer: its bytes are given out only after a wait that says it has ended, and dropping the server cancels it and waits.
+//! No contract says that a call of Windows returns, so none says that a function with such a call ends.
+
+use steps::Steps;
+
+mod kernel;
+
+use kernel::{BCryptGenRandom, CancelIoEx, CloseHandle, CoInitializeEx, ConnectNamedPipe, CreateEventW, CreateFileW,
+             CreateNamedPipeW, GetExitCodeProcess, GetLastError, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
+             GetOverlappedResult, GetProcessId, OpenProcess, QueryFullProcessImageNameW, ReadFile, ShellExecuteExW,
+             WaitForSingleObject, WriteFile};
+
+ghost { from native.List use get_elem?, length, take };
+ghost { from std.List use List };
+
+/// Bytes that one read takes at most, and the room of the pipe.
+const ROOM: usize = 1 << 20;
+const INVALID: usize = 0xffff_ffff_ffff_ffff;
+const ERROR_IO_PENDING: u32 = 997;
+const ERROR_PIPE_CONNECTED: u32 = 535;
+
+/// The calling thread, as far as `GetLastError` goes. Every function of Windows takes it, after its own arguments and
+/// without reading it, so that a proof forgets the mark after any call.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Thread {
+    /// 1 directly after a call that failed.
+    pub failed: u32,
+}
+
+/// `OVERLAPPED`: two words that Windows fills in, an offset that a pipe doesn't have, and the event of the end.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Overlapped {
+    pub internal: u64,
+    pub high: u64,
+    pub offset: u64,
+    pub event: usize,
+}
+
+/// What a call gave in place of a handle. It isn't `Drop`, so code that loses one doesn't compile.
+#[repr(C)]
+pub struct Raw {
+    pub value: usize,
+}
+
+/// A text for Windows, up to 32767 units and its zero.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Long {
+    pub units: [u16; 32768],
+}
+
+/// `SHELLEXECUTEINFOW`, 112 bytes.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Info<'a> {
+    pub size: u32,
+    pub mask: u32,
+    pub window: usize,
+    pub verb: &'a Long,
+    pub file: &'a Long,
+    pub parameters: &'a Long,
+    pub directory: usize,
+    pub show: u64,
+    pub instance: usize,
+    pub list: usize,
+    pub class: usize,
+    pub class_key: usize,
+    pub hot_key: u64,
+    pub icon: usize,
+    /// Windows writes the process here.
+    pub process: usize,
+}
+
+/// A handle that is open.
+struct Handle {
+    value: usize,
+    ghost open: { value ≢ 18446744073709551615 },
+    ghost set: { value ≢ 0 },
+}
+
+impl Drop for Handle {
+    ghost dropped = { λ it. Lift {0, _} ((answer : ℕ) × specs.Closed it.value answer) };
+
+    /// Memory: none.
+    fn drop(&mut self) {
+        let mut thread = Thread { failed: 0 };
+        CloseHandle(self.value, &mut thread);
+    }
+}
+
+/// The handle that a call gave, if it gave one. This is the one place where a `Raw` is taken apart.
+/// Memory: none.
+#[total]
+fn handle_of(raw: Raw) -> Option<Handle>
+    ensures given { (handle : _) → result ≡ Some handle → handle.value ≡ raw.value }
+    ensures refused { result ≡ None → (raw.value ≡ 0) ⊎ (raw.value ≡ specs.invalid) }
+{
+    let Raw { value } = raw;
+    if value == 0 || value == INVALID {
+        None
+    } else {
+        Some(Handle { value })
+    }
+}
+
+/// The units in an array of their own, with zeros behind them, so that Windows finds where they end. `None` if they don't fit.
+/// Memory: 64 KB of the stack.
+#[total]
+fn long(text: &[u16]) -> Option<Long>
+    ensures named { (name : _) → result ≡ Some name → specs.Named text.now name.units }
+    ensures long { result ≡ None → 32768 ≤ length text.now }
+{
+    if text.len() >= 32768 {
+        return None;
+    }
+    let mut name = Long { units: [0; 32768] };
+    let (front, _) = name.units.split_at_mut(text.len());
+    front.copy_from_slice(text);
+    Some(name)
+}
+
+/// 16 bytes that nobody can guess.
+/// Memory: none.
+pub fn random() -> Option<[u8; 16]>
+    ensures drawn { (bytes : _) → result ≡ Some bytes → specs.Drawn bytes 0 }
+    ensures refused { result ≡ None → (bytes : List ℕ) × (status : ℕ) × specs.Drawn bytes status × status ≢ 0 }
+{
+    let mut bytes = [0u8; 16];
+    let mut thread = Thread { failed: 0 };
+    if BCryptGenRandom(0, &mut bytes, 16, 2, &mut thread) == 0 {
+        Some(bytes)
+    } else {
+        None
+    }
+}
+
+/// The program of the process with this handle, as Windows names it. Empty if Windows names none.
+/// Memory: the name, and 64 KB of the stack.
+fn image_of(process: usize) -> Vec<u16>
+    ensures said {
+        result ≢ [] → (size : ℕ) × (answer : ℕ) × (name : List ℕ) × specs.Image process size answer name × answer ≢ 0
+            × result ≡ take size name
+    }
+{
+    let mut name = Long { units: [0; 32768] };
+    let mut size = 32768;
+    let mut thread = Thread { failed: 0 };
+    if QueryFullProcessImageNameW(process, 0, &mut name, &mut size, &mut thread) == 0 || size > 32768 {
+        return Vec::new();
+    }
+    name.units[..size as usize].to_vec()
+}
+
+/// The path of this program. Empty if Windows names none.
+/// Memory: the name, and 64 KB of the stack.
+pub fn own_image() -> Vec<u16>
+    ensures said {
+        result ≢ [] → (size : ℕ) × (answer : ℕ) × (name : List ℕ) × specs.Image specs.invalid size answer name × answer ≢ 0
+            × result ≡ take size name
+    }
+{
+    image_of(INVALID)
+}
+
+/// Whether the object is signalled within the time.
+/// Memory: none.
+fn signalled(handle: usize, milliseconds: u32) -> bool
+    requires open { handle ≢ 18446744073709551615 }
+    ensures yes { result ≡ true → specs.Waited handle milliseconds 0 }
+    ensures no { result ≡ false → (answer : ℕ) × specs.Waited handle milliseconds answer × answer ≢ 0 }
+{
+    let mut thread = Thread { failed: 0 };
+    WaitForSingleObject(handle, milliseconds, &mut thread) == 0
+}
+
+/// What a read of the window's pipe gave.
+#[derive(Drop)]
+pub enum Read<'a> {
+    /// No bytes within the time, or no client yet.
+    Nothing,
+    /// The bytes of one read, maybe none.
+    Bytes(&'a [u8]),
+    /// The other side closed the pipe, or it broke.
+    Closed,
+}
+
+/// The window's end of a pipe with one place. Each call waits for a bounded time, so the caller can look at its clock.
+pub struct Server {
+    pipe: Handle,
+    event: Handle,
+    /// Windows writes into it and into `buffer` while `busy`. It is on the heap, so a move of the server leaves it in place.
+    pending: Box<Overlapped>,
+    buffer: Vec<u8>,
+    busy: bool,
+    connected: bool,
+    ghost roomy: { length buffer ≡ 1048576 },
+    ghost linked: { connected ≡ true → specs.Linked pipe.value },
+    ghost going: { busy ≡ true → specs.Pending pipe.value },
+}
+
+impl Drop for Server {
+    ghost dropped = { λ it. Lift {0, _} (it.busy ≡ true → specs.Ended it.pipe.value) };
+
+    /// A cancelled operation may still be writing, so its end is waited for before the memory goes.
+    /// Memory: none.
+    fn drop(&mut self) {
+        if self.busy {
+            let mut thread = Thread { failed: 0 };
+            let mut count = 0;
+            CancelIoEx(self.pipe.value, &mut self.pending, &mut thread);
+            GetOverlappedResult(self.pipe.value, &mut self.pending, &mut count, 1, self.buffer.as_mut_slice(), &mut thread);
+        }
+    }
+}
+
+impl Server {
+    /// Makes the pipe `name`: only for this computer, only if no other has the name, and only for reading. The wait for a
+    /// process starts here, before one is started, so none can come and go unseen. The error is Windows', and 0 where
+    /// Windows gave none, as for a name that is too long.
+    /// Memory: a buffer of 1 MB, and 64 KB of the stack.
+    pub fn open(name: &[u16]) -> Result<Server, u32>
+        ensures made {
+            (server : _) → result ≡ Ok server → (units : List ℕ) × specs.Named name.now units × specs.Piped units server.pipe.value
+        }
+        ensures waits { (server : _) → result ≡ Ok server → server.connected ≡ false → server.busy ≡ true }
+        ensures failed { (error : _) → result ≡ Err error → error ≢ 0 → specs.LastError error }
+    {
+        let Some(units) = long(name) else { return Err(0) };
+        let mut thread = Thread { failed: 0 };
+        // PIPE_ACCESS_INBOUND, FILE_FLAG_FIRST_PIPE_INSTANCE and FILE_FLAG_OVERLAPPED. Bytes, and PIPE_REJECT_REMOTE_CLIENTS.
+        let Some(pipe) = handle_of(CreateNamedPipeW(&units, 0x4008_0001, 8, 1, 0, ROOM as u32, 0, 0, &mut thread)) else {
+            thread.failed = 1;
+            return Err(GetLastError(&thread));
+        };
+        // Reset by hand.
+        let Some(event) = handle_of(CreateEventW(0, 1, 0, 0, &mut thread)) else {
+            thread.failed = 1;
+            return Err(GetLastError(&thread));
+        };
+        let pending = Box::new(Overlapped { internal: 0, high: 0, offset: 0, event: event.value });
+        let mut server = Server { pipe, event, pending, buffer: vec![0; ROOM], busy: false, connected: false };
+        if ConnectNamedPipe(server.pipe.value, &mut server.pending, server.busy, &mut thread) != 0 {
+            server.connected = true;
+        } else {
+            thread.failed = 1;
+            let error = GetLastError(&thread);
+            if error == ERROR_IO_PENDING {
+                server.busy = true;
+            } else if error == ERROR_PIPE_CONNECTED {
+                server.connected = true;
+            } else {
+                return Err(error);
+            }
+        }
+        Ok(server)
+    }
+
+    /// Whether a process is connected, after waiting up to this long for one.
+    /// Memory: none.
+    pub fn connected(&mut self, milliseconds: u32) -> bool
+        ensures said { result ≡ self.new.connected }
+        ensures linked { result ≡ true → specs.Linked self.old.pipe.value }
+        ensures waited {
+            result ≡ false → self.old.busy ≡ true → self.new.busy ≡ true
+                → (answer : ℕ) × specs.Waited self.old.event.value milliseconds answer × answer ≢ 0
+        }
+    {
+        if !self.connected && self.busy && signalled(self.event.value, milliseconds) {
+            let mut thread = Thread { failed: 0 };
+            let mut count = 0;
+            let answer = GetOverlappedResult(self.pipe.value, &mut self.pending, &mut count, 1, self.buffer.as_mut_slice(), &mut thread);
+            self.busy = false;
+            if answer != 0 {
+                self.connected = true;
+            }
+        }
+        self.connected
+    }
+
+    /// The number of the process that is connected, as `GetNamedPipeClientProcessId` says it. 0 if it says none.
+    /// The window takes only the process that it started: `rights` compares this with that process' `id`.
+    /// Memory: none.
+    pub fn client(&self) -> u32
+        ensures said { result ≢ 0 → (answer : ℕ) × specs.ClientOf self.now.pipe.value result answer × answer ≢ 0 }
+    {
+        let mut id = 0;
+        let mut thread = Thread { failed: 0 };
+        if GetNamedPipeClientProcessId(self.pipe.value, &mut id, &mut thread) == 0 {
+            return 0;
+        }
+        id
+    }
+
+    /// The next bytes, after waiting up to this long for them. A read that goes on when the time is over keeps the buffer,
+    /// and the next call waits for the same read: no read starts while one goes on.
+    /// Memory: none.
+    pub fn read<'a>(&'a mut self, milliseconds: u32) -> Read<'a>
+        ensures bytes { (piece : _) → result ≡ types.Bytes piece → specs.Got self.old.pipe.value piece.now }
+        ensures room { (piece : _) → result ≡ types.Bytes piece → length piece.now ≤ 1048576 }
+        ensures waits {
+            result ≡ types.Nothing → (self.old.connected ≡ false)
+                ⊎ ((self.new.busy ≡ true) × (answer : ℕ) × specs.Waited self.old.event.value milliseconds answer × answer ≢ 0)
+        }
+        ensures closed { result ≡ types.Closed → specs.Broke self.old.pipe.value }
+        ensures idle { result ≢ types.Nothing → self.new.busy ≡ false }
+    {
+        if !self.connected {
+            return Read::Nothing;
+        }
+        let mut thread = Thread { failed: 0 };
+        if !self.busy {
+            let place = self.buffer.as_mut_ptr();
+            if ReadFile(self.pipe.value, place, ROOM as u32, 0, &mut self.pending, self.busy, self.buffer.as_mut_slice(), &mut thread) == 0 {
+                thread.failed = 1;
+                if GetLastError(&thread) != ERROR_IO_PENDING {
+                    return Read::Closed;
+                }
+            }
+            self.busy = true;
+        }
+        if !signalled(self.event.value, milliseconds) {
+            return Read::Nothing;
+        }
+        let mut count = 0;
+        let answer = GetOverlappedResult(self.pipe.value, &mut self.pending, &mut count, 1, self.buffer.as_mut_slice(), &mut thread);
+        self.busy = false;
+        if answer == 0 || count as usize > self.buffer.len() {
+            return Read::Closed;
+        }
+        Read::Bytes(&self.buffer[..count as usize])
+    }
+}
+
+/// The other end, for the process with the rights. It only writes.
+#[derive(Drop)]
+pub struct Client {
+    pipe: Handle,
+}
+
+impl Client {
+    /// Opens the pipe `name`. Its server may learn who opened it, and can't act in that name. The error is Windows', and 0
+    /// for a name that is too long.
+    /// Memory: 64 KB of the stack.
+    pub fn open(name: &[u16]) -> Result<Client, u32>
+        ensures made {
+            (client : _) → result ≡ Ok client → (units : List ℕ) × specs.Named name.now units × specs.Joined units client.pipe.value
+        }
+        ensures failed { (error : _) → result ≡ Err error → error ≢ 0 → specs.LastError error }
+    {
+        let Some(units) = long(name) else { return Err(0) };
+        let mut thread = Thread { failed: 0 };
+        // GENERIC_WRITE, OPEN_EXISTING, SECURITY_SQOS_PRESENT and SECURITY_IDENTIFICATION.
+        let Some(pipe) = handle_of(CreateFileW(&units, 0x4000_0000, 0, 0, 3, 0x0011_0000, 0, &mut thread)) else {
+            thread.failed = 1;
+            return Err(GetLastError(&thread));
+        };
+        Ok(Client { pipe })
+    }
+
+    /// The program of the process that made the pipe: the number that `GetNamedPipeServerProcessId` says, the process that
+    /// `OpenProcess` opens for it, and the name that Windows gives that one. Empty if a call says none.
+    /// The process with the rights writes only if this is its own program: `rights` compares it with `own_image`.
+    /// Memory: the name, and 64 KB of the stack.
+    pub fn server_image(&self) -> Vec<u16>
+        ensures said {
+            result ≢ [] → (id : ℕ) × (asked : ℕ) × specs.ServerOf self.now.pipe.value id asked × asked ≢ 0
+                × (process : ℕ) × specs.Opened id process
+                × (size : ℕ) × (answer : ℕ) × (name : List ℕ) × specs.Image process size answer name × answer ≢ 0
+                × result ≡ take size name
+        }
+    {
+        let mut id = 0;
+        let mut thread = Thread { failed: 0 };
+        if GetNamedPipeServerProcessId(self.pipe.value, &mut id, &mut thread) == 0 {
+            return Vec::new();
+        }
+        // PROCESS_QUERY_LIMITED_INFORMATION.
+        let Some(process) = handle_of(OpenProcess(0x1000, 0, id, &mut thread)) else { return Vec::new() };
+        image_of(process.value)
+    }
+
+    /// Writes all the bytes, and waits while the pipe has no room. `false`: the pipe is broken. No bytes are a look at
+    /// whether it still is whole, and the other side reads nothing from them.
+    /// At most one call for each byte and one more.
+    /// Memory: none.
+    pub fn write(&self, bytes: &[u8]) -> (bool, Steps)
+        ensures sent { result.0 ≡ true → specs.Sent self.now.pipe.value bytes.now }
+        ensures broken { result.0 ≡ false → specs.Unsent self.now.pipe.value bytes.now }
+        ensures fast { result.1 ≤ length bytes.now + 1 }
+    {
+        let mut thread = Thread { failed: 0 };
+        let mut done = 0;
+        let mut steps = Steps::none();
+        loop {
+            steps.one();
+            let left = bytes.len() - done;
+            let asked = if left > 0x4000_0000 { 0x4000_0000 } else { left as u32 };
+            let mut count = 0;
+            let place = bytes.as_ptr().wrapping_add(done);
+            if WriteFile(self.pipe.value, place, asked, &mut count, 0, done, bytes, &mut thread) == 0 {
+                return (false, steps);
+            }
+            if count > asked || (count == 0 && asked != 0) {
+                return (false, steps);
+            }
+            done += count as usize;
+            if done == bytes.len() {
+                return (true, steps);
+            }
+        }
+    }
+}
+
+/// A process that this one started.
+#[derive(Drop)]
+pub struct Process {
+    process: Handle,
+}
+
+impl Process {
+    /// Starts `program` with `parameters`, hidden, with the verb `verb`: `runas` asks the person for the rights, `open` doesn't.
+    /// Every text ends in a zero. The error is Windows': 1223 is the person's no. It is 0 where Windows gave none.
+    /// Memory: 192 KB of the stack.
+    pub fn start(verb: &[u16], program: &[u16], parameters: &[u16]) -> Result<Process, u32>
+        ensures made {
+            (started : _) → result ≡ Ok started → (verbs : List ℕ) × (files : List ℕ) × (lines : List ℕ)
+                × specs.Named verb.now verbs × specs.Named program.now files × specs.Named parameters.now lines
+                × (answer : ℕ) × specs.Launched verbs files lines started.process.value answer × answer ≢ 0
+        }
+        ensures failed { (error : _) → result ≡ Err error → error ≢ 0 → specs.LastError error }
+    {
+        let Some(verbs) = long(verb) else { return Err(0) };
+        let Some(files) = long(program) else { return Err(0) };
+        let Some(lines) = long(parameters) else { return Err(0) };
+        let mut thread = Thread { failed: 0 };
+        // A verb can be handled by a part of the shell that needs COM. COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE.
+        CoInitializeEx(0, 6, &mut thread);
+        // SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NOASYNC and SEE_MASK_FLAG_NO_UI. SW_HIDE is 0.
+        let mut info = Info {
+            size: 112, mask: 0x540, window: 0, verb: &verbs, file: &files, parameters: &lines, directory: 0, show: 0,
+            instance: 0, list: 0, class: 0, class_key: 0, hot_key: 0, icon: 0, process: 0,
+        };
+        if ShellExecuteExW(&mut info, &mut thread) == 0 {
+            thread.failed = 1;
+            return Err(GetLastError(&thread));
+        }
+        match handle_of(Raw { value: info.process }) {
+            Some(process) => Ok(Process { process }),
+            None => Err(0),
+        }
+    }
+
+    /// Its number, as `GetProcessId` says it for the handle that `start` got. 0 if it says none. While the handle is open,
+    /// Windows gives the number to no other process.
+    /// Memory: none.
+    pub fn id(&self) -> u32
+        ensures said { result ≢ 0 → specs.Numbered self.now.process.value result }
+    {
+        let mut thread = Thread { failed: 0 };
+        GetProcessId(self.process.value, &mut thread)
+    }
+
+    /// Whether it has ended, after waiting up to this long for it.
+    /// Memory: none.
+    pub fn ended(&self, milliseconds: u32) -> bool
+        ensures yes { result ≡ true → specs.Waited self.now.process.value milliseconds 0 }
+        ensures no { result ≡ false → (answer : ℕ) × specs.Waited self.now.process.value milliseconds answer × answer ≢ 0 }
+    {
+        signalled(self.process.value, milliseconds)
+    }
+
+    /// What it ended with. 259 while it runs, and 0 if Windows says nothing.
+    /// Memory: none.
+    pub fn exit_code(&self) -> u32
+        ensures said { (answer : ℕ) × specs.Exited self.now.process.value result answer }
+    {
+        let mut code = 0;
+        let mut thread = Thread { failed: 0 };
+        GetExitCodeProcess(self.process.value, &mut code, &mut thread);
+        code
+    }
+}

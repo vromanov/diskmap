@@ -1,0 +1,214 @@
+#![targets("x86_64-linux")]
+
+//! Runs `pipe` on the made-up Windows of `standin.c`, both ends in one program. Its verdict is the one that prints what
+//! Windows is trusted to do.
+
+use pipe::{own_image, random, Client, Process, Read, Server};
+
+/// Whether each byte of the piece is this one.
+fn all_are(piece: &[u8], value: u8) -> bool {
+    let mut rest = piece;
+    while let Some((&first, tail)) = rest.split_first() {
+        if first != value {
+            return false;
+        }
+        rest = tail;
+    }
+    true
+}
+
+/// Whether the next read gives `length` bytes of this value.
+fn gives(server: &mut Server, length: usize, value: u8) -> bool {
+    match server.read(0) {
+        Read::Bytes(piece) => piece.len() == length && all_are(piece, value),
+        Read::Nothing => false,
+        Read::Closed => false,
+    }
+}
+
+fn waits(server: &mut Server) -> bool {
+    matches!(server.read(0), Read::Nothing)
+}
+
+fn closed(server: &mut Server) -> bool {
+    matches!(server.read(0), Read::Closed)
+}
+
+fn sent(client: &Client, bytes: &[u8]) -> bool {
+    let (is_sent, steps) = client.write(bytes);
+    steps.forget();
+    is_sent
+}
+
+/// The error of a pipe that can't be made, and `u32::MAX` if it was made.
+fn no_server(name: &[u16]) -> u32 {
+    match Server::open(name) {
+        Ok(_) => 4294967295,
+        Err(error) => error,
+    }
+}
+
+fn no_client(name: &[u16]) -> u32 {
+    match Client::open(name) {
+        Ok(_) => 4294967295,
+        Err(error) => error,
+    }
+}
+
+/// A pipe with its client, after the server saw it.
+fn pair(name: &[u16]) -> Option<(Server, Client)> {
+    let Ok(mut server) = Server::open(name) else { return None };
+    let Ok(client) = Client::open(name) else { return None };
+    if server.connected(0) { Some((server, client)) } else { None }
+}
+
+/// One whole life of a pipe: nobody, a client, bytes in the order of the writes, and the client gone.
+fn life() -> u8 {
+    let name = [112u16, 49];
+    let Ok(mut server) = Server::open(&name) else { return 1 };
+    if no_server(&name) != 5 {
+        return 2;
+    }
+    if server.connected(0) || !waits(&mut server) {
+        return 3;
+    }
+    let Ok(client) = Client::open(&name) else { return 4 };
+    if !server.connected(0) || server.client() != 77 {
+        return 5;
+    }
+    let image = client.server_image();
+    if image.len() != 9 || image != own_image() {
+        return 6;
+    }
+    // Nothing yet, and no second read while the first goes on.
+    if !waits(&mut server) || !waits(&mut server) {
+        return 7;
+    }
+    let first = [1u8; 500];
+    let second = [2u8; 1000];
+    let none: [u8; 0] = [];
+    if !sent(&client, &first) || !sent(&client, &second) || !sent(&client, &none) {
+        return 8;
+    }
+    if !gives(&mut server, 500, 1) || !gives(&mut server, 500, 2) || !gives(&mut server, 500, 2) {
+        return 9;
+    }
+    // A short read after long ones gives only its own bytes.
+    if !waits(&mut server) {
+        return 10;
+    }
+    let third = [9u8; 3];
+    if !sent(&client, &third) || !gives(&mut server, 3, 9) {
+        return 11;
+    }
+    drop(client);
+    if !closed(&mut server) {
+        return 12;
+    }
+    0
+}
+
+/// A server that goes while a read or a wait for a client goes on.
+fn left_while_busy() -> u8 {
+    let Some((mut server, client)) = pair(&[112, 50]) else { return 20 };
+    if !waits(&mut server) {
+        return 21;
+    }
+    drop(server);
+    let one = [1u8; 1];
+    if sent(&client, &one) {
+        return 22;
+    }
+    let Ok(alone) = Server::open(&[112, 51]) else { return 23 };
+    drop(alone);
+    0
+}
+
+fn failures() -> u8 {
+    if no_server(&[102]) != 5 || no_server(&[99]) != 1 {
+        return 30;
+    }
+    let Ok(mut early) = Server::open(&[100]) else { return 31 };
+    if !early.connected(0) {
+        return 32;
+    }
+    let Some((mut no_read, _first)) = pair(&[114]) else { return 33 };
+    if !closed(&mut no_read) {
+        return 34;
+    }
+    let Some((mut late, second)) = pair(&[119]) else { return 35 };
+    let one = [1u8; 1];
+    if !sent(&second, &one) || !closed(&mut late) {
+        return 36;
+    }
+    let long = [97u16; 40000];
+    if no_client(&[122, 122]) != 2 || no_server(&long) != 0 || no_client(&long) != 0 {
+        return 37;
+    }
+    let Some((unnamed, third)) = pair(&[105]) else { return 38 };
+    if unnamed.client() != 0 {
+        return 39;
+    }
+    let Some((_other, fourth)) = pair(&[107]) else { return 40 };
+    let Some((_silent, fifth)) = pair(&[106]) else { return 41 };
+    let there = fourth.server_image();
+    let unsaid = fifth.server_image();
+    let here = third.server_image();
+    if there == here || there.len() != 12 || !unsaid.is_empty() {
+        return 42;
+    }
+    0
+}
+
+fn started() -> u8 {
+    let verb = [111u16, 112, 101, 110];
+    let Ok(process) = Process::start(&verb, &[112], &[113]) else { return 50 };
+    if process.id() != 77 {
+        return 51;
+    }
+    if process.ended(0) || !process.ended(0) || process.exit_code() != 5 {
+        return 52;
+    }
+    let refused = match Process::start(&verb, &[120], &[113]) {
+        Ok(_) => 4294967295,
+        Err(error) => error,
+    };
+    let unnamed = match Process::start(&verb, &[110], &[113]) {
+        Ok(_) => 4294967295,
+        Err(error) => error,
+    };
+    if refused != 2 || unnamed != 0 {
+        return 53;
+    }
+    0
+}
+
+/// The number of the first answer that is wrong, or zero.
+fn first_wrong() -> u8 {
+    let drawn = match random() {
+        Some(bytes) => bytes[0] == 1 && bytes[15] == 16,
+        None => false,
+    };
+    if !drawn {
+        return 60;
+    }
+    let wrong = life();
+    if wrong != 0 {
+        return wrong;
+    }
+    let wrong = left_while_busy();
+    if wrong != 0 {
+        return wrong;
+    }
+    let wrong = failures();
+    if wrong != 0 {
+        return wrong;
+    }
+    started()
+}
+
+/// Prints what it found, since `check run` passes whatever a program returns.
+#[unconfined]
+fn main() {
+    println!("pipe_check: first wrong answer {}, where 0 is none", first_wrong());
+}

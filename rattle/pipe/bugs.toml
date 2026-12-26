@@ -1,0 +1,455 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+# Some are answers that are made up where Windows is to be asked.
+#
+# A handle that is closed twice or used after it is closed can't be written: only `Drop` of `Handle` closes. No clause says
+# that the address that `ReadFile` and `WriteFile` get is the buffer's, moved by the given index: the logic ties no address
+# to a list. `pipe_probe` sends real bytes through both.
+
+[[bug]]
+name = "name_can_be_taken"
+meaning = "another program can have made the pipe first"
+file = "src/lib.rt"
+old = "0x4008_0001, 8, 1, 0"
+new = "0x4000_0001, 8, 1, 0"
+
+[[bug]]
+name = "remote_clients"
+meaning = "another computer can connect"
+file = "src/lib.rt"
+old = "0x4008_0001, 8, 1, 0"
+new = "0x4008_0001, 0, 1, 0"
+
+[[bug]]
+name = "second_instance"
+meaning = "another can add an instance of the pipe"
+file = "src/lib.rt"
+old = "0x4008_0001, 8, 1, 0"
+new = "0x4008_0001, 8, 2, 0"
+
+[[bug]]
+name = "both_ways"
+meaning = "the client can read what the server writes"
+file = "src/lib.rt"
+old = "0x4008_0001, 8, 1, 0"
+new = "0x4008_0003, 8, 1, 0"
+
+[[bug]]
+name = "server_acts_as_client"
+meaning = "the server can act in the name of the process with the rights"
+file = "src/lib.rt"
+old = "0x0011_0000, 0, &mut thread)"
+new = "0, 0, &mut thread)"
+
+[[bug]]
+name = "client_reads_too"
+meaning = "the client asks for more than writing"
+file = "src/lib.rt"
+old = "&units, 0x4000_0000, 0, 0, 3"
+new = "&units, 0xC000_0000, 0, 0, 3"
+
+[[bug]]
+name = "name_left_empty"
+meaning = "Windows gets another name than was given"
+file = "src/lib.rt"
+old = """
+    front.copy_from_slice(text);
+"""
+new = ""
+
+[[bug]]
+name = "made_up_client"
+meaning = "a number of a client is made up"
+file = "src/lib.rt"
+old = """
+            return 0;
+        }
+        id
+    }"""
+new = """
+            return 0;
+        }
+        4
+    }"""
+
+[[bug]]
+name = "client_without_answer"
+meaning = "a failed call still gives a number"
+file = "src/lib.rt"
+old = """
+if GetNamedPipeClientProcessId(self.pipe.value, &mut id, &mut thread) == 0 {
+            return 0;
+        }"""
+new = "GetNamedPipeClientProcessId(self.pipe.value, &mut id, &mut thread);"
+
+[[bug]]
+name = "made_up_number"
+meaning = "the number of the started process is made up"
+file = "src/lib.rt"
+old = """
+        GetProcessId(self.process.value, &mut thread)
+"""
+new = """
+        4
+"""
+
+[[bug]]
+name = "server_is_us"
+meaning = "the server's program is taken to be this one without asking"
+file = "src/lib.rt"
+old = """
+        let mut id = 0;
+        let mut thread = Thread { failed: 0 };
+        if GetNamedPipeServerProcessId"""
+new = """
+        if self.pipe.value == 4 {
+            return own_image();
+        }
+        let mut id = 0;
+        let mut thread = Thread { failed: 0 };
+        if GetNamedPipeServerProcessId"""
+
+[[bug]]
+name = "own_is_another"
+meaning = "this program's name is that of another process"
+file = "src/lib.rt"
+old = """
+    image_of(INVALID)
+"""
+new = """
+    image_of(4)
+"""
+
+[[bug]]
+name = "name_with_old_units"
+meaning = "the units behind the name are taken into it"
+file = "src/lib.rt"
+old = "name.units[..size as usize].to_vec()"
+new = "name.units[..].to_vec()"
+
+[[bug]]
+name = "failed_name_accepted"
+meaning = "a call that named nothing is taken for a name"
+file = "src/lib.rt"
+old = "if QueryFullProcessImageNameW(process, 0, &mut name, &mut size, &mut thread) == 0 || size > 32768 {"
+new = "if QueryFullProcessImageNameW(process, 0, &mut name, &mut size, &mut thread) == 7 || size > 32768 {"
+
+[[bug]]
+name = "all_rights_on_server"
+meaning = "the server's process is opened with all rights"
+file = "src/lib.rt"
+old = "OpenProcess(0x1000, 0, id"
+new = "OpenProcess(0x001F_FFFF, 0, id"
+
+[[bug]]
+name = "read_past_the_buffer"
+meaning = "Windows may write past the buffer"
+file = "src/lib.rt"
+old = "place, ROOM as u32, 0, &mut self.pending"
+new = "place, ROOM as u32 + 1, 0, &mut self.pending"
+
+[[bug]]
+name = "whole_buffer"
+meaning = "bytes of earlier reads are given out"
+file = "src/lib.rt"
+old = "Read::Bytes(&self.buffer[..count as usize])"
+new = "Read::Bytes(&self.buffer[..])"
+
+[[bug]]
+name = "too_much_accepted"
+meaning = "a count larger than the buffer is taken"
+file = "src/lib.rt"
+old = "if answer == 0 || count as usize > self.buffer.len() {"
+new = "if answer == 0 {"
+
+[[bug]]
+name = "failed_read_taken"
+meaning = "a failed read gives bytes"
+file = "src/lib.rt"
+old = "if answer == 0 || count as usize > self.buffer.len() {"
+new = "if count as usize > self.buffer.len() {"
+
+[[bug]]
+name = "old_bytes_on_timeout"
+meaning = "when the time is over, what was there is given out"
+file = "src/lib.rt"
+old = """
+        if !signalled(self.event.value, milliseconds) {
+            return Read::Nothing;
+        }
+        let mut count = 0;"""
+new = """
+        if !signalled(self.event.value, milliseconds) {
+            return Read::Bytes(&self.buffer[..16]);
+        }
+        let mut count = 0;"""
+
+[[bug]]
+name = "second_read"
+meaning = "a read starts while one goes on"
+file = "src/lib.rt"
+old = """
+        if !self.busy {
+            let place"""
+new = """
+        if self.connected {
+            let place"""
+
+[[bug]]
+name = "read_forgotten"
+meaning = "a read that goes on is not noted"
+file = "src/lib.rt"
+old = """
+            self.busy = true;
+        }
+        if !signalled"""
+new = """
+        }
+        if !signalled"""
+
+[[bug]]
+name = "failed_start_waited_for"
+meaning = "a read that never started is waited for"
+file = "src/lib.rt"
+old = "if GetLastError(&thread) != ERROR_IO_PENDING {"
+new = "if GetLastError(&thread) == 0 {"
+
+[[bug]]
+name = "failed_connect_waited_for"
+meaning = "a wait for a client that never started is waited for"
+file = "src/lib.rt"
+old = "if error == ERROR_IO_PENDING {"
+new = "if error != 0 {"
+
+[[bug]]
+name = "no_wait"
+meaning = "the answer of a read is asked before its end"
+file = "src/lib.rt"
+old = """
+        let answer = GetOverlappedResult(self.pipe.value, &mut self.pending, &mut count, 1, self.buffer.as_mut_slice(), &mut thread);
+        self.busy = false;
+        if answer == 0 ||"""
+new = """
+        let answer = GetOverlappedResult(self.pipe.value, &mut self.pending, &mut count, 0, self.buffer.as_mut_slice(), &mut thread);
+        self.busy = false;
+        if answer == 0 ||"""
+
+[[bug]]
+name = "no_cancel"
+meaning = "a pending read isn't cancelled before the memory goes"
+file = "src/lib.rt"
+old = """
+            CancelIoEx(self.pipe.value, &mut self.pending, &mut thread);
+"""
+new = ""
+
+[[bug]]
+name = "cancel_without_wait"
+meaning = "the memory goes while Windows may still write"
+file = "src/lib.rt"
+old = """
+            GetOverlappedResult(self.pipe.value, &mut self.pending, &mut count, 1, self.buffer.as_mut_slice(), &mut thread);
+        }
+    }
+}"""
+new = """
+        }
+    }
+}"""
+
+[[bug]]
+name = "cancel_only_reads"
+meaning = "a pending wait for a client outlives its memory"
+file = "src/lib.rt"
+old = """
+        if self.busy {
+            let mut thread"""
+new = """
+        if self.busy && self.connected {
+            let mut thread"""
+
+[[bug]]
+name = "handle_left_open"
+meaning = "no handle is ever closed"
+file = "src/lib.rt"
+old = """
+        CloseHandle(self.value, &mut thread);
+"""
+new = ""
+
+[[bug]]
+name = "no_handle_is_a_handle"
+meaning = "INVALID_HANDLE_VALUE is used and closed"
+file = "src/lib.rt"
+old = "if value == 0 || value == INVALID {"
+new = "if value == 0 {"
+
+[[bug]]
+name = "null_is_a_handle"
+meaning = "NULL is used and closed"
+file = "src/lib.rt"
+old = "if value == 0 || value == INVALID {"
+new = "if value == INVALID {"
+
+[[bug]]
+name = "good_handle_refused"
+meaning = "a handle is thrown away"
+file = "src/lib.rt"
+old = "if value == 0 || value == INVALID {"
+new = "if value == 0 || value == INVALID || value == 4 {"
+
+[[bug]]
+name = "made_up_connection"
+meaning = "a client is said to be there"
+file = "src/lib.rt"
+old = """
+        self.connected
+    }
+
+    /// The number"""
+new = """
+        true
+    }
+
+    /// The number"""
+
+[[bug]]
+name = "failed_wait_connects"
+meaning = "a failed wait counts as a client"
+file = "src/lib.rt"
+old = """
+            if answer != 0 {
+                self.connected = true;
+            }"""
+new = "            self.connected = true;"
+
+[[bug]]
+name = "any_error_connects"
+meaning = "a failed connection counts as a client"
+file = "src/lib.rt"
+old = """
+            } else {
+                return Err(error);
+            }"""
+new = """
+            } else {
+                server.connected = true;
+            }"""
+
+[[bug]]
+name = "part_is_all"
+meaning = "one write is taken for all"
+file = "src/lib.rt"
+old = """
+            if done == bytes.len() {
+                return (true, steps);
+            }"""
+new = "            return (true, steps);"
+
+[[bug]]
+name = "same_place_again"
+meaning = "each write after the first is said to start where the first did"
+file = "src/lib.rt"
+old = "&mut count, 0, done, bytes,"
+new = "&mut count, 0, 0, bytes,"
+
+[[bug]]
+name = "failed_write_ignored"
+meaning = "a broken pipe is said to have taken the bytes"
+file = "src/lib.rt"
+old = """
+== 0 {
+                return (false, steps);
+            }
+            if count > asked"""
+new = """
+== 0 {
+                return (true, steps);
+            }
+            if count > asked"""
+
+[[bug]]
+name = "nothing_written"
+meaning = "no byte is written and yes is said"
+file = "src/lib.rt"
+old = """
+        let mut done = 0;
+        let mut steps = Steps::none();
+        loop {"""
+new = """
+        let mut done = 0;
+        let mut steps = Steps::none();
+        if bytes.len() == 1 {
+            return (true, steps);
+        }
+        loop {"""
+
+[[bug]]
+name = "program_as_verb"
+meaning = "the program's path is taken for the verb"
+file = "src/lib.rt"
+old = "verb: &verbs, file: &files"
+new = "verb: &files, file: &files"
+
+[[bug]]
+name = "parameters_as_program"
+meaning = "the parameters are taken for the program"
+file = "src/lib.rt"
+old = "file: &files, parameters: &lines"
+new = "file: &lines, parameters: &lines"
+
+[[bug]]
+name = "made_up_no"
+meaning = "a person's no is made up"
+file = "src/lib.rt"
+old = """
+        let Some(verbs) = long(verb) else { return Err(0) };
+"""
+new = """
+        if verb.len() == 1 {
+            return Err(1223);
+        }
+        let Some(verbs) = long(verb) else { return Err(0) };
+"""
+
+[[bug]]
+name = "made_up_end"
+meaning = "a process is said to have ended"
+file = "src/lib.rt"
+old = """
+        signalled(self.process.value, milliseconds)
+"""
+new = """
+        true
+"""
+
+[[bug]]
+name = "made_up_exit"
+meaning = "an exit code is made up"
+file = "src/lib.rt"
+old = """
+        GetExitCodeProcess(self.process.value, &mut code, &mut thread);
+"""
+new = ""
+
+[[bug]]
+name = "zeros_for_random"
+meaning = "zeros are given for random bytes"
+file = "src/lib.rt"
+old = """
+    let mut bytes = [0u8; 16];
+    let mut thread = Thread { failed: 0 };
+"""
+new = """
+    let mut bytes = [0u8; 16];
+    let mut thread = Thread { failed: 0 };
+    if bytes[0] == 0 {
+        return Some(bytes);
+    }
+"""
+
+[[bug]]
+name = "weak_source"
+meaning = "the random number comes from no source"
+file = "src/lib.rt"
+old = "BCryptGenRandom(0, &mut bytes, 16, 2,"
+new = "BCryptGenRandom(0, &mut bytes, 16, 0,"

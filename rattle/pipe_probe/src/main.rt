@@ -1,0 +1,377 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! Checks on real Windows, without rights, what `pipe` takes for granted about it. It starts copies of itself with the verb
+//! `open`, never `runas`. It writes a copy of itself under another name into the folder that it gets, and deletes it.
+//!
+//!     pipe_probe FOLDER
+
+use pipe::{own_image, random, Client, Process, Read, Server};
+use std::cell::Cell;
+use std::thread;
+use std::time::{Duration, Instant};
+use windows::{Function, Library};
+
+/// Bytes that one read of `pipe` takes at most.
+const ROOM: usize = 1 << 20;
+/// The byte that stands where Windows must not write.
+const GUARD: u8 = 0xAA;
+/// What a child ends with: it saw its own program at the server's end, or another one.
+const SAME_PROGRAM: u32 = 7;
+const OTHER_PROGRAM: u32 = 9;
+
+struct Count {
+    kept: Cell<u64>,
+    broken: Cell<u64>,
+}
+
+impl Count {
+    fn new() -> Count {
+        Count { kept: Cell::new(0), broken: Cell::new(0) }
+    }
+
+    fn check(&self, is_kept: bool) {
+        let count = if is_kept { &self.kept } else { &self.broken };
+        count.set(count.get() + 1);
+    }
+
+    fn print(&self, what: &str) {
+        let checks = self.kept.get() + self.broken.get();
+        let state = if self.broken.get() == 0 && checks > 0 { "kept" } else { "BROKEN" };
+        println!("{state}: {what}: {} of {checks}", self.kept.get());
+    }
+}
+
+fn say(is_kept: bool, what: &str) {
+    println!("{}: {what}", if is_kept { "kept" } else { "BROKEN" });
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+/// A pipe name that nobody has.
+fn fresh(what: &str) -> Vec<u16> {
+    let number: String = random().unwrap().iter().map(|byte| format!("{byte:02x}")).collect();
+    wide(&format!("\\\\.\\pipe\\pipe_probe-{what}-{number}"))
+}
+
+fn byte_at(at: usize) -> u8 {
+    (at * 31 + (at >> 9) + (at >> 17)) as u8
+}
+
+fn sent(client: &Client, bytes: &[u8]) -> bool {
+    let (is_sent, steps) = client.write(bytes);
+    steps.forget();
+    is_sent
+}
+
+/// A pipe with its client in this process.
+fn pair(name: &[u16]) -> (Server, Client) {
+    let mut server = Server::open(name).unwrap_or_else(|error| panic!("no pipe, error {error}"));
+    let client = Client::open(name).unwrap_or_else(|error| panic!("no client, error {error}"));
+    assert!(server.connected(1000), "no connection");
+    (server, client)
+}
+
+/// Windows' functions themselves, called as `pipe::kernel` declares them.
+struct Raw {
+    create_pipe: Function,
+    create_file: Function,
+    create_event: Function,
+    connect: Function,
+    read: Function,
+    write: Function,
+    wait: Function,
+    cancel: Function,
+    close: Function,
+    last_error: Function,
+    current_id: Function,
+    current: Function,
+    handle_count: Function,
+}
+
+impl Raw {
+    fn load() -> Raw {
+        let kernel = Library::load("kernel32.dll").unwrap();
+        Raw {
+            create_pipe: kernel.get("CreateNamedPipeW"),
+            create_file: kernel.get("CreateFileW"),
+            create_event: kernel.get("CreateEventW"),
+            connect: kernel.get("ConnectNamedPipe"),
+            read: kernel.get("ReadFile"),
+            write: kernel.get("WriteFile"),
+            wait: kernel.get("GetOverlappedResult"),
+            cancel: kernel.get("CancelIoEx"),
+            close: kernel.get("CloseHandle"),
+            last_error: kernel.get("GetLastError"),
+            current_id: kernel.get("GetCurrentProcessId"),
+            current: kernel.get("GetCurrentProcess"),
+            handle_count: kernel.get("GetProcessHandleCount"),
+        }
+    }
+
+    fn id(&self) -> u32 {
+        unsafe { self.current_id.call(&[]) as u32 }
+    }
+
+    fn handles(&self) -> u32 {
+        let mut count = 0u32;
+        unsafe {
+            let process = self.current.call(&[]);
+            self.handle_count.call(&[process, &mut count as *mut u32 as usize]);
+        }
+        count
+    }
+
+    fn error(&self) -> u32 {
+        unsafe { self.last_error.call(&[]) as u32 }
+    }
+
+    /// The error of opening this name for writing, and 0 if it opens.
+    fn opening(&self, name: &[u16]) -> u32 {
+        let handle = unsafe { self.create_file.call(&[name.as_ptr() as usize, 0x4000_0000, 0, 0, 3, 0x0011_0000, 0]) };
+        if handle == usize::MAX {
+            return self.error();
+        }
+        unsafe { self.close.call(&[handle]) };
+        0
+    }
+
+    /// `ReadFile` on a pipe writes only from `place` on, at most the bytes that it is asked for and as many as it says. After a
+    /// cancel, once `GetOverlappedResult` with `wait` has returned, nothing is written into the buffer any more.
+    fn stays_inside(&self, inside: &Count, after: &Count) {
+        let name = fresh("raw");
+        unsafe {
+            let server = self.create_pipe.call(&[name.as_ptr() as usize, 0x4008_0001, 8, 1, 0, ROOM, 0, 0]);
+            let event = self.create_event.call(&[0, 1, 0, 0]);
+            let mut overlapped = [0u64, 0, 0, event as u64];
+            let place = overlapped.as_mut_ptr() as usize;
+            let mut count = 0u32;
+            self.connect.call(&[server, place]);
+            let client = self.create_file.call(&[name.as_ptr() as usize, 0x4000_0000, 0, 0, 3, 0x0011_0000, 0]);
+            self.wait.call(&[server, place, &mut count as *mut u32 as usize, 1]);
+            let data: Vec<u8> = (0..100_000).map(byte_at).collect();
+            let mut done = 0;
+            for bytes in [1usize, 16, 4096, 100, 30_000, 7] {
+                let mut buffer = vec![GUARD; bytes + 8192];
+                let mut written = 0u32;
+                self.write.call(&[client, data[done..].as_ptr() as usize, 2 * bytes, &mut written as *mut u32 as usize, 0]);
+                self.read.call(&[server, buffer[4096..].as_mut_ptr() as usize, bytes, 0, place]);
+                let is_read = self.wait.call(&[server, place, &mut count as *mut u32 as usize, 1]) as u32;
+                let got = count as usize;
+                inside.check(
+                    is_read != 0 && got <= bytes && got > 0
+                        && buffer[..4096].iter().all(|&byte| byte == GUARD)
+                        && buffer[4096 + got..].iter().all(|&byte| byte == GUARD)
+                        && buffer[4096..4096 + got] == data[done..done + got],
+                );
+                // What is left of this write is read away, so that the next round starts clean.
+                let mut left = written as usize - got;
+                done += got;
+                while left > 0 {
+                    let mut rest = vec![0u8; left];
+                    self.read.call(&[server, rest.as_mut_ptr() as usize, left, 0, place]);
+                    self.wait.call(&[server, place, &mut count as *mut u32 as usize, 1]);
+                    left -= count as usize;
+                    done += count as usize;
+                }
+            }
+            for _ in 0..100 {
+                let mut buffer = vec![GUARD; 65_536];
+                self.read.call(&[server, buffer.as_mut_ptr() as usize, buffer.len(), 0, place]);
+                self.cancel.call(&[server, place]);
+                let is_read = self.wait.call(&[server, place, &mut count as *mut u32 as usize, 1]) as u32;
+                let error = self.error();
+                let mut written = 0u32;
+                self.write.call(&[client, data.as_ptr() as usize, 100, &mut written as *mut u32 as usize, 0]);
+                thread::sleep(Duration::from_millis(1));
+                after.check(is_read == 0 && error == 995 && written == 100 && buffer.iter().all(|&byte| byte == GUARD));
+                // The bytes that were written are read away.
+                self.read.call(&[server, buffer.as_mut_ptr() as usize, 100, 0, place]);
+                self.wait.call(&[server, place, &mut count as *mut u32 as usize, 1]);
+            }
+            self.close.call(&[client]);
+            self.close.call(&[event]);
+            self.close.call(&[server]);
+        }
+    }
+}
+
+/// The process that the window starts: it connects, says what it sees at the server's end, and writes.
+fn child(name: &str) -> u32 {
+    let Ok(client) = Client::open(&wide(name)) else { return 1 };
+    let is_same = client.server_image() == own_image() && !own_image().is_empty();
+    let data: Vec<u8> = (0..300_000).map(byte_at).collect();
+    if !sent(&client, &data) {
+        return 2;
+    }
+    if is_same { SAME_PROGRAM } else { OTHER_PROGRAM }
+}
+
+/// Starts `program` as the window starts the process with the rights, but with `open`. Gives whether the pipe's client is the
+/// process that was started, whether its bytes came, and what it ended with.
+fn started(program: &[u16]) -> (bool, bool, u32) {
+    let name = fresh("child");
+    let mut server = Server::open(&name).unwrap_or_else(|error| panic!("no pipe, error {error}"));
+    let text = String::from_utf16_lossy(&name[..name.len() - 1]);
+    let process = Process::start(&wide("open"), program, &wide(&format!("child {text}")))
+        .unwrap_or_else(|error| panic!("no process, error {error}"));
+    let is_connected = server.connected(20_000);
+    let is_ours = is_connected && process.id() != 0 && server.client() == process.id();
+    let data: Vec<u8> = (0..300_000).map(byte_at).collect();
+    let mut came = Vec::new();
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(20) {
+        match server.read(100) {
+            Read::Bytes(piece) => came.extend_from_slice(piece),
+            Read::Nothing => {}
+            Read::Closed => break,
+        }
+    }
+    let code = if process.ended(20_000) { process.exit_code() } else { u32::MAX };
+    (is_ours, came == data, code)
+}
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let folder = match words.as_slice() {
+        [word, name] if word == "child" => std::process::exit(child(name) as i32),
+        [folder] => folder.replace('/', "\\"),
+        _ => {
+            println!("pipe_probe FOLDER");
+            return;
+        }
+    };
+    let raw = Raw::load();
+    let mut own = own_image();
+    say(String::from_utf16_lossy(&own).ends_with("pipe_probe.exe"), &format!("own_image: {}", String::from_utf16_lossy(&own)));
+    say(random() != random() && random() != Some([0; 16]), "two random numbers differ");
+
+    // Who can have the pipe, and who is at its other end.
+    let name = fresh("one");
+    let mut server = Server::open(&name).unwrap_or_else(|error| panic!("no pipe, error {error}"));
+    let second = Server::open(&name).err();
+    say(second.is_some(), &format!("a second pipe of the same name is refused: error {second:?}"));
+    let remote = wide(&String::from_utf16_lossy(&name[..name.len() - 1]).replacen("\\\\.\\", "\\\\localhost\\", 1));
+    let error = raw.opening(&remote);
+    say(error != 0, &format!("the name through \\\\localhost, as another computer comes, is refused: error {error}"));
+    say(!server.connected(100), "no client: connected is false");
+    let client = Client::open(&name).unwrap_or_else(|error| panic!("no client, error {error}"));
+    say(server.connected(1000), "with a client: connected is true");
+    say(server.client() == raw.id(), &format!("GetNamedPipeClientProcessId: {}, this process: {}", server.client(), raw.id()));
+    say(client.server_image() == own, "the server's program, by its number, is this one");
+    let third = Client::open(&name).err();
+    say(third.is_some(), &format!("a second client is refused: error {third:?}"));
+
+    // A time limit that runs out leaves the read going, and no byte comes out of it.
+    let began = Instant::now();
+    let is_nothing = matches!(server.read(200), Read::Nothing) && matches!(server.read(200), Read::Nothing);
+    let waited = began.elapsed().as_millis();
+    say(is_nothing && (380..2000).contains(&waited), &format!("two reads of 200 ms with nothing to read took {waited} ms"));
+    let exact = Count::new();
+    let writer = thread::spawn(move || {
+        let data: Vec<u8> = (0..40_000_000).map(byte_at).collect();
+        let mut done = 0;
+        let mut round = 0usize;
+        while done < data.len() {
+            let size = 1 + (round * 104_729) % if round % 4 == 0 { 3_000_000 } else { 5000 };
+            let end = data.len().min(done + size);
+            if !sent(&client, &data[done..end]) {
+                return None;
+            }
+            done = end;
+            round += 1;
+        }
+        Some(client)
+    });
+    let mut at = 0;
+    let began = Instant::now();
+    while at < 40_000_000 && began.elapsed() < Duration::from_secs(60) {
+        match server.read(1000) {
+            Read::Bytes(piece) => {
+                exact.check(piece.len() <= ROOM && piece.iter().enumerate().all(|(i, &byte)| byte == byte_at(at + i)));
+                at += piece.len();
+            }
+            Read::Nothing => {}
+            Read::Closed => break,
+        }
+    }
+    exact.print("a read gives the next bytes that were written, and no others");
+    say(at == 40_000_000, &format!("{at} of 40000000 bytes came"));
+    let client = writer.join().unwrap().expect("the writes failed");
+    // A short piece after long ones has only its own bytes.
+    say(sent(&client, &[5, 6, 7]) && matches!(server.read(1000), Read::Bytes([5, 6, 7])), "three bytes after those come alone");
+    drop(client);
+    say(matches!(server.read(1000), Read::Closed), "the client gone: the read says that the pipe is closed");
+    drop(server);
+
+    // The server goes while its read goes on.
+    let (mut server, client) = pair(&fresh("left"));
+    let is_nothing = matches!(server.read(10), Read::Nothing);
+    drop(server);
+    say(is_nothing && !sent(&client, b"late"), "a server dropped with a read going on ends, and a write then fails");
+    drop(client);
+
+    let (inside, after) = (Count::new(), Count::new());
+    raw.stays_inside(&inside, &after);
+    inside.print("ReadFile writes the pipe's bytes, and only where it is told");
+    after.print("after a cancel and a wait, a write changes nothing in the buffer");
+
+    // The processes: this program, and a copy of it under another name, which must not trust this one's pipe.
+    let program = { own.push(0); own };
+    let (is_ours, has_bytes, code) = started(&program);
+    say(is_ours, "the pipe's client is the started process: GetNamedPipeClientProcessId and GetProcessId agree");
+    say(has_bytes, "its 300000 bytes came");
+    say(code == SAME_PROGRAM, &format!("it saw its own program at the server's end, and ended with {code}"));
+    let copy = format!("{folder}\\pipe_probe_copy.exe");
+    let copied = std::fs::read(String::from_utf16_lossy(&program[..program.len() - 1])).and_then(|bytes| std::fs::write(&copy, bytes));
+    match copied {
+        Ok(()) => {
+            let (is_ours, _, code) = started(&wide(&copy));
+            say(is_ours && code == OTHER_PROGRAM, &format!("a copy under another name sees another program there: ended with {code}"));
+            thread::sleep(Duration::from_millis(500));
+            if let Err(error) = std::fs::remove_file(&copy) {
+                println!("BROKEN: can't delete {copy}: {error}");
+            }
+        }
+        Err(error) => println!("BROKEN: can't copy the program: {error}"),
+    }
+
+    let missing = wide(&format!("{folder}\\no-such-program.exe"));
+    let answer = Process::start(&wide("open"), &missing, &wide("")).err();
+    say(answer == Some(2), &format!("a missing program: {answer:?}"));
+    say(Client::open(&fresh("nobody")).err() == Some(2), "a missing pipe: error 2");
+    let long = vec![65u16; 40_000];
+    say(Server::open(&long).err() == Some(0) && Client::open(&long).err() == Some(0), "a name too long is refused with 0");
+
+    // Each handle is closed once, on each way out. The first rounds load what Windows keeps.
+    let rounds = |count: u32| {
+        for round in 0..count {
+            let name = fresh("many");
+            let (mut server, client) = pair(&name);
+            let _ = Server::open(&name);
+            let _ = client.server_image();
+            if round % 2 == 0 {
+                let _ = server.read(0);
+            }
+            let _unconnected = Server::open(&fresh("alone"));
+        }
+    };
+    rounds(10);
+    let before = raw.handles();
+    rounds(1000);
+    let after = raw.handles();
+    say(before == after, &format!("1000 rounds of pipes: {before} handles before, {after} after"));
+    let program_missing = || {
+        let _ = Process::start(&wide("open"), &missing, &wide(""));
+    };
+    program_missing();
+    let before = raw.handles();
+    for _ in 0..20 {
+        program_missing();
+        let _ = started(&program);
+    }
+    let after = raw.handles();
+    say(after < before + 10, &format!("20 started processes and 20 failed starts: {before} handles before, {after} after"));
+}
