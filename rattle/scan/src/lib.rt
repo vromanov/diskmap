@@ -11,6 +11,10 @@ use std::thread;
 ghost { from native.List use get_elem? as item_at };
 ghost { from std.List use List };
 
+/// Words of the set of file numbers that are reserved at the start: numbers up to 33 million. A set that grows holds its old and
+/// its new copy at once, and `C:/Windows` has numbers up to 22 million. Only the words up to the largest number are touched.
+const FIRST_WORDS: usize = 524288;
+
 /// The longest path that Windows can have, in units.
 const LONGEST_PATH: usize = 32768;
 
@@ -385,7 +389,7 @@ pub fn scan<F: Folders + Sync>(from: &F, tree: Tree, most: usize, cuts: u32) -> 
     let mut unreadable = 0;
     let (mut progress, mut steps) = count(&tree, 0, Progress { files: 0, folders: 0, bytes: 0 });
     let mut asked = Steps::none();
-    let mut seen = Vec::new();
+    let mut seen: Vec<u64> = Vec::with_capacity(FIRST_WORDS);
     loop {
         steps.one();
         let (folders, taken) = take_some(&mut tree, most);

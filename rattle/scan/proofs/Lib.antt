@@ -305,7 +305,7 @@ pub scan-loop-folders-init {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}
 scan-loop-folders-init generics known =
   let tree = known.args.tree in
   ([], [], (omega, growing.none_between tree.nodes tree.next), tt, (refl, refl, refl),
-    subst (λ seen. Tells seen []) (sym known.new-seen.ensures.value) once.nothing_told, omega, known.count-progress.ensures.value,
+    subst (λ seen. Tells seen []) (sym known.with_capacity-seen.ensures.value) once.nothing_told, omega, known.count-progress.ensures.value,
     omega, omega (known.count-progress.ensures.fast))
 
 pub scan-read-listings-requires {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → scan-read-listings-requires-goal {𝓁}
