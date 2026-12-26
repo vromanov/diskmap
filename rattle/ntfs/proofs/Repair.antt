@@ -34,9 +34,6 @@ unmarked bytes wrong = grind (wrong)
 pub left_alone : (bytes : List ℕ) → sealed bytes ≡ false → after_repair bytes ≡ bytes
 left_alone bytes wrong = grind (wrong)
 
-pub put_back : (bytes : List ℕ) → sealed bytes ≡ true → after_repair bytes ≡ repaired bytes
-put_back bytes right = grind (right)
-
 pub first_differs : (bytes : List ℕ) (i : ℕ) → get_or bytes (i * 512 - 2) 0 ≢ get_or bytes (usa_at bytes) 0 →
   ends_with_mark bytes i ≡ false
 first_differs bytes i differs = grind (differs)

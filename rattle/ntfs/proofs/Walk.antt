@@ -140,10 +140,6 @@ pub summed_more : (before one rest : ℕ) → summed (summed before one) rest �
 unfolding summed
 summed_more before one rest = omega
 
-pub summed_none : (before : ℕ) → before < 2 ^ 64 → summed before 0 ≡ before
-unfolding summed
-summed_none before small = omega (small)
-
 pub of_file : (kind : Kind) (held : ℕ) → kind ≡ File → cond (is_file kind) held 0 ≡ held
 of_file kind held is = ap (λ k. cond (is_file k) held 0) is
 
@@ -155,12 +151,6 @@ of_shortcut kind held is = ap (λ k. cond (is_file k) held 0) is
 
 pub of_again : (kind : Kind) (held : ℕ) → kind ≡ Again → cond (is_file kind) held 0 ≡ 0
 of_again kind held is = ap (λ k. cond (is_file k) held 0) is
-
-pub past_or : (held : List ℕ) (i : ℕ) → length held ≤ i → get_or held i 0 ≡ 0
-past_or [] zero _ = refl
-past_or [] (suc i) _ = refl
-past_or (x ∷ rest) zero past = absurd (grind (past))
-past_or (x ∷ rest) (suc i) past = past_or rest i (omega (past))
 
 pub miss_part : (parts : List Part) (spot : Spot) → get_elem? parts spot.0 ≡ none → Resolves parts spot → ⊥
 unfolding resolved
@@ -258,11 +248,6 @@ pub length_entries : (base : ℕ) (items : List Item) → length (entries_for ba
 unfolding entries_for
 length_entries base [] = grind
 length_entries base (item ∷ rest) = grind (length_entries (base + length item.text) rest)
-
-pub length_owners : (items : List Item) → length (owners_of items) ≡ length items
-unfolding owners_of
-length_owners [] = grind
-length_owners (item ∷ rest) = grind (length_owners rest)
 
 pub none_past : {A : Type 0} (xs : List A) (i : ℕ) → (i < length xs → ⊥) → get_elem? xs i ≡ none
 none_past [] zero past = refl
@@ -1228,10 +1213,6 @@ between_all names = take-length names
 pub empty_of : {A : Type 0} (xs : List A) → length xs ≡ 0 → xs ≡ []
 empty_of [] none_in = refl
 empty_of (x ∷ rest) none_in = absurd (grind (none_in))
-
-pub none_of_flag : (result : Option ℕ) → is_one result ≡ false → result ≡ none
-none_of_flag none no_it = refl
-none_of_flag (some i) no_it = absurd (grind (no_it))
 
 -- No folder node is left, so no folder line is.
 pub nothing_left : (names : List ℕ) (nodes : List Node) (lines : List Line) (at : ℕ)

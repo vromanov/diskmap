@@ -47,9 +47,6 @@ pub used_snoc : (count : ℕ) (done : List Link) (link : Link)
 used_snoc count [] link = grind
 used_snoc count (first ∷ rest) link = grind (used_snoc count rest link)
 
-pub cap_low : (m a : ℕ) → a ≤ m → min m a ≡ a
-cap_low m a low = omega (low)
-
 min_next : (a b : ℕ) → (min a b ≡ a) × (a ≤ b) ⊎ (min a b ≡ b) × (b ≤ a)
   → (min (suc a) (suc b) ≡ suc a) × (suc a ≤ suc b) ⊎ (min (suc a) (suc b) ≡ suc b) × (suc b ≤ suc a)
 min_next a b (inl x) = inl (grind (x.0), omega (x.1))
@@ -59,13 +56,6 @@ min_side : (a b : ℕ) → (min a b ≡ a) × (a ≤ b) ⊎ (min a b ≡ b) × (
 min_side zero b = inl (grind, omega)
 min_side (suc a) zero = inr (grind, omega)
 min_side (suc a) (suc b) = min_next a b (min_side a b)
-
-cap_sides : (m a : ℕ) → (min m a ≡ m) × (m ≤ a) ⊎ (min m a ≡ a) × (a ≤ m) → min m (min m a + 1) ≡ min m (a + 1)
-cap_sides m a (inl high) = omega (high.0, high.1)
-cap_sides m a (inr low) = ap (λ x. min m (x + 1)) low.0
-
-pub cap_step : (m a : ℕ) → min m (min m a + 1) ≡ min m (a + 1)
-cap_step m a = cap_sides m a (min_side m a)
 
 
 next_same : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b) → (suc a ≡ suc b) ⊎ (suc a ≢ suc b)
