@@ -1,0 +1,37 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`. That the bytes say what the drive has, no
+# promise here says: `diskmap --made-check` finds such a bug.
+
+[[bug]]
+name = "record_written_past_its_end"
+meaning = "a second name is written where the record has no room"
+old = """
+fn file_name(out: &mut [u8; RECORD], at: usize, parent: u64, kind: Kind, style: Style, number: u32) -> usize
+    requires { at + 136 ≤ 1024 }
+"""
+new = """
+fn file_name(out: &mut [u8; RECORD], at: usize, parent: u64, kind: Kind, style: Style, number: u32) -> usize
+    requires { at ≤ 1024 }
+"""
+
+[[bug]]
+name = "folder_past_the_last"
+meaning = "the search gives a folder that the drive doesn't have"
+old = 'let mut high = drive.folders();'
+new = 'let mut high = drive.folders().saturating_add(1);'
+
+[[bug]]
+name = "search_never_ends"
+meaning = "the search for a file's folder doesn't get on"
+old = 'while high - low > 1 {'
+new = 'while high - low > 0 {'
+
+[[bug]]
+name = "read_stands_still"
+meaning = "the records are read without end"
+old = """
+        lay(out, offset, TABLE_AT + number * (RECORD as u64), &made);
+        number += 1;
+"""
+new = """
+        lay(out, offset, TABLE_AT + number * (RECORD as u64), &made);
+"""

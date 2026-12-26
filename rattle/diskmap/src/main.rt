@@ -3,6 +3,8 @@
 //! diskmap [FOLDER]                 opens the map, of C:\ by default
 //! diskmap --scan FOLDER [CUTS]     prints totals and times. 2^CUTS threads read, 64 by default
 //! diskmap --made SEED FILES [FOLDERS]  opens the map of a made drive, for tests. It reads no disk
+//! diskmap --made-table SEED FILES [FOLDERS]  the same, read by the made drive's file table
+//! diskmap --made-check SEED FILES [FOLDERS]  reads a made drive both ways and compares with what it states
 //! diskmap --table PATH             reads an NTFS volume or image from its master file table
 //! diskmap --ask C:                 asks for the rights and reads the volume in a process of its own
 //! diskmap --hand-over NUMBER C:    that process. Only a window starts it
@@ -22,7 +24,8 @@ mod window;
 
 use disk::{Kind, Tree};
 use lent::Files;
-use made::Drive;
+use made::{Drive, Totals};
+use scan::Scan;
 use reader::{Shared, long_path, read_all};
 use std::sync::Arc;
 use std::time::Instant;
@@ -100,6 +103,50 @@ fn print_table(folder: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Prints what a scan found beside what the made drive states, and says whether they are the same.
+fn is_as_stated(way: &str, mut scan: Scan, stated: Totals, took: u128) -> bool {
+    scan.tree.roll_up().forget();
+    let (mut files, mut folders) = (0u64, 0u64);
+    for i in 0..scan.tree.len() {
+        match scan.tree.node(i as u32).kind {
+            Kind::Folder => folders += 1,
+            Kind::File | Kind::Link | Kind::Again => files += 1,
+        }
+    }
+    let bytes = scan.tree.node(0).size;
+    let same = files == stated.files && folders == stated.folders && bytes == stated.bytes
+        && scan.unreadable == stated.unreadable;
+    println!("{way}: {files} files, {folders} folders, {bytes} bytes, {} unreadable, in {took} ms: {}", scan.unreadable,
+        if same { "as stated" } else { "NOT as stated" });
+    same
+}
+
+/// Reads a made drive folder by folder and by its file table, and compares each tree with the drive's own totals.
+fn check_made(drive: Drive) -> bool {
+    let root = made_disk::root().to_vec();
+    let state = |name: &str, drive: &Drive| {
+        let (stated, steps) = drive.totals();
+        steps.forget();
+        println!("{name}: {} files, {} folders, {} bytes, {} unreadable", stated.files, stated.folders, stated.bytes,
+            stated.unreadable);
+        stated
+    };
+    let stated = state("stated ", &drive);
+    // The file table shows the folder that can't be listed, too.
+    let whole = state("in all ", &drive.unlocked());
+    let start = Instant::now();
+    let listed = read_all(Files::open(), &Arc::new(Shared::new()), &root, CUTS, Some(drive)).expect("nothing stops this scan");
+    let listed = is_as_stated("listed ", listed, stated, start.elapsed().as_millis());
+    let start = Instant::now();
+    match table::read_made_table(drive, &root, &Shared::new()) {
+        Ok(read) => is_as_stated("by table", read.scan, whole, start.elapsed().as_millis()) && listed,
+        Err(error) => {
+            println!("by table: {error}");
+            false
+        }
+    }
+}
+
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     match words.first() {
@@ -126,19 +173,21 @@ fn main() {
             };
             print_scan(folder, cuts)
         }
-        Some(word) if word == "--made" => {
+        Some(word) if word == "--made" || word == "--made-table" || word == "--made-check" => {
             let number = |at: usize| words.get(at).and_then(|word| word.parse::<u32>().ok());
             let folders = match words.get(3) {
                 Some(_) => number(3),
                 None => number(2).map(|files| files / 100 + 1),
             };
-            match (number(1), number(2), folders) {
-                (Some(seed), Some(files), Some(folders)) => window::show_made(Drive::new(seed as u64, files, folders), CUTS),
-                _ => {
-                    eprintln!("--made: write it as `diskmap --made SEED FILES [FOLDERS]`, with whole numbers, such as `--made 1 100000`");
-                    std::process::exit(2);
-                }
+            let (Some(seed), Some(files), Some(folders)) = (number(1), number(2), folders) else {
+                eprintln!("{word}: write it as `diskmap {word} SEED FILES [FOLDERS]`, with whole numbers, such as `{word} 1 100000`");
+                std::process::exit(2);
+            };
+            let drive = Drive::new(seed as u64, files, folders);
+            if word == "--made-check" {
+                std::process::exit(if check_made(drive) { 0 } else { 1 });
             }
+            window::show_made(drive, word == "--made-table", CUTS)
         }
         Some(word) => window::show(word, CUTS),
         None => window::show("C:\\", CUTS),

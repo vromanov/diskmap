@@ -585,16 +585,23 @@ folder that can't be read.
 Proved: the folders in a folder are exactly those whose parent it is, the files of the folders follow each other with no
 gap, and the stated totals are the sums over all listings.
 
-`rattle/made_disk` stands where Windows stands: it fills the buffers that `GetFileInformationByHandleEx` fills, so the
-program's own listing and translation code reads them. Proved there: each call ends, gets on, and gives a chain of entries
-or an error. That an entry says what the item is, no promise says. `made_check` finds such a fault:
+Two more libraries let the program read it, each with its own code for what Windows says:
 
-    out/made_check.exe SEED FILES [FOLDERS]
+| Library | What it gives | Proved |
+|---|---|---|
+| `rattle/made_disk` | the buffers that `GetFileInformationByHandleEx` fills, for listing folder by folder | each call ends, gets on, and gives a chain of entries or an error |
+| `rattle/made_volume` | the bytes of an NTFS volume with its table of files, a record at a time | each read ends and stays inside its records |
 
-It scans the made drive and compares the tree with the stated totals. It ends with 1 if they differ. Measured on 2026-12-26,
-with two other programs on the computer: 20,000,000 files, totals in 69 ms, the scan in 2.5 s, the same to the byte.
+That the buffers and the bytes say what the drive has, no promise says. This finds such a fault:
 
-The disk map opens a made drive with `out/diskmap-rattle.exe --made SEED FILES [FOLDERS]`, such as `--made 1 100000`, and
-`--made 1 20000000` for a large one. It reads by the ordinary way only, keeps no map, and says that a fifth of the drive is
-free. Without `FOLDERS` there is one folder for each 100 files.
+    out/diskmap-rattle.exe --made-check SEED FILES [FOLDERS]
+
+It reads the made drive both ways, with the program's own listing, translation and table reader, and compares each tree with
+the drive's totals. It ends with 1 if they differ. The table shows the locked folder too, so its totals are those of
+`Drive::unlocked`. Measured on 2026-12-26, with two other programs on the computer: 20,000,000 files, 1.2 s folder by folder
+and 1.4 s by the table, both the same to the byte.
+
+The window opens a made drive with `--made SEED FILES [FOLDERS]`, or with `--made-table` to read it by the table, such as
+`--made 1 100000`. It keeps no map, opens no volume, and says that a fifth of the drive is free. Without `FOLDERS` there is
+one folder for each 100 files.
 

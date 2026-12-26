@@ -476,7 +476,7 @@ fn setup(folder: &str, both: bool, verb: &'static str, argument: String) -> Setu
     Setup {
         root: long_path(&Files::open(), &wide(folder)), both, cuts: 3, verb, parameters: launch, argument,
         settings: SETTINGS.to_string(), maps: None, past: None,
-        made: None,
+        made: None, by_table: false,
     }
 }
 

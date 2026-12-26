@@ -152,6 +152,16 @@ impl Drive {
         Drive { mix, ..*self }
     }
 
+    /// The same drive with every folder readable, as the file table of its volume shows it to who reads that.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn unlocked(&self) -> Drive
+        ensures { (result.locked ≡ false) × (result.seed ≡ self.now.seed) × (result.folders ≡ self.now.folders) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        Drive { locked: false, ..*self }
+    }
+
     /// How many folders there are, the drive itself counted.
     /// Steps: constant.
     pub fn folders(&self) -> u32
