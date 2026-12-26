@@ -43,12 +43,29 @@ pub struct Node {
     pub kind: Kind,
 }
 
+/// What a folder holds that has no node of its own: how many items, and their bytes. A scanned tree has none.
+#[derive(Clone, Copy)]
+pub struct Hidden {
+    pub items: u32,
+    pub bytes: u64,
+}
+
+/// What a node of a small tree is in the whole one: its size, its number of files, and what it holds beside its nodes.
+#[derive(Clone, Copy)]
+pub struct Total {
+    pub size: u64,
+    pub files: u32,
+    pub hidden: Hidden,
+}
+
 /// The first node is the folder that was scanned. The folders from `next` on still have to be read.
 #[derive(Drop)]
 pub struct Tree {
     nodes: Vec<Node>,
     names: Vec<u16>,
     next: usize,
+    /// One for each node after `restore`, and none before.
+    hidden: Vec<Hidden>,
     ghost some_root: { 0 < length nodes },
     ghost few: { (length nodes ≤ 4294967295) × (length names ≤ 4294967295) × (next ≤ length nodes) },
     ghost parents_first: { specs.ParentsFirst nodes },
@@ -119,6 +136,7 @@ impl Tree {
             (tree : types.Tree) → result ≡ Some tree
             → (tree.names ≡ root.now) × (tree.next ≡ 0) × (tree.nodes ≡ [ specs.alone (length root.now) ])
         }
+        ensures bare { (tree : types.Tree) → result ≡ Some tree → tree.hidden ≡ [] }
         ensures refused { result ≡ None → 2 ^ 16 ≤ length root.now }
     {
         if root.len() > 65535 {
@@ -137,7 +155,7 @@ impl Tree {
             name_length: root.len() as u16,
             kind: Kind::Folder,
         });
-        Some(Tree { nodes, names, next: 0 })
+        Some(Tree { nodes, names, next: 0, hidden: Vec::new() })
     }
 
     /// Makes room at once for this many more nodes and units of names, so that neither list grows by copying while they come.
@@ -279,6 +297,46 @@ impl Tree {
             };
         }
         steps
+    }
+
+    /// What the folder holds beside its nodes. Nothing in a tree that wasn't restored.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn hidden(&self, folder: u32) -> Hidden
+        ensures { result ≡ specs.hidden_at self.now.hidden folder }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let i = folder as usize;
+        if i < self.hidden.len() { self.hidden[i] } else { Hidden { items: 0, bytes: 0 } }
+    }
+
+    /// Makes a small tree stand for a whole one: each node gets the size and the number of files of its total, and what it
+    /// holds beside its nodes. `false` and no change if there is not one total for each node.
+    /// Memory: 16 bytes for each node.
+    pub fn restore(&mut self, totals: &[Total]) -> (bool, Steps)
+        ensures done {
+            result.0 ≡ true → (length totals.now ≡ length self.old.nodes) × specs.Restored totals.now self.old.nodes self.new.nodes
+                × specs.HiddenOf totals.now self.new.hidden
+        }
+        ensures refused { result.0 ≡ false → (self.new ≡ self.old) × (length totals.now ≡ length self.old.nodes → ⊥) }
+        ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures fast { result.1 ≤ length self.old.nodes }
+    {
+        let mut steps = Steps::none();
+        if totals.len() != self.nodes.len() {
+            return (false, steps);
+        }
+        self.hidden.clear();
+        let mut i = 0;
+        while i < self.nodes.len() {
+            steps.one();
+            let node = self.nodes[i];
+            let total = totals[i];
+            self.nodes[i] = Node { size: total.size, files: total.files, ..node };
+            self.hidden.push(total.hidden);
+            i += 1;
+        }
+        (true, steps)
     }
 
     /// The name alone, as the listing gave it.

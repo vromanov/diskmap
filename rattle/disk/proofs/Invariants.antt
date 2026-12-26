@@ -1,12 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use min, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
-  impl-Tree-path_into-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
-from Rattle.disk.specs use EntriesNamed, NoFolder, RolledFrom, all_placed, depth, large_from, path, small_count, small_sum
+  impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
+from Rattle.disk.specs use EntriesNamed, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
 from native.List use drop, length
 from std.List use ◌++◌
+from std.Option use some
+from native.List use get_elem?
 from std.Path use ◌≡◌
 
 -- The nodes from `i` on were added to their parents, and won't change any more.
@@ -67,4 +69,21 @@ impl-Tree-largest = record {
     × (now.at + length now.node-iterator ≤ 4294967295) × (now.rest ≤ 2 ^ 64 - 1)
     × (now.others ≤ now.at) × (now.others + small_count now.least now.node-iterator ≡ small_count now.least now.node-iterator-initial)
     × (now.steps + length now.node-iterator ≡ length now.node-iterator-initial);
+}
+
+-- The nodes before `i` have their totals, those from `i` on are as they were.
+abbrev pub impl-Tree-restore {𝓁} : impl-Tree-restore-given {𝓁, _}
+impl-Tree-restore = record {
+  loop-i = λ now.
+    (now.i ≤ length now.args.self.old.nodes) × (length now.self.old.nodes ≡ length now.args.self.old.nodes)
+    × (length now.args.totals.now ≡ length now.args.self.old.nodes)
+    × ((k : ℕ) (node : _) (total : _) → k < now.i → get_elem? now.args.self.old.nodes k ≡ some node
+       → get_elem? now.args.totals.now k ≡ some total → get_elem? now.self.old.nodes k ≡ some (restored node total))
+    × ((k : ℕ) → now.i ≤ k → get_elem? now.self.old.nodes k ≡ get_elem? now.args.self.old.nodes k)
+    × (length now.self.old.hidden ≡ now.i)
+    × ((k : ℕ) (total : _) → k < now.i → get_elem? now.args.totals.now k ≡ some total
+       → get_elem? now.self.old.hidden k ≡ some total.hidden)
+    × (now.self.old.names ≡ now.args.self.old.names) × (now.self.old.next ≡ now.args.self.old.next)
+    × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.self.nodes - now.i;
 }

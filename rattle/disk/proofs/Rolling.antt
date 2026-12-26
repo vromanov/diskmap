@@ -42,42 +42,50 @@ same_place : (a b c : Node) → SamePlace a b → SamePlace b c → SamePlace a 
 same_place a b c (p, f, n, at, long, kind) (p2, f2, n2, at2, long2, kind2) =
   (p2 ∙ p, f2 ∙ f, n2 ∙ n, at2 ∙ at, long2 ∙ long, kind2 ∙ kind)
 
+-- The same nodes at the same places, though sizes and numbers of files can differ.
+abbrev pub SamePlaces : List Node → List Node → Type 0
+SamePlaces old now = (length now ≡ length old)
+  × ((k : ℕ) (one other : Node) → get_elem? old k ≡ some one → get_elem? now k ≡ some other → SamePlace one other)
+
+pub rolled_places : (i : ℕ) (old now : List Node) → RolledFrom i old now → SamePlaces old now
+rolled_places i old now (same_length, each) = (same_length, λ k one other at_old at_new. (each k one other at_old at_new).0)
+
 -- What a node was before its size changed.
-was : (i : ℕ) (old now : List Node) (k : ℕ) (node : Node) → RolledFrom i old now → get_elem? now k ≡ some node
+was : (old now : List Node) (k : ℕ) (node : Node) → SamePlaces old now → get_elem? now k ≡ some node
   → (one : Node) × (get_elem? old k ≡ some one) × SamePlace one node
-was i old now k node (same_length, each) at_k =
+was old now k node (same_length, each) at_k =
   let (one, at_old) = has_some old k (omega (at_bound now k at_k, same_length)) in
-  (one, at_old, (each k one node at_old at_k).0)
+  (one, at_old, each k one node at_old at_k)
 
 -- The nodes keep their parents, so a parent stays before its node.
-pub still_parents_first : (i : ℕ) (old now : List Node) → RolledFrom i old now → ParentsFirst old → ParentsFirst now
-still_parents_first i old now rolled first k node late at_k =
-  let (one, at_old, place) = was i old now k node rolled at_k in
+pub still_parents_first : (old now : List Node) → SamePlaces old now → ParentsFirst old → ParentsFirst now
+still_parents_first old now rolled first k node late at_k =
+  let (one, at_old, place) = was old now k node rolled at_k in
   omega (first k one late at_old, place.0)
 
-pub still_named : (i : ℕ) (old now : List Node) (count : ℕ) → RolledFrom i old now → Named old count → Named now count
-still_named i old now count rolled named k node at_k =
-  let (one, at_old, (_, _, _, name_at, name_length, _)) = was i old now k node rolled at_k in
+pub still_named : (old now : List Node) (count : ℕ) → SamePlaces old now → Named old count → Named now count
+still_named old now count rolled named k node at_k =
+  let (one, at_old, (_, _, _, name_at, name_length, _)) = was old now k node rolled at_k in
   omega (named k one at_old, name_at, name_length)
 
-pub still_inside : (i : ℕ) (old now : List Node) → RolledFrom i old now → ChildrenInside old → ChildrenInside now
-still_inside i old now rolled inside k node at_k =
-  let (one, at_old, (_, first_child, children, _, _, _)) = was i old now k node rolled at_k in
+pub still_inside : (old now : List Node) → SamePlaces old now → ChildrenInside old → ChildrenInside now
+still_inside old now rolled inside k node at_k =
+  let (one, at_old, (_, first_child, children, _, _, _)) = was old now k node rolled at_k in
   omega (inside k one at_old, first_child, children, rolled.0)
 
-pub still_families : (i : ℕ) (old now : List Node) → RolledFrom i old now → Families old → Families now
-still_families i old now rolled (up, down) =
+pub still_families : (old now : List Node) → SamePlaces old now → Families old → Families now
+still_families old now rolled (up, down) =
   ( (λ k child late at_k.
-      let (one, at_old, place) = was i old now k child rolled at_k in
+      let (one, at_old, place) = was old now k child rolled at_k in
       let (folder, at_folder, low, high) = up k one late at_old in
       let (after, at_after) = has_some now child.parent
         (omega (at_bound old one.parent at_folder, rolled.0, place.0)) in
-      let (_, first_child, children, _, _, _) = (rolled.1 child.parent folder after
-        (ap (get_elem? old) place.0 ∙ at_folder) at_after).0 in
+      let (_, first_child, children, _, _, _) = rolled.1 child.parent folder after
+        (ap (get_elem? old) place.0 ∙ at_folder) at_after in
       (after, at_after, omega (low, first_child), omega (high, first_child, children)))
   , (λ j k folder child at_folder low high at_child.
-      let (one, at_one, (_, first_child, children, _, _, _)) = was i old now j folder rolled at_folder in
-      let (two, at_two, place) = was i old now k child rolled at_child in
+      let (one, at_one, (_, first_child, children, _, _, _)) = was old now j folder rolled at_folder in
+      let (two, at_two, place) = was old now k child rolled at_child in
       let (late, is_parent) = down j k one two at_one (omega (low, first_child)) (omega (high, first_child, children)) at_two in
       (late, place.0 ∙ is_parent))
   )

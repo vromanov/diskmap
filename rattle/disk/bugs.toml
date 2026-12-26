@@ -149,3 +149,38 @@ name = "reserve_drops_nodes"
 meaning = "making room empties the tree"
 old = "self.nodes.reserve(nodes);"
 new = "self.nodes.clear();\n        self.nodes.reserve(nodes);"
+
+[[bug]]
+name = "hidden_is_of_the_first_folder"
+meaning = "each folder says what the root holds beside its nodes"
+file = "src/lib.rt"
+old = "let i = folder as usize;\n        if i < self.hidden.len()"
+new = "let i = folder as usize * 0;\n        if i < self.hidden.len()"
+
+[[bug]]
+name = "hidden_is_lazy"
+meaning = "no folder holds anything beside its nodes"
+file = "src/lib.rt"
+old = "if i < self.hidden.len() { self.hidden[i] }"
+new = "if i < self.hidden.len() { Hidden { items: 0, bytes: 0 } }"
+
+[[bug]]
+name = "restore_keeps_the_files"
+meaning = "a restored folder keeps the number of files that it had"
+file = "src/lib.rt"
+old = "Node { size: total.size, files: total.files, ..node }"
+new = "Node { size: total.size, ..node }"
+
+[[bug]]
+name = "restore_skips_the_last"
+meaning = "the last node gets no total"
+file = "src/lib.rt"
+old = "while i < self.nodes.len() {\n            steps.one();\n            let node = self.nodes[i];\n            let total"
+new = "while i + 1 < self.nodes.len() {\n            steps.one();\n            let node = self.nodes[i];\n            let total"
+
+[[bug]]
+name = "restore_keeps_old_hidden"
+meaning = "what was hidden before stays, so the items move"
+file = "src/lib.rt"
+old = "self.hidden.clear();"
+new = ""

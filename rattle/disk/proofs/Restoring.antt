@@ -1,0 +1,80 @@
+-- Giving a small tree the totals of the whole one.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, has_some, same_or_not
+from Rattle.disk.specs use SamePlace, hidden_at, hidden_in, restored
+from Rattle.disk.types use Hidden, Node, Total
+from Rattle.disk.crate.proofs.Rolling use SamePlaces
+from native.List use get_elem?, get_elem?-eq-none, length, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- An index that is in the list finds what stands there, and one past its end finds nothing.
+pub found : (hidden : List Hidden) (i : ℕ) (value : Hidden) → get_elem? hidden i ≡ some value → hidden_at hidden i ≡ value
+found hidden i value at_i = ap hidden_in at_i
+
+pub missing : (hidden : List Hidden) (i : ℕ) → length hidden ≤ i → record { items = 0; bytes = 0; } ≡ hidden_at hidden i
+missing hidden i past = sym (ap hidden_in (get_elem?-eq-none hidden past))
+
+-- The list after one more node got its total, and the list of hidden items after one more was added.
+pub one_restored : (old now : List Node) (totals : List Total) (hidden : List Hidden) (i : ℕ) (was : Node) (total : Total)
+  → i < length old → length now ≡ length old → length hidden ≡ i
+  → get_elem? old i ≡ some was → get_elem? totals i ≡ some total
+  → ((k : ℕ) (node : Node) (one : Total) → k < i → get_elem? old k ≡ some node → get_elem? totals k ≡ some one
+     → get_elem? now k ≡ some (restored node one))
+  → ((k : ℕ) → i ≤ k → get_elem? now k ≡ get_elem? old k)
+  → ((k : ℕ) (one : Total) → k < i → get_elem? totals k ≡ some one → get_elem? hidden k ≡ some one.hidden)
+  → ((k : ℕ) (node : Node) (one : Total) → k < i + 1 → get_elem? old k ≡ some node → get_elem? totals k ≡ some one
+       → get_elem? (set now i (restored was total)) k ≡ some (restored node one))
+    × ((k : ℕ) → i + 1 ≤ k → get_elem? (set now i (restored was total)) k ≡ get_elem? old k)
+    × ((k : ℕ) (one : Total) → k < i + 1 → get_elem? totals k ≡ some one
+       → get_elem? (hidden ++ [ total.hidden ]) k ≡ some one.hidden)
+one_restored old now totals hidden i was total inside same hidden_long at_i total_at done left said =
+  ( (λ k node one below at_old at_total. elim (same_or_not k i) [
+      | inl is_i ↦
+        let is_was : node ≡ was = ap (λ found. elim found [ | none ↦ was | some it ↦ it ])
+          (sym at_old ∙ ap (get_elem? old) is_i ∙ at_i) in
+        let is_total : one ≡ total = ap (λ found. elim found [ | none ↦ total | some it ↦ it ])
+          (sym at_total ∙ ap (get_elem? totals) is_i ∙ total_at) in
+        ap (get_elem? (set now i (restored was total))) is_i
+          ∙ at_set_same now i (restored was total) (omega (inside, same))
+          ∙ ap some (ap (λ it. restored it total) (sym is_was) ∙ ap (restored node) (sym is_total))
+      | inr not_i ↦
+        at_set_other now i k (restored was total) not_i ∙ done k node one (omega (below, not_i)) at_old at_total
+    ])
+  , (λ k later. at_set_other now i k (restored was total) (λ is_i. omega (later, is_i)) ∙ left k (omega later))
+  , (λ k one below at_total. elim (same_or_not k i) [
+      | inl is_i ↦
+        let is_total : one ≡ total = ap (λ found. elim found [ | none ↦ total | some it ↦ it ])
+          (sym at_total ∙ ap (get_elem? totals) is_i ∙ total_at) in
+        at_back hidden [ total.hidden ] k 0 (omega (is_i, hidden_long)) ∙ ap (λ it. some it.hidden) (sym is_total)
+      | inr not_i ↦
+        at_front hidden [ total.hidden ] k (omega (below, not_i, hidden_long)) ∙ said k one (omega (below, not_i)) at_total
+    ])
+  )
+
+below_or_not : (k i : ℕ) → (k < i) ⊎ (i ≤ k)
+below_or_not zero i = elim (same_or_not i 0) [ | inl none_left ↦ inr (omega none_left) | inr some_left ↦ inl (omega some_left) ]
+below_or_not (suc k) zero = inr (omega (same_or_not k k))
+below_or_not (suc k) (suc i) = elim (below_or_not k i) [ | inl low ↦ inl (omega low) | inr high ↦ inr (omega high) ]
+
+-- A node that has its total stands where it stood.
+pub same_places : (old now : List Node) (totals : List Total) (i : ℕ)
+  → length now ≡ length old → length totals ≡ length old
+  → ((k : ℕ) (node : Node) (one : Total) → k < i → get_elem? old k ≡ some node → get_elem? totals k ≡ some one
+     → get_elem? now k ≡ some (restored node one))
+  → ((k : ℕ) → i ≤ k → get_elem? now k ≡ get_elem? old k)
+  → SamePlaces old now
+same_places old now totals i same long done left =
+  (same, λ k one other at_old at_new. elim (below_or_not k i) [
+    | inl low ↦
+      let (total, at_total) = has_some totals k (omega (at_bound old k at_old, long)) in
+      let is_it : other ≡ restored one total = ap (λ found. elim found [ | none ↦ other | some it ↦ it ])
+        (sym at_new ∙ done k one total low at_old at_total) in
+      subst (SamePlace one) (sym is_it) (refl, refl, refl, refl, refl, refl)
+    | inr high ↦
+      let is_it : other ≡ one = ap (λ found. elim found [ | none ↦ other | some it ↦ it ])
+        (sym at_new ∙ left k high ∙ at_old) in
+      subst (SamePlace one) (sym is_it) (refl, refl, refl, refl, refl, refl)
+  ])

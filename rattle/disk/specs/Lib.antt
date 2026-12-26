@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.types use Child, Entry, File, Folder, Kind, Link, Node
+from Rattle.disk.types use Child, Entry, File, Folder, Hidden, Kind, Link, Node, Total
 from native.Bool use eqb, leb
 from native.List use drop, get_elem?, length, set
 from std.Bool use cond
@@ -55,6 +55,29 @@ Families nodes = ((k : ℕ) (child : Node) → 0 < k → get_elem? nodes k ≡ s
       × (folder.first_child ≤ k) × (k < folder.first_child + folder.children))
   × ((i k : ℕ) (folder child : Node) → get_elem? nodes i ≡ some folder → folder.first_child ≤ k
     → k < folder.first_child + folder.children → get_elem? nodes k ≡ some child → (0 < k) × (child.parent ≡ i))
+
+-- A node with the size and the number of files of its total.
+abbrev pub restored : Node → Total → Node
+restored node total = record {
+  size = total.size; files = total.files; parent = node.parent; first_child = node.first_child; children = node.children;
+  name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+}
+
+abbrev pub Restored : List Total → List Node → List Node → Type 0
+Restored totals old new = (length new ≡ length old)
+  × ((k : ℕ) (node : Node) (total : Total) → get_elem? old k ≡ some node → get_elem? totals k ≡ some total
+     → get_elem? new k ≡ some (restored node total))
+
+abbrev pub HiddenOf : List Total → List Hidden → Type 0
+HiddenOf totals hidden = (length hidden ≡ length totals)
+  × ((k : ℕ) (total : Total) → get_elem? totals k ≡ some total → get_elem? hidden k ≡ some total.hidden)
+
+abbrev pub hidden_in : Option Hidden → Hidden
+hidden_in none = record { items = 0; bytes = 0; }
+hidden_in (some hidden) = hidden
+
+abbrev pub hidden_at : List Hidden → ℕ → Hidden
+hidden_at hidden i = hidden_in (get_elem? hidden i)
 
 -- How many files a node counts as before the sums are made.
 abbrev pub counted : Kind → ℕ

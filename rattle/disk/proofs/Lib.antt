@@ -4,11 +4,14 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Growing
 pub mod Largest
 pub mod Paths
+pub mod Restoring
 pub mod Rolling
 
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
 from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
-from Rattle.disk.crate.needs use are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal,
+from Rattle.disk.crate.needs use impl-Tree-hidden-returns-goal, impl-Tree-restore-loop-i-preserved-goal,
+  impl-Tree-restore-invariant_of-self-goal, impl-Tree-restore-returns-clause-done-goal, are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal,
   impl-Tree-add_children-invariant_of-self-goal, impl-Tree-add_children-loop-entry-preserved-goal, impl-Tree-add_children-overflow_add-base-goal,
   impl-Tree-add_children-returns-clause-added-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
   impl-Tree-largest-loop-node-preserved-goal, impl-Tree-largest-returns-clause-all-goal,
@@ -20,9 +23,10 @@ use Rattle.disk.crate.proofs.Growing as growing
 use Rattle.disk.crate.proofs.Largest as largest
 use Rattle.disk.crate.proofs.Paths as paths
 use Rattle.disk.crate.proofs.Rolling as rolling
-from Rattle.disk.specs use ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, separator, small_count, small_sum
-from Rattle.disk.types use Child, Entry, Node
-from native.List use drop, get_elem?, length, length-append, length-drop, set, take
+use Rattle.disk.crate.proofs.Restoring as restoring
+from Rattle.disk.specs use ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
+from Rattle.disk.types use Child, Entry, Node, Total
+from native.List use drop, get_elem?, length, length-append, length-drop, length-set, set, take
 from std.List use List, Perm, Permᴰ, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
@@ -34,7 +38,8 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub impl-Tree-roll_up-in_bounds-value-2 {𝓁} : impl-Tree-roll_up-in_bounds-value-2-goal {𝓁}
 impl-Tree-roll_up-in_bounds-value-2 known =
   let nodes = known.loop-i.self-nodes in
-  let first = rolling.still_parents_first known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2
+  let first = rolling.still_parents_first known.args.self.old.nodes nodes
+    (rolling.rolled_places known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2)
     known.ranges.self-invariant.parents_first in
   let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
   omega (first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is,
@@ -43,7 +48,8 @@ impl-Tree-roll_up-in_bounds-value-2 known =
 pub impl-Tree-roll_up-in_bounds-value-3 {𝓁} : impl-Tree-roll_up-in_bounds-value-3-goal {𝓁}
 impl-Tree-roll_up-in_bounds-value-3 known =
   let nodes = known.loop-i.self-nodes in
-  let first = rolling.still_parents_first known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2
+  let first = rolling.still_parents_first known.args.self.old.nodes nodes
+    (rolling.rolled_places known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2)
     known.ranges.self-invariant.parents_first in
   let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
   omega (first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is,
@@ -71,7 +77,8 @@ impl-Tree-roll_up-loop-i-preserved known =
   let this : known.loop-i.i ≡ suc i = omega (known.i.is, known.loop-i-test.is) in
   let at_i = ap (λ list. get_elem? list i) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
   let at_p = ap (λ list. get_elem? list p) (sym known.deref-above.ensures.value) ∙ known.element-value-2.is in
-  let first = rolling.still_parents_first known.loop-i.i old nodes rolled known.ranges.self-invariant.parents_first in
+  let first = rolling.still_parents_first old nodes (rolling.rolled_places known.loop-i.i old nodes rolled)
+    known.ranges.self-invariant.parents_first in
   ( omega (known.i.is, known.loop-i-test.is)
   , omega (known.i.is, few)
   , subst (RolledFrom i old)
@@ -91,13 +98,14 @@ impl-Tree-roll_up-invariant_of-self known =
   let nodes = known.loop-i.self-nodes in
   let rolled = known.loop-i.invariant.2 in
   let was = known.ranges.self-invariant in
+  let places = rolling.rolled_places known.loop-i.i old nodes rolled in
   record {
     some_root = omega (was.some_root, rolled.0);
     few = (omega (was.few.0, rolled.0), was.few.1, omega (was.few.2, rolled.0));
-    parents_first = rolling.still_parents_first known.loop-i.i old nodes rolled was.parents_first;
-    named = rolling.still_named known.loop-i.i old nodes _ rolled was.named;
-    children_inside = rolling.still_inside known.loop-i.i old nodes rolled was.children_inside;
-    families = rolling.still_families known.loop-i.i old nodes rolled was.families;
+    parents_first = rolling.still_parents_first old nodes places was.parents_first;
+    named = rolling.still_named old nodes _ places was.named;
+    children_inside = rolling.still_inside old nodes places was.children_inside;
+    families = rolling.still_families old nodes places was.families;
   }
 
 pub are_named-returns-then-name_at-count-clause-no {𝓁} : are_named-returns-then-name_at-count-clause-no-goal {𝓁}
@@ -436,3 +444,80 @@ impl-Tree-largest-returns-clause-descending known =
   largest.descending known.borrow-deref_mut.new (λ i child at_i. (each i child at_i).0) (λ i child at_i. (each i child at_i).1)
     (subst (IsSorted (λ x y. nat_cmp (place_of x) (place_of y))) known.deref_mut.ensures.after
       (known.sort_unstable_by_key.ensures.sorts place_of (λ _ _ _ _ _ made. made.lower.1)))
+
+pub impl-Tree-hidden-returns {𝓁} : impl-Tree-hidden-returns-goal {𝓁}
+impl-Tree-hidden-returns known = elim known.if-i-len.branch [
+  | inl way ↦
+    way.value-is ∙ sym (restoring.found known.args.self.now.hidden known.args.folder way.element-value.value
+      (ap (λ list. get_elem? list known.args.folder) (sym way.deref.ensures.value)
+        ∙ ap (get_elem? way.deref.result.now) (sym known.i.is) ∙ way.element-value.is))
+  | inr way ↦
+    way.value-is ∙ restoring.missing known.args.self.now.hidden known.args.folder
+      (omega (way.if-i-len.is, known.len.ensures.value, known.i.is))
+]
+
+pub impl-Tree-restore-loop-i-preserved {𝓁} : impl-Tree-restore-loop-i-preserved-goal {𝓁}
+impl-Tree-restore-loop-i-preserved known =
+  let old = known.args.self.old.nodes in
+  let totals = known.args.totals.now in
+  let now = known.loop-i.self-nodes in
+  let hidden = known.loop-i.self-hidden in
+  let i = known.loop-i.i in
+  let (inside, same, long, done, left, hidden_long, said, same_names, same_next, counted) = known.loop-i.invariant in
+  let node = known.element-value.value in
+  let total = known.element-totals.value in
+  let below : i < length old = omega (known.loop-i-test.is, known.len-3.ensures.value, same) in
+  let in_now : get_elem? now i ≡ some node =
+    ap (λ list. get_elem? list i) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  let at_i : get_elem? old i ≡ some node = sym (left i (omega inside)) ∙ in_now in
+  let nodes-new : set now i (restored node total) ≡ known.borrow-deref_mut.new =
+    ap (λ list. set list i (restored node total)) (sym known.deref_mut.ensures.before)
+      ∙ sym known.end-value ∙ known.deref_mut.ensures.after in
+  let hidden-new : hidden ++ [ total.hidden ] ≡ known.borrow-push.new = sym known.push.ensures.value in
+  let step = restoring.one_restored old now totals hidden i node total below same hidden_long at_i
+    known.element-totals.is done left said in
+  let next : known.i.result ≡ i + 1 = known.i.is in
+  ( omega (next, below)
+  , ap length (sym nodes-new) ∙ length-set now i (restored node total) ∙ same
+  , long
+  , λ k one two low at_old at_total. ap (λ list. get_elem? list k) (sym nodes-new)
+      ∙ step.0 k one two (omega (low, next)) at_old at_total
+  , λ k high. ap (λ list. get_elem? list k) (sym nodes-new) ∙ step.1 k (omega (high, next))
+  , ap length (sym hidden-new) ∙ length-append hidden [ total.hidden ] ∙ omega (hidden_long, next)
+  , λ k one low at_total. ap (λ list. get_elem? list k) (sym hidden-new) ∙ step.2 k one (omega (low, next)) at_total
+  , same_names
+  , same_next
+  , omega (known.one.ensures.value, counted, next)
+  )
+
+-- Only sizes and numbers of files changed, so the tree stays a tree.
+pub impl-Tree-restore-invariant_of-self {𝓁} : impl-Tree-restore-invariant_of-self-goal {𝓁}
+impl-Tree-restore-invariant_of-self known =
+  let old = known.args.self.old.nodes in
+  let nodes = known.loop-i.self-nodes in
+  let (inside, same, long, done, left, hidden_long, said, same_names, same_next, counted) = known.loop-i.invariant in
+  let was = known.ranges.self-invariant in
+  let places = restoring.same_places old nodes known.args.totals.now known.loop-i.i same long done left in
+  record {
+    some_root = omega (was.some_root, same);
+    few = (omega (was.few.0, same), was.few.1, omega (was.few.2, same));
+    parents_first = rolling.still_parents_first old nodes places was.parents_first;
+    named = rolling.still_named old nodes _ places was.named;
+    children_inside = rolling.still_inside old nodes places was.children_inside;
+    families = rolling.still_families old nodes places was.families;
+  }
+
+pub impl-Tree-restore-returns-clause-done {𝓁} : impl-Tree-restore-returns-clause-done-goal {𝓁}
+impl-Tree-restore-returns-clause-done known _ =
+  let (inside, same, long, done, left, hidden_long, said, same_names, same_next, counted) = known.loop-i.invariant in
+  let all : length known.args.self.old.nodes ≤ known.loop-i.i =
+    omega (known.loop-i-test.is, known.len-3.ensures.value, same) in
+  let nodes-new : known.args.self.new.nodes ≡ known.loop-i.self-nodes = ap (λ tree. tree.nodes) known.end-self in
+  let hidden-new : known.args.self.new.hidden ≡ known.loop-i.self-hidden = ap (λ tree. tree.hidden) known.end-self in
+  ( long
+  , (ap length nodes-new ∙ same, λ k node total at_old at_total. ap (λ list. get_elem? list k) nodes-new
+      ∙ done k node total (omega (at_bound known.args.self.old.nodes k at_old, all)) at_old at_total)
+  , (ap length hidden-new ∙ omega (hidden_long, all, inside, long), λ k total at_total.
+      ap (λ list. get_elem? list k) hidden-new
+        ∙ said k total (omega (at_bound known.args.totals.now k at_total, long, all)) at_total)
+  )
