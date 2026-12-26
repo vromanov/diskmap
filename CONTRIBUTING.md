@@ -26,6 +26,13 @@ coil build crates/whole          # one program over the libraries, which shows a
 
 A passing `coil trial` is a quick look, not a proof. [docs/promises.md](docs/promises.md) lists the promises.
 
+## Rules
+
+- Say "proved" only after `coil build`, and name the promise. A library that builds can still have a wrong
+  contract: only a program that uses it shows that, such as `crates/whole`.
+- New code is Rattle (`.rt`). Don't add Rust twins of the libraries.
+- No path of your computer goes into a file.
+
 ## Test on Windows
 
 What calls Windows has no proof, so a program tries it. No test reads a drive as a whole, and none asks for
