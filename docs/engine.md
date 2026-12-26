@@ -29,9 +29,14 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 ## Ready parts and the gallery
 
 A ready part is a proved library in the way of `rattle/switch`. The program puts it to a place that `flow` gives, passes it the events that
-are its own, and lets it draw with its labels. A part says whether it has to be drawn again, and if it says no, it is exactly as before:
-`self.new ≡ self.old`, not only what one sees of it. So a program that holds parts can promise the same of itself. The program decides
-which part hears a key, and it moves the focus from part to part.
+are its own, and lets it draw with its labels. A part says "draw again" exactly when it looks different. `draw` reads nothing but its place
+and its look, so a part that says no has the same picture, although it can have changed inside: a button that is held and dragged off
+looks at rest. The program decides which part hears a key, and it moves the focus from part to part.
+
+A button and a checkbox (`rattle/button`) act when the left button of the mouse comes up over them after it went down over them, and on
+Enter or Space when they have the focus. One that can't be used or isn't shown takes nothing. Proved: the exact state after each event,
+when a part counts as used, "draw again" exactly when the look changes, and the exact commands of `draw`. The switch acts when the
+mouse's button goes down.
 
 `rattle/gallery` is the second program on the engine, `out/gallery.exe` (`rattle/build.sh gallery`, with `dark` or `light` for the colours).
 It shows each ready part in each state: the first sample can be used, the others stand still.
