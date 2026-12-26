@@ -27,7 +27,13 @@ static void all_closed(void) {
 }
 
 // The check's last call. A Rattle program ends without telling its libraries, so nothing else would run at its end.
-void standin_end(void) { all_closed(); }
+void standin_end(uint8_t wrong) {
+    all_closed();
+    if (wrong) {
+        fflush(stdout);
+        _exit(1);
+    }
+}
 
 // The byte of the made-up volume at this place.
 static uint8_t byte_at(uint64_t at) { return (uint8_t)(at % 251); }

@@ -53,7 +53,13 @@ static void all_closed(void) {
 }
 
 // The check's last call. A Rattle program ends without telling its libraries, so nothing else would run at its end.
-void standin_end(void) { all_closed(); }
+void standin_end(uint8_t wrong) {
+    all_closed();
+    if (wrong) {
+        fflush(stdout);
+        _exit(1);
+    }
+}
 
 static int new_object(enum kind kind) {
     for (int i = 0; i < OBJECTS; i++)
