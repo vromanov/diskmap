@@ -68,7 +68,7 @@ pub reading-read_disk-returns-clause-fast {𝓁} : reading-read_disk-returns-cla
 reading-read_disk-returns-clause-fast known =
   let size = known.args.file_size in
   let first = known.in-Some.field-0 in
-  let (names_are, next_is, nodes_are) = known.new-tree.ensures.made first known.in-Some.is in
+  let (names_are, next_is, nodes_are, _) = known.new-tree.ensures.made first known.in-Some.is in
   let root_is : known.deref.result.now ≡ [ 82 ] =
     grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
   let scanned = known.in-Some-found.field-0 in
@@ -97,7 +97,7 @@ pub reading-read_disk-returns {𝓁} : reading-read_disk-returns-goal {𝓁}
 reading-read_disk-returns known =
   let size = known.args.file_size in
   let first = known.in-Some.field-0 in
-  let (names_are, next_is, nodes_are) = known.new-tree.ensures.made first known.in-Some.is in
+  let (names_are, next_is, nodes_are, _) = known.new-tree.ensures.made first known.in-Some.is in
   let root_is : known.deref.result.now ≡ [ 82 ] =
     grind (default_tactic, known.deref.ensures.value, known.push.ensures.value, known.new-root.ensures.value) in
   let scanned = known.in-Some-found.field-0 in

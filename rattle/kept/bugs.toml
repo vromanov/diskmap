@@ -37,22 +37,22 @@ new = ""
 name = "wrong_size"
 meaning = "a kept file has another size"
 file = "src/lib.rt"
-old = "totals.push(Total { size: child.size, files: child.files,"
-new = "totals.push(Total { size: child.size / 2, files: child.files,"
+old = "totals.push(Total { size: child.size, content, files: child.files,"
+new = "totals.push(Total { size: child.size / 2, content, files: child.files,"
 
 [[bug]]
 name = "one_file_each"
 meaning = "a kept folder says that it has one file"
 file = "src/lib.rt"
-old = "totals.push(Total { size: child.size, files: child.files,"
-new = "totals.push(Total { size: child.size, files: 1,"
+old = "totals.push(Total { size: child.size, content, files: child.files,"
+new = "totals.push(Total { size: child.size, content, files: 1,"
 
 [[bug]]
 name = "wrong_parent"
 meaning = "a listing is given to the folder before"
 file = "src/lib.rt"
-old = "small.add_children(i as u32, &out.entries, &out.names)"
-new = "small.add_children((i - i / 2) as u32, &out.entries, &out.names)"
+old = "small.add_children(i as u32, &out.entries, &out.names, 0)"
+new = "small.add_children((i - i / 2) as u32, &out.entries, &out.names, 0)"
 
 [[bug]]
 name = "forgets_the_rest"
@@ -130,3 +130,9 @@ meaning = "the floor is ten times higher than the rule says, so most of the map 
 file = "src/lib.rt"
 old = "total / PARTS\n"
 new = "total / (PARTS / 10)\n"
+
+[[bug]]
+name = "content_is_the_size"
+meaning = "a kept folder forgets that its files hold more than they take"
+old = "let content = tree.content(at);"
+new = "let content = child.size;"

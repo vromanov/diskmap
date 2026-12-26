@@ -1,16 +1,17 @@
 -- The walk over a whole tree: the listings, one folder after another, give the receiver the nodes and names of the tree.
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
-from Rattle.disk.specs use all_placed, alone, counted, name, name_in, placed
-from Rattle.disk.types use File, Folder, Kind, Link, Node
+from Rattle.disk.specs use all_placed, alone, blank, counted, name, name_in, placed
+from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node
 from Rattle.handover.specs use
     Shape, State, all_named, all_under, body, counted_of, end_bytes, family, feed, first_folder, fits, folder_bytes, found_in,
     free, grown, head, is_folder, kids_of, listing_bytes, marked, moved_to, name_units, next_after, opened, reports_bytes,
-    root_bytes, root_ok, root_shape, sendable, sent, start_state, taken_shape, tight, tree_bytes, units_total, walked
+    root_bytes, root_ok, root_shape, sendable, sent, start_state, taken_shape, tight, tree_bytes, units_total, walked,
+    contents_from, tail_bytes
 from Rattle.handover.types use Done, Progress
 from Rattle.handover.crate.proofs.Lists use drop-head
 from Rattle.handover.crate.proofs.Receiving use and-true, bool-cases, cut-both, drop-more
 from Rattle.handover.crate.proofs.Returning use
-    close-read, end-read, entries_of, feed-then, head-read, listing-read, reported, reports-read, root-read, tagged, texts,
+    close-read, contents-read, end-read, entries_of, feed-then, full, nil_of, head-read, listing-read, reported, reports-read, root-read, tagged, texts,
     unread-read
 from Rattle.handover.crate.proofs.Sending use folder-kind
 from RattleGenerated.Prelude use Bool
@@ -21,6 +22,26 @@ from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
 from std.Logic use ◌⊎◌, inl, inr
 from std.Option use Option, none, some
 from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- No listing brings a content, so the receiver has a zero for each node until the contents come
+
+pub nil-added : (first second : ℕ) → nil_of (first + second) ≡ nil_of first ++ nil_of second
+nil-added zero second =
+  let same : zero + second ≡ second = omega in
+  ap nil_of same
+nil-added (suc first) second =
+  let next : suc first + second ≡ suc (first + second) = omega in
+  ap nil_of next ∙ ap (λ more. 0 ∷ more) (nil-added first second)
+
+pub nil-set : (count at : ℕ) → set (nil_of count) at 0 ≡ nil_of count
+nil-set zero at = grind (elements)
+nil-set (suc count) zero = refl
+nil-set (suc count) (suc at) = ap (λ more. 0 ∷ more) (nil-set count at)
+
+pub blank-nil : (entries : List Entry) → blank entries ≡ nil_of (length entries)
+blank-nil [] = refl
+blank-nil (entry ∷ rest) = ap (λ more. 0 ∷ more) (blank-nil rest)
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- Lists
@@ -245,10 +266,12 @@ seek-taken before node more =
 abbrev pub shape_at : List ℕ → List Node → List Node → ℕ → Shape
 shape_at names before waiting next = record {
   nodes = before ++ all_fresh waiting; names = texts names (before ++ waiting); next = next;
+  content = nil_of (length (before ++ waiting));
 }
 
 abbrev pub whole : List ℕ → List Node → ℕ → Shape
-whole names nodes next = record { nodes = nodes; names = names; next = next; }
+whole names nodes next = record { nodes = nodes; names = names; next = next; content = nil_of (length nodes); }
+
 
 pub fresh-same : (node : Node) → node.first_child ≡ 0 → node.children ≡ 0 → fresh node ≡ node
 fresh-same node first empty =
@@ -264,7 +287,7 @@ passed-node names before node held next kept =
   let joined : before ++ (node ∷ held) ≡ (before ++ [ node ]) ++ held = sym (append_assoc before [ node ] held) in
   let nodes : before ++ (fresh node ∷ all_fresh held) ≡ (before ++ [ node ]) ++ all_fresh held =
     ap (λ head. before ++ (head ∷ all_fresh held)) kept ∙ sym (append_assoc before [ node ] (all_fresh held)) in
-  λ i. record { nodes = nodes i; names = texts names (joined i); next = next; }
+  λ i. record { nodes = nodes i; names = texts names (joined i); next = next; content = nil_of (length (joined i)); }
 
 pub file-silent : (names : List ℕ) (all : List Node) (node : Node) → is_folder node.kind ≡ false
   → folder_bytes names all node ≡ []
@@ -341,6 +364,7 @@ walk names all before [] waiting next progress split kin done rest units seen sh
           nodes = (append-nil before ∙ sym same) i;
           names = (ap (texts names) (append-nil before ∙ sym same) ∙ text) i;
           next = next;
+          content = ap (λ nodes. nil_of (length nodes)) (append-nil before ∙ sym same) i;
         }) in
   (next, ap (λ s. tagged (some s) progress) shape, subst (λ nodes. Seek nodes next) (sym same) seen)
 walk names all before (node ∷ left) waiting next progress split kin done rest units seen short short-names =
@@ -413,7 +437,7 @@ walk names all before (node ∷ left) waiting next progress split kin done rest 
               ≡ tagged (some (shape_at names before-next (take fewer left) (at + 1))) progress =
             let moved : taken_shape shape ≡ shape_at names before (node ∷ take fewer left) (at + 1) =
               ap (λ at-found. record {
-                  nodes = shape.nodes; names = shape.names; next = next_after at-found (length shape.nodes); }) found in
+                  nodes = shape.nodes; names = shape.names; next = next_after at-found (length shape.nodes); content = shape.content; }) found in
             unread-read shape progress at found
               ∙ ap (λ s. tagged (some s) progress)
                   (moved ∙ passed-node names before node (take fewer left) (at + 1) kept) in
@@ -519,8 +543,18 @@ walk names all before (node ∷ left) waiting next progress split kin done rest 
               ∙ ap (texts names) (joined-nodes before node held kids)
               ∙ ap (λ nodes. texts names (before-next ++ nodes)) (sym longer) in
           let new-next : started.next ≡ at + 1 = ap (λ at-found. next_after at-found (length shape.nodes)) found in
+          let placed : length (in-place ++ kids) ≡ length (before-next ++ take (fewer + count) left) =
+            ap length (joined-nodes before node held kids ∙ ap (λ back. before-next ++ back) (sym longer)) in
+          let sizes : length in-place + length entries ≡ length (before-next ++ take (fewer + count) left) =
+            grind (lengths, placed, entries-long names 0 kids) in
+          let new-content : (grown started at entries text).content
+              ≡ nil_of (length (before-next ++ take (fewer + count) left)) =
+            ap (λ front. front ++ blank entries) (nil-set (length in-place) at)
+              ∙ ap (λ back. nil_of (length in-place) ++ back) (blank-nil entries)
+              ∙ sym (nil-added (length in-place) (length entries))
+              ∙ ap nil_of sizes in
           let made : grown started at entries text ≡ shape_at names before-next (take (fewer + count) left) (at + 1) =
-            λ i. record { nodes = new-nodes i; names = new-names i; next = new-next i; } in
+            λ i. record { nodes = new-nodes i; names = new-names i; next = new-next i; content = new-content i; } in
           let ends : length before-next + (fewer + count) ≡ end + count = omega (at-next, one) in
           let kin-next : family all (length before-next) (length before-next + (fewer + count)) left ≡ true =
             ap (λ n. family all n (length before-next + (fewer + count)) left) at-next
@@ -547,12 +581,13 @@ walk names all before (node ∷ left) waiting next progress split kin done rest 
 -- A whole stream
 
 -- The stream of a tree that can be sent ends in that tree: the receiver is done, and holds its nodes and names.
-pub arrival : (nodes : List Node) (names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ)) → sendable nodes names ≡ true
+pub arrival : (nodes : List Node) (contents names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ))
+  → sendable nodes names ≡ true → length contents ≡ length nodes
   → (progress : Option Progress)
-    × (feed start_state (sent nodes names unreadable reports)
-       ≡ moved_to (Done unreadable) (tagged (some (whole names nodes (length nodes))) progress))
-arrival [] names unreadable reports good = absurd (grind (good))
-arrival (root ∷ others) names unreadable reports good =
+    × (feed start_state (sent nodes contents names unreadable reports)
+       ≡ moved_to (Done unreadable) (tagged (some (full names nodes (length nodes) contents)) progress))
+arrival [] contents names unreadable reports good each = absurd (grind (good))
+arrival (root ∷ others) contents names unreadable reports good each =
   let nodes = root ∷ others in
   let limit : ℕ = 4294967295 in
   let short-names = and-true (root_ok (some root) && walked nodes names 0 1 0 && leb (length nodes) limit)
@@ -590,7 +625,7 @@ arrival (root ∷ others) names unreadable reports good =
         name_at = sym first.0 i; name_length = name-length i; kind = sym kind i;
       } ] in
     let text : root-name ≡ texts names [ root ] = sym (append-nil root-name) in
-    λ i. record { nodes = nodes-same i; names = text i; next = 0; } in
+    λ i. record { nodes = nodes-same i; names = text i; next = 0; content = [ 0 ]; } in
   let start : Seek [] 0 = λ more. refl in
   let nothing : List Node = [] in
   let clean : tight 0 nothing ≡ true = refl in
@@ -602,26 +637,39 @@ arrival (root ∷ others) names unreadable reports good =
     let searched : first_folder (drop later (nodes ++ [])) later ≡ first_folder [] (length nodes) = walked-all.2 [] in
     sym (ap (λ all. first_folder (drop later all) later) (append-nil nodes)) ∙ searched in
   let taken : taken_shape (whole names nodes later) ≡ whole names nodes (length nodes) =
-    ap (λ at-found. record { nodes = nodes; names = names; next = next_after at-found (length nodes); }) ended in
-  let done = end-read (whole names nodes later) progress unreadable ended
-        ∙ ap (λ s. moved_to (Done unreadable) (tagged (some s) progress)) taken in
+    ap (λ at-found. record {
+      nodes = nodes; names = names; next = next_after at-found (length nodes); content = nil_of (length nodes);
+    }) ended in
+  let filled-in = full names nodes later contents in
+  let restored : feed arrived (contents_from 0 contents) ≡ tagged (some filled-in) progress =
+    ap (λ count. feed (tagged (some (full names nodes later (nil_of count))) progress) (contents_from 0 contents)) (sym each)
+      ∙ contents-read names nodes later progress [] contents (omega (each)) few in
+  let last : taken_shape filled-in ≡ full names nodes (length nodes) contents =
+    ap (λ at-found. record {
+      nodes = nodes; names = names; next = next_after at-found (length nodes); content = contents;
+    }) ended in
+  let done = end-read filled-in progress unreadable ended
+        ∙ ap (λ s. moved_to (Done unreadable) (tagged (some s) progress)) last in
   let root-bytes = root_bytes nodes names in
   let listings = body names nodes nodes in
-  let ending = end_bytes unreadable in
+  let ending = tail_bytes contents unreadable in
   let asked = tagged none progress in
   let step-root : feed asked root-bytes ≡ begun = root-read progress root-name name-short in
   let step-body : feed begun listings ≡ arrived =
     ap (λ s. feed (tagged (some s) progress) listings) root-same ∙ walked-all.1 in
+  let step-end : feed arrived ending ≡ moved_to (Done unreadable)
+        (tagged (some (full names nodes (length nodes) contents)) progress) =
+    feed-then arrived (tagged (some filled-in) progress) (contents_from 0 contents) (end_bytes unreadable) restored ∙ done in
   let after-body : feed begun (listings ++ ending) ≡ moved_to (Done unreadable)
-        (tagged (some (whole names nodes (length nodes))) progress) =
-    feed-then begun arrived listings ending step-body ∙ done in
+        (tagged (some (full names nodes (length nodes) contents)) progress) =
+    feed-then begun arrived listings ending step-body ∙ step-end in
   let tree : feed asked (root-bytes ++ (listings ++ ending)) ≡ moved_to (Done unreadable)
-        (tagged (some (whole names nodes (length nodes))) progress) =
+        (tagged (some (full names nodes (length nodes) contents)) progress) =
     feed-then asked begun root-bytes (listings ++ ending) step-root ∙ after-body in
-  let reported-all : feed (tagged none none) (reports_bytes reports ++ tree_bytes nodes names unreadable) ≡ moved_to (Done unreadable)
-        (tagged (some (whole names nodes (length nodes))) progress) =
-    feed-then (tagged none none) asked (reports_bytes reports) (tree_bytes nodes names unreadable)
+  let reported-all : feed (tagged none none) (reports_bytes reports ++ tree_bytes nodes contents names unreadable)
+        ≡ moved_to (Done unreadable) (tagged (some (full names nodes (length nodes) contents)) progress) =
+    feed-then (tagged none none) asked (reports_bytes reports) (tree_bytes nodes contents names unreadable)
       (reports-read none none reports) ∙ tree in
   (progress,
-   feed-then start_state (tagged none none) head (reports_bytes reports ++ tree_bytes nodes names unreadable) head-read
+   feed-then start_state (tagged none none) head (reports_bytes reports ++ tree_bytes nodes contents names unreadable) head-read
      ∙ reported-all)

@@ -8,7 +8,7 @@ from Rattle.handover.specs use le64, u64_of
 from Rattle.disk.types use Entry, File, Folder, Hidden, Kind, Link, Node, Total
 from native.Bool use leb, ltb
 from RattleGenerated.Prelude use Bool, false
-from native.List use get_elem?, length, take
+from native.List use get_or, get_elem?, length, take
 from std.Bool use cond
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -45,13 +45,14 @@ hidden_for nodes = record { items = length nodes; bytes = min (2 ^ 64 - 1) (byte
 abbrev pub nothing : Hidden
 nothing = record { items = 0; bytes = 0; }
 
-abbrev pub total_in : Option Node → Total
-total_in none = record { size = 0; files = 0; hidden = nothing; }
-total_in (some node) = record { size = node.size; files = node.files; hidden = nothing; }
+abbrev pub total_in : Option Node → (content : ℕ) → Total
+total_in none content = record { size = 0; content = content; files = 0; hidden = nothing; }
+total_in (some node) content = record { size = node.size; content = content; files = node.files; hidden = nothing; }
 
-abbrev pub totals_for : List Node → List ℕ → List Total
-totals_for nodes [] = []
-totals_for nodes (i ∷ rest) = total_in (get_elem? nodes i) ∷ totals_for nodes rest
+abbrev pub totals_for : List Node → (contents : List ℕ) → List ℕ → List Total
+totals_for nodes contents [] = []
+totals_for nodes contents (i ∷ rest) =
+  total_in (get_elem? nodes i) (get_or contents i 0) ∷ totals_for nodes contents rest
 
 -- A folder's entry has no size: its total has it.
 abbrev pub entry_size : Kind → ℕ → ℕ
@@ -83,20 +84,21 @@ abbrev pub dropped_of : List Node → ℕ → ℕ → ℕ → ℕ → List Node
 dropped_of nodes floor most have folder = left floor most have (children_in nodes (get_elem? nodes folder))
 
 -- What `pick` does with the lists.
-abbrev pub Picked : List Node → List ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List Total → List Total → List Entry → List ℕ
+abbrev pub Picked : List Node → List ℕ → List ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List Total → List Total → List Entry → List ℕ
   → Hidden → Type 0
-Picked nodes names folder floor most before after totals more entries units hidden =
+Picked nodes contents names folder floor most before after totals more entries units hidden =
   (after ≡ before ++ chosen nodes floor most (length before) folder)
-  × (more ≡ totals ++ totals_for nodes (chosen nodes floor most (length before) folder))
+  × (more ≡ totals ++ totals_for nodes contents (chosen nodes floor most (length before) folder))
   × (entries ≡ listed nodes names 0 (chosen nodes floor most (length before) folder))
   × (units ≡ joined nodes names (chosen nodes floor most (length before) folder))
   × (hidden ≡ hidden_for (dropped_of nodes floor most (length before) folder))
 
--- Each node of the small tree has the kind, the name, the size and the number of files of its node of the whole one.
-abbrev pub Same : List Node → List ℕ → List Node → List ℕ → List ℕ → List Total → Type 0
-Same nodes names small units from totals = (j i : ℕ) (node one : Node) (total : Total)
+-- Each node of the small tree has the kind, the name, the size, the content and the number of files of its node of the whole one.
+abbrev pub Same : List Node → List ℕ → List ℕ → List Node → List ℕ → List ℕ → List Total → Type 0
+Same nodes contents names small units from totals = (j i : ℕ) (node one : Node) (total : Total)
   → get_elem? small j ≡ some one → get_elem? from j ≡ some i → get_elem? nodes i ≡ some node → get_elem? totals j ≡ some total
   → (one.kind ≡ node.kind) × (name small units j ≡ name nodes names i) × (total.size ≡ node.size) × (total.files ≡ node.files)
+    × (total.content ≡ get_or contents i 0)
 
 -- Nothing is kept without its parent: what holds a node in the small tree holds it in the whole one.
 abbrev pub Under : List Node → List Node → List ℕ → Type 0
@@ -131,9 +133,9 @@ abbrev pub sum_of : ℕ → List ℕ → ℕ
 sum_of total [] = total
 sum_of total (byte ∷ rest) = sum_of ((total * 1099511628211 % 2 ^ 64 + byte) % 2 ^ 64) rest
 
--- The mark `DMKEPTMP`, and the version 1.
+-- The mark `DMKEPTMP`, and the version 2.
 abbrev pub mark : List ℕ
-mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 1 ]
+mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 2 ]
 
 -- A whole file of this version for this volume. Its last eight bytes are the sum of all before them.
 abbrev pub Framed : List ℕ → ℕ → Type 0

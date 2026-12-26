@@ -9,13 +9,13 @@ use steps::Steps;
 use super::Small;
 
 /// The mark and the version, which is the last byte.
-const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 1];
+const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 2];
 
 /// Before the table: the mark with the version, the serial number, the time and the number of rows.
 const HEAD: usize = 29;
 
-/// One row of the table: the size, the number of files, the number of hidden items and their bytes.
-const ROW: usize = 24;
+/// One row of the table: the size, the number of files, the number of hidden items, their bytes and what the folder holds.
+const ROW: usize = 32;
 
 /// A map that was read back, and when it was written.
 #[derive(Drop)]
@@ -95,6 +95,7 @@ pub fn encode(small: &Small, serial: u64, time: u64, out: &mut Vec<u8>) -> (bool
                 handover::put32(out, total.files);
                 handover::put32(out, total.hidden.items);
                 handover::put64(out, total.hidden.bytes);
+                handover::put64(out, total.content);
             }
             Kind::File | Kind::Link => {}
         }
@@ -144,7 +145,7 @@ fn framed(data: &[u8], serial: u64) -> (bool, Steps)
 
 /// The map in the bytes, or nothing: no other answer and no message, so that the program then starts as it does without a
 /// file. The tree is the one that the stream holds, with the totals of the table, and it was written at `time`.
-/// Memory: the tree, and 24 bytes for each of its nodes.
+/// Memory: the tree, and 32 bytes for each of its nodes.
 pub fn decode(data: &[u8], serial: u64) -> (Option<Loaded>, Steps)
     ensures only {
         (loaded : _) → result.0 ≡ Some loaded → specs.Framed data.now serial × (loaded.time ≡ specs.time_in data.now)
@@ -183,11 +184,12 @@ pub fn decode(data: &[u8], serial: u64) -> (Option<Loaded>, Steps)
                 let files = handover::u32_at(data, at + 8);
                 let items = handover::u32_at(data, at + 12);
                 let bytes = handover::u64_at(data, at + 16);
-                totals.push(Total { size, files, hidden: Hidden { items, bytes } });
+                let content = handover::u64_at(data, at + 24);
+                totals.push(Total { size, content, files, hidden: Hidden { items, bytes } });
                 row += 1;
             }
             Kind::File | Kind::Link => {
-                totals.push(Total { size: node.size, files: node.files, hidden: Hidden { items: 0, bytes: 0 } });
+                totals.push(Total { size: node.size, content: 0, files: node.files, hidden: Hidden { items: 0, bytes: 0 } });
             }
         }
         i += 1;

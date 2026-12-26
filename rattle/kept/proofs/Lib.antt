@@ -24,18 +24,19 @@ from Rattle.kept.crate.proofs.Keeping use grown, same_value, sorted_out
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, has_some
 from native.List use set
 from Rattle.kept.crate.needs use pick-loop-child-init-goal, pick-name-requires-goal, pick-loop-child-preserved-goal,
+  pick-content-content-requires-goal,
   pick-returns-clause-sorted-goal, keep-loop-i-init-goal, keep-loop-i-preserved-goal,
   keep-returns-clause-fast-goal, keep-returns-then-not-fitted-clause-fast-goal,
   keep-returns-then-is_none-clause-fast-goal, keep-returns-then-is_none-clause-given-goal, file-sum-loop-i-preserved-goal, file-encode-loop-byte-preserved-goal,
   file-encode-loop-i-2-init-goal, file-encode-loop-i-2-preserved-goal, file-encode-loop-block-init-goal,
   file-encode-loop-block-preserved-goal, file-encode-returns-clause-framed-goal
-from Rattle.kept.crate.proofs.Lists use joined_short, listed_long, listed_named, name_long, name_short, picked_room, take_all, take_front, take_gives, walked_one
+from Rattle.kept.crate.proofs.Lists use got-or, joined_short, listed_long, listed_named, name_long, name_short, picked_room, take_all, take_front, take_gives, walked_one
 from Rattle.kept.crate.proofs.Keeping use moved_to, one_folder, skip_built, some_when_not_none, start_built, walked_so_far, walked_upto
 from Rattle.disk.specs use counted, held_by
 from Rattle.kept.specs use Short, walked, bytes_of, chosen, dropped_of, entry_in, entry_size, hidden_for, joined, keeps, left, listed,
   picked, total_in, totals_for
 from native.Bool use leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from native.List use drop, get_elem?, length, length-append, take
+from native.List use get_or, drop, get_elem?, length, length-append, take
 from std.Bool use cond
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -83,6 +84,7 @@ child_at nodes (some folder) j node there = in_cut nodes folder.first_child (fol
 pub pick-loop-child-init {𝓁} : pick-loop-child-init-goal {𝓁}
 pick-loop-child-init known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let folder = known.args.folder in
   let kids = children_in nodes (get_elem? nodes folder) in
   let first : known.children-first.result.0 ≡ first_in (get_elem? nodes folder) = known.children-first.ensures.first in
@@ -118,6 +120,19 @@ pick-loop-child-init known =
 pub pick-name-requires {𝓁} : pick-name-requires-goal {𝓁}
 pick-name-requires known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
+  let child = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-child.child-iterator ≡ (child ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let (_, _, _, _, _, _, _, gets, _, _, _, _) = known.loop-child.invariant in
+  let there : get_elem? nodes (known.loop-child.at + 0) ≡ some child =
+    gets 0 child (ap (λ list. get_elem? list 0) is_next) in
+  omega (at_bound nodes (known.loop-child.at + 0) there)
+
+pub pick-content-content-requires {𝓁} : pick-content-content-requires-goal {𝓁}
+pick-content-content-requires known =
+  let nodes = known.args.tree.now.nodes in
   let child = known.in-Some.field-0.now in
   let rest = known.borrow-next.new in
   let is_next : known.loop-child.child-iterator ≡ (child ∷ rest) =
@@ -130,6 +145,7 @@ pick-name-requires known =
 pub pick-loop-child-preserved {𝓁} : pick-loop-child-preserved-goal {𝓁}
 pick-loop-child-preserved known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let units = known.args.tree.now.names in
   let floor = known.args.floor in
   let most = known.args.most in
@@ -179,8 +195,15 @@ pick-loop-child-preserved known =
             | inr link ↦ link.size-is ∙ sym (ap (λ kind. entry_size kind child.size) link.in-Link.is)
           ]
       ] in
-      let value : Total = record { size = child.size; files = child.files; hidden = record { items = 0; bytes = 0; }; } in
-      let value-is : value ≡ total_in (get_elem? nodes at) = sym (ap total_in there) in
+      let inside = way.content-content.result in
+      let value : Total = record {
+        size = child.size; content = inside; files = child.files; hidden = record { items = 0; bytes = 0; };
+      } in
+      let summed : get_or contents at 0 ≡ inside = got-or contents at inside way.content-content.ensures.value in
+      let value-is : value ≡ total_in (get_elem? nodes at) (get_or contents at 0) =
+        sym ((λ i. record {
+              size = child.size; content = summed i; files = child.files; hidden = record { items = 0; bytes = 0; };
+            })) ∙ sym (ap (λ found. total_in found (get_or contents at 0)) there) in
       let totals-new : known.after-if-size-floor.totals ≡ known.loop-child.totals ++ [ value ] =
         way.totals-is ∙ way.push-then-len-most-2.ensures.value in
       let start-of : way.len-then-len-most-2.result ≡ length known.loop-child.out-names = way.len-then-len-most-2.ensures.value in
@@ -206,12 +229,12 @@ pick-loop-child-preserved known =
         ap (λ n. left floor most n rest) long ∙ sym lefts in
       ( ap (λ list. list ++ picked floor most (length known.after-if-size-floor.from) known.at.result rest) from-new
           ∙ ap (λ list. (old ++ [ at ]) ++ list) same-q ∙ append_assoc old [ at ] q ∙ ap (λ list. old ++ list) (sym picks) ∙ on_from
-      , ap (λ list. list ++ totals_for nodes (picked floor most (length known.after-if-size-floor.from) known.at.result rest))
+      , ap (λ list. list ++ totals_for nodes contents (picked floor most (length known.after-if-size-floor.from) known.at.result rest))
             totals-new
-          ∙ ap (λ list. (known.loop-child.totals ++ [ value ]) ++ totals_for nodes list) same-q
-          ∙ append_assoc known.loop-child.totals [ value ] (totals_for nodes q)
-          ∙ ap (λ one. known.loop-child.totals ++ (one ∷ totals_for nodes q)) value-is
-          ∙ ap (λ list. known.loop-child.totals ++ totals_for nodes list) (sym picks) ∙ on_totals
+          ∙ ap (λ list. (known.loop-child.totals ++ [ value ]) ++ totals_for nodes contents list) same-q
+          ∙ append_assoc known.loop-child.totals [ value ] (totals_for nodes contents q)
+          ∙ ap (λ one. known.loop-child.totals ++ (one ∷ totals_for nodes contents q)) value-is
+          ∙ ap (λ list. known.loop-child.totals ++ totals_for nodes contents list) (sym picks) ∙ on_totals
       , ap (λ list. list ++ listed nodes units (length known.after-if-size-floor.out-names)
               (picked floor most (length known.after-if-size-floor.from) known.at.result rest)) entries-new
           ∙ ap (λ n. (known.loop-child.out-entries ++ [ entry ]) ++ listed nodes units n
@@ -267,9 +290,9 @@ pick-loop-child-preserved known =
         ap (λ list. left floor most (length list) rest) way.from-is in
       ( ap (λ list. list ++ picked floor most (length known.after-if-size-floor.from) known.at.result rest) way.from-is
           ∙ ap (λ list. old ++ list) same ∙ on_from
-      , ap (λ list. list ++ totals_for nodes (picked floor most (length known.after-if-size-floor.from) known.at.result rest))
+      , ap (λ list. list ++ totals_for nodes contents (picked floor most (length known.after-if-size-floor.from) known.at.result rest))
             way.totals-is
-          ∙ ap (λ list. known.loop-child.totals ++ totals_for nodes list) same ∙ on_totals
+          ∙ ap (λ list. known.loop-child.totals ++ totals_for nodes contents list) same ∙ on_totals
       , ap (λ list. list ++ listed nodes units (length known.after-if-size-floor.out-names)
               (picked floor most (length known.after-if-size-floor.from) known.at.result rest)) way.out-entries-is
           ∙ ap (λ list. known.loop-child.out-entries ++ listed nodes units (length list)
@@ -297,6 +320,7 @@ pick-loop-child-preserved known =
 pub pick-returns-clause-sorted {𝓁} : pick-returns-clause-sorted-goal {𝓁}
 pick-returns-clause-sorted known _ =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let units = known.args.tree.now.names in
   let floor = known.args.floor in
   let most = known.args.most in
@@ -333,8 +357,8 @@ pick-returns-clause-sorted known _ =
   ( known.end-from ∙ sym (append-nil old) ∙ ap (λ list. old ++ list) (sym none-left) ∙ on_from
       ∙ ap (λ list. started ++ list) all
   , known.end-totals ∙ sym (append-nil known.loop-child.totals)
-      ∙ ap (λ list. known.loop-child.totals ++ totals_for nodes list) (sym none-left) ∙ on_totals
-      ∙ ap (λ list. known.args.totals.old ++ totals_for nodes list) all
+      ∙ ap (λ list. known.loop-child.totals ++ totals_for nodes contents list) (sym none-left) ∙ on_totals
+      ∙ ap (λ list. known.args.totals.old ++ totals_for nodes contents list) all
   , entries-end ∙ sym (append-nil known.loop-child.out-entries)
       ∙ ap (λ list. known.loop-child.out-entries ++ listed nodes units (length known.loop-child.out-names) list)
           (sym none-left)
@@ -351,6 +375,7 @@ pick-returns-clause-sorted known _ =
 pub keep-loop-i-init {𝓁} : keep-loop-i-init-goal {𝓁}
 keep-loop-i-init known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let names = known.args.tree.now.names in
   let root = known.node-root.result in
   let tree = known.in-Some.field-0 in
@@ -361,12 +386,16 @@ keep-loop-i-init known =
   let small-is : tree.nodes ≡ [ alone (length tree.names) ] = made.2 ∙ ap (λ n. [ alone (length n) ]) (sym made.0) in
   let from-is : known.borrow-push.new ≡ [ 0 ] =
     known.push.ensures.value ∙ ap (λ list. list ++ [ 0 ]) known.new-from.ensures.value in
-  let total : Total = record { size = root.size; files = root.files; hidden = record { items = 0; bytes = 0; }; } in
+  let inside = known.content-content.result in
+  let total : Total = record {
+    size = root.size; content = inside; files = root.files; hidden = record { items = 0; bytes = 0; };
+  } in
+  let summed : total.content ≡ get_or contents 0 0 = sym (got-or contents 0 inside known.content-content.ensures.value) in
   let totals-is : known.borrow-push-2.new ≡ [ total ] =
     known.push-2.ensures.value ∙ ap (λ list. list ++ [ total ]) known.new-totals.ensures.value in
-  let built = start_built nodes names known.args.floor known.args.most tree.nodes tree.names known.borrow-push.new
+  let built = start_built nodes contents names known.args.floor known.args.most tree.nodes tree.names known.borrow-push.new
     known.borrow-push-2.new root total known.node-root.ensures.value known.in-Folder.is known.requires.root units-are small-is
-    from-is totals-is refl refl in
+    from-is totals-is refl refl summed in
   let none : walked nodes (take zero known.borrow-push.new) ≡ zero = refl in
   let one : length known.borrow-push.new ≡ suc zero = ap length from-is in
   let word_short : Short nodes → length tree.names ≤ 255 * length tree.nodes = λ short.
@@ -384,6 +413,7 @@ one_up i = omega
 pub keep-loop-i-preserved {𝓁} : keep-loop-i-preserved-goal {𝓁}
 keep-loop-i-preserved known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let names = known.args.tree.now.names in
   let floor = known.args.floor in
   let most = known.args.most in
@@ -425,7 +455,7 @@ keep-loop-i-preserved known =
       let (first, is_first) = some_when_not_none way.add_children-added.result.0
         (sym way.is_none.ensures.value ∙ way.if-is_none.is) in
       let added = way.add_children-added.ensures.added first is_first in
-      let (first_is, fits, units_new, grows) = added in
+      let (first_is, fits, units_new, grows, _) = added in
       let entries_now : way.deref.result.now ≡ listed nodes names 0 picks = way.deref.ensures.value ∙ entries_is in
       let names_now : way.deref-then-is_folder.result.now ≡ joined nodes names picks =
         way.deref-then-is_folder.ensures.value ∙ names_is in
@@ -439,27 +469,27 @@ keep-loop-i-preserved known =
       let hidden = hidden_for (dropped_of nodes floor most (length from) x) in
       let at_one_now : get_elem? way.deref-total.result.now i ≡ some one =
         ap (λ list. get_elem? list i) (way.deref-total.ensures.value ∙ more_is)
-          ∙ at_front totals (totals_for nodes picks) i (omega (i_from, from_long, totals_long_as)) ∙ at_one in
+          ∙ at_front totals (totals_for nodes contents picks) i (omega (i_from, from_long, totals_long_as)) ∙ at_one in
       let value_is : way.element-value-2.value ≡ one =
         same_value way.element-value-2.value one (sym way.element-value-2.is ∙ at_one_now) in
-      let totals_next : sorted_out totals (totals_for nodes picks) i one hidden ≡ way.borrow-deref_mut.new =
-        ap (λ h. set (totals ++ totals_for nodes picks) i record { size = one.size; files = one.files; hidden = h; })
+      let totals_next : sorted_out totals (totals_for nodes contents picks) i one hidden ≡ way.borrow-deref_mut.new =
+        ap (λ h. set (totals ++ totals_for nodes contents picks) i record { size = one.size; content = one.content; files = one.files; hidden = h; })
             (sym hidden_is)
-          ∙ ap (λ list. set list i record { size = one.size; files = one.files; hidden = listing.hidden; }) (sym more_is)
-          ∙ ap (λ t. set way.borrow-pick-then-is_folder.new i record { size = t.size; files = t.files; hidden = listing.hidden; })
+          ∙ ap (λ list. set list i record { size = one.size; content = one.content; files = one.files; hidden = listing.hidden; }) (sym more_is)
+          ∙ ap (λ t. set way.borrow-pick-then-is_folder.new i record { size = t.size; content = t.content; files = t.files; hidden = listing.hidden; })
               (sym value_is)
           ∙ ap (λ list. set list i record {
-              size = way.element-value-2.value.size; files = way.element-value-2.value.files; hidden = listing.hidden;
+              size = way.element-value-2.value.size; content = way.element-value-2.value.content; files = way.element-value-2.value.files; hidden = listing.hidden;
             }) (sym way.deref_mut.ensures.before)
           ∙ sym way.end-value ∙ way.deref_mut.ensures.after in
-      let grown_built = one_folder nodes names floor most small.nodes small.names from totals i x s original one
+      let grown_built = one_folder nodes contents names floor most small.nodes small.names from totals i x s original one
         known.ranges.tree-invariant.children_inside known.ranges.tree-invariant.families known.ranges.tree-invariant.named
         known.ranges-loop-i.small-invariant.named known.ranges-loop-i.small-invariant.children_inside built at_s at_x
         at_original at_one is_folder in
-      let moved = moved_to nodes names floor most
+      let moved = moved_to nodes contents names floor most
         (grown small.nodes small.names i s (listed nodes names 0 picks)) known.if-is_folder.small.nodes
         (small.names ++ joined nodes names picks) known.if-is_folder.small.names (from ++ picks) known.if-is_folder.from
-        (sorted_out totals (totals_for nodes picks) i one hidden) known.if-is_folder.totals (i + 1)
+        (sorted_out totals (totals_for nodes contents picks) i one hidden) known.if-is_folder.totals (i + 1)
         grown_built
         (small_new ∙ sym (ap (λ t. t.nodes) way.small-is))
         (units_next ∙ sym (ap (λ t. t.names) way.small-is))
@@ -473,7 +503,7 @@ keep-loop-i-preserved known =
           ∙ ap (λ n. take n from) (one_up i) in
       let entries_long : length way.deref.result.now ≡ length picks =
         ap length entries_now ∙ listed_long nodes names 0 picks in
-      ( subst (λ n. Built nodes names floor most known.if-is_folder.small.nodes known.if-is_folder.small.names
+      ( subst (λ n. Built nodes contents names floor most known.if-is_folder.small.nodes known.if-is_folder.small.names
             known.if-is_folder.from known.if-is_folder.totals n) (sym next) moved
       , omega (spent, known.one.ensures.value, way.add.ensures.value, way.add-then-is_folder.ensures.value,
           way.pick-fitted.ensures.fast, way.add_children-added.ensures.fast, entries_long, longer, ap (walked nodes) prefix,
@@ -503,13 +533,13 @@ keep-loop-i-preserved known =
               omega (is_folder, one_is)
           ]
       ] in
-      let stepped = skip_built nodes names floor most small.nodes small.names from totals i s built at_s no_folder in
-      let moved = moved_to nodes names floor most small.nodes known.if-is_folder.small.nodes small.names
+      let stepped = skip_built nodes contents names floor most small.nodes small.names from totals i s built at_s no_folder in
+      let moved = moved_to nodes contents names floor most small.nodes known.if-is_folder.small.nodes small.names
         known.if-is_folder.small.names from known.if-is_folder.from totals known.if-is_folder.totals (i + 1) stepped
         (sym (ap (λ t. t.nodes) way.small-is)) (sym (ap (λ t. t.names) way.small-is)) (sym way.from-is) (sym way.totals-is) in
       let prefix : take (i + 1) known.if-is_folder.from ≡ take (suc i) from =
         ap (take (i + 1)) way.from-is ∙ ap (λ n. take n from) (one_up i) in
-      ( subst (λ n. Built nodes names floor most known.if-is_folder.small.nodes known.if-is_folder.small.names
+      ( subst (λ n. Built nodes contents names floor most known.if-is_folder.small.nodes known.if-is_folder.small.names
             known.if-is_folder.from known.if-is_folder.totals n) (sym next) moved
       , omega (spent, known.one.ensures.value, ap (walked nodes) prefix, walked_more, next, way.steps-is,
           ap length way.from-is, ap (λ n. walked nodes (take n known.if-is_folder.from)) next)
@@ -520,6 +550,7 @@ keep-loop-i-preserved known =
 pub keep-returns-clause-fast {𝓁} : keep-returns-clause-fast-goal {𝓁}
 keep-returns-clause-fast known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let from = known.loop-i.from in
   let i = known.loop-i.i in
   let (built, spent, brief) = known.loop-i.invariant in
@@ -529,6 +560,7 @@ keep-returns-clause-fast known =
 pub keep-returns-then-not-fitted-clause-fast {𝓁} : keep-returns-then-not-fitted-clause-fast-goal {𝓁}
 keep-returns-then-not-fitted-clause-fast known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let from = known.loop-i.from in
   let i = known.loop-i.i in
   let x = known.element-value.value in
@@ -543,6 +575,7 @@ keep-returns-then-not-fitted-clause-fast known =
 pub keep-returns-then-is_none-clause-fast {𝓁} : keep-returns-then-is_none-clause-fast-goal {𝓁}
 keep-returns-then-is_none-clause-fast known =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let names = known.args.tree.now.names in
   let from = known.loop-i.from in
   let i = known.loop-i.i in
@@ -570,6 +603,7 @@ none_when (some value) wrong = absurd (true_is_false (sym wrong))
 pub keep-returns-then-is_none-clause-given {𝓁} : keep-returns-then-is_none-clause-given-goal {𝓁}
 keep-returns-then-is_none-clause-given known short rooted most_small _ =
   let nodes = known.args.tree.now.nodes in
+  let contents = known.args.tree.now.content in
   let names = known.args.tree.now.names in
   let small = known.loop-i.small in
   let from = known.loop-i.from in
@@ -687,7 +721,9 @@ file-encode-loop-i-2-preserved known =
           way.borrow-put32-in-Folder-2.new second way.put32-in-Folder-2.ensures.value in
         let fourth = begun_more serial time way.borrow-put32-in-Folder-2.new (le64 way.element-value.value.hidden.bytes)
           way.borrow-put64-in-Folder-2.new third way.put64-in-Folder-2.ensures.value in
-        subst (λ list. Begun list serial time) (sym way.out-is) fourth
+        let fifth = begun_more serial time way.borrow-put64-in-Folder-2.new (le64 way.element-value.value.content)
+          way.borrow-put64-in-Folder-3.new fourth way.put64-in-Folder-3.ensures.value in
+        subst (λ list. Begun list serial time) (sym way.out-is) fifth
       | inr way ↦ subst (λ list. Begun list serial time) (sym way.out-is) begun
     ]
   )

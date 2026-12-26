@@ -1,7 +1,7 @@
 -- Adding a node to its parent, from the last node to the second.
 from Prim.Native.Nat use ℕ, min, suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, drop_at, has_some, same_or_not
-from Rattle.disk.specs use ChildrenInside, Families, Holds, Named, ParentsFirst, RolledFrom, SamePlace, held
+from Rattle.disk.specs use ChildrenInside, Families, HeldFrom, Holds, Named, ParentsFirst, RolledFrom, SamePlace, below, held
 from Rattle.disk.types use Node
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
 from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, set
@@ -51,7 +51,7 @@ pub rolled_places : (i : ℕ) (old now : List Node) → RolledFrom i old now →
 rolled_places i old now (same_length, each) = (same_length, λ k one other at_old at_new. (each k one other at_old at_new).0)
 
 -- What a node was before its size changed.
-was : (old now : List Node) (k : ℕ) (node : Node) → SamePlaces old now → get_elem? now k ≡ some node
+pub was : (old now : List Node) (k : ℕ) (node : Node) → SamePlaces old now → get_elem? now k ≡ some node
   → (one : Node) × (get_elem? old k ≡ some one) × SamePlace one node
 was old now k node (same_length, each) at_k =
   let (one, at_old) = has_some old k (omega (at_bound now k at_k, same_length)) in
@@ -118,5 +118,34 @@ one_more i p old now node above added (same_length, each) at_i at_p before is_pa
         , other_holds (λ node. node.size) (2 ^ 64 - 1) i p k now one other node added at_i before not_parent was_size
         , other_holds (λ node. node.files) (2 ^ 32 - 1) i p k now one other node added at_i before not_parent was_files
         )
+    ]
+  )
+
+-- One more node's content is added to that of its parent.
+pub held_one_more : (i p : ℕ) (nodes : List Node) (old now : List ℕ) (node : Node) (content above added : ℕ)
+  → HeldFrom (suc i) nodes old now → get_elem? nodes i ≡ some node → get_elem? now i ≡ some content
+  → get_elem? now p ≡ some above → p < i → node.parent ≡ p → added ≡ min (2 ^ 64 - 1) (above + content)
+  → HeldFrom i nodes old (set now p added)
+held_one_more i p nodes old now node content above added (same_length, each) at_i at_c at_p before is_parent sum =
+  let cut : drop i (set now p added) ≡ drop i now = drop-set_of_lt i now p added before in
+  let parts : (k : ℕ) → below k (drop i nodes) (drop i (set now p added))
+      ≡ cond (eqb node.parent k) content 0 + below k (drop (suc i) nodes) (drop (suc i) now) =
+    λ k. ap (below k (drop i nodes)) cut ∙ ap (λ list. below k list (drop i now)) (drop_at nodes i at_i)
+      ∙ ap (below k (node ∷ drop (suc i) nodes)) (drop_at now i at_c) in
+  ( length-set now p added ∙ same_length
+  , λ k one other at_old at_new. elim (at_set now p k added at_new) [
+      | inl (is_p, is_added) ↦
+        let was = each p one above (ap (get_elem? old) (sym is_p) ∙ at_old) at_p in
+        let more = parts p ∙ ap (λ yes. cond yes content 0 + below p (drop (suc i) nodes) (drop (suc i) now))
+              ((eqb-eq-true_iff node.parent p).1 is_parent) in
+        let at_p_sum : other ≡ min (2 ^ 64 - 1) (one + below p (drop i nodes) (drop i (set now p added))) =
+          omega (is_added, was, more, sum) in
+        at_p_sum ∙ ap (λ at. min (2 ^ 64 - 1) (one + below at (drop i nodes) (drop i (set now p added)))) (sym is_p)
+      | inr (not_p, at_now) ↦
+        let was = each k one other at_old at_now in
+        let not_parent : node.parent ≢ k = λ is_k. not_p (sym is_k ∙ is_parent) in
+        let none = parts k ∙ ap (λ yes. cond yes content 0 + below k (drop (suc i) nodes) (drop (suc i) now))
+              ((eqb-eq-false_iff node.parent k).1 not_parent) in
+        omega (was, none)
     ]
   )

@@ -56,7 +56,9 @@ fn tree(wanted: usize, seed: u64) -> Tree {
             let size = random.below(u64::MAX);
             entries.push(Entry { name_at, name_length: length as u16, kind, size });
         }
-        let (added, steps) = tree.add_children(folder, &entries, &names);
+        // Any number: it is only carried.
+        let content = if random.below(4) == 0 { 0 } else { random.below(u64::MAX) };
+        let (added, steps) = tree.add_children(folder, &entries, &names, content);
         steps.forget();
         assert!(added.is_some());
     }
@@ -95,7 +97,8 @@ fn volume(wanted: usize) -> Tree {
             made += 1;
             entries.push(Entry { name_at, name_length: length as u16, kind, size: random.below(1000000) });
         }
-        let (added, steps) = tree.add_children(folder, &entries, &names);
+        let content = held_by_files(&entries);
+        let (added, steps) = tree.add_children(folder, &entries, &names, content);
         steps.forget();
         assert!(added.is_some());
     }
@@ -108,6 +111,17 @@ fn kind_code(kind: Kind) -> u8 {
         Kind::Folder => 1,
         Kind::Link => 2,
     }
+}
+
+/// The bytes of the files among these entries.
+fn held_by_files(entries: &[Entry]) -> u64 {
+    let mut sum = 0u64;
+    for entry in entries {
+        if kind_code(entry.kind) == 0 {
+            sum = sum.saturating_add(entry.size);
+        }
+    }
+    sum
 }
 
 /// Whether the two trees have the same nodes and the same names.
@@ -126,6 +140,7 @@ fn same(one: &Tree, other: &Tree) -> bool {
             && a.name_length == b.name_length
             && kind_code(a.kind) == kind_code(b.kind)
             && one.name(i) == other.name(i)
+            && one.content(i) == other.content(i)
     })
 }
 

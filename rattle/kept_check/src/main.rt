@@ -61,7 +61,14 @@ fn tree(wanted: usize, seed: u64, spread: u64) -> Tree {
             };
             entries.push(Entry { name_at, name_length: length as u16, kind, size });
         }
-        let (added, steps) = tree.add_children(folder, &entries, &names);
+        // More than the files take, as with compressed ones.
+        let mut content = 7u64;
+        for entry in &entries {
+            if code(entry.kind) == 0 {
+                content = content.saturating_add(entry.size);
+            }
+        }
+        let (added, steps) = tree.add_children(folder, &entries, &names, content);
         steps.forget();
         assert!(added.is_some());
     }
@@ -108,6 +115,7 @@ fn matches(whole: &Tree, small: &Small, loaded: &Tree, floor: u64, most: usize) 
             && loaded.name(j) == whole.name(small.from[j as usize])
             && node.size == original.size
             && node.files == original.files
+            && loaded.content(j) == whole.content(small.from[j as usize])
             && (j == 0 || small.from[node.parent as usize] == original.parent);
         if code(node.kind) != 1 {
             return same;

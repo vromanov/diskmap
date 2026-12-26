@@ -172,22 +172,22 @@ fed_last tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, _, _, _, _) fi
     same_map map last same_folder same_width same_height same_dpi, same_map last last refl refl refl refl, arranged_in, five,
     count)
 
--- A round for each tile and its caption, which is at most 27 rounds.
+-- A round for each tile and its caption, which is at most 41 rounds.
 drawn : (nodes : List Node) (names : List ℕ) → ((i : ℕ) → length (name nodes names i) ≤ 1) → (tiles : List Tile)
-  → drawing nodes names tiles ≤ 28 * length tiles
+  → drawing nodes names tiles ≤ 42 * length tiles
 drawn _ _ _ [] = omega
 drawn nodes names short (tile ∷ tiles) =
   let rest = drawn nodes names short tiles in
-  let head : caption_steps nodes names tile ≤ 27 = caption tile.node in
+  let head : caption_steps nodes names tile ≤ 41 = caption tile.node in
   omega (head, rest)
   where
-    caption : (node : Option ℕ) → caption_steps_node nodes names node ≤ 27
+    caption : (node : Option ℕ) → caption_steps_node nodes names node ≤ 41
     caption none = omega
     caption (some n) = omega (short n)
 
 -- What the last frame costs: a round for each tile and for the path of the root, then the tiles and the header.
 pub shown_cost : (tree : Tree) → Shape tree.nodes → (width : ℕ) (state : program-Browser) → Finished tree width state
-  → stage_room state.stage + stage_view state.stage ≤ 6 + (5 * 28 + 2 + total_steps + length click_hint)
+  → stage_room state.stage + stage_view state.stage ≤ 6 + (5 * 42 + 2 + total_steps + length click_hint)
 shown_cost tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) width state
   (map, at, tree_is, unreadable, folder, hovered, not_kept, full) =
   let nodes : List Node = a ∷ b ∷ c ∷ d ∷ [] in
@@ -201,8 +201,8 @@ shown_cost tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, 
   let root : depth map.tree.nodes map.folder ≡ 0 =
     ap (depth map.tree.nodes) folder in
   let walk : hint_walk map ≡ 0 = ap (hint_walk_hovered map) hovered in
-  let tiles : drawing map.tree.nodes names map.tiles ≤ 5 * 28 =
-    subst (λ l. drawing l names map.tiles ≤ 5 * 28) (sym nodes_are) (omega (drawn nodes names short map.tiles, five)) in
+  let tiles : drawing map.tree.nodes names map.tiles ≤ 5 * 42 =
+    subst (λ l. drawing l names map.tiles ≤ 5 * 42) (sym nodes_are) (omega (drawn nodes names short map.tiles, five)) in
   let root_path : length (path_text nodes names 0) ≤ 1 =
     short_mark (ltb 32768 (length (name nodes names 0))) (ltb 4 (length (name nodes names 0))) (name nodes names 0) (short 0) in
   let path : length (path_text map.tree.nodes names map.folder) ≤ 1 =

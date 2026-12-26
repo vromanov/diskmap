@@ -111,7 +111,10 @@ This comparison is finished and not updated any more. The script that ran all ve
 
 ## Limits
 
-- Sizes are lengths of files, not the space that they take on the disk. A compressed or sparse file takes less.
+- A size is what Windows says the file takes on the disk. The header adds what the opened folder holds if that reads differently, such as `41.9 MB on the disk, holds 99.1 MB`. Three cases are not there yet:
+  - The fast scan of a whole drive still shows the lengths of files.
+  - A file that takes nothing on the disk, such as an empty or wholly sparse one, has no tile.
+  - A file that Windows compressed itself (`compact /exe`) is counted as taking nothing, because the folder listing says 0 for it.
 - A file with several hard links counts once for each.
 - Links and junctions are shown with no size, and never followed.
 - Folders that Windows doesn't let the user read count as empty. The window says how many there are.

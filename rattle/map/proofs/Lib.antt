@@ -9,7 +9,7 @@ pub mod Frame
 pub mod Marks
 pub mod Opening
 
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use name, path, rest_of
 from Rattle.disk.types use Child, Node
@@ -43,6 +43,8 @@ from Rattle.map.specs use AllWithin, Draws, DrawsWays, Points, SameSize, blurred
   tile_of, tiles_from, under_header, without_mark
 from Rattle.draw.specs use filled, written
 from Rattle.map.specs use caption_units_node, caption_units, tiles_units, header_units, draw_units, Blank, whole
+from Rattle.map.specs use HoldsText, held_in, count_in, file_word, files_word, holds_word, in_word, said_for, size_in
+from Rattle.words.specs use AddsCount, AddsSize, Measures
 from Rattle.map.specs use drawing as drawn_in, arranging, fill_steps, opening_steps, about_steps, hint_steps_hovered, hint_steps_node, hint_steps_tile,
   looking, room_steps, tile_steps
 from Rattle.map.specs use caption_steps_node
@@ -53,7 +55,7 @@ from Rattle.draw.types use Caption
 from Rattle.map.types use Event, Tile
 from RattleIntegers.Integer use ℤ
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use drop, get_elem?, get_elem?-eq-none, length, length-append
+from native.List use drop, get_elem?, get_elem?-eq-none, get_or, length, length-append
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, inl, inr
@@ -651,34 +653,56 @@ impl-Map-draw-returns-clause-marks known =
   marking.marks map known.args.reserve known.args.out.new
     (blank, known.loop-tile.out, is_blank, leads known.loop-tile.out tiles, known.draw_header-header.ensures.value)
 
--- A plus, and a number of at most 10 digits.
+-- A plus, and a count.
 pub say_caption-returns-else-node-clause-fast {𝓁} : say_caption-returns-else-node-clause-fast-goal {𝓁}
 say_caption-returns-else-node-clause-fast known =
-  let number = known.say_number-number.ensures.short 10 (omega) (omega known.ranges) in
   omega (ap (caption_steps_node known.args.tree.now.nodes known.args.tree.now.names) known.in-None.is,
-    known.add.ensures.value, known.say-steps.ensures.fast, known.say_number-number.ensures.fast, number)
+    known.add.ensures.value, known.say-steps.ensures.fast, known.say_count-number.ensures.fast)
 
--- The size, ` in `, the number of files, and the word that goes with that many.
+pub got-or : (items : List ℕ) (at value : ℕ) → get_elem? items at ≡ some value → get_or items at 0 ≡ value
+got-or [] at value found = absurd (grind (found))
+got-or (item ∷ rest) zero value found = grind (found)
+got-or (item ∷ rest) (suc at) value found = got-or rest at value found
+
+-- The size on the disk, what the folder holds if that reads differently, ` in `, the number of files and its word.
 pub impl-Map-say_total-returns-clause-texts {𝓁} : impl-Map-say_total-returns-clause-texts-goal {𝓁}
 impl-Map-say_total-returns-clause-texts known =
   let old = known.args.out.old.texts.items in
   let size = known.borrow-say_size.new.texts.items in
-  let number = known.borrow-say_number.new.texts.items in
-  let folder = sym known.node-whole.ensures.value in
-  ( size, number,
-    subst (λ f. Rattle.words.specs.AddsSize (Rattle.map.specs.size_in f) old size) folder known.say_size-steps.ensures.value.1,
-    subst (λ f. Rattle.words.specs.AddsNumber (Rattle.map.specs.count_in f) (size ++ Rattle.map.specs.in_word) number) folder
-      (subst (λ before. Rattle.words.specs.AddsNumber known.node-whole.result.files before number) known.say-word.ensures.value.1
-         known.say_number-number.ensures.value.1),
-    known.say_for-files.ensures.texts
-      ∙ ap (λ f. number ++ Rattle.map.specs.said_for (Rattle.map.specs.count_in f) Rattle.map.specs.file_word
-            Rattle.map.specs.files_word) folder )
-
-pub impl-Map-say_total-returns-clause-fast {𝓁} : impl-Map-say_total-returns-clause-fast-goal {𝓁}
-impl-Map-say_total-returns-clause-fast known =
-  let number = known.say_number-number.ensures.short 10 (omega) (omega known.node-whole.range-files) in
-  omega (known.add.ensures.value, known.add-2.ensures.value, known.add-3.ensures.value, known.say_size-steps.ensures.fast,
-    known.say-word.ensures.fast, known.say_number-number.ensures.fast, number, known.say_for-files.ensures.fast)
+  let sizes = known.if-not-alike.out.texts.items in
+  let number = known.borrow-say_count.new.texts.items in
+  let whole = known.node-whole.result in
+  let folder : get_elem? known.args.self.now.tree.nodes known.args.self.now.folder ≡ some whole = known.node-whole.ensures.value in
+  let taken : size_in (get_elem? known.args.self.now.tree.nodes known.args.self.now.folder) ≡ whole.size = ap size_in folder in
+  let inside = known.content-held.result in
+  let held : held_in known.args.self.now ≡ inside =
+    got-or known.args.self.now.tree.content known.args.self.now.folder inside known.content-held.ensures.value in
+  let files : count_in (get_elem? known.args.self.now.tree.nodes known.args.self.now.folder) ≡ whole.files = ap count_in folder in
+  let nodes-folder = get_elem? known.args.self.now.tree.nodes known.args.self.now.folder in
+  let holds : HoldsText nodes-folder (held_in known.args.self.now) size sizes = elim known.if-not-alike.branch [
+    | inl way ↦
+      let differ : (tenths unit : ℕ) → Measures (size_in nodes-folder) tenths unit → Measures (held_in known.args.self.now) tenths unit → ⊥ =
+        λ tenths unit one two. known.reads_alike-alike.ensures.no way.if-not-alike.is tenths unit
+          (subst (λ n. Measures n tenths unit) taken one) (subst (λ n. Measures n tenths unit) held two) in
+      let said : AddsSize (held_in known.args.self.now) (size ++ holds_word) sizes =
+        subst (λ n. AddsSize n (size ++ holds_word) sizes) (sym held)
+          (subst (λ before. AddsSize inside before sizes) way.say-holds.ensures.value.1
+            (subst (λ now. AddsSize inside way.borrow-say.new.texts.items now)
+              (sym (ap (λ view. view.texts.items) way.out-is)) way.say_size-content.ensures.value.1)) in
+      inr (differ, said)
+    | inr way ↦
+      let (tenths, unit, one, two) = known.reads_alike-alike.ensures.yes way.if-not-alike.is in
+      inl ((tenths, unit, subst (λ n. Measures n tenths unit) (sym taken) one, subst (λ n. Measures n tenths unit) (sym held) two),
+        ap (λ view. view.texts.items) way.out-is)
+  ] in
+  ( size, sizes, number
+  , subst (λ n. AddsSize n old size) (sym taken) known.say_size-size.ensures.value.1
+  , holds
+  , subst (λ n. AddsCount n (sizes ++ in_word) number) (sym files)
+      (subst (λ before. AddsCount whole.files before number) known.say-word.ensures.value.1 known.say_count-number.ensures.value.1)
+  , known.say_for-files.ensures.texts
+      ∙ ap (λ n. number ++ said_for n file_word files_word) (sym files)
+  )
 
 pub impl-Map-say_about-returns-clause-fast {𝓁} : impl-Map-say_about-returns-clause-fast-goal {𝓁}
 impl-Map-say_about-returns-clause-fast known =
@@ -693,9 +717,8 @@ impl-Map-say_about-returns-clause-fast known =
       omega (is_tile, ap (hint_steps_node map tile) way.in-Some-node.is, way.value-is, way.add-in-Some.ensures.value,
         way.add-in-Some-2.ensures.value, way.say_size-steps.ensures.fast, way.say-gap.ensures.fast, way.say_path-path.ensures.fast)
     | inr way ↦
-      let number = way.say_number-steps.ensures.short 10 (omega) (omega known.ranges-value) in
       omega (is_tile, ap (hint_steps_node map tile) way.in-None-node.is, way.value-is, way.add-in-None.ensures.value,
-        way.add-in-None-2.ensures.value, way.say_number-steps.ensures.fast, number, way.say_for-word-in-None.ensures.fast,
+        way.add-in-None-2.ensures.value, way.say_count-steps.ensures.fast, way.say_for-word-in-None.ensures.fast,
         way.say_path-path-in-None.ensures.fast)
   ]
 

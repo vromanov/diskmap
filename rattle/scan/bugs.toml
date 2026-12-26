@@ -196,3 +196,9 @@ new = """            None => Some(first),
         },
         None => None,
     };"""
+
+[[bug]]
+name = "content_is_dropped"
+meaning = "the folder is not told what its files hold"
+old = "&listing.names, listing.content);"
+new = "&listing.names, 0);"

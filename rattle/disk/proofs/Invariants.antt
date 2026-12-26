@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, min, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
   impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
-from Rattle.disk.specs use EntriesNamed, FolderNamedIn, Followed, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
+from Rattle.disk.specs use EntriesNamed, FolderNamedIn, Followed, HeldFrom, blank, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
 from native.List use drop, length, take
 from std.List use ◌++◌
 from std.Option use some
@@ -17,6 +17,7 @@ impl-Tree-roll_up = record {
   loop-i = λ now.
     (1 ≤ now.i) × (now.i ≤ length now.args.self.old.nodes)
     × RolledFrom now.i now.args.self.old.nodes now.self.old.nodes
+    × HeldFrom now.i now.args.self.old.nodes now.args.self.old.content now.self.old.content
     × (now.self.old.names ≡ now.args.self.old.names) × (now.self.old.next ≡ now.args.self.old.next)
     × (now.steps + now.i ≡ length now.args.self.old.nodes);
   loop-i-measure = λ now. now.i;
@@ -80,7 +81,9 @@ impl-Tree-restore = record {
     × ((k : ℕ) (node : _) (total : _) → k < now.i → get_elem? now.args.self.old.nodes k ≡ some node
        → get_elem? now.args.totals.now k ≡ some total → get_elem? now.self.old.nodes k ≡ some (restored node total))
     × ((k : ℕ) → now.i ≤ k → get_elem? now.self.old.nodes k ≡ get_elem? now.args.self.old.nodes k)
-    × (length now.self.old.hidden ≡ now.i)
+    × (length now.self.old.hidden ≡ now.i) × (length now.self.old.content ≡ length now.args.self.old.nodes)
+    × ((k : ℕ) (total : _) → k < now.i → get_elem? now.args.totals.now k ≡ some total
+       → get_elem? now.self.old.content k ≡ some total.content)
     × ((k : ℕ) (total : _) → k < now.i → get_elem? now.args.totals.now k ≡ some total
        → get_elem? now.self.old.hidden k ≡ some total.hidden)
     × (now.self.old.names ≡ now.args.self.old.names) × (now.self.old.next ≡ now.args.self.old.next)

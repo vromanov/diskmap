@@ -28,14 +28,14 @@ impl Folders for MadeUp {
             entries.push(Entry { name_at: 1, name_length: 1, kind: Kind::File, size: self.file_size });
             names.push(100);
             names.push(97);
-            return (Some(Listing { is_read: true, entries, names }), once);
+            return (Some(Listing { is_read: true, entries, names, content: self.file_size }), once);
         }
         if path.len() == 3 && path[0] == 82 && path[1] == 92 && path[2] == 100 {
             entries.push(Entry { name_at: 0, name_length: 1, kind: Kind::File, size: 2 });
             names.push(98);
-            return (Some(Listing { is_read: true, entries, names }), once);
+            return (Some(Listing { is_read: true, entries, names, content: 2 }), once);
         }
-        (Some(Listing { is_read: false, entries, names }), once)
+        (Some(Listing { is_read: false, entries, names, content: 0 }), once)
     }
 
     /// Steps: none. There is no window to tell.

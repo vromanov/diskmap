@@ -1192,12 +1192,13 @@ fn take_name(
     true
 }
 
-/// Adds what one folder holds, in the order of the table. Says whether there was room for it.
+/// Adds what one folder holds, in the order of the table. Says whether there was room for it. `content` gets the bytes of content
+/// of the files.
 /// Steps: one for each name of the folder.
 /// Memory: the listing.
 fn take_names(
     parts: &[Part], sizes: &[u64], kinds: &[u8], spots: &[(u16, u32)],
-    seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>,
+    seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>, content: &mut u64,
 ) -> (bool, Steps)
     ensures kept {
         result.0 ≡ true → let listed = specs.collected parts.now sizes.now kinds.now seen.old spots.now in
@@ -1215,8 +1216,12 @@ fn take_names(
     let mut steps = Steps::none();
     for &spot in spots {
         steps.one();
+        let before = entries.len();
         if !take_name(parts, sizes, kinds, spot, seen, entries, names, owners) {
             return (false, steps);
+        }
+        if before < entries.len() {
+            *content = content.saturating_add(entries[before].size);
         }
     }
     (true, steps)
@@ -1304,8 +1309,9 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
         let mut entries = Vec::new();
         let mut names = Vec::new();
         let mut entry_owners = Vec::new();
+        let mut content = 0;
         let (fits, more) = take_names(
-            parts, sizes, kinds, &kids[first..last], &mut seen, &mut entries, &mut names, &mut entry_owners,
+            parts, sizes, kinds, &kids[first..last], &mut seen, &mut entries, &mut names, &mut entry_owners, &mut content,
         );
         steps.add(more);
         if !fits {
@@ -1314,7 +1320,7 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
         if entries.is_empty() {
             continue;
         }
-        let (added, more) = tree.add_children(folder, &entries, &names);
+        let (added, more) = tree.add_children(folder, &entries, &names, content);
         steps.add(more);
         match added {
             Some(_) => owners.extend_from_slice(&entry_owners),

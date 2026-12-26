@@ -18,7 +18,7 @@ ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.buffer.specs use frame_items };
 ghost { from Rattle.draw.types use Picture as Shown };
 ghost { from Rattle.layout.types use Rect as MapRect };
-ghost { from Rattle.words.specs use AddsNumber, AddsSize };
+ghost { from Rattle.words.specs use AddsCount, AddsNumber, AddsSize };
 
 /// How many folders deep the map shows.
 const DEEPEST: u32 = 3;
@@ -375,7 +375,7 @@ fn say_caption(tree: &Tree, tile: Tile, wide: bool, out: &mut Picture) -> Steps
 {
     let Some(node) = tile.node else {
         let mut steps = out.say(b"+");
-        let number = out.say_number(tile.items as u64);
+        let number = out.say_count(tile.items as u64);
         steps.add(number);
         return steps;
     };
@@ -715,7 +715,7 @@ impl Map {
                 Unread::Folders(count) => (count, b" folders could not be read".len()),
                 Unread::Records(count) => (count, b" damaged records in the file table".len()),
             };
-            let units = if count > 0 { click + b".   ".len() + 20 + words } else { click };
+            let units = if count > 0 { click + b".   ".len() + 26 + words } else { click };
             return (Some(units), Steps::none());
         };
         let tile = self.tiles[i];
@@ -726,7 +726,7 @@ impl Map {
             }
             None => {
                 let (units, steps) = path_units(&self.tree, tile.inside, room);
-                (units.checked_add(20 + b" small items in ".len()), steps)
+                (units.checked_add(26 + b" small items in ".len()), steps)
             }
         }
     }
@@ -764,7 +764,7 @@ impl Map {
         ensures fast { result.1 ≤ specs.room_steps self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        let total = 26 + b" in ".len() + 20 + b" files".len();
+        let total = 26 + b" on the disk, holds ".len() + 26 + b" in ".len() + 26 + b" files".len();
         let (folder, mut steps) = path_units(&self.tree, self.folder, room);
         let (hint, walked) = self.hint_room(room);
         steps.add(walked);
@@ -774,7 +774,7 @@ impl Map {
         for &tile in &self.tiles {
             steps.one();
             let caption = match tile.node {
-                None => 21,
+                None => 27,
                 Some(node) => {
                     let Some(caption) = self.tree.name(node).len().checked_add(29) else { return (None, steps) };
                     caption
@@ -894,13 +894,13 @@ impl Map {
         }
     }
 
-    /// Adds the size of the shown folder and the number of its files to the texts.
+    /// Adds what the shown folder takes on the disk, what it holds if that reads differently, and the number of its files.
     /// Memory: that of the texts.
     fn say_total(&self, out: &mut Picture) -> Steps
         requires room { length out.old.texts.items + specs.total_units ≤ out.old.texts.capacity }
         ensures commands { out.new.commands.items ≡ out.old.commands.items }
         ensures texts {
-            specs.TotalText (item_at self.now.tree.nodes self.now.folder) out.old.texts.items out.new.texts.items
+            specs.TotalText (item_at self.now.tree.nodes self.now.folder) (specs.held_in self.now) out.old.texts.items out.new.texts.items
         }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
@@ -910,10 +910,19 @@ impl Map {
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let whole = self.tree.node(self.folder);
-        let mut steps = out.say_size(whole.size);
+        let held = self.tree.content(self.folder);
+        let (alike, mut steps) = words::reads_alike(whole.size, held);
+        let size = out.say_size(whole.size);
+        steps.add(size);
+        if !alike {
+            let holds = out.say(b" on the disk, holds ");
+            steps.add(holds);
+            let content = out.say_size(held);
+            steps.add(content);
+        }
         let word = out.say(b" in ");
         steps.add(word);
-        let number = out.say_number(whole.files as u64);
+        let number = out.say_count(whole.files as u64);
         steps.add(number);
         let files = say_for(out, whole.files as u64, b" file", b" files");
         steps.add(files);
@@ -942,7 +951,7 @@ impl Map {
             if count > 0 {
                 let stop = out.say(b".   ");
                 steps.add(stop);
-                let number = out.say_number(count);
+                let number = out.say_count(count);
                 steps.add(number);
                 let word = match self.unreadable {
                     Unread::Folders(_) => say_for(out, count, b" folder could not be read", b" folders could not be read"),
@@ -965,7 +974,7 @@ impl Map {
                 steps
             }
             None => {
-                let mut steps = out.say_number(tile.items as u64);
+                let mut steps = out.say_count(tile.items as u64);
                 let word = say_for(out, tile.items as u64, b" small item in ", b" small items in ");
                 steps.add(word);
                 let path = say_path(out, &self.tree, tile.inside);
@@ -1130,11 +1139,11 @@ pub fn draw_reading(width: u32, height: u32, files: u64, folders: u64, bytes: u6
     let whole = Rect { x: 0, y: 0, width, height };
     out.fill(whole, BACKGROUND, BACKGROUND);
     let mut steps = out.say(b"Reading: ");
-    let counted = out.say_number(files);
+    let counted = out.say_count(files);
     steps.add(counted);
     let word = say_for(out, files, b" file in ", b" files in ");
     steps.add(word);
-    let listed = out.say_number(folders);
+    let listed = out.say_count(folders);
     steps.add(listed);
     let folder_word = say_for(out, folders, b" folder, ", b" folders, ");
     steps.add(folder_word);

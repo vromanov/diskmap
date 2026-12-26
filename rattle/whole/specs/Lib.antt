@@ -25,15 +25,17 @@ entry_file at size = record { name_at = at; name_length = 1; kind = File; size =
 
 -- `R` holds the folder `d` and the file `a`.
 abbrev pub root_listing : ℕ → Listing
-root_listing size = record { is_read = true; entries = entry_folder 0 ∷ entry_file 1 size ∷ []; names = 100 ∷ 97 ∷ []; }
+root_listing size = record {
+  is_read = true; entries = entry_folder 0 ∷ entry_file 1 size ∷ []; names = 100 ∷ 97 ∷ []; content = size;
+}
 
 -- `R\d` holds the file `b` of 2 bytes.
 abbrev pub sub_listing : Listing
-sub_listing = record { is_read = true; entries = entry_file 0 2 ∷ []; names = 98 ∷ []; }
+sub_listing = record { is_read = true; entries = entry_file 0 2 ∷ []; names = 98 ∷ []; content = 2; }
 
 -- Any other path is not read.
 abbrev pub unread : Listing
-unread = record { is_read = false; entries = []; names = []; }
+unread = record { is_read = false; entries = []; names = []; content = 0; }
 
 -- What the made-up disk answers: the listing of `R`, that of `R\d`, or none.
 abbrev pub answer : ℕ → List ℕ → Listing
@@ -137,4 +139,4 @@ arrange_steps = 2 + 20 + 5 + 12
 -- reading line once, then the four later inputs, of which one arranges the map and three look at five tiles at most.
 -- The last frame needs a round for each of those and for the path of the root, then draws 28 units for each, and the header.
 abbrev pub show_steps : ℕ
-show_steps = 2 + reading_steps + (4 + arrange_steps + 3 * 5) + 6 + (5 * 28 + 2 + total_steps + length click_hint) + 2 * 160
+show_steps = 2 + reading_steps + (4 + arrange_steps + 3 * 5) + 6 + (5 * 42 + 2 + total_steps + length click_hint) + 2 * 160

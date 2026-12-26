@@ -16,7 +16,7 @@ from Rattle.kept.crate.proofs.Lists use Once, cut_behind, cut_front, cut_long, c
   walked_bound, walked_one
 from RattleGenerated.Prelude use Bool, false, true
 from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from native.List use drop, get_elem?, length, length-append, length-set, set, take
+from native.List use get_or, drop, get_elem?, length, length-append, length-set, set, take
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
@@ -81,14 +81,14 @@ grown small units i node entries = set small i (record {
 }) ++ all_placed i (length units) entries
 
 abbrev pub sorted_out : List Total → List Total → ℕ → Total → Hidden → List Total
-sorted_out totals more i one hidden = set (totals ++ more) i (record { size = one.size; files = one.files; hidden = hidden; })
+sorted_out totals more i one hidden = set (totals ++ more) i (record { size = one.size; content = one.content; files = one.files; hidden = hidden; })
 
 -- No node that the small tree has is picked again.
-not_again : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ) (totals : List Total)
+not_again : (nodes : List Node) (contents names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ) (totals : List Total)
   (i x : ℕ) (node : Node) (y a k : ℕ) → ChildrenInside nodes → Families nodes
-  → Built nodes names floor most small units from totals i → get_elem? small i ≡ some node → get_elem? from i ≡ some x
+  → Built nodes contents names floor most small units from totals i → get_elem? small i ≡ some node → get_elem? from i ≡ some x
   → a < length small → get_elem? from a ≡ some y → get_elem? (chosen nodes floor most (length from) x) k ≡ some y → ⊥
-not_again nodes names floor most small units from totals i x node y a k inside families built at_node at_x low at_a at_pick =
+not_again nodes contents names floor most small units from totals i x node y a k inside families built at_node at_x low at_a at_pick =
   let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
   let (top, at_top, positive, small_enough, theirs) =
     chosen_child nodes floor most (length from) x k y inside families at_pick in
@@ -108,20 +108,20 @@ not_again nodes names floor most small units from totals i x node y a k inside f
       omega (once s.parent i x (at_up ∙ ap some is_x) at_x, holder)
   ]
 
-pub one_folder : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
+pub one_folder : (nodes : List Node) (contents names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
   (totals : List Total) (i x : ℕ) (node original : Node) (one : Total)
   → ChildrenInside nodes → Families nodes → Named nodes (length names) → Named small (length units) → ChildrenInside small
-  → Built nodes names floor most small units from totals i
+  → Built nodes contents names floor most small units from totals i
   → get_elem? small i ≡ some node → get_elem? from i ≡ some x → get_elem? nodes x ≡ some original
   → get_elem? totals i ≡ some one → counted node.kind ≡ 0
-  → Built nodes names floor most
+  → Built nodes contents names floor most
       (grown small units i node (listed nodes names 0 (chosen nodes floor most (length from) x)))
       (units ++ joined nodes names (chosen nodes floor most (length from) x))
       (from ++ chosen nodes floor most (length from) x)
-      (sorted_out totals (totals_for nodes (chosen nodes floor most (length from) x)) i one
+      (sorted_out totals (totals_for nodes contents (chosen nodes floor most (length from) x)) i one
         (hidden_for (dropped_of nodes floor most (length from) x)))
       (i + 1)
-one_folder nodes names floor most small units from totals i x node original one inside families named small_named
+one_folder nodes contents names floor most small units from totals i x node original one inside families named small_named
     small_inside built at_node at_x at_original at_total is_folder =
   let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
   let n = length small in
@@ -130,12 +130,12 @@ one_folder nodes names floor most small units from totals i x node original one 
   let entries = listed nodes names 0 picks in
   let letters = joined nodes names picks in
   let hidden = hidden_for (dropped_of nodes floor most (length from) x) in
-  let more = totals_for nodes picks in
+  let more = totals_for nodes contents picks in
   let changed : Node = record {
     size = node.size; files = node.files; parent = node.parent; first_child = n; children = length entries;
     name_at = node.name_at; name_length = node.name_length; kind = node.kind;
   } in
-  let sorted : Total = record { size = one.size; files = one.files; hidden = hidden; } in
+  let sorted : Total = record { size = one.size; content = one.content; files = one.files; hidden = hidden; } in
   let new_small = grown small units i node entries in
   let new_from = from ++ picks in
   let new_totals = sorted_out totals more i one hidden in
@@ -148,7 +148,7 @@ one_folder nodes names floor most small units from totals i x node original one 
     length-append (set small i changed) (all_placed i (length units) entries) ∙ omega (front_long, back_long) in
   let new_from_long : length new_from ≡ n + m = length-append from picks ∙ omega (from_long) in
   let all_totals : length (totals ++ more) ≡ n + m =
-    length-append totals more ∙ omega (totals_long_as, totals_long nodes picks) in
+    length-append totals more ∙ omega (totals_long_as, totals_long nodes contents picks) in
   let new_totals_long : length new_totals ≡ n + m = length-set (totals ++ more) i sorted ∙ all_totals in
   let fits : n + m ≤ most =
     omega (picked_room floor most (length from) (first_in (get_elem? nodes x)) (children_in nodes (get_elem? nodes x))
@@ -208,20 +208,22 @@ one_folder nodes names floor most small units from totals i x node original one 
         let (s0, at_s0, kind_is, at_is, long_is, parent_is) = before j s low at_small in
         let at_y : get_elem? from j ≡ some y = sym (from_front j low) ∙ at_from in
         let (old_total, at_old) = has_some totals j (omega (low, totals_long_as)) in
-        let kept_total : (total.size ≡ old_total.size) × (total.files ≡ old_total.files) = elim (same_or_not j i) [
+        let kept_total : (total.size ≡ old_total.size) × (total.files ≡ old_total.files)
+            × (total.content ≡ old_total.content) = elim (same_or_not j i) [
           | inl is_i ↦
             let is_sorted : total ≡ sorted =
               same_value total sorted (sym at_tot ∙ ap (get_elem? new_totals) is_i ∙ totals_here) in
             let is_one : old_total ≡ one =
               same_value old_total one (sym at_old ∙ ap (get_elem? totals) is_i ∙ at_total) in
             (ap (λ t. t.size) is_sorted ∙ sym (ap (λ t. t.size) is_one),
-              ap (λ t. t.files) is_sorted ∙ sym (ap (λ t. t.files) is_one))
+              ap (λ t. t.files) is_sorted ∙ sym (ap (λ t. t.files) is_one),
+              ap (λ t. t.content) is_sorted ∙ sym (ap (λ t. t.content) is_one))
           | inr other ↦
             let is_old : total ≡ old_total =
               same_value total old_total (sym at_tot ∙ totals_other j low other ∙ at_old) in
-            (ap (λ t. t.size) is_old, ap (λ t. t.files) is_old)
+            (ap (λ t. t.size) is_old, ap (λ t. t.files) is_old, ap (λ t. t.content) is_old)
         ] in
-        let (kind, spelt, size, files) = same j y origin s0 old_total at_s0 at_y at_origin at_old in
+        let (kind, spelt, size, files, summed) = same j y origin s0 old_total at_s0 at_y at_origin at_old in
         let ends : s0.name_at + s0.name_length ≤ length units = small_named j s0 at_s0 in
         let cut : between (units ++ letters) s.name_at (s.name_at + s.name_length)
             ≡ between units s0.name_at (s0.name_at + s0.name_length) =
@@ -231,7 +233,7 @@ one_folder nodes names floor most small units from totals i x node original one 
         let spelt_new : name new_small (units ++ letters) j ≡ name nodes names y =
           ap (λ found. name_in (units ++ letters) found) at_small ∙ cut
             ∙ sym (ap (λ found. name_in units found) at_s0) ∙ spelt in
-        (kind_is ∙ kind, spelt_new, kept_total.0 ∙ size, kept_total.1 ∙ files)
+        (kind_is ∙ kind, spelt_new, kept_total.0 ∙ size, kept_total.1 ∙ files, kept_total.2 ∙ summed)
       | inr later ↦
         let (k, is_back) = later in
         let at_new : get_elem? new_small (n + k) ≡ some s = ap (get_elem? new_small) (sym is_back) ∙ at_small in
@@ -264,15 +266,17 @@ one_folder nodes names floor most small units from totals i x node original one 
             ∙ ap (λ list. between list (length units + off) (length units + off + origin.name_length)) split
             ∙ cut_middle (units ++ lead) word rest (length units + off) (length units + off + origin.name_length) begins ends
             ∙ ap (name nodes names) (sym is_y) in
-        let total_is : total ≡ total_in (some origin) =
-          let (w, at_w, is_total) = totals_at nodes picks k total
+        let total_is : total ≡ total_in (some origin) (get_or contents z 0) =
+          let (w, at_w, is_total) = totals_at nodes contents picks k total
             (sym (totals_back k) ∙ ap (get_elem? new_totals) (sym is_back) ∙ at_tot) in
           let is_z : w ≡ z = same_value w z (sym at_w ∙ at_z) in
-          is_total ∙ ap (λ n2. total_in (get_elem? nodes n2)) is_z ∙ ap total_in at_z_origin in
+          is_total ∙ ap (λ n2. total_in (get_elem? nodes n2) (get_or contents n2 0)) is_z
+            ∙ ap (λ found. total_in found (get_or contents z 0)) at_z_origin in
         ( ap (λ t. t.kind) s_is
         , spelt_new
         , ap (λ t. t.size) total_is
         , ap (λ t. t.files) total_is
+        , ap (λ t. t.content) total_is ∙ ap (λ n3. get_or contents n3 0) (sym is_y)
         )
     ]
   , λ j y up origin s late at_small at_from at_origin at_up. elim (front_or_back j n) [
@@ -343,7 +347,7 @@ one_folder nodes names floor most small units from totals i x node original one 
           | inr b_later ↦
             let (k, is_back) = b_later in
             let at_pick : get_elem? picks k ≡ some y = sym (from_back k) ∙ ap (get_elem? new_from) (sym is_back) ∙ at_b in
-            let bad : ⊥ = not_again nodes names floor most small units from totals i x node y a k inside families built at_node at_x
+            let bad : ⊥ = not_again nodes contents names floor most small units from totals i x node y a k inside families built at_node at_x
               a_low (sym (from_front a a_low) ∙ at_a) at_pick in
             absurd bad
         ]
@@ -352,7 +356,7 @@ one_folder nodes names floor most small units from totals i x node original one 
         let a_pick : get_elem? picks k ≡ some y = sym (from_back k) ∙ ap (get_elem? new_from) (sym a_back) ∙ at_a in
         elim (front_or_back b n) [
           | inl b_low ↦
-            let bad : ⊥ = not_again nodes names floor most small units from totals i x node y b k inside families built at_node at_x
+            let bad : ⊥ = not_again nodes contents names floor most small units from totals i x node y b k inside families built at_node at_x
               b_low (sym (from_front b b_low) ∙ at_b) a_pick in
             absurd bad
           | inr b_later ↦
@@ -390,14 +394,14 @@ single : {A : Type 0} (only : A) (j : ℕ) (found : A) → get_elem? (only ∷ [
 single only zero found at_j = (refl, same_value found only (sym at_j))
 single only (suc j) found at_j = absurd (omega (at_bound [] j at_j))
 
-pub start_built : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
+pub start_built : (nodes : List Node) (contents names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
   (totals : List Total) (root : Node) (total : Total)
   → get_elem? nodes 0 ≡ some root → root.kind ≡ Rattle.disk.types.Folder → 1 ≤ most
   → units ≡ name nodes names 0 → small ≡ [ alone (length units) ] → from ≡ [ 0 ]
-  → totals ≡ [ total ] → total.size ≡ root.size → total.files ≡ root.files
-  → Built nodes names floor most small units from totals 0
-start_built nodes names floor most small units from totals root total at_root is_folder one units_are small_is from_is
-    totals_is size files =
+  → totals ≡ [ total ] → total.size ≡ root.size → total.files ≡ root.files → total.content ≡ get_or contents 0 0
+  → Built nodes contents names floor most small units from totals 0
+start_built nodes contents names floor most small units from totals root total at_root is_folder one units_are small_is from_is
+    totals_is size files content_is =
   let s0 = alone (length units) in
   let s_long : length small ≡ 1 = ap length small_is in
   let f_long : length from ≡ 1 = ap length from_is in
@@ -428,6 +432,7 @@ start_built nodes names floor most small units from totals root total at_root is
       , spelt
       , ap (λ t. t.size) other_is ∙ size ∙ sym (ap (λ t. t.size) origin_is)
       , ap (λ t. t.files) other_is ∙ files ∙ sym (ap (λ t. t.files) origin_is)
+      , ap (λ t. t.content) other_is ∙ content_is ∙ ap (λ n. get_or contents n 0) (sym y_zero)
       )
   , λ j y above origin s late at_small at_from at_origin at_above. absurd (omega (late, (in_s j s at_small).0))
   , λ j s y other low. absurd (omega (low))
@@ -437,11 +442,11 @@ start_built nodes names floor most small units from totals root total at_root is
   , λ a y at_a. omega ((in_f a y at_a).1, at_bound nodes 0 at_root)
   )
 
-pub skip_built : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
+pub skip_built : (nodes : List Node) (contents names : List ℕ) (floor most : ℕ) (small : List Node) (units from : List ℕ)
   (totals : List Total) (i : ℕ) (node : Node)
-  → Built nodes names floor most small units from totals i → get_elem? small i ≡ some node → (counted node.kind ≡ 0 → ⊥)
-  → Built nodes names floor most small units from totals (i + 1)
-skip_built nodes names floor most small units from totals i node built at_node no_folder =
+  → Built nodes contents names floor most small units from totals i → get_elem? small i ≡ some node → (counted node.kind ≡ 0 → ⊥)
+  → Built nodes contents names floor most small units from totals (i + 1)
+skip_built nodes contents names floor most small units from totals i node built at_node no_folder =
   let (from_long, totals_long_as, room, reached, root, same, under, whole, leaves, once, above, real) = built in
   let i_in : i < length small = at_bound small i at_node in
   ( from_long, totals_long_as, room, omega (i_in), root, same, under
@@ -457,16 +462,16 @@ skip_built nodes names floor most small units from totals i node built at_node n
   , real
   )
 
-pub moved_to : (nodes : List Node) (names : List ℕ) (floor most : ℕ) (small other : List Node) (units letters from more : List ℕ)
+pub moved_to : (nodes : List Node) (contents names : List ℕ) (floor most : ℕ) (small other : List Node) (units letters from more : List ℕ)
   (totals sums : List Total) (i : ℕ)
-  → Built nodes names floor most small units from totals i
+  → Built nodes contents names floor most small units from totals i
   → small ≡ other → units ≡ letters → from ≡ more → totals ≡ sums
-  → Built nodes names floor most other letters more sums i
-moved_to nodes names floor most small other units letters from more totals sums i built s u f t =
-  subst (λ x. Built nodes names floor most x letters more sums i) s
-    (subst (λ x. Built nodes names floor most small x more sums i) u
-      (subst (λ x. Built nodes names floor most small units x sums i) f
-        (subst (λ x. Built nodes names floor most small units from x i) t built)))
+  → Built nodes contents names floor most other letters more sums i
+moved_to nodes contents names floor most small other units letters from more totals sums i built s u f t =
+  subst (λ x. Built nodes contents names floor most x letters more sums i) s
+    (subst (λ x. Built nodes contents names floor most small x more sums i) u
+      (subst (λ x. Built nodes contents names floor most small units x sums i) f
+        (subst (λ x. Built nodes contents names floor most small units from x i) t built)))
 
 -- The folders that were walked and the next one hold no more than the tree has.
 pub walked_upto : (nodes : List Node) (from : List ℕ) (i x : ℕ) → Once from → get_elem? from i ≡ some x

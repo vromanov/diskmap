@@ -44,6 +44,30 @@ RolledFrom i old new = (length new ≡ length old)
        × Holds (λ node. node.size) (2 ^ 64 - 1) k one other (drop i new)
        × Holds (λ node. node.files) (2 ^ 32 - 1) k one other (drop i new))
 
+-- The content of those in the list whose parent is `folder`, together.
+abbrev pub below : ℕ → List Node → List ℕ → ℕ
+below folder [] _ = 0
+below folder (_ ∷ _) [] = 0
+below folder (node ∷ rest) (content ∷ more) = cond (eqb node.parent folder) content 0 + below folder rest more
+
+-- From `i` on, the content of each node was added to that of its parent.
+abbrev pub HeldFrom : ℕ → List Node → List ℕ → List ℕ → Type 0
+HeldFrom i nodes old new = (length new ≡ length old)
+  × ((k one other : ℕ) → get_elem? old k ≡ some one → get_elem? new k ≡ some other
+     → other ≡ min (2 ^ 64 - 1) (one + below k (drop i nodes) (drop i new)))
+
+-- A folder holds what its own files hold and what its folders hold, or the largest number if that is too much.
+abbrev pub HeldUp : List Node → List ℕ → List ℕ → Type 0
+HeldUp nodes old new = HeldFrom 1 nodes old new
+
+-- A new file or folder has no content yet.
+abbrev pub blank : List Entry → List ℕ
+blank [] = []
+blank (_ ∷ rest) = 0 ∷ blank rest
+
+abbrev pub HeldOf : List Total → List ℕ → Type 0
+HeldOf totals content = (k : ℕ) (total : Total) → get_elem? totals k ≡ some total → get_elem? content k ≡ some total.content
+
 -- The size of a folder is its own and those of its children, or the largest number if that is too much.
 abbrev pub RolledUp : List Node → List Node → Type 0
 RolledUp old new = RolledFrom 1 old new

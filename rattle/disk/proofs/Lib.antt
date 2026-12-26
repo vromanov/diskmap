@@ -9,7 +9,7 @@ pub mod Restoring
 pub mod Rolling
 
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
 from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
 from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal, impl-Tree-hidden-returns-goal, impl-Tree-restore-loop-i-preserved-goal,
   impl-Tree-restore-invariant_of-self-goal, impl-Tree-restore-returns-clause-done-goal, are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal,
@@ -19,6 +19,7 @@ from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal,
   impl-Tree-largest-returns-clause-descending-goal, impl-Tree-largest-returns-clause-real-goal,
   impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal,
   impl-Tree-roll_up-in_bounds-value-2-goal, impl-Tree-roll_up-in_bounds-value-3-goal,
+  impl-Tree-roll_up-in_bounds-value-4-goal, impl-Tree-roll_up-in_bounds-value-5-goal, impl-Tree-roll_up-in_bounds-value-6-goal,
   impl-Tree-roll_up-invariant_of-self-goal, impl-Tree-roll_up-loop-i-preserved-goal
 from Rattle.disk.crate.needs use impl-Tree-folder_named-returns-then-eq-clause-found-goal, impl-Tree-folder_named-loop-k-preserved-goal,
   impl-Tree-folder_named-returns-clause-none-goal, impl-Tree-same_place-loop-up-init-goal, impl-Tree-same_place-loop-up-preserved-goal,
@@ -31,12 +32,16 @@ use Rattle.disk.crate.proofs.Paths as paths
 use Rattle.disk.crate.proofs.Rolling as rolling
 use Rattle.disk.crate.proofs.Restoring as restoring
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.specs use FolderNamedIn, Followed, down_names, names_to, parent_in, ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
+from Rattle.disk.specs use FolderNamedIn, HeldFrom, blank, Followed, down_names, names_to, parent_in, ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
 from Rattle.disk.types use Child, Entry, Kind, Node, Total
 from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
 from native.Bool use eqb, eqb-eq-true_iff
-from native.List use drop, get_elem?, length, length-append, length-drop, length-set, set, take
+from native.List use drop, get_elem?, length, length-append, length-drop, length-set, replicate, set, take
+from Rattle.core.specs.Traits.Clone use AreClones, Equal, or_itself
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
+from std.Option use none, some
 from std.List use List, Perm, Permᴰ, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
@@ -52,8 +57,9 @@ impl-Tree-roll_up-in_bounds-value-2 known =
     (rolling.rolled_places known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2)
     known.ranges.self-invariant.parents_first in
   let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
-  omega (first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is,
-    known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0, ap length known.deref-above.ensures.value)
+  let low = first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i in
+  omega (low, known.parent.is, known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0,
+    known.loop-i.invariant.3.0, known.ranges.self-invariant.beside, ap length known.deref-below.ensures.value)
 
 pub impl-Tree-roll_up-in_bounds-value-3 {𝓁} : impl-Tree-roll_up-in_bounds-value-3-goal {𝓁}
 impl-Tree-roll_up-in_bounds-value-3 known =
@@ -62,8 +68,42 @@ impl-Tree-roll_up-in_bounds-value-3 known =
     (rolling.rolled_places known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2)
     known.ranges.self-invariant.parents_first in
   let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
-  omega (first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is,
-    known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0, ap length known.deref_mut.ensures.before)
+  let low = first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i in
+  omega (low, known.parent.is, known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0,
+    known.loop-i.invariant.3.0, known.ranges.self-invariant.beside, ap length known.deref-held.ensures.value)
+
+pub impl-Tree-roll_up-in_bounds-value-4 {𝓁} : impl-Tree-roll_up-in_bounds-value-4-goal {𝓁}
+impl-Tree-roll_up-in_bounds-value-4 known =
+  let nodes = known.loop-i.self-nodes in
+  let first = rolling.still_parents_first known.args.self.old.nodes nodes
+    (rolling.rolled_places known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2)
+    known.ranges.self-invariant.parents_first in
+  let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  let low = first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i in
+  omega (low, known.parent.is, known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0,
+    known.loop-i.invariant.3.0, known.ranges.self-invariant.beside, ap length known.deref_mut.ensures.before)
+
+pub impl-Tree-roll_up-in_bounds-value-5 {𝓁} : impl-Tree-roll_up-in_bounds-value-5-goal {𝓁}
+impl-Tree-roll_up-in_bounds-value-5 known =
+  let nodes = known.loop-i.self-nodes in
+  let first = rolling.still_parents_first known.args.self.old.nodes nodes
+    (rolling.rolled_places known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2)
+    known.ranges.self-invariant.parents_first in
+  let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  let low = first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i in
+  omega (low, known.parent.is, known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0,
+    known.loop-i.invariant.3.0, known.ranges.self-invariant.beside, ap length known.deref_mut.ensures.before, ap length known.deref-above.ensures.value)
+
+pub impl-Tree-roll_up-in_bounds-value-6 {𝓁} : impl-Tree-roll_up-in_bounds-value-6-goal {𝓁}
+impl-Tree-roll_up-in_bounds-value-6 known =
+  let nodes = known.loop-i.self-nodes in
+  let first = rolling.still_parents_first known.args.self.old.nodes nodes
+    (rolling.rolled_places known.loop-i.i known.args.self.old.nodes nodes known.loop-i.invariant.2)
+    known.ranges.self-invariant.parents_first in
+  let at_i = ap (λ list. get_elem? list known.i.result) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
+  let low = first known.i.result known.element-value.value (omega (known.i.is, known.loop-i-test.is)) at_i in
+  omega (low, known.parent.is, known.i.is, known.loop-i-test.is, known.loop-i.invariant.1, known.loop-i.invariant.2.0,
+    known.loop-i.invariant.3.0, known.ranges.self-invariant.beside, ap length known.deref_mut-2.ensures.before)
 
 pub impl-Tree-roll_up-loop-i-preserved {𝓁} : impl-Tree-roll_up-loop-i-preserved-goal {𝓁}
 impl-Tree-roll_up-loop-i-preserved known =
@@ -72,8 +112,12 @@ impl-Tree-roll_up-loop-i-preserved known =
   let i = known.i.result in
   let p = known.parent.result in
   let node = known.element-value.value in
-  let (_, few, rolled, same_names, same_next, counted) = known.loop-i.invariant in
-  let above = known.element-value-2.value in
+  let (_, few, rolled, held, same_names, same_next, counted) = known.loop-i.invariant in
+  let above = known.element-value-5.value in
+  let contents = known.loop-i.self-content in
+  let below = known.element-value-2.value in
+  let holding = known.element-value-3.value in
+  let sum = known.saturating_add-deref_mut.result in
   let added : Node = record {
     size = known.saturating_add.result;
     files = known.saturating_add-2.result;
@@ -86,16 +130,28 @@ impl-Tree-roll_up-loop-i-preserved known =
   } in
   let this : known.loop-i.i ≡ suc i = omega (known.i.is, known.loop-i-test.is) in
   let at_i = ap (λ list. get_elem? list i) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
-  let at_p = ap (λ list. get_elem? list p) (sym known.deref-above.ensures.value) ∙ known.element-value-2.is in
+  let at_p = ap (λ list. get_elem? list p) (sym known.deref-above.ensures.value) ∙ known.element-value-5.is in
+  let at_below : get_elem? contents i ≡ some below =
+    ap (λ list. get_elem? list i) (sym known.deref-below.ensures.value) ∙ known.element-value-2.is in
+  let at_holding : get_elem? contents p ≡ some holding =
+    ap (λ list. get_elem? list p) (sym known.deref-held.ensures.value) ∙ known.element-value-3.is in
   let first = rolling.still_parents_first old nodes (rolling.rolled_places known.loop-i.i old nodes rolled)
     known.ranges.self-invariant.parents_first in
   ( omega (known.i.is, known.loop-i-test.is)
   , omega (known.i.is, few)
   , subst (RolledFrom i old)
-      (ap (λ list. set list p added) (sym known.deref_mut.ensures.before) ∙ sym known.end-value ∙ known.deref_mut.ensures.after)
+      (ap (λ list. set list p added) (sym known.deref_mut-2.ensures.before) ∙ sym known.end-value-2
+        ∙ known.deref_mut-2.ensures.after)
       (rolling.one_more i p old nodes node above added (subst (λ n. RolledFrom n old nodes) this rolled) at_i at_p
         (omega (first i node (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is)) (sym known.parent.is)
         (refl, refl, refl, refl, refl, refl) (omega known.saturating_add.ensures.value) (omega known.saturating_add-2.ensures.value))
+  , (let (one, at_one, place) = rolling.was old nodes i node (rolling.rolled_places known.loop-i.i old nodes rolled) at_i in
+     subst (HeldFrom i old known.args.self.old.content)
+      (ap (λ list. set list p sum) (sym known.deref_mut.ensures.before) ∙ sym known.end-value ∙ known.deref_mut.ensures.after)
+      (rolling.held_one_more i p old known.args.self.old.content contents one below holding sum
+        (subst (λ n. HeldFrom n old known.args.self.old.content contents) this held)
+        at_one at_below at_holding (omega (first i node (omega (known.i.is, known.loop-i-test.is)) at_i, known.parent.is))
+        (sym place.0 ∙ sym known.parent.is) (omega known.saturating_add-deref_mut.ensures.value)))
   , same_names
   , same_next
   , omega (known.one.ensures.value, counted, known.i.is, known.loop-i-test.is)
@@ -116,6 +172,7 @@ impl-Tree-roll_up-invariant_of-self known =
     named = rolling.still_named old nodes _ places was.named;
     children_inside = rolling.still_inside old nodes places was.children_inside;
     families = rolling.still_families old nodes places was.families;
+    beside = omega (was.beside, rolled.0, known.loop-i.invariant.3.0);
   }
 
 pub are_named-returns-then-name_at-count-clause-no {𝓁} : are_named-returns-then-name_at-count-clause-no-goal {𝓁}
@@ -150,6 +207,34 @@ impl-Tree-add_children-overflow_add-base known =
     known.if-len-base.is, known.len-else-len-first.ensures.value, known.len-base.range, known.len-base.ensures.value,
     known.ranges.self-invariant.few.1)
 
+-- What `resize` says about a list that it made longer: the old one, and copies of the value behind it.
+abbrev Grew : List ℕ → ℕ → List ℕ → Type 0
+Grew old length-new new = (x : List ℕ) × AreClones (or_itself (Equal {A = ℕ})) (replicate (length-new - length old) 0) x
+  × new ≡ take length-new old ++ x
+
+take_longer : (items : List ℕ) (count : ℕ) → length items ≤ count → take count items ≡ items
+take_longer [] zero short = refl
+take_longer [] (suc count) short = refl
+take_longer (item ∷ rest) zero short = absurd omega
+take_longer (item ∷ rest) (suc count) short = ap (λ more. item ∷ more) (take_longer rest count (omega short))
+
+replicate_blank : (entries : List Entry) → replicate (length entries) 0 ≡ blank entries
+unfolding replicate
+replicate_blank [] = refl
+replicate_blank (_ ∷ rest) = ap (λ more. 0 ∷ more) (replicate_blank rest)
+
+-- The content list was made as long as the nodes: each new node got a zero.
+resized_content : (old : List ℕ) (folder content count : ℕ) (new : List ℕ) (entries : List Entry)
+  → Grew (set old folder content) count new → count ≡ length old + length entries
+  → new ≡ set old folder content ++ blank entries
+resized_content old folder content count new entries (x, clones, is) long =
+  let held = set old folder content in
+  let held_long : length held ≡ length old = length-set old folder content in
+  let same : x ≡ replicate (count - length held) 0 = equal_copies (replicate (count - length held) 0) x clones in
+  let more : count - length held ≡ length entries = omega (long, held_long) in
+  is ∙ ap (λ front. front ++ x) (take_longer held count (omega (long, held_long)))
+    ∙ ap (λ back. held ++ back) (same ∙ ap (λ n. replicate n 0) more ∙ replicate_blank entries)
+
 pub impl-Tree-add_children-loop-entry-preserved {𝓁} : impl-Tree-add_children-loop-entry-preserved-goal {𝓁}
 impl-Tree-add_children-loop-entry-preserved known =
   let count = length known.args.names.now in
@@ -166,6 +251,10 @@ impl-Tree-add_children-loop-entry-preserved known =
   , growing.named_tail count entry rest (subst (EntriesNamed count) is_next known.loop-entry.invariant.1)
   , omega (known.one.ensures.value, known.loop-entry.invariant.2, ap length is_next)
   )
+
+blank_long : (entries : List Entry) → length (blank entries) ≡ length entries
+blank_long [] = refl
+blank_long (_ ∷ rest) = ap suc (blank_long rest)
 
 -- The tree stays a tree when a folder gets its children.
 pub impl-Tree-add_children-invariant_of-self {𝓁} : impl-Tree-add_children-invariant_of-self-goal {𝓁}
@@ -192,6 +281,10 @@ impl-Tree-add_children-invariant_of-self known =
     sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ list. set list known.index.result above) known.deref_mut.ensures.before
       ∙ ap (λ i. set old i above) is_index in
   let is_end : known.loop-entry.entry-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let content_set : known.borrow-deref_mut-2.new ≡ set known.args.self.old.content folder known.args.content =
+    sym known.deref_mut-2.ensures.after ∙ known.end-value-2
+      ∙ ap (λ list. set list known.index.result known.args.content) known.deref_mut-2.ensures.before
+      ∙ ap (λ i. set known.args.self.old.content i known.args.content) is_index in
   let is_grown : known.loop-entry.self-nodes ≡ set old folder above ++ all_placed folder base entries =
     sym (append-nil known.loop-entry.self-nodes)
       ∙ ap (λ list. known.loop-entry.self-nodes ++ all_placed folder base list) (sym is_end) ∙ known.loop-entry.invariant.0
@@ -210,6 +303,10 @@ impl-Tree-add_children-invariant_of-self known =
     grind (is_names, is_base, length-append known.args.self.old.names known.args.names.now) in
   let more : length known.loop-entry.self-nodes ≡ length old + length entries = ap length is_grown
     ∙ growing.length_grown old folder base count entries node above at_folder childless refl is_first is_children refl refl in
+  let is_held : known.borrow-resize.new ≡ set known.args.self.old.content folder known.args.content ++ blank entries =
+    resized_content known.args.self.old.content folder known.args.content known.len-4.result known.borrow-resize.new entries
+      (subst (λ list. Grew list known.len-4.result known.borrow-resize.new) content_set known.resize.ensures.value)
+      (known.len-4.ensures.value ∙ more ∙ ap (λ n. n + length entries) (sym was.beside)) in
   let now_parents = growing.grown_parents_first old folder base count entries node above at_folder childless refl is_first is_children
     refl refl was.parents_first in
   let now_named = growing.grown_named old folder base count entries node above at_folder childless refl is_first is_children
@@ -227,6 +324,8 @@ impl-Tree-add_children-invariant_of-self known =
     named = subst (Named known.loop-entry.self-nodes) (sym long) (subst (λ list. Named list (base + count)) (sym is_grown) now_named);
     children_inside = subst ChildrenInside (sym is_grown) now_inside;
     families = subst Families (sym is_grown) now_families;
+    beside = omega (ap length is_held, length-append (set known.args.self.old.content folder known.args.content) (blank entries),
+      length-set known.args.self.old.content folder known.args.content, blank_long entries, was.beside, more);
   }
 
 pub impl-Tree-add_children-returns-clause-added {𝓁} : impl-Tree-add_children-returns-clause-added-goal {𝓁}
@@ -253,6 +352,10 @@ impl-Tree-add_children-returns-clause-added known first is_some =
     sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ list. set list known.index.result above) known.deref_mut.ensures.before
       ∙ ap (λ i. set old i above) is_index in
   let is_end : known.loop-entry.entry-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let content_set : known.borrow-deref_mut-2.new ≡ set known.args.self.old.content folder known.args.content =
+    sym known.deref_mut-2.ensures.after ∙ known.end-value-2
+      ∙ ap (λ list. set list known.index.result known.args.content) known.deref_mut-2.ensures.before
+      ∙ ap (λ i. set known.args.self.old.content i known.args.content) is_index in
   let is_grown : known.loop-entry.self-nodes ≡ set old folder above ++ all_placed folder base entries =
     sym (append-nil known.loop-entry.self-nodes)
       ∙ ap (λ list. known.loop-entry.self-nodes ++ all_placed folder base list) (sym is_end) ∙ known.loop-entry.invariant.0
@@ -266,6 +369,13 @@ impl-Tree-add_children-returns-clause-added known first is_some =
   let entries_named = subst (λ n. EntriesNamed n entries) known.len-2.ensures.value
     (known.are_named-named.ensures.yes known.if-not-named.is) in
   let was = known.ranges.self-invariant in
+  let count = length known.args.names.now in
+  let more : length known.loop-entry.self-nodes ≡ length old + length entries = ap length is_grown
+    ∙ growing.length_grown old folder base count entries node above at_folder childless refl is_first is_children refl refl in
+  let is_held : known.borrow-resize.new ≡ set known.args.self.old.content folder known.args.content ++ blank entries =
+    resized_content known.args.self.old.content folder known.args.content known.len-4.result known.borrow-resize.new entries
+      (subst (λ list. Grew list known.len-4.result known.borrow-resize.new) content_set known.resize.ensures.value)
+      (known.len-4.ensures.value ∙ more ∙ ap (λ n. n + length entries) (sym was.beside)) in
   ( grind (default_tactic, is_some, is_first)
   , ( omega (known.if-len-first.is, known.len.ensures.value, is_first, was.few.0)
     , omega (known.if-len-base.is, known.len-else-len-first.ensures.value, is_base, was.few.1)
@@ -275,6 +385,7 @@ impl-Tree-add_children-returns-clause-added known first is_some =
   , (λ one at_one.
       let same : one ≡ node = grind only (at_one, at_folder) in
       grind (default_tactic, ap (λ tree. tree.nodes) known.end-self, is_grown, same, is_first, is_children, is_base))
+  , ap (λ tree. tree.content) known.end-self ∙ is_held
   )
 
 pub impl-Tree-path_into-up-init {𝓁} : impl-Tree-path_into-up-init-goal {𝓁}
@@ -473,7 +584,9 @@ impl-Tree-restore-loop-i-preserved known =
   let now = known.loop-i.self-nodes in
   let hidden = known.loop-i.self-hidden in
   let i = known.loop-i.i in
-  let (inside, same, long, done, left, hidden_long, said, same_names, same_next, counted) = known.loop-i.invariant in
+  let (inside, same, long, done, left, hidden_long, held_long, held, said, same_names, same_next, counted) =
+    known.loop-i.invariant in
+  let contents = known.loop-i.self-content in
   let node = known.element-value.value in
   let total = known.element-totals.value in
   let below : i < length old = omega (known.loop-i-test.is, known.len-3.ensures.value, same) in
@@ -484,6 +597,9 @@ impl-Tree-restore-loop-i-preserved known =
     ap (λ list. set list i (restored node total)) (sym known.deref_mut.ensures.before)
       ∙ sym known.end-value ∙ known.deref_mut.ensures.after in
   let hidden-new : hidden ++ [ total.hidden ] ≡ known.borrow-push.new = sym known.push.ensures.value in
+  let contents-new : set contents i total.content ≡ known.borrow-deref_mut-2.new =
+    ap (λ list. set list i total.content) (sym known.deref_mut-2.ensures.before)
+      ∙ sym known.end-value-2 ∙ known.deref_mut-2.ensures.after in
   let step = restoring.one_restored old now totals hidden i node total below same hidden_long at_i
     known.element-totals.is done left said in
   let next : known.i.result ≡ i + 1 = known.i.is in
@@ -494,6 +610,17 @@ impl-Tree-restore-loop-i-preserved known =
       ∙ step.0 k one two (omega (low, next)) at_old at_total
   , λ k high. ap (λ list. get_elem? list k) (sym nodes-new) ∙ step.1 k (omega (high, next))
   , ap length (sym hidden-new) ∙ length-append hidden [ total.hidden ] ∙ omega (hidden_long, next)
+  , ap length (sym contents-new) ∙ length-set contents i total.content ∙ held_long
+  , λ k one low at_total. ap (λ list. get_elem? list k) (sym contents-new) ∙ (elim (same_or_not k i) [
+      | inl is_i ↦
+        let is_total : one ≡ total = ap (λ found. elim found [ | none ↦ total | some it ↦ it ])
+          (sym at_total ∙ ap (get_elem? totals) is_i ∙ known.element-totals.is) in
+        ap (get_elem? (set contents i total.content)) is_i
+          ∙ at_set_same contents i total.content (omega (below, held_long))
+          ∙ ap some (ap (λ it. it.content) (sym is_total))
+      | inr not_i ↦
+        at_set_other contents i k total.content not_i ∙ held k one (omega (low, next, not_i)) at_total
+    ])
   , λ k one low at_total. ap (λ list. get_elem? list k) (sym hidden-new) ∙ step.2 k one (omega (low, next)) at_total
   , same_names
   , same_next
@@ -505,7 +632,8 @@ pub impl-Tree-restore-invariant_of-self {𝓁} : impl-Tree-restore-invariant_of-
 impl-Tree-restore-invariant_of-self known =
   let old = known.args.self.old.nodes in
   let nodes = known.loop-i.self-nodes in
-  let (inside, same, long, done, left, hidden_long, said, same_names, same_next, counted) = known.loop-i.invariant in
+  let (inside, same, long, done, left, hidden_long, held_long, held, said, same_names, same_next, counted) =
+    known.loop-i.invariant in
   let was = known.ranges.self-invariant in
   let places = restoring.same_places old nodes known.args.totals.now known.loop-i.i same long done left in
   record {
@@ -515,11 +643,13 @@ impl-Tree-restore-invariant_of-self known =
     named = rolling.still_named old nodes _ places was.named;
     children_inside = rolling.still_inside old nodes places was.children_inside;
     families = rolling.still_families old nodes places was.families;
+    beside = omega (held_long, same);
   }
 
 pub impl-Tree-restore-returns-clause-done {𝓁} : impl-Tree-restore-returns-clause-done-goal {𝓁}
 impl-Tree-restore-returns-clause-done known _ =
-  let (inside, same, long, done, left, hidden_long, said, same_names, same_next, counted) = known.loop-i.invariant in
+  let (inside, same, long, done, left, hidden_long, held_long, held, said, same_names, same_next, counted) =
+    known.loop-i.invariant in
   let all : length known.args.self.old.nodes ≤ known.loop-i.i =
     omega (known.loop-i-test.is, known.len-3.ensures.value, same) in
   let nodes-new : known.args.self.new.nodes ≡ known.loop-i.self-nodes = ap (λ tree. tree.nodes) known.end-self in
@@ -530,6 +660,8 @@ impl-Tree-restore-returns-clause-done known _ =
   , (ap length hidden-new ∙ omega (hidden_long, all, inside, long), λ k total at_total.
       ap (λ list. get_elem? list k) hidden-new
         ∙ said k total (omega (at_bound known.args.totals.now k at_total, long, all)) at_total)
+  , (λ k total at_total. ap (λ list. get_elem? list k) (ap (λ tree. tree.content) known.end-self)
+      ∙ held k total (omega (at_bound known.args.totals.now k at_total, long, all)) at_total)
   )
 
 pub impl-Tree-children-returns-clause-counted {𝓁} : impl-Tree-children-returns-clause-counted-goal {𝓁}

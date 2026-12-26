@@ -100,7 +100,14 @@ fn volume_of(root: &[u16], wanted: usize, size_of: fn(&mut dyn FnMut(u64) -> u64
             made += 1;
             entries.push(Entry { name_at, name_length: length as u16, kind, size: size_of(&mut below) });
         }
-        let (added, steps) = tree.add_children(folder, &entries, &names);
+        // More than the files take, as with compressed ones.
+        let mut content = 7u64;
+        for entry in &entries {
+            if let Kind::File = entry.kind {
+                content = content.saturating_add(entry.size);
+            }
+        }
+        let (added, steps) = tree.add_children(folder, &entries, &names, content);
         steps.forget();
         assert!(added.is_some());
     }
@@ -256,6 +263,7 @@ fn same_tree(first: &Tree, second: &Tree) -> bool {
             let (a, b) = (first.node(i), second.node(i));
             a.size == b.size && a.files == b.files && a.parent == b.parent && a.first_child == b.first_child
                 && a.children == b.children && a.kind as u8 == b.kind as u8 && first.name(i) == second.name(i)
+                && first.content(i) == second.content(i)
         })
 }
 

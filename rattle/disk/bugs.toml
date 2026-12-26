@@ -219,3 +219,24 @@ meaning = "only the name of the open folder is followed, from the top"
 file = "src/lib.rt"
 old = "up = other.node(up).parent;"
 new = "up = if other.node(up).parent == 0 { 0 } else { 0 };"
+
+[[bug]]
+name = "content_forgets_a_child"
+meaning = "a folder holds only what it held itself, though it takes what all below it take"
+file = "src/lib.rt"
+old = "self.content[parent] = held.saturating_add(below);"
+new = "self.content[parent] = held;"
+
+[[bug]]
+name = "a_folder_forgets_what_it_holds"
+meaning = "the content of a listing is not kept"
+file = "src/lib.rt"
+old = "self.content[index] = content;"
+new = "self.content[index] = 0;"
+
+[[bug]]
+name = "a_new_node_holds_something"
+meaning = "a new file or folder says that it holds a byte"
+file = "src/lib.rt"
+old = "self.content.resize(self.nodes.len(), 0);"
+new = "self.content.resize(self.nodes.len(), 1);"

@@ -4072,7 +4072,7 @@ tree_from_parts-loop-remaining-preserved-2 known =
   let batch = known.deref-5.result.now in
   let entries_here : entries ≡ entries_for 0 listed.0 = grind (known.deref-4.ensures.value) ∙ entries_new in
   let batch_here : batch ≡ texts listed.0 = grind (known.deref-5.ensures.value) ∙ names_new in
-  let (first_is_new, fitted, names_added, grown) =
+  let (first_is_new, fitted, names_added, grown, _) =
     known.add_children-added.ensures.added known.in-Some-added.field-0 known.in-Some-added.is in
   let (node, at_node, no_files) = there in
   let spelled : new_tree.names ≡ tree.names ++ texts listed.0 =
@@ -4134,7 +4134,7 @@ tree_from_parts-loop-remaining-init known =
   let big : 5 < count = known.if-count-le5.is in
   let tree = known.borrow-reserve.new in
   let same : tree ≡ known.in-Some-new.field-0 = known.reserve.ensures.value in
-  let (new_names, new_next, new_nodes) = known.new-tree.ensures.made known.in-Some-new.field-0 known.in-Some-new.is in
+  let (new_names, new_next, new_nodes, _) = known.new-tree.ensures.made known.in-Some-new.field-0 known.in-Some-new.is in
   let made_names : tree.names ≡ root = ap (λ t. t.names) same ∙ new_names in
   let made_next : tree.next ≡ 0 = ap (λ t. t.next) same ∙ new_next in
   let made_nodes : tree.nodes ≡ [ alone (length root) ] = ap (λ t. t.nodes) same ∙ new_nodes in

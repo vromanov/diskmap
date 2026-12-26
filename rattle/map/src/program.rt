@@ -642,7 +642,7 @@ impl Program<News> for Browser {
         match &self.stage {
             Stage::Shown(map) => map.make_room(out, crate::header::COMMANDS, crate::header::TEXTS),
             _ => {
-                let reading = b"Reading: ".len() + 20 + b" files in ".len() + 20 + b" folders, ".len() + 26;
+                let reading = b"Reading: ".len() + 26 + b" files in ".len() + 26 + b" folders, ".len() + 26;
                 out.hold(2 + crate::header::COMMANDS, reading + crate::header::TEXTS);
                 (true, Steps::none())
             }

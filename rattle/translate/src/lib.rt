@@ -58,13 +58,14 @@ pub fn is_dark(status: u32, light: u32) -> bool
 }
 
 /// Adds what Windows found to a listing. `name` ends at its first zero. The entries `.` and `..`, which every folder has, are left out.
+/// `size` is what a file takes on the disk, and `content` the bytes that it holds. The listing sums the second.
 /// `false` if the listing has no room for the name, and then nothing changes.
 /// Memory: an entry and its name. The name is copied by a call of `std`, which counts as no step.
-pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_low: u32, name: &[u16]) -> (bool, Steps)
+pub fn add_found(listing: &mut Listing, attributes: u32, size: u64, content: u64, name: &[u16]) -> (bool, Steps)
     requires { length name.now < 65536 }
     ensures added {
         result.0 ≡ true → (count : ℕ) × (count ≤ length name.now) × specs.EndsAt name.now count
-        × specs.Adds attributes (size_high * 4294967296 + size_low) (specs.take count name.now) listing.old listing.new
+        × specs.Adds attributes size content (specs.take count name.now) listing.old listing.new
     }
     ensures refused { result.0 ≡ false → listing.new ≡ listing.old }
     ensures same { listing.new.is_read ≡ listing.old.is_read }
@@ -80,13 +81,14 @@ pub fn add_found(listing: &mut Listing, attributes: u32, size_high: u32, size_lo
         return (false, steps);
     }
     let kind = kind_of(attributes);
-    let size = match kind {
-        Kind::File => size_high as u64 * 4294967296 + size_low as u64,
-        Kind::Folder => 0,
-        Kind::Link => 0,
+    let (size, content) = match kind {
+        Kind::File => (size, content),
+        Kind::Folder => (0, 0),
+        Kind::Link => (0, 0),
     };
     listing.entries.push(Entry { name_at: listing.names.len() as u32, name_length: count as u16, kind, size });
     listing.names.extend_from_slice(&name[..count]);
+    listing.content = listing.content.saturating_add(content);
     (true, steps)
 }
 
@@ -99,6 +101,17 @@ fn word(buffer: &[u16], at: usize) -> u32
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     buffer[at] as u32 + buffer[at + 1] as u32 * 65536
+}
+
+/// Two words that stand low first, as a `LARGE_INTEGER` does.
+/// Steps: constant.
+/// Memory: none.
+fn long_word(buffer: &[u16], at: usize) -> u64
+    requires { at + 3 < length buffer.now }
+    ensures { result ≡ specs.long_word buffer.now at }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    word(buffer, at) as u64 + word(buffer, at + 2) as u64 * 4294967296
 }
 
 /// Whether one `FILE_FULL_DIR_INFO` entry is inside `buffer`, and the next one, if there is one, begins behind its name.
@@ -141,14 +154,14 @@ fn add_buffer_entry(listing: &mut Listing, buffer: &[u16], at: usize) -> (bool, 
     spec { λ run. limited_to (λ _ _ _ _. any_effects) this-clauses run }
 {
     let next_bytes = word(buffer, at);
-    let size_low = word(buffer, at + 20);
-    let size_high = word(buffer, at + 22);
+    let content = long_word(buffer, at + 20);
+    let size = long_word(buffer, at + 24);
     let attributes = word(buffer, at + 28);
     let name_bytes = word(buffer, at + 30);
     let name_start = at + 34;
     let name_length = (name_bytes / 2) as usize;
     let name_end = name_start + name_length;
-    add_found(listing, attributes, size_high, size_low, &buffer[name_start..name_end])
+    add_found(listing, attributes, size, content, &buffer[name_start..name_end])
 }
 
 /// Adds every entry of one buffer's chain. A malformed chain or a full listing gives `false`.

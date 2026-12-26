@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, ◌^◌, ◌-◌, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from Rattle.disk.types use Entry, File, Folder, Kind, Link
 from Rattle.scan.types use Listing
 from native.Bool use eqb
@@ -42,9 +42,10 @@ entry_of attributes size name names = record {
 }
 
 -- The entry and its name stand behind all others.
-abbrev pub Adds : (attributes size : ℕ) → (name : List ℕ) → Listing → Listing → Type 0
-Adds attributes size name old new = (is_dots name ≡ true → new ≡ old)
-  × (is_dots name ≡ false → (new.entries ≡ old.entries ++ [ entry_of attributes size name old.names ]) × (new.names ≡ old.names ++ name))
+abbrev pub Adds : (attributes size content : ℕ) → (name : List ℕ) → Listing → Listing → Type 0
+Adds attributes size content name old new = (is_dots name ≡ true → new ≡ old)
+  × (is_dots name ≡ false → (new.entries ≡ old.entries ++ [ entry_of attributes size name old.names ]) × (new.names ≡ old.names ++ name)
+    × (new.content ≡ min (2 ^ 64 - 1) (old.content + size_of (kind_of attributes) content)))
 
 -- Two low-first units make one 32-bit word in a buffer.
 abbrev pub word : List ℕ → ℕ → ℕ
@@ -53,11 +54,8 @@ word buffer at = get_or buffer at 0 + get_or buffer (at + 1) 0 * 65536
 abbrev pub next_bytes : List ℕ → ℕ → ℕ
 next_bytes buffer at = word buffer at
 
-abbrev pub size_low_at : List ℕ → ℕ → ℕ
-size_low_at buffer at = word buffer (at + 20)
-
-abbrev pub size_high_at : List ℕ → ℕ → ℕ
-size_high_at buffer at = word buffer (at + 22)
+abbrev pub long_word : List ℕ → ℕ → ℕ
+long_word buffer at = word buffer at + word buffer (at + 2) * 4294967296
 
 abbrev pub attributes_at : List ℕ → ℕ → ℕ
 attributes_at buffer at = word buffer (at + 28)
@@ -74,8 +72,13 @@ name_units buffer at = name_bytes_at buffer at / 2
 abbrev pub entry_name : List ℕ → ℕ → List ℕ
 entry_name buffer at = drop (at + 34) (take (at + 34 + name_units buffer at) buffer)
 
+-- `AllocationSize`: what the file takes on the disk.
 abbrev pub size_at : List ℕ → ℕ → ℕ
-size_at buffer at = size_high_at buffer at * 4294967296 + size_low_at buffer at
+size_at buffer at = long_word buffer (at + 24)
+
+-- `EndOfFile`: the bytes that it holds.
+abbrev pub content_at : List ℕ → ℕ → ℕ
+content_at buffer at = long_word buffer (at + 20)
 
 -- One entry is valid only when its header, name and next offset are inside the buffer, and the next one begins behind the name.
 abbrev pub ValidEntry : List ℕ → ℕ → Type 0
@@ -110,7 +113,7 @@ Chain buffer done at = ChainPrefix buffer done at × next_bytes buffer at ≡ 0 
 abbrev pub AddsAt : List ℕ → ℕ → Listing → Listing → Type 0
 AddsAt buffer at old new =
   (count : ℕ) × EndsAt (entry_name buffer at) count
-    × Adds (attributes_at buffer at) (size_at buffer at) (take count (entry_name buffer at)) old new
+    × Adds (attributes_at buffer at) (size_at buffer at) (content_at buffer at) (take count (entry_name buffer at)) old new
     × new.is_read ≡ old.is_read
 
 -- Offsets are added in their chain order, with intermediate listings.

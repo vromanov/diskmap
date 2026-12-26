@@ -17,7 +17,7 @@ pub from Rattle.translate.specs use AddsChain, RoomChain, listing_error
 
 -- What was not read.
 abbrev pub nothing : Listing
-nothing = record { is_read = false; entries = []; names = [] }
+nothing = record { is_read = false; entries = []; names = []; content = 0 }
 
 -- Whether no call has given a buffer yet.
 abbrev pub is_first : List (List ℕ) → Bool

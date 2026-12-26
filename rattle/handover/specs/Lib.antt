@@ -1,9 +1,9 @@
 -- What the bytes of a stream mean, and what the sender writes for a tree.
 from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.disk.specs use EntriesNamed, all_placed, alone, name, name_in
+from Rattle.disk.specs use EntriesNamed, all_placed, alone, blank, name, name_in
 from Rattle.disk.types use Entry, File, Folder, Kind, Link, Node, Tree
 from Rattle.handover.types use
-    AtEnd, AtEntry, AtFailure, AtListing, AtMark, AtName, AtProgress, AtRootLength, AtRootName, AtTag, AtVersion,
+    AtContent, Contents, AtEnd, AtEntry, AtFailure, AtListing, AtMark, AtName, AtProgress, AtRootLength, AtRootName, AtTag, AtVersion,
     BadKind, Done, Head, MissingFolder, NameOutside, NotOurs, Open, OtherVersion, Phase, Progress, Received, Receiver,
     Records, Refusal, Refused, Reported, Root, SecondRoot, Sender, Stage, TooLarge, Trailing, Truncated, Unfinished,
     UnknownMessage, Machine, AtNode
@@ -52,9 +52,9 @@ units_of (low ∷ high ∷ rest) = (low + high * 256) ∷ units_of rest
 abbrev pub mark : List ℕ
 mark = [ 68, 77, 65, 80, 84, 82, 69, 69 ]
 
--- The mark and version 1.
+-- The mark and version 2.
 abbrev pub head : List ℕ
-head = mark ++ [ 1 ]
+head = mark ++ [ 2 ]
 
 abbrev pub progress_bytes : ℕ → ℕ → List ℕ
 progress_bytes done total = 1 ∷ (le64 done ++ le64 total)
@@ -108,26 +108,48 @@ body names all (node ∷ rest) = folder_bytes names all node ++ body names all r
 abbrev pub root_bytes : List Node → List ℕ → List ℕ
 root_bytes nodes names = 6 ∷ (le16 (length (name nodes names 0)) ++ units_bytes (name nodes names 0))
 
+-- What the files of one node hold: nothing is said for none.
+abbrev pub content_bytes : ℕ → ℕ → List ℕ
+content_bytes at content = cond (eqb content 0) [] (7 ∷ (le32 at ++ le64 content))
+
+-- The contents of these nodes, of which the first has the number `at`.
+abbrev pub contents_from : ℕ → List ℕ → List ℕ
+contents_from at [] = []
+contents_from at (content ∷ rest) = content_bytes at content ++ contents_from (at + 1) rest
+
+-- What follows the last listing: the contents and the end.
+abbrev pub tail_bytes : List ℕ → ℕ → List ℕ
+tail_bytes contents unreadable = contents_from 0 contents ++ end_bytes unreadable
+
 -- All that the sender writes for a tree, after the head.
-abbrev pub tree_bytes : List Node → List ℕ → ℕ → List ℕ
-tree_bytes nodes names unreadable = root_bytes nodes names ++ (body names nodes nodes ++ end_bytes unreadable)
+abbrev pub tree_bytes : List Node → List ℕ → List ℕ → ℕ → List ℕ
+tree_bytes nodes contents names unreadable =
+  root_bytes nodes names ++ (body names nodes nodes ++ tail_bytes contents unreadable)
 
 -- What a sender has still to write.
-abbrev pub rest : Sender → List Node → List ℕ → List ℕ
-rest sender nodes names = elim sender.stage [
-  | Root ↦ root_bytes nodes names ++ (body names nodes (drop sender.at nodes) ++ end_bytes sender.unreadable)
-  | AtNode ↦ body names nodes (drop sender.at nodes) ++ end_bytes sender.unreadable
+abbrev pub rest : Sender → List Node → List ℕ → List ℕ → List ℕ
+rest sender nodes contents names = elim sender.stage [
+  | Root ↦ root_bytes nodes names ++ (body names nodes (drop sender.at nodes) ++ tail_bytes contents sender.unreadable)
+  | AtNode ↦ body names nodes (drop sender.at nodes) ++ tail_bytes contents sender.unreadable
   | Records ↦ records names (take sender.left (drop sender.child nodes))
-      ++ (body names nodes (drop (sender.at + 1) nodes) ++ end_bytes sender.unreadable)
+      ++ (body names nodes (drop (sender.at + 1) nodes) ++ tail_bytes contents sender.unreadable)
+  | Contents ↦ contents_from sender.child (drop sender.child contents) ++ end_bytes sender.unreadable
   | Done ↦ []
 ]
 
-abbrev pub weight : Stage → ℕ
-weight stage = elim stage [ | Root ↦ 3 | AtNode ↦ 1 | Records ↦ 2 | Done ↦ 0 ]
+-- How far the sender is from its end, in messages that can write nothing.
+abbrev pub ahead : List Node → Sender → ℕ
+ahead nodes sender = elim sender.stage [
+  | Root ↦ (length nodes - sender.at) + length nodes + 3
+  | AtNode ↦ (length nodes - sender.at) + length nodes + 1
+  | Records ↦ (length nodes - sender.at) + length nodes + 2
+  | Contents ↦ length nodes - sender.child
+  | Done ↦ 0
+]
 
 -- It gets smaller with each message of a block, so a block ends.
 abbrev pub left_to_fill : List Node → Sender → ℕ → ℕ
-left_to_fill nodes sender written = 4 * (1048576 - written) + (length nodes - sender.at) + weight sender.stage
+left_to_fill nodes sender written = 4 * (1048576 - written) + ahead nodes sender
 
 -- One message: it isn't too long for a block, and the sender is nearer to its end or to a full block.
 abbrev pub Moved : List Node → Sender → Sender → ℕ → ℕ → Type 0
@@ -136,11 +158,12 @@ Moved nodes old new before after = (after ≤ before + 131081) × (new.unreadabl
 
 abbrev pub pending : Sender → List Node → ℕ
 pending sender nodes = elim sender.stage [
-  | Root ↦ 0 | AtNode ↦ 0 | Records ↦ min sender.left (length nodes - sender.child) | Done ↦ 0
+  | Root ↦ 0 | AtNode ↦ 0 | Records ↦ min sender.left (length nodes - sender.child)
+  | Contents ↦ 2 * sender.child | Done ↦ 2 * sender.child
 ]
 
 abbrev pub passed : Stage → ℕ
-passed stage = elim stage [ | Root ↦ 0 | AtNode ↦ 1 | Records ↦ 0 | Done ↦ 1 ]
+passed stage = elim stage [ | Root ↦ 0 | AtNode ↦ 1 | Records ↦ 0 | Contents ↦ 2 | Done ↦ 2 ]
 
 -- What the sender's steps are counted against: twice the bytes written and the way through the tree.
 abbrev pub paid : Sender → List Node → ℕ → ℕ
@@ -203,6 +226,7 @@ pub record Shape : Type 0 where
   pub nodes : List Node
   pub names : List ℕ
   pub next : ℕ
+  pub content : List ℕ
 
 pub record State : Type 0 where
   pub phase : Phase
@@ -213,7 +237,7 @@ pub record State : Type 0 where
   pub progress : Option Progress
 
 abbrev pub shape_of : Tree → Shape
-shape_of tree = record { nodes = tree.nodes; names = tree.names; next = tree.next; }
+shape_of tree = record { nodes = tree.nodes; names = tree.names; next = tree.next; content = tree.content; }
 
 abbrev pub shape_in : Option Tree → Option Shape
 shape_in none = none
@@ -272,7 +296,7 @@ next_after (some i) _ = i + 1
 -- The tree after it took its next folder.
 abbrev pub taken_shape : Shape → Shape
 taken_shape shape = record {
-  nodes = shape.nodes; names = shape.names; next = next_after (found_in shape) (length shape.nodes);
+  nodes = shape.nodes; names = shape.names; next = next_after (found_in shape) (length shape.nodes); content = shape.content;
 }
 
 abbrev pub took_in : Option Shape → Option Shape
@@ -311,6 +335,7 @@ need phase = elim phase [
   | AtListing _ ↦ 8
   | AtEntry _ ↦ 11
   | AtName _ head ↦ cond (eqb head.length 0) 1 (head.length * 2)
+  | AtContent ↦ 12
   | AtEnd ↦ 4
   | AtFailure ↦ 4
   | Done _ ↦ 1
@@ -341,11 +366,12 @@ on_tag s tag =
   (cond (eqb tag 4) (moved_to AtEnd s)
   (cond (eqb tag 5) (moved_to AtFailure s)
   (cond (eqb tag 6) (moved_to (root_phase s.shape) s)
-  (refuse UnknownMessage s))))))
+  (cond (eqb tag 7) (moved_to AtContent s)
+  (refuse UnknownMessage s)))))))
 
 -- The tree of the root alone, whose name stands in `names`.
 abbrev pub root_shape : List ℕ → Shape
-root_shape names = record { nodes = [ alone (length names) ]; names = names; next = 0; }
+root_shape names = record { nodes = [ alone (length names) ]; names = names; next = 0; content = [ 0 ]; }
 
 abbrev pub add_root : State → State
 add_root s = cond (ltb 65535 (length s.names))
@@ -383,6 +409,7 @@ grown shape folder entries names = record {
     ++ all_placed folder (length shape.names) entries;
   names = shape.names ++ names;
   next = shape.next;
+  content = set shape.content folder 0 ++ blank entries;
 }
 
 abbrev pub attach : State → ℕ → Option Shape → State
@@ -439,6 +466,20 @@ end_of s unreadable (some shape) = moved_to (end_phase (found_in shape) unreadab
 abbrev pub on_end : State → ℕ → State
 on_end s unreadable = end_of s unreadable s.shape
 
+abbrev pub contented : Shape → ℕ → ℕ → Shape
+contented shape at content = record {
+  nodes = shape.nodes; names = shape.names; next = shape.next; content = set shape.content at content;
+}
+
+abbrev pub content_of : State → ℕ → ℕ → Option Shape → State
+content_of s at content none = refuse MissingFolder s
+content_of s at content (some shape) = cond (ltb at (length shape.nodes))
+  (moved_to AtTag (with_shape (some (contented shape at content)) s))
+  (refuse MissingFolder s)
+
+abbrev pub on_content : State → ℕ → ℕ → State
+on_content s at content = content_of s at content s.shape
+
 abbrev pub with_progress : ℕ → ℕ → State → State
 with_progress done total s = record {
   phase = s.phase; held = s.held; shape = s.shape; entries = s.entries; names = s.names;
@@ -463,7 +504,7 @@ on_listing s folder bytes = cond (eqb (u32_of bytes 0) 0)
 abbrev pub act : State → List ℕ → State
 act s bytes = elim s.phase [
   | AtMark at ↦ on_mark s at (get_or bytes 0 0)
-  | AtVersion ↦ moved_to (cond (eqb (get_or bytes 0 0) 1) AtTag (Refused OtherVersion)) s
+  | AtVersion ↦ moved_to (cond (eqb (get_or bytes 0 0) 2) AtTag (Refused OtherVersion)) s
   | AtTag ↦ on_tag s (get_or bytes 0 0)
   | AtProgress ↦ moved_to AtTag (with_progress (u64_of bytes 0) (u64_of bytes 8) s)
   | AtRootLength ↦ on_root_length s (u16_of bytes 0) s.shape
@@ -471,6 +512,7 @@ act s bytes = elim s.phase [
   | AtListing folder ↦ on_listing s folder bytes
   | AtEntry part ↦ on_entry s part bytes
   | AtName part head ↦ on_name s part head bytes
+  | AtContent ↦ on_content s (u32_of bytes 0) (u64_of bytes 4)
   | AtEnd ↦ on_end s (u32_of bytes 0)
   | AtFailure ↦ refuse (Reported (u32_of bytes 0)) s
   | Done _ ↦ refuse Trailing s
@@ -497,8 +539,8 @@ reports_bytes [] = []
 reports_bytes (report ∷ rest) = progress_bytes report.0 report.1 ++ reports_bytes rest
 
 -- The head, any number of progress messages, and all blocks of the sender.
-abbrev pub sent : List Node → List ℕ → ℕ → List (ℕ × ℕ) → List ℕ
-sent nodes names unreadable reports = head ++ (reports_bytes reports ++ tree_bytes nodes names unreadable)
+abbrev pub sent : List Node → List ℕ → List ℕ → ℕ → List (ℕ × ℕ) → List ℕ
+sent nodes contents names unreadable reports = head ++ (reports_bytes reports ++ tree_bytes nodes contents names unreadable)
 
 ----------------------------------------------------------------------------------------------------------------------------------
 -- What the receiver says
@@ -506,7 +548,7 @@ sent nodes names unreadable reports = head ++ (reports_bytes reports ++ tree_byt
 abbrev pub refusal_of : Phase → Option Refusal
 refusal_of phase = elim phase [
   | AtMark _ ↦ none | AtVersion ↦ none | AtTag ↦ none | AtProgress ↦ none | AtRootLength ↦ none | AtRootName _ ↦ none
-  | AtListing _ ↦ none | AtEntry _ ↦ none | AtName _ _ ↦ none | AtEnd ↦ none | AtFailure ↦ none | Done _ ↦ none
+  | AtListing _ ↦ none | AtEntry _ ↦ none | AtName _ _ ↦ none | AtContent ↦ none | AtEnd ↦ none | AtFailure ↦ none | Done _ ↦ none
   | Refused reason ↦ some reason
 ]
 
@@ -522,7 +564,7 @@ abbrev pub outcome : State → Result (Shape × ℕ) Refusal
 outcome s = elim s.phase [
   | AtMark _ ↦ Err Truncated | AtVersion ↦ Err Truncated | AtTag ↦ Err Truncated | AtProgress ↦ Err Truncated
   | AtRootLength ↦ Err Truncated | AtRootName _ ↦ Err Truncated | AtListing _ ↦ Err Truncated | AtEntry _ ↦ Err Truncated
-  | AtName _ _ ↦ Err Truncated | AtEnd ↦ Err Truncated | AtFailure ↦ Err Truncated
+  | AtName _ _ ↦ Err Truncated | AtContent ↦ Err Truncated | AtEnd ↦ Err Truncated | AtFailure ↦ Err Truncated
   | Done unreadable ↦ done_with unreadable s.shape
   | Refused reason ↦ Err reason
 ]
@@ -532,6 +574,7 @@ told result = elim result [ | Ok got ↦ Ok (shape_of got.tree, got.unreadable) 
 
 -- What a stream of the sender ends in: the very tree that was sent, and the number that came with it.
 abbrev pub SameTree : State → Result (Shape × ℕ) Refusal → Type 0
-SameTree fed said = (nodes : List Node) (names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ))
-  → sendable nodes names ≡ true → fed ≡ feed start_state (sent nodes names unreadable reports)
-  → said ≡ Ok (record { nodes = nodes; names = names; next = length nodes; }, unreadable)
+SameTree fed said = (nodes : List Node) (contents names : List ℕ) (unreadable : ℕ) (reports : List (ℕ × ℕ))
+  → sendable nodes names ≡ true → length contents ≡ length nodes
+  → fed ≡ feed start_state (sent nodes contents names unreadable reports)
+  → said ≡ Ok (record { nodes = nodes; names = names; next = length nodes; content = contents; }, unreadable)

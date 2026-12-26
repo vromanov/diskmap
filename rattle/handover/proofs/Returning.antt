@@ -8,10 +8,11 @@ from Rattle.handover.specs use
     head_of, holding, is_folder, kind_of, kids_of, le16, le32, le64, listing_bytes, marked, moved_to, name_units, need,
     one_less, opened, outcome, progress_bytes, records, reports_bytes, root_bytes, root_shape, sendable, sent,
     start_state, step, taken_shape, tight, tree_bytes, u16_of, u32_of, u64_of, units_bytes, units_of, units_total,
-    walked, with_listing, with_progress, with_shape, unread_phase, listed_phase, end_phase
+    walked, with_listing, with_progress, with_shape, unread_phase, listed_phase, end_phase,
+    content_bytes, contented, contents_from, on_content
 from Rattle.handover.types use
     AtEntry, AtListing, AtName, AtRootLength, AtRootName, AtTag, BadKind, Done, Head, NameOutside, Open, Progress, Refused,
-    TooLarge
+    TooLarge, MissingFolder
 from Rattle.handover.crate.proofs.Lists use take-clipped, units-long
 from Rattle.handover.crate.proofs.Receiving use
     and-true, bool-cases, chunk-acted, cut-both, feed-append
@@ -374,3 +375,71 @@ end-read shape progress unreadable found =
   grouped asked bytes refl (omega) refl
     ∙ ap (λ count. moved_to (end_phase (found_in shape) count) after) number
     ∙ ap (λ at. moved_to (end_phase at unreadable) after) found
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The contents
+
+abbrev pub nil_of : ℕ → List ℕ
+nil_of zero = []
+nil_of (suc count) = 0 ∷ nil_of count
+
+-- The tree with these contents.
+abbrev pub full : List ℕ → List Node → ℕ → List ℕ → Shape
+full names nodes next content = record { nodes = nodes; names = names; next = next; content = content; }
+
+pub set-after : (before : List ℕ) (old new : ℕ) (after : List ℕ)
+  → set (before ++ (old ∷ after)) (length before) new ≡ before ++ (new ∷ after)
+set-after [] old new after = refl
+set-after (item ∷ before) old new after = ap (λ more. item ∷ more) (set-after before old new after)
+
+-- One message for each node that has a content, into a tree that has a zero for each node that is left.
+pub contents-read : (names : List ℕ) (nodes : List Node) (next : ℕ) (progress : Option Progress) (done left : List ℕ)
+  → length done + length left ≡ length nodes → length nodes ≤ 4294967295
+  → feed (tagged (some (full names nodes next (done ++ nil_of (length left)))) progress) (contents_from (length done) left)
+    ≡ tagged (some (full names nodes next (done ++ left))) progress
+contents-read names nodes next progress done [] sizes few = refl
+contents-read names nodes next progress done (content ∷ rest) sizes few =
+  let at = length done in
+  let taken = done ++ [ content ] in
+  let before = tagged (some (full names nodes next (done ++ nil_of (length (content ∷ rest))))) progress in
+  let after = tagged (some (full names nodes next (taken ++ nil_of (length rest)))) progress in
+  let longer : length taken ≡ at + 1 = grind (lengths) in
+  let fewer : length taken + length rest ≡ length nodes = grind (lengths, sizes) in
+  let others = contents-read names nodes next progress taken rest fewer few in
+  let moved : feed after (contents_from (at + 1) rest) ≡ tagged (some (full names nodes next (taken ++ rest))) progress =
+    ap (λ from. feed after (contents_from from rest)) (sym longer) ∙ others in
+  let same : taken ++ rest ≡ done ++ (content ∷ rest) = append_assoc done [ content ] rest in
+  let one : feed before (content_bytes at content) ≡ after =
+    elim (bool-cases (eqb content 0)) [
+      | inl empty-one ↦
+        let zero-is : content ≡ 0 = (eqb-eq-true_iff content 0).0 empty-one in
+        let silent : content_bytes at content ≡ [] =
+          ap (λ empty. cond empty [] (7 ∷ (le32 at ++ le64 content))) empty-one in
+        let kept : done ++ nil_of (length (content ∷ rest)) ≡ taken ++ nil_of (length rest) =
+          sym (append_assoc done [ content ] (nil_of (length rest))
+            ∙ ap (λ value. done ++ (value ∷ nil_of (length rest))) zero-is) in
+        ap (λ bytes. feed before bytes) silent
+          ∙ ap (λ values. tagged (some (full names nodes next values)) progress) kept
+      | inr full-one ↦
+        let bytes = le32 at ++ le64 content in
+        let said : content_bytes at content ≡ 7 ∷ bytes =
+          ap (λ empty. cond empty [] (7 ∷ (le32 at ++ le64 content))) full-one in
+        let asked = step before 7 in
+        let index : u32_of bytes 0 ≡ at = u32-back at (le64 content) in
+        let number : u64_of bytes 4 ≡ content = omega in
+        let inside : ltb at (length nodes) ≡ true = (ltb-eq-true_iff at (length nodes)).1 (grind (lengths, sizes)) in
+        let set-is : set (done ++ nil_of (length (content ∷ rest))) at content ≡ taken ++ nil_of (length rest) =
+          set-after done 0 content (nil_of (length rest)) ∙ sym (append_assoc done [ content ] (nil_of (length rest))) in
+        let acted : act asked bytes ≡ after =
+          ap (λ spot. on_content asked spot (u64_of bytes 4)) index
+            ∙ ap (λ value. on_content asked at value) number
+            ∙ ap (λ fits. cond fits
+                (moved_to AtTag (with_shape
+                  (some (contented (full names nodes next (done ++ nil_of (length (content ∷ rest)))) at content)) asked))
+                (moved_to (Refused MissingFolder) asked)) inside
+            ∙ ap (λ values. tagged (some (full names nodes next values)) progress) set-is in
+        ap (λ all. feed before all) said ∙ grouped asked bytes refl (omega) refl ∙ acted
+    ] in
+  feed-then before after (content_bytes at content) (contents_from (at + 1) rest) one
+    ∙ moved
+    ∙ ap (λ values. tagged (some (full names nodes next values)) progress) same

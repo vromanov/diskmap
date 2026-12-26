@@ -12,7 +12,7 @@ from Rattle.kept.specs use Short, entry_in, joined, keeps, listed, picked, total
 from Rattle.disk.specs use EntriesNamed, Named, name_in
 from RattleGenerated.Prelude use Bool, false, true
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb, ltb-eq-true_iff
-from native.List use drop, get_elem?, length, length-append, length-drop, length-take, take
+from native.List use get_or, drop, get_elem?, length, length-append, length-drop, length-take, take
 from std.Bool use cond
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -185,24 +185,29 @@ pub listed_long : (nodes : List Node) (units : List ℕ) (at : ℕ) (numbers : L
 listed_long nodes units at [] = refl
 listed_long nodes units at (i ∷ rest) = ap suc (listed_long nodes units (at + length (name nodes units i)) rest)
 
-pub totals_long : (nodes : List Node) (numbers : List ℕ) → length (totals_for nodes numbers) ≡ length numbers
-totals_long nodes [] = refl
-totals_long nodes (i ∷ rest) = ap suc (totals_long nodes rest)
+pub got-or : (items : List ℕ) (at value : ℕ) → get_elem? items at ≡ some value → get_or items at 0 ≡ value
+got-or [] at value found = absurd (omega (at_bound [] at found))
+got-or (item ∷ rest) zero value found = grind (found)
+got-or (item ∷ rest) (suc at) value found = got-or rest at value found
+
+pub totals_long : (nodes : List Node) (contents numbers : List ℕ) → length (totals_for nodes contents numbers) ≡ length numbers
+totals_long nodes contents [] = refl
+totals_long nodes contents (i ∷ rest) = ap suc (totals_long nodes contents rest)
 
 pub placed_long : (folder base : ℕ) (entries : List Entry) → length (all_placed folder base entries) ≡ length entries
 placed_long folder base [] = refl
 placed_long folder base (entry ∷ rest) = ap suc (placed_long folder base rest)
 
-pub totals_at : (nodes : List Node) (numbers : List ℕ) (k : ℕ) (total : Total)
-  → get_elem? (totals_for nodes numbers) k ≡ some total
-  → (x : ℕ) × (get_elem? numbers k ≡ some x) × (total ≡ total_in (get_elem? nodes x))
-totals_at nodes [] k total found = absurd (omega (at_bound [] k found))
-totals_at nodes (i ∷ rest) k total found =
-  elim (head_or_tail (total_in (get_elem? nodes i)) (totals_for nodes rest) k total found) [
+pub totals_at : (nodes : List Node) (contents numbers : List ℕ) (k : ℕ) (total : Total)
+  → get_elem? (totals_for nodes contents numbers) k ≡ some total
+  → (x : ℕ) × (get_elem? numbers k ≡ some x) × (total ≡ total_in (get_elem? nodes x) (get_or contents x 0))
+totals_at nodes contents [] k total found = absurd (omega (at_bound [] k found))
+totals_at nodes contents (i ∷ rest) k total found =
+  elim (head_or_tail (total_in (get_elem? nodes i) (get_or contents i 0)) (totals_for nodes contents rest) k total found) [
     | inl first ↦ (i, ap (get_elem? (i ∷ rest)) first.0, first.1)
     | inr later ↦
       let (j, is_next, deeper) = later in
-      let (x, at_x, is_total) = totals_at nodes rest j total deeper in
+      let (x, at_x, is_total) = totals_at nodes contents rest j total deeper in
       (x, ap (get_elem? (i ∷ rest)) is_next ∙ at_x, is_total)
   ]
 

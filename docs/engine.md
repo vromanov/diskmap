@@ -67,6 +67,9 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | Joined app | an event goes to exactly one element, or to none | proved in `rattle/app` |
 | Joined app | a click on an active element names it, and a character or Backspace names the field with the focus. That field is still there afterwards. Without a target nothing changes | proved in `rattle/app` |
 | Tree of folders | a folder has the size of all that it holds, or the largest number if that is too much. No listing breaks the tree | proved in `rattle/disk` |
+| Tree of folders | beside its size on the disk a folder has the bytes of content of its files: what its listing said, and after `roll_up` with those of all folders below | proved in `rattle/disk` and `rattle/scan` |
+| Sizes on the disk | the size of an entry of a listing is `AllocationSize`, and the folder's content is the sum of `EndOfFile` of its files | proved in `rattle/translate`. That Windows fills these fields is measured, not promised |
+| Disk map | the header says what the opened folder takes on the disk, and what it holds only if the two read differently | proved in `rattle/map` |
 | Tree of folders | a small tree can stand for a whole one: each node gets the size and the number of files that it has there, and each folder says how many items it holds without nodes, and their bytes. Nothing else of the tree changes | proved in `rattle/disk` |
 | Tree of folders | the folder that is open in one tree is found in another by its names, folder by folder, and the nearest one above it stands for a folder that is gone | proved in `rattle/disk` |
 | Small map | `keep` keeps the scanned folder and then each child of at least the given size, in the order of the whole tree, up to a given number of nodes. Each kept node has the kind, name, size and number of files that it has in the whole tree, under the same parent. Each folder says how many children are left out, and their bytes | proved in `rattle/kept` |

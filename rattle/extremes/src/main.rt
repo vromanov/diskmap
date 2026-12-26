@@ -103,13 +103,13 @@ fn disk(shape: &str, n: usize) -> Tree {
     let size = |i: usize| if shape == "small" { 1 } else { 1000 + i as u64 % 7 };
     if shape == "deep" {
         for i in 0..n {
-            let (first, steps) = tree.add_children(i as u32, &[Entry { name_at: 0, name_length: 1, kind, size: 0 }], &[97]);
+            let (first, steps) = tree.add_children(i as u32, &[Entry { name_at: 0, name_length: 1, kind, size: 0 }], &[97], 0);
             steps.forget();
             first.unwrap();
         }
     } else {
         let entries: Vec<Entry> = (0..n).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: size(i) }).collect();
-        let (first, steps) = tree.add_children(0, &entries, &vec![97; n]);
+        let (first, steps) = tree.add_children(0, &entries, &vec![97; n], 0);
         steps.forget();
         first.unwrap();
     }
@@ -122,7 +122,7 @@ fn disk(shape: &str, n: usize) -> Tree {
 fn side_by_side(n: usize) -> Tree {
     let mut tree = Tree::new(&[67]).unwrap();
     let entries: Vec<Entry> = (0..n).map(|i| Entry { name_at: i as u32, name_length: 1, kind: Kind::Folder, size: 0 }).collect();
-    let (first, steps) = tree.add_children(0, &entries, &vec![97; n]);
+    let (first, steps) = tree.add_children(0, &entries, &vec![97; n], 0);
     steps.forget();
     first.unwrap();
     tree
@@ -242,6 +242,7 @@ impl Folders for Disk {
             is_read: self.shape != "refused" || path.len() == 1,
             entries: (0..count).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: 0 }).collect(),
             names: vec![97; count],
+            content: 0,
         };
         (Some(listing), once)
     }
@@ -726,13 +727,13 @@ fn main() -> u8 {
         "translate_listing" => {
             if shape == "chain" {
                 let buffer = listing_chain(n);
-                let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 };
                 let (added, steps) = add_listing(&mut listing, &buffer);
                 steps.forget();
                 assert!(added);
                 assert!(listing.entries.len() == n);
                 probe::measure(1, || {
-                    let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                    let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 };
                     let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer));
                     steps.forget();
                     black_box(added);
@@ -748,12 +749,12 @@ fn main() -> u8 {
                 } else {
                     buffer[0] = 1;
                 }
-                let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 };
                 let (added, steps) = add_listing(&mut listing, &buffer);
                 steps.forget();
                 assert!(!added);
                 probe::measure(1, || {
-                    let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };
+                    let mut listing = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 };
                     let (added, steps) = add_listing(black_box(&mut listing), black_box(&buffer));
                     steps.forget();
                     black_box(added);

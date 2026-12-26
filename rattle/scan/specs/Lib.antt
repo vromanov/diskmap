@@ -1,10 +1,10 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.disk.specs use counted, depth, Fits, FolderAt, Grown, NoFolder, path
+from Rattle.disk.specs use blank, counted, depth, Fits, FolderAt, Grown, NoFolder, path
 from Rattle.disk.types use Entry, Kind, Node, Tree
 from Rattle.scan.types use Listing, Progress, Scan
 from RattleGenerated.Prelude use ⊤
 pub from native.List use drop
-from native.List use get_elem?, length
+from native.List use get_elem?, length, set
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
@@ -28,6 +28,13 @@ Adds folder listing nodes names bad nodes' names' bad' =
     × (names' ≡ names ++ listing.names) × (bad' ≡ bad))
   ⊎ (((listing.is_read ≡ false) ⊎ (Fits nodes names folder listing.entries listing.names → ⊥))
     × (nodes' ≡ nodes) × (names' ≡ names) × (bad' ≡ bad + 1))
+
+abbrev pub Fitting : List Node → (names : List ℕ) → ℕ → Listing → Type 0
+Fitting nodes names folder listing = Fits nodes names folder listing.entries listing.names
+
+-- The folder has the bytes of content that its listing counted, and each new node has none of its own.
+abbrev pub Contents : ℕ → Listing → List ℕ → List ℕ → Type 0
+Contents folder listing old new = new ≡ set old folder listing.content ++ blank listing.entries
 
 -- One folder after the other gets its listing.
 abbrev pub Added : List ℕ → List Listing → List Node → (names : List ℕ) → (bad : ℕ) → List Node → (names' : List ℕ) → (bad' : ℕ) → Type 0

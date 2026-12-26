@@ -15,8 +15,8 @@ new = "if attributes / DIRECTORY % 2 == 0 && attributes / REPARSE_POINT % 2 == 0
 [[bug]]
 name = "large_file_is_small"
 meaning = "a file of 4 GB or more shows only the rest over 4 GB"
-old = "size_high as u64 * 4294967296 + size_low as u64"
-new = "size_low as u64"
+old = "word(buffer, at) as u64 + word(buffer, at + 2) as u64 * 4294967296"
+new = "word(buffer, at) as u64"
 
 [[bug]]
 name = "file_named_dot"
@@ -75,8 +75,8 @@ new = "at = 0;"
 [[bug]]
 name = "size_halves_swapped"
 meaning = "the high and low halves of a file size are exchanged"
-old = "add_found(listing, attributes, size_high, size_low, &buffer[name_start..name_end])"
-new = "add_found(listing, attributes, size_low, size_high, &buffer[name_start..name_end])"
+old = "word(buffer, at) as u64 + word(buffer, at + 2) as u64 * 4294967296"
+new = "word(buffer, at + 2) as u64 + word(buffer, at) as u64 * 4294967296"
 
 [[bug]]
 name = "name_bytes_as_units"
@@ -155,3 +155,15 @@ name = "entry_read_twice"
 meaning = "the listing is right, but each entry of the buffer is read a second time"
 old = "        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
 new = "        let mut again = Listing { is_read: false, entries: Vec::new(), names: Vec::new() };\n        let (_, twice) = add_buffer_entry(&mut again, buffer, at);\n        steps.add(twice);\n        let (added, named) = add_buffer_entry(listing, buffer, at);\n"
+
+[[bug]]
+name = "the_size_is_the_content"
+meaning = "a file takes on the disk what it holds, so a compressed file looks large"
+old = "let size = long_word(buffer, at + 24);"
+new = "let size = long_word(buffer, at + 20);"
+
+[[bug]]
+name = "content_is_not_counted"
+meaning = "a folder says that its files hold nothing"
+old = "listing.content = listing.content.saturating_add(content);"
+new = "let _ = content;"

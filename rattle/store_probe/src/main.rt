@@ -35,10 +35,10 @@ fn tree(root: &[u16], round: u64) -> Tree {
     let mut tree = Tree::new(root).expect("a short root");
     let entry = |name_at, name_length, kind, size| Entry { name_at, name_length, kind, size };
     let entries = [entry(0, 4, Kind::Folder, 0), entry(4, 4, Kind::File, 100 + round), entry(8, 4, Kind::Folder, 0)];
-    let (first, steps) = tree.add_children(0, &entries, &wide("subsfileрабö"));
+    let (first, steps) = tree.add_children(0, &entries, &wide("subsfileрабö"), 900 + round);
     steps.forget();
     let entries = [entry(0, 3, Kind::File, 7000 + round), entry(3, 3, Kind::Link, 0)];
-    let (_, steps) = tree.add_children(first.expect("the entries fit"), &entries, &wide("biglnk"));
+    let (_, steps) = tree.add_children(first.expect("the entries fit"), &entries, &wide("biglnk"), 90000 + round);
     steps.forget();
     tree.roll_up().forget();
     tree
@@ -48,7 +48,7 @@ fn same(one: &Tree, other: &Tree) -> bool {
     one.len() == other.len()
         && (0..one.len() as u32).all(|i| {
             let (a, b) = (one.node(i), other.node(i));
-            one.name(i) == other.name(i) && a.size == b.size && a.files == b.files && a.parent == b.parent
+            one.name(i) == other.name(i) && a.size == b.size && a.files == b.files && a.parent == b.parent && one.content(i) == other.content(i)
         })
 }
 

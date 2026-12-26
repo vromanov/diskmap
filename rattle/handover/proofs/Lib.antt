@@ -13,6 +13,7 @@ from std.List use append-nil, append_assoc
 from Rattle.handover.crate.needs use push_units-loop-group-preserved-goal, push_units-returns-clause-read-goal, claim_units-loop-i-preserved-goal,
     impl-Sender-put_root-returns-clause-fast-goal, impl-Sender-put_listing-returns-clause-same-goal,
     impl-Sender-put_folder-returns-clause-same-goal, impl-Sender-put_record-returns-clause-same-goal,
+    impl-Sender-put_content-returns-clause-same-goal,
     impl-Sender-put_record-returns-clause-moved-goal, impl-Sender-put_record-returns-clause-fast-goal,
     impl-Sender-put_root-returns-clause-moved-goal,
     impl-Machine-next_folder-returns-clause-taken-goal, impl-Machine-next_folder-returns-clause-folder-goal,
@@ -35,13 +36,15 @@ from native.List use get_elem?
 from Rattle.handover.crate.proofs.Receiving use took, fits-holds, fits-fails, option-cases, chunk-held, chunk-acted, chunk-passed, some-need, cut-both
 from Rattle.handover.specs use act, close_listing, feed, fits, holding, need, opened, shape_of, taken_shape, grown, marked, after_take, state, takes
 from Rattle.disk.specs use all_placed
-from std.Bool use true
+from std.Bool use cond, true
 from native.List use set
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.disk.types use Entry
 from Rattle.disk.specs use Fits
 from Rattle.handover.crate.proofs.Sending use body-next, listed-folder, listing-sent, record-next, no-records, drop-capped, entry-long, file-node, unread-node
 from Rattle.handover.specs use body, claimed, entry_bytes, folder_bytes, kids_of, listing_bytes, records
+from Rattle.disk.specs use blank
+from Rattle.handover.specs use content_bytes, contents_from, end_bytes, le32, le64, rest
 from Rattle.disk.specs use name
 from Rattle.handover.specs use folder_bytes
 from native.Bool use eqb
@@ -217,9 +220,42 @@ impl-Sender-put_folder-returns-clause-same known =
       elim way.if-first_child-eq0.branch [
         | inl unread ↦
           let three = unread-node names nodes node way.in-Folder.is unread.if-first_child-eq0.is in
-          grind (append_assoc, whole, three, next, known.requires, unread.end-self, unread.push-then-first_child-eq0.ensures.value)
+          grind (append_assoc, whole, three, next, known.requires, unread.end-self, unread.push.ensures.value)
         | inr read ↦ read.put_listing.ensures.same
       ]
+  ]
+
+pub impl-Sender-put_content-returns-clause-same {𝓁} : impl-Sender-put_content-returns-clause-same-goal {𝓁}
+impl-Sender-put_content-returns-clause-same known =
+  let contents = known.args.tree.now.content in
+  let k = known.args.self.old.child in
+  let long : length contents ≡ length known.args.tree.now.nodes = known.ranges.tree-invariant.beside in
+  elim known.if-child-count.branch [
+    | inl way ↦
+      let gone : drop k contents ≡ [] =
+        drop-past contents k (omega (long, way.if-child-count.is, known.counts-count.ensures.nodes)) in
+      grind (append_assoc, append-nil, gone, known.requires, known.end-self, way.self-stage-is, way.self-child-is,
+        way.push.ensures.value, way.put32.ensures.value)
+    | inr way ↦
+      let value = way.content-content.result in
+      let next : k + 1 ≡ suc k = omega in
+      let whole : contents_from k (drop k contents) ≡ content_bytes k value ++ contents_from (k + 1) (drop (k + 1) contents) =
+        ap (λ left. contents_from k left) (drop-head contents k value way.content-content.ensures.value)
+          ∙ ap (λ from. content_bytes k value ++ contents_from (k + 1) (drop from contents)) (sym next) in
+      let written : known.args.out.new ≡ known.args.out.old ++ content_bytes k value =
+        elim way.if-content-ne0.branch [
+          | inl full ↦
+            let said : content_bytes k value ≡ 7 ∷ (le32 k ++ le64 value) =
+              ap (λ empty. cond empty [] (7 ∷ (le32 k ++ le64 value)))
+                ((eqb-eq-false_iff value 0).1 full.if-content-ne0.is) in
+            grind (append_assoc, said, full.push-then-content-ne0.ensures.value, full.put32-then-content-ne0.ensures.value,
+              full.put64.ensures.value)
+          | inr empty ↦
+            let silent : content_bytes k value ≡ [] =
+              ap (λ none. cond none [] (7 ∷ (le32 k ++ le64 value))) ((eqb-eq-true_iff value 0).1 empty.if-content-ne0.is) in
+            grind (append-nil, silent, empty.end-out)
+        ] in
+      grind (append_assoc, written, whole, known.requires, known.end-self, way.self-stage-is, way.self-child-is)
   ]
 
 pub impl-Machine-next_folder-returns-clause-taken {𝓁} : impl-Machine-next_folder-returns-clause-taken-goal {𝓁}
@@ -228,10 +264,11 @@ impl-Machine-next_folder-returns-clause-taken known =
     | inl way ↦
       let before = way.in-Some.field-0 in
       let after = way.borrow-tree-in-Some.new in
-      let found = took before.nodes before.names before.next after.next way.take_folder.result.0
+      let found = took before.nodes before.names before.content before.next after.next way.take_folder.result.0
         way.take_folder.ensures.found way.take_folder.ensures.none in
       let shape : shape_of after ≡ taken_shape (shape_of before) =
-        λ i. record { nodes = way.take_folder.ensures.same.0 i; names = way.take_folder.ensures.same.1 i; next = found.1 i; } in
+        λ i. record { nodes = way.take_folder.ensures.same.0 i; names = way.take_folder.ensures.same.1 i; next = found.1 i;
+        content = way.take_folder.ensures.same_content i; } in
       grind (shape, way.in-Some.is, way.end-value, known.end-self)
     | inr way ↦ grind (way.in-None.is, way.end-value, known.end-self)
   ]
@@ -242,7 +279,7 @@ impl-Machine-next_folder-returns-clause-folder known =
     | inl way ↦
       let before = way.in-Some.field-0 in
       let after = way.borrow-tree-in-Some.new in
-      let found = took before.nodes before.names before.next after.next way.take_folder.result.0
+      let found = took before.nodes before.names before.content before.next after.next way.take_folder.result.0
         way.take_folder.ensures.found way.take_folder.ensures.none in
       grind (found.0, way.in-Some.is, way.value-is)
     | inr way ↦ grind (way.in-None.is, way.value-is)
@@ -291,8 +328,12 @@ impl-Machine-close_listing-returns known =
                   ∙ ap (λ found. marked before.nodes folder (length entries) found
                       ++ all_placed folder (length before.names) entries) (sym there.3.1) in
               let text : after.names ≡ before.names ++ names = said.2 ∙ ap (λ more. before.names ++ more) units in
+              let summed : after.content ≡ (grown (shape_of before) folder entries names).content =
+                said.4 ∙ ap (λ items. set before.content folder 0 ++ blank items) listed in
               let shape : shape_of after ≡ grown (shape_of before) folder entries names =
-                λ i. record { nodes = nodes i; names = text i; next = some-tree.add_children-added.ensures.same_next i; } in
+                λ i. record {
+                  nodes = nodes i; names = text i; next = some-tree.add_children-added.ensures.same_next i; content = summed i;
+                } in
               grind (taken, shape, something.1, way.if-units-ne0.is, way.self-phase-is, way.self-tree-is, some-tree.in-Some.is,
                 some-tree.end-value, some-tree.self-phase-is, some-tree.is_some.ensures.value, some-tree.if-is_some.branch,
                 known.clear.ensures.empties, known.clear-2.ensures.empties, known.end-self)
@@ -588,12 +629,12 @@ sendable-returns known =
   grind (rest, known.after-if-end-count.branch, known.nodes.invariant.2, known.nodes.invariant.5, known.nodes.invariant.6)
 
 pub impl-Receiver-finish-returns-clause-same_tree {𝓁} : impl-Receiver-finish-returns-clause-same_tree-goal {𝓁}
-impl-Receiver-finish-returns-clause-same_tree known nodes names unreadable reports good fed =
-  let came = arrival nodes names unreadable reports good in
+impl-Receiver-finish-returns-clause-same_tree known nodes contents names unreadable reports good each fed =
+  let came = arrival nodes contents names unreadable reports good each in
   let same = fed ∙ came.1 in
   let machine = known.args.self.machine in
   let phase : machine.phase ≡ Done unreadable = ap (λ s. s.phase) same in
-  let shape : shape_in machine.tree ≡ some (record { nodes = nodes; names = names; next = length nodes; }) =
+  let shape : shape_in machine.tree ≡ some (record { nodes = nodes; names = names; next = length nodes; content = contents; }) =
     ap (λ s. s.shape) same in
   elim known.match-phase.branch [
     | inl way ↦

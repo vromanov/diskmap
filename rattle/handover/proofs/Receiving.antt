@@ -134,18 +134,18 @@ true-named count (entry ∷ rest) all =
   λ i other found. named-at count entry rest all others i other found
 
 -- What `take_folder` promises is what the meaning of the bytes takes.
-pub took : (nodes : List Node) (names : List ℕ) (next later : ℕ) (found : Option ℕ)
+pub took : (nodes : List Node) (names content : List ℕ) (next later : ℕ) (found : Option ℕ)
   → ((i : ℕ) → found ≡ some i → (next ≤ i) × FolderAt nodes i × NoFolder next i nodes × (later ≡ i + 1))
   → (found ≡ none → NoFolder next (length nodes) nodes × (later ≡ length nodes))
-  → (found ≡ found_in (record { nodes = nodes; names = names; next = next; }))
-    × (later ≡ next_after (found_in (record { nodes = nodes; names = names; next = next; })) (length nodes))
-took nodes names next later none one nothing =
+  → (found ≡ found_in (record { nodes = nodes; names = names; next = next; content = content; }))
+    × (later ≡ next_after (found_in (record { nodes = nodes; names = names; next = next; content = content; })) (length nodes))
+took nodes names content next later none one nothing =
   let said = nothing refl in
-  let searched : found_in (record { nodes = nodes; names = names; next = next; }) ≡ none = first-none nodes next said.0 in
+  let searched : found_in (record { nodes = nodes; names = names; next = next; content = content; }) ≡ none = first-none nodes next said.0 in
   (sym searched, said.1 ∙ ap (λ found. next_after found (length nodes)) (sym searched))
-took nodes names next later (some i) one nothing =
+took nodes names content next later (some i) one nothing =
   let said = one i refl in
-  let searched : found_in (record { nodes = nodes; names = names; next = next; }) ≡ some i =
+  let searched : found_in (record { nodes = nodes; names = names; next = next; content = content; }) ≡ some i =
     first-found nodes next i said.0 said.1 said.2 in
   (sym searched, said.3 ∙ ap (λ found. next_after found (length nodes)) (sym searched))
 

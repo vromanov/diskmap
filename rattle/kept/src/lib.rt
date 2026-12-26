@@ -56,7 +56,7 @@ fn pick(tree: &Tree, folder: u32, floor: u64, most: usize, from: &mut Vec<u32>, 
     -> (bool, Steps)
     requires known { folder < length tree.now.nodes }
     ensures sorted {
-        result.0 ≡ true → specs.Picked tree.now.nodes tree.now.names folder floor most from.old from.new totals.old totals.new
+        result.0 ≡ true → specs.Picked tree.now.nodes tree.now.content tree.now.names folder floor most from.old from.new totals.old totals.new
             out.new.entries out.new.names out.new.hidden
     }
     ensures fast { result.1 ≤ specs.held_by tree.now.nodes folder }
@@ -85,7 +85,8 @@ fn pick(tree: &Tree, folder: u32, floor: u64, most: usize, from: &mut Vec<u32>, 
             out.entries.push(Entry { name_at: out.names.len() as u32, name_length: child.name_length, kind: child.kind, size });
             out.names.extend_from_slice(tree.name(at));
             from.push(at);
-            totals.push(Total { size: child.size, files: child.files, hidden: Hidden { items: 0, bytes: 0 } });
+            let content = tree.content(at);
+            totals.push(Total { size: child.size, content, files: child.files, hidden: Hidden { items: 0, bytes: 0 } });
         } else {
             items += 1;
             bytes = bytes.saturating_add(child.size);
@@ -109,7 +110,7 @@ pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
     }
     ensures same {
         (small : types.Small) → result.0 ≡ Some small
-            → specs.Same tree.now.nodes tree.now.names small.tree.nodes small.tree.names small.from small.totals
+            → specs.Same tree.now.nodes tree.now.content tree.now.names small.tree.nodes small.tree.names small.from small.totals
     }
     ensures under {
         (small : types.Small) → result.0 ≡ Some small → specs.Under tree.now.nodes small.tree.nodes small.from
@@ -137,7 +138,8 @@ pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
     let mut from = Vec::new();
     from.push(0u32);
     let mut totals = Vec::new();
-    totals.push(Total { size: root.size, files: root.files, hidden: Hidden { items: 0, bytes: 0 } });
+    let content = tree.content(0);
+    totals.push(Total { size: root.size, content, files: root.files, hidden: Hidden { items: 0, bytes: 0 } });
     let mut out = Listing { entries: Vec::new(), names: Vec::new(), hidden: Hidden { items: 0, bytes: 0 } };
     let mut i = 0;
     while i < from.len() {
@@ -156,7 +158,7 @@ pub fn keep(tree: &Tree, floor: u64, most: usize) -> (Option<Small>, Steps)
             }
             let total = totals[i];
             totals[i] = Total { hidden: out.hidden, ..total };
-            let (added, more) = small.add_children(i as u32, &out.entries, &out.names);
+            let (added, more) = small.add_children(i as u32, &out.entries, &out.names, 0);
             steps.add(more);
             if added.is_none() {
                 return (None, steps);

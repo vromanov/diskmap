@@ -15,7 +15,7 @@ from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, I
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
 from Rattle.map.types use LastTime, Stamp, Unread, Folders, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
 from Rattle.map.types use header-Header, header-Note, program-Browser, program-News, program-Stage
-from Rattle.words.specs use AddsNumber, AddsSize
+from Rattle.words.specs use AddsCount, AddsNumber, AddsSize, Measures
 from RattleGenerated.Prelude use ⊤
 from RattleIntegers.Integer use ℤ, pos, ◌<ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb, leb, ltb
@@ -304,6 +304,10 @@ abbrev pub size_in : Option Node → ℕ
 size_in none = 0
 size_in (some node) = node.size
 
+-- The bytes of content of the files in the opened folder, which can be more than what they take on the disk.
+abbrev pub held_in : Map → ℕ
+held_in map = get_or map.tree.content map.folder 0
+
 abbrev pub inner : Rect → Rect
 inner area = record { x = area.x + 1; y = area.y + 1; width = area.width - 2; height = area.height - 2; }
 
@@ -321,14 +325,14 @@ caption_area label area = record { x = area.x + 5; y = area.y; width = area.widt
 
 -- The caption has the name of the node, and behind three spaces its size if the tile is wide. The small items have `+` and their count.
 abbrev pub Captioned : List Node → (names : List ℕ) → (wide : Bool) → (items : ℕ) → Option ℕ → List ℕ → List ℕ → Type 0
-Captioned nodes names wide items none old new = AddsNumber items (old ++ [ 43 ]) new
+Captioned nodes names wide items none old new = AddsCount items (old ++ [ 43 ]) new
 Captioned nodes names false items (some node) old new = new ≡ old ++ name nodes names node
 Captioned nodes names true items (some node) old new =
   AddsSize (size_in (get_elem? nodes node)) ((old ++ name nodes names node) ++ [ 32, 32, 32 ]) new
 
--- The most text units that a caption can add. The number needs at most 20 units, and a size at most 26.
+-- The most text units that a caption can add. A count needs at most 26 units, and so does a size.
 abbrev pub caption_units_node : List Node → List ℕ → Option ℕ → ℕ
-caption_units_node nodes names none = 21
+caption_units_node nodes names none = 27
 caption_units_node nodes names (some node) = length (name nodes names node) + 29
 
 abbrev pub caption_units : List Node → List ℕ → Tile → ℕ
@@ -351,6 +355,11 @@ DrawsTile nodes names label hovered tile old new =
 abbrev pub in_word : List ℕ
 in_word =
   [ 32, 105, 110, 32 ]
+
+-- " on the disk, holds "
+abbrev pub holds_word : List ℕ
+holds_word =
+  [ 32, 111, 110, 32, 116, 104, 101, 32, 100, 105, 115, 107, 44, 32, 104, 111, 108, 100, 115, 32 ]
 
 -- " files"
 abbrev pub files_word : List ℕ
@@ -455,13 +464,21 @@ count_in none = 0
 count_in (some node) = node.files
 
 -- The size of a folder and how many files it holds, such as `12.4 GB in 5120 files`.
-abbrev pub TotalText : Option Node → List ℕ → List ℕ → Type 0
-TotalText folder old new = (size number : List ℕ) × AddsSize (size_in folder) old size × AddsNumber (count_in folder) (size ++ in_word) number
-  × (new ≡ number ++ said_for (count_in folder) file_word files_word)
+-- What the folder holds is said only if it reads differently from what it takes on the disk.
+abbrev pub HoldsText : Option Node → (content : ℕ) → List ℕ → List ℕ → Type 0
+HoldsText folder content old new =
+  (((tenths unit : ℕ) × Measures (size_in folder) tenths unit × Measures content tenths unit) × (new ≡ old))
+  ⊎ (((tenths unit : ℕ) → Measures (size_in folder) tenths unit → Measures content tenths unit → ⊥)
+    × AddsSize content (old ++ holds_word) new)
+
+abbrev pub TotalText : Option Node → (content : ℕ) → List ℕ → List ℕ → Type 0
+TotalText folder content old new = (size sizes number : List ℕ) × AddsSize (size_in folder) old size
+  × HoldsText folder content size sizes
+  × AddsCount (count_in folder) (sizes ++ in_word) number × (new ≡ number ++ said_for (count_in folder) file_word files_word)
 
 -- The size and the path of a node, or how many small items a folder has and the path of the folder.
 abbrev pub TileText : List Node → (names : List ℕ) → Tile → Option ℕ → List ℕ → List ℕ → Type 0
-TileText nodes names tile none old new = (number : List ℕ) × AddsNumber tile.items old number
+TileText nodes names tile none old new = (number : List ℕ) × AddsCount tile.items old number
   × (new ≡ (number ++ said_for tile.items small_item small_items) ++ path_text nodes names tile.inside)
 TileText nodes names tile (some node) old new = (size : List ℕ) × AddsSize (size_in (get_elem? nodes node)) old size
   × (new ≡ (size ++ [ 32, 32, 32 ]) ++ path_text nodes names node)
@@ -482,7 +499,7 @@ unread_one (Records _) = damaged_one_word
 -- What the second line of the header says: the tile under the mouse, or what the mouse can do and how much could not be read.
 abbrev pub AboutText : Map → Option ℕ → List ℕ → List ℕ → Type 0
 AboutText map none old new = (count_of map.unreadable ≡ 0 → new ≡ old ++ click_hint)
-  × (0 < count_of map.unreadable → (number : List ℕ) × AddsNumber (count_of map.unreadable) ((old ++ click_hint) ++ full_stop) number
+  × (0 < count_of map.unreadable → (number : List ℕ) × AddsCount (count_of map.unreadable) ((old ++ click_hint) ++ full_stop) number
      × (new ≡ number ++ said_for (count_of map.unreadable) (unread_one map.unreadable) (unread_words map.unreadable)))
 AboutText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
   × TileText map.tree.nodes map.tree.names tile tile.node old new
@@ -596,11 +613,11 @@ lead_steps (some _) =
 
 -- The most text units that the size and the file count can add.
 abbrev pub total_units : ℕ
-total_units = 26 + length in_word + 20 + length files_word
+total_units = 26 + length holds_word + 26 + length in_word + 26 + length files_word
 
 -- The most text units that the hint under the header can add.
 abbrev pub hint_units_node : Map → Tile → Option ℕ → ℕ
-hint_units_node map tile none = 20 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside)
+hint_units_node map tile none = 26 + length small_items + length (path_text map.tree.nodes map.tree.names tile.inside)
 hint_units_node map tile (some node) = 26 + 3 + length (path_text map.tree.nodes map.tree.names node)
 
 abbrev pub hint_units_tile : Map → Option Tile → ℕ
@@ -609,7 +626,7 @@ hint_units_tile map (some tile) = hint_units_node map tile tile.node
 
 abbrev pub hint_units_hovered : Map → Option ℕ → ℕ
 hint_units_hovered map none =
-  length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 20 + length (unread_words map.unreadable)) 0
+  length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 26 + length (unread_words map.unreadable)) 0
 hint_units_hovered map (some i) = hint_units_tile map (get_elem? map.tiles i)
 
 abbrev pub about_units : Map → ℕ
@@ -650,7 +667,7 @@ abbrev pub DrawsHeader : Map → (reserve : ℕ) → PictureView → PictureView
 DrawsHeader map reserve old new = (has_header map.width map.height map.dpi ≡ false → new ≡ old)
   × (has_header map.width map.height map.dpi ≡ true → (first second : List ℕ)
      × (first ≡ old.texts.items ++ path_text map.tree.nodes map.tree.names map.folder)
-     × TotalText (get_elem? map.tree.nodes map.folder) first second
+     × TotalText (get_elem? map.tree.nodes map.folder) (held_in map) first second
      × HintText map map.hovered second new.texts.items
      × (new.commands.items ≡ ((old.commands.items
           ++ [ written (path_line map.width map.dpi) Title (length old.texts.items) (length first) ])
@@ -717,13 +734,13 @@ reading_commands width height count = filled (whole width height) 0x1e1a18 0x1e1
 
 -- Such as `Reading: 5120 files in 310 folders, 12.4 GB`.
 abbrev pub ReadingText : (files folders bytes : ℕ) → List ℕ → Type 0
-ReadingText files folders bytes text = (one two : List ℕ) × AddsNumber files reading_word one
-  × AddsNumber folders (one ++ said_for files file_in files_in) two
+ReadingText files folders bytes text = (one two : List ℕ) × AddsCount files reading_word one
+  × AddsCount folders (one ++ said_for files file_in files_in) two
   × AddsSize bytes (two ++ said_for folders folder_comma folders_word) text
 
 -- The most text units that the reading line can add.
 abbrev pub reading_units : ℕ
-reading_units = length reading_word + 20 + length files_in + 20 + length folders_word + 26
+reading_units = length reading_word + 26 + length files_in + 26 + length folders_word + 26
 
 -- How much of the table is read, in percent. While its pieces aren't known, that is 0. Once all of them are read, there is no
 -- percentage left to say.
@@ -1433,7 +1450,7 @@ path_steps nodes names node = depth nodes node + 1 + length (path_text nodes nam
 
 -- A name, three spaces and a size. Or a plus and a number of at most 10 digits.
 abbrev pub caption_steps_node : List Node → List ℕ → Option ℕ → ℕ
-caption_steps_node nodes names none = 21
+caption_steps_node nodes names none = 41
 caption_steps_node nodes names (some node) = length (name nodes names node) + 26
 
 abbrev pub caption_steps : List Node → List ℕ → Tile → ℕ
@@ -1445,10 +1462,10 @@ drawing nodes names [] = 0
 drawing nodes names (tile ∷ tiles) = 1 + caption_steps nodes names tile + drawing nodes names tiles
 
 abbrev pub total_steps : ℕ
-total_steps = 23 + length in_word + 20 + length files_word
+total_steps = 8 + 23 + length holds_word + 23 + length in_word + 40 + length files_word
 
 abbrev pub hint_steps_node : Map → Tile → Option ℕ → ℕ
-hint_steps_node map tile none = 20 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside
+hint_steps_node map tile none = 40 + length small_items + path_steps map.tree.nodes map.tree.names tile.inside
 hint_steps_node map tile (some node) = 26 + path_steps map.tree.nodes map.tree.names node
 
 abbrev pub hint_steps_tile : Map → Option Tile → ℕ
@@ -1492,7 +1509,7 @@ hint_walk map = hint_walk_hovered map map.hovered
 abbrev pub room_steps : Map → ℕ
 room_steps map = length map.tiles + (depth map.tree.nodes map.folder + 1) + hint_walk map
 
--- While the disk is read: two numbers of at most 20 digits, a size, and the words.
+-- While the disk is read: two counts, a size, and the words.
 abbrev pub reading_steps : ℕ
 reading_steps = length reading_word + 40 + length files_in + 40 + length folders_word + 23
 

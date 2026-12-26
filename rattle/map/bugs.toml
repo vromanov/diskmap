@@ -231,8 +231,8 @@ new = "say_path(out, &self.tree, self.folder);"
 [[bug]]
 name = "folders_are_files"
 meaning = "while the disk is read, the number of files stands for that of the folders"
-old = "out.say_number(folders)"
-new = "out.say_number(files)"
+old = "out.say_count(folders)"
+new = "out.say_count(files)"
 
 [[bug]]
 name = "total_of_the_whole_disk"
@@ -841,3 +841,17 @@ meaning = "moving the mouse takes the words of the last map away, and makes it l
 file = "src/lib.rt"
 old = "            Event::Moved { x, y } => {\n                let (under, steps) = self.tile_at(x, y);\n"
 new = "            Event::Moved { x, y } => {\n                self.last = None;\n                let (under, steps) = self.tile_at(x, y);\n"
+
+[[bug]]
+name = "holds_is_never_said"
+meaning = "a folder of compressed files doesn't say what it holds"
+file = "src/lib.rt"
+old = "        if !alike {\n            let holds"
+new = "        if !alike && alike {\n            let holds"
+
+[[bug]]
+name = "holds_the_size_on_disk"
+meaning = "what a folder holds is what it takes on the disk"
+file = "src/lib.rt"
+old = "            let content = out.say_size(held);"
+new = "            let content = out.say_size(whole.size);"

@@ -14,12 +14,14 @@ ghost { from std.List use List };
 /// The longest path that Windows can have, in units.
 const LONGEST_PATH: usize = 32768;
 
-/// What a folder holds. Each entry names a part of `names`.
+/// What a folder holds. Each entry names a part of `names`. `content` is the bytes of content of its files, which can be more
+/// than what they take on the disk.
 #[derive(Drop)]
 pub struct Listing {
     pub is_read: bool,
     pub entries: Vec<Entry>,
     pub names: Vec<u16>,
+    pub content: u64,
 }
 
 /// How much was found so far. A link counts as a file.
@@ -81,7 +83,7 @@ fn read_some<F: Folders>(from: &F, tree: &Tree, folders: &[u32]) -> (Vec<Listing
                 let Some(listing) = answer else { return (listings, asked, steps) };
                 listing
             }
-            None => Listing { is_read: false, entries: Vec::new(), names: Vec::new() },
+            None => Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 },
         };
         listings.push(listing);
     }
@@ -174,6 +176,10 @@ fn take_some(tree: &mut Tree, most: usize) -> (Vec<u32>, Steps)
 fn add_one(tree: &mut Tree, unreadable: u64, folder: u32, listing: &Listing) -> (u64, Steps)
     requires { unreadable + 1 < 2 ^ 64 }
     ensures added { specs.Adds folder listing.now tree.old.nodes tree.old.names unreadable tree.new.nodes tree.new.names result.0 }
+    ensures contents {
+        listing.now.is_read ≡ true → specs.Fitting tree.old.nodes tree.old.names folder listing.now
+            → specs.Contents folder listing.now tree.old.content tree.new.content
+    }
     ensures same_next { tree.new.next ≡ tree.old.next }
     ensures few { result.0 ≤ unreadable + 1 }
     ensures fast { result.1 ≤ 2 * length listing.now.entries }
@@ -181,7 +187,7 @@ fn add_one(tree: &mut Tree, unreadable: u64, folder: u32, listing: &Listing) -> 
     if !listing.is_read {
         return (unreadable + 1, Steps::none());
     }
-    let (first, steps) = tree.add_children(folder, &listing.entries, &listing.names);
+    let (first, steps) = tree.add_children(folder, &listing.entries, &listing.names, listing.content);
     match first {
         Some(_) => (unreadable, steps),
         None => (unreadable + 1, steps),

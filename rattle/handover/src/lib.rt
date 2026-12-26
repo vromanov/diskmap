@@ -25,6 +25,8 @@ const UNREAD: u8 = 3;
 const END: u8 = 4;
 const FAILURE: u8 = 5;
 const ROOT: u8 = 6;
+/// What the files of one folder hold. These messages come after the last listing.
+const CONTENT: u8 = 7;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Numbers and names. All numbers are little-endian.
@@ -129,7 +131,7 @@ pub fn start(out: &mut Vec<u8>)
     out.push(82);
     out.push(69);
     out.push(69);
-    out.push(1);
+    out.push(2);
 }
 
 /// Writes how far the reading is. It can stand wherever a message can.
@@ -159,6 +161,8 @@ pub enum Stage {
     AtNode,
     /// The entries of the listing of the node `at` that are left.
     Records,
+    /// What the files of the folder `child` hold, if anything.
+    Contents,
     Done,
 }
 
@@ -301,7 +305,7 @@ impl Sender {
     /// Memory: none.
     pub fn new(unreadable: u32) -> Sender
         ensures {
-            (tree : DiskTree) → specs.rest result tree.nodes tree.names ≡ specs.tree_bytes tree.nodes tree.names unreadable
+            (tree : DiskTree) → specs.rest result tree.nodes tree.content tree.names ≡ specs.tree_bytes tree.nodes tree.content tree.names unreadable
         }
     {
         Sender { stage: Stage::Root, at: 0, child: 0, left: 0, unreadable }
@@ -312,8 +316,8 @@ impl Sender {
     fn put_root(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.Root }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -336,8 +340,8 @@ impl Sender {
                 × (node.first_child ≢ 0)
         }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -363,17 +367,16 @@ impl Sender {
     fn put_folder(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.AtNode }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
     {
         let (count, _) = tree.counts();
         if self.at >= count as usize {
-            out.push(END);
-            put32(out, self.unreadable);
-            self.stage = Stage::Done;
+            self.child = 0;
+            self.stage = Stage::Contents;
             return Steps::none();
         }
         let node = tree.node(self.at as u32);
@@ -394,13 +397,41 @@ impl Sender {
         }
     }
 
+    /// The content of the node `child`, or the end after the last node.
+    /// Memory: the message in `out`.
+    fn put_content(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
+        requires { self.old.stage ≡ types.Contents }
+        ensures same {
+            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
+        }
+        ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
+        ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
+    {
+        let (count, _) = tree.counts();
+        if self.child >= count as usize {
+            out.push(END);
+            put32(out, self.unreadable);
+            self.stage = Stage::Done;
+        } else {
+            let content = tree.content(self.child as u32);
+            if content != 0 {
+                out.push(CONTENT);
+                put32(out, self.child as u32);
+                put64(out, content);
+            }
+            self.child += 1;
+        }
+        Steps::none()
+    }
+
     /// The next entry of a listing, or the way to the next node after the last one.
     /// Memory: the entry in `out`.
     fn put_record(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         requires { self.old.stage ≡ types.Records }
         ensures same {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.names
-            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
+            ≡ out.old ++ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
         }
         ensures moved { specs.Moved tree.now.nodes self.old self.new (length out.old) (length out.new) }
         ensures fast { result + 1 + specs.paid self.old tree.now.nodes (length out.old) ≤ specs.paid self.new tree.now.nodes (length out.new) }
@@ -426,10 +457,10 @@ impl Sender {
     /// Memory: the block, which keeps its room for the next one.
     pub fn next_block(&mut self, tree: &Tree, out: &mut Vec<u8>) -> Steps
         ensures sent {
-            out.new ++ specs.rest self.new tree.now.nodes tree.now.names
-            ≡ specs.rest self.old tree.now.nodes tree.now.names
+            out.new ++ specs.rest self.new tree.now.nodes tree.now.content tree.now.names
+            ≡ specs.rest self.old tree.now.nodes tree.now.content tree.now.names
         }
-        ensures more { out.new ≡ [] → specs.rest self.old tree.now.nodes tree.now.names ≡ [] }
+        ensures more { out.new ≡ [] → specs.rest self.old tree.now.nodes tree.now.content tree.now.names ≡ [] }
         ensures bounded { length out.new ≤ 1048575 + 131081 }
         ensures fast { result + specs.paid self.old tree.now.nodes 0 ≤ specs.paid self.new tree.now.nodes (length out.new) + 1 }
     {
@@ -441,6 +472,7 @@ impl Sender {
                 Stage::Root => self.put_root(tree, out),
                 Stage::AtNode => self.put_folder(tree, out),
                 Stage::Records => self.put_record(tree, out),
+                Stage::Contents => self.put_content(tree, out),
                 Stage::Done => break,
             };
             steps.add(more);
@@ -517,6 +549,8 @@ pub enum Phase {
     AtListing(u32),
     AtEntry(Open),
     AtName(Open, Head),
+    /// The node and the content of a folder.
+    AtContent,
     AtEnd,
     AtFailure,
     Done(u32),
@@ -536,6 +570,7 @@ fn need(phase: Phase) -> usize
         Phase::AtListing(_) => 8,
         Phase::AtEntry(_) => 11,
         Phase::AtName(_, head) => if head.length == 0 { 1 } else { head.length as usize * 2 },
+        Phase::AtContent => 12,
         Phase::AtEnd => 4,
         Phase::AtFailure => 4,
         _ => 1,
@@ -609,6 +644,7 @@ impl Machine {
                 };
                 return steps;
             }
+            CONTENT => self.phase = Phase::AtContent,
             END => self.phase = Phase::AtEnd,
             FAILURE => self.phase = Phase::AtFailure,
             _ => self.phase = Phase::Refused(Refusal::UnknownMessage),
@@ -654,7 +690,7 @@ impl Machine {
         } else {
             match &mut self.tree {
                 Some(tree) => {
-                    let (added, more) = tree.add_children(folder, &self.entries, &self.names);
+                    let (added, more) = tree.add_children(folder, &self.entries, &self.names, 0);
                     steps.add(more);
                     self.phase = if added.is_some() { Phase::AtTag } else { Phase::Refused(Refusal::TooLarge) };
                 }
@@ -730,6 +766,19 @@ impl Machine {
         steps
     }
 
+    /// What the files of one folder hold.
+    /// Memory: none.
+    fn on_content(&mut self, at: u32, content: u64)
+        ensures value { specs.state self.new ≡ specs.on_content (specs.state self.old) at content }
+        ensures kept { (self.new.entries ≡ self.old.entries) × (specs.next_of (specs.state self.new) ≡ specs.next_of (specs.state self.old)) }
+    {
+        let set = match &mut self.tree {
+            Some(tree) => tree.set_content(at, content),
+            None => false,
+        };
+        self.phase = if set { Phase::AtTag } else { Phase::Refused(Refusal::MissingFolder) };
+    }
+
     /// The end, which is good only when each folder had its listing.
     /// Memory: none.
     fn on_end(&mut self, unreadable: u32) -> Steps
@@ -760,7 +809,7 @@ impl Machine {
         match self.phase {
             Phase::AtMark(at) => self.on_mark(at, group[0]),
             Phase::AtVersion => {
-                self.phase = if group[0] == 1 { Phase::AtTag } else { Phase::Refused(Refusal::OtherVersion) };
+                self.phase = if group[0] == 2 { Phase::AtTag } else { Phase::Refused(Refusal::OtherVersion) };
             }
             Phase::AtTag => return self.on_tag(group[0]),
             Phase::AtProgress => {
@@ -797,6 +846,7 @@ impl Machine {
             }
             Phase::AtEntry(part) => return self.on_entry(part, group),
             Phase::AtName(part, head) => return self.on_name(part, head, group),
+            Phase::AtContent => self.on_content(u32_at(group, 0), u64_at(group, 4)),
             Phase::AtEnd => return self.on_end(u32_at(group, 0)),
             Phase::AtFailure => self.phase = Phase::Refused(Refusal::Reported(u32_at(group, 0))),
             Phase::Done(_) => self.phase = Phase::Refused(Refusal::Trailing),

@@ -78,9 +78,9 @@ pub trait Kernel<H> {
 
 #[total]
 fn unread() -> Listing
-    ensures { (result.is_read ≡ false) × (result.entries ≡ []) × (result.names ≡ []) }
+    ensures { (result.is_read ≡ false) × (result.entries ≡ []) × (result.names ≡ []) × (result.content ≡ 0) }
 {
-    Listing { is_read: false, entries: Vec::new(), names: Vec::new() }
+    Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0 }
 }
 
 /// All that a folder holds, or an unread listing. A folder with an end takes what `create` takes, for each of its buffers one step
@@ -90,10 +90,10 @@ pub fn list<H, K: Kernel<H>>(kernel: &K, path: &[u16]) -> (Listing, Steps)
     ensures read {
         result.0.is_read ≡ true → (opened : _) × K-Kernel.Created kernel.now path.now opened
             × specs.Whole (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened
-                (record { is_read = false; entries = result.0.entries; names = result.0.names })
+                (record { is_read = false; entries = result.0.entries; names = result.0.names; content = result.0.content })
     }
     ensures unread {
-        result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ [])
+        result.0.is_read ≡ false → (result.0.entries ≡ []) × (result.0.names ≡ []) × (result.0.content ≡ 0)
             × (K-Kernel.Refused kernel.now path.now
                 ⊎ (opened : _) × K-Kernel.Created kernel.now path.now opened
                     × specs.Unreadable (K-Kernel.Gave kernel.now) (K-Kernel.Said kernel.now) opened)

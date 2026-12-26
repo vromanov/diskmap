@@ -214,7 +214,7 @@ captions nodes names short (tile ∷ tiles) known =
   let rest = captions nodes names short tiles (λ k t at_k. known (suc k) t at_k) in
   let head : caption_units nodes names tile ≤ 30 = elim (known 0 tile refl) [
     | inl nothing ↦
-      let is : caption_units nodes names tile ≡ 21 = ap (Rattle.map.specs.caption_units_node nodes names) nothing in
+      let is : caption_units nodes names tile ≡ 27 = ap (Rattle.map.specs.caption_units_node nodes names) nothing in
       omega only is
     | inr (n, is_n, _, _) ↦
       let is : caption_units nodes names tile ≡ length (name nodes names n) + 29 =
@@ -242,7 +242,7 @@ small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) w
   let path : length (path_text map.tree.nodes names map.folder) ≤ 1 =
     subst (λ f. length (path_text map.tree.nodes names f) ≤ 1) (sym folder)
       (subst (λ l. length (path_text l names 0) ≤ 1) (sym nodes_are) root_path) in
-  let total : total_units ≡ 56 = refl in
+  let total : total_units ≡ 108 = refl in
   let click : length click_hint ≡ 48 = refl in
   let hint : hint_units map ≤ 48 =
     let no_lead : Rattle.map.specs.lead_units map.last ≡ 0 = ap (λ l. Rattle.map.specs.lead_units l) not_kept in
@@ -254,7 +254,7 @@ small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) w
     let all_read : ltb 0 (count_of map.unreadable) ≡ false = ap (λ u. ltb 0 (count_of u)) unreadable in
     let is : hint_units map ≡ length click_hint + 0 =
       bare ∙ ap (λ flag. length click_hint + cond flag
-        (length Rattle.map.specs.full_stop + 20 + length (Rattle.map.specs.unread_words map.unreadable)) 0) all_read in
+        (length Rattle.map.specs.full_stop + 26 + length (Rattle.map.specs.unread_words map.unreadable)) 0) all_read in
     omega (is, click) in
   (omega only five, omega (tiles, path, total, hint))
 
