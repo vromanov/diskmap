@@ -16,14 +16,6 @@ from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
 from Rattle.ntfs.types use Link, Part
 from Rattle.ntfs.specs use root_line, listing, used_by, used_in, links_of, named, named_in, in_folder, Line, is_a_folder, under, next_folder, walk, shown_lines, shown_nodes, line_texts, line_owners, Item, Spot, a_folder, sort_of, bytes_of, one_name, link_of, resolved, taken, collected, texts, owners_of, entries_for, Roomy, Resolves, AllResolve, taken_hold, held_in, is_file, summed
 
--- The flags of a record decide whether it is a folder.
-pub folder_yes : (f : ℕ) → (bit_and f 2 ≡ 0 → ⊥) → bit_and f 4 ≡ 0 → a_folder f ≡ true
-folder_yes f two four = grind (two, four)
-
-pub folder_no : (f : ℕ) → (bit_and f 2 ≡ 0) ⊎ (bit_and f 4 ≡ 0 → ⊥) → a_folder f ≡ false
-folder_no f (inl two) = grind (two)
-folder_no f (inr four) = grind (four)
-
 -- What a name of a part adds in each case.
 pub outside : (part : Part) (link : Link) (sizes kinds : List ℕ) (seen : List Bool)
   → (length kinds ≤ link.rec) ⊎ ((length sizes ≤ link.rec) ⊎ (length seen ≤ link.rec))
@@ -185,15 +177,6 @@ at_flag [] zero v found = absurd (grind (found))
 at_flag [] (suc i) v found = absurd (grind (found))
 at_flag (x ∷ rest) zero v found = grind (found)
 at_flag (x ∷ rest) (suc i) v found = at_flag rest i v found
-
-pub sort_link : (f : ℕ) → (bit_and f 4 ≡ 0 → ⊥) → sort_of f ≡ Shortcut
-sort_link f four = grind (four)
-
-pub sort_folder : (f : ℕ) → a_folder f ≡ true → bit_and f 4 ≡ 0 → sort_of f ≡ Folder
-sort_folder f folder four = grind (folder, four)
-
-pub sort_file : (f : ℕ) → a_folder f ≡ false → bit_and f 4 ≡ 0 → sort_of f ≡ File
-sort_file f folder four = grind (folder, four)
 
 pub bytes_none : (f size : ℕ) → (a_folder f ≡ true) ⊎ (bit_and f 4 ≡ 0 → ⊥) → bytes_of f size ≡ 0
 bytes_none f size (inl folder) = grind (folder)

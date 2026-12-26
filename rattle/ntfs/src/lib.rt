@@ -1234,24 +1234,34 @@ fn take_name(
 {
     let (part_index, link_index) = spot;
     let Some(part) = parts.get(part_index as usize) else { return false };
+    prove! { (spot.0 < length parts.now) × (item_at parts.now spot.0 ≡ some part.now) };
     let Some(link) = part.links.get(link_index as usize).copied() else { return false };
+    prove! { item_at part.now.links spot.1 ≡ some link };
     let owner = link.rec as usize;
     if owner >= kinds.len() || owner >= values.len() || owner >= seen.len() {
         return true;
     }
+    prove! { link.rec < length kinds.now };
+    prove! { link.rec < length (taken_list values.now big.now) };
+    prove! { link.rec < length seen.old };
     let kind_bits = kinds[owner];
+    prove! { get_or kinds.now link.rec 0 ≡ kind_bits };
     if kind_bits & 1 == 0 {
         return true;
     }
     let is_folder = kind_bits & 2 != 0 && kind_bits & 4 == 0;
+    prove! { is_folder ≡ specs.a_folder kind_bits };
     if is_folder && seen[owner] {
         return true;
     }
+    prove! { (specs.a_folder kind_bits && get_or seen.old link.rec false) ≡ false };
     let name_start = link.at as usize;
     let name_length = link.len as usize;
     if name_start > part.names.len() || name_length > part.names.len() - name_start {
         return true;
     }
+    prove! { link.at ≤ length part.now.names };
+    prove! { link.len ≤ length part.now.names - link.at };
     if name_length > LIMIT || names.len() > LIMIT - name_length || entries.len() >= LIMIT {
         return false;
     }
@@ -1262,6 +1272,7 @@ fn take_name(
     } else {
         Kind::File
     };
+    prove! { kind ≡ specs.sort_of kind_bits };
     let size = if is_folder || kind_bits & 4 != 0 { 0 } else { disk::taken_of(values[owner], big) };
     entries.push(Entry {
         name_at: names.len() as u32, name_length: name_length as u16, kind, size,
