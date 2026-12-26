@@ -82,6 +82,7 @@ The scripts of the gallery are in `rattle/gallery/scripts`. Each part gets one, 
 - A part of the window that lies off the hidden screen isn't painted there. Before a `picture`, write `size`, which moves the window back.
 - `size` takes about 100 ms itself: `hands` waits for the program to be between two messages, twice.
 - The program gets an empty folder of its own for kept maps, which is deleted after the run. The person's maps are not touched.
+  `compare` and `bench` do the same: `driver` starts no program without such a folder, given to it as `LOCALAPPDATA`.
 - The program ends with `hands`, also when `hands` is stopped. They share a job.
 - No step changes files. To change them while the window is open, let the script take `picture ready` and then `until changed.png 30`.
   An outside program waits for ready.png to appear, and then changes the files.
