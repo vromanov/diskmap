@@ -32,14 +32,23 @@ pub fn measure<F: FnMut() + Drop>(parts: u128, work: F) {
     measure_rounds(ROUNDS, parts, work);
 }
 
+/// What the process holds once the allocator has given back its reserve. With several threads that reserve differs from run
+/// to run by megabytes, and so hides or fakes a leak. What the work didn't free stays.
+#[unconfined]
+#[partial]
+fn held() -> u64 {
+    std::alloc::release_kept();
+    kilobytes("VmRSS:")
+}
+
 /// Does the work `rounds` times. Prints the median time of one of its `parts` in ns, the most memory that it took at once in KB,
-/// and how much more the process holds after the last round than after the middle one. The allocator keeps a reserve for
-/// itself, which stops growing after a round or two, or after about 12 if the work starts threads. A leak grows with each round.
+/// and how much more the process holds after the last round than after the middle one, see `held`. A leak grows with each
+/// round.
 #[unconfined]
 #[partial]
 pub fn measure_rounds<F: FnMut() + Drop>(rounds: usize, parts: u128, mut work: F) {
     let mut times: Vec<u128> = Vec::with_capacity(rounds);
-    let before = kilobytes("VmRSS:");
+    let before = held();
     forget_peak();
     let mut after_middle = 0;
     for round in 0..rounds {
@@ -47,11 +56,11 @@ pub fn measure_rounds<F: FnMut() + Drop>(rounds: usize, parts: u128, mut work: F
         work();
         times.push(start.elapsed().as_nanos() / parts);
         if round == rounds / 2 {
-            after_middle = kilobytes("VmRSS:");
+            after_middle = held();
         }
     }
     let peak = kilobytes("VmHWM:");
-    let after_last = kilobytes("VmRSS:");
+    let after_last = held();
     times.sort();
     println!("{} {} {}", times[rounds / 2], peak.saturating_sub(before), after_last.saturating_sub(after_middle));
 }

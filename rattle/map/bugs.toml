@@ -407,7 +407,7 @@ new = "Stage::Shown(_) => (false, Steps::none()),"
 name = "extra_empty_tile"
 meaning = "a map without any tile gets one with no pixels, and nothing that a folder holds"
 old = "        level += 1;\n    }\n    steps\n}\n"
-new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };\n        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0, other: 0 });\n    }\n    steps\n}\n"
+new = "        level += 1;\n    }\n    if tiles.len() == 0 {\n        let nothing = Rect { x: area.x, y: area.y, width: 0, height: 0 };\n        tiles.push(Tile { node: None, inside: folder, items: 0, area: nothing, depth: 0, holder: 0, base: 0, colour: 0, other: 0, empties: false });\n    }\n    steps\n}\n"
 
 [[bug]]
 name = "move_changes_the_dpi"
@@ -424,8 +424,8 @@ new = "    let (shares, sorted) = tree.largest(place.folder, least);\n    steps.
 [[bug]]
 name = "folder_laid_twice"
 meaning = "the right tiles, but each folder is laid out twice"
-old = "    let (cuts, laid) = layout::tile(&sizes, width, height);\n    steps.add(laid);\n"
-new = "    let (cuts, laid) = layout::tile(&sizes, width, height);\n    steps.add(laid);\n    let (_, again) = layout::tile(&sizes, width, height);\n    steps.add(again);\n"
+old = "    let (cuts, laid) = layout::tile(&sizes, main.width, main.height);\n    steps.add(laid);\n"
+new = "    let (cuts, laid) = layout::tile(&sizes, main.width, main.height);\n    steps.add(laid);\n    let (_, again) = layout::tile(&sizes, main.width, main.height);\n    steps.add(again);\n"
 
 [[bug]]
 name = "point_looked_up_twice"
@@ -899,8 +899,62 @@ old = "let free = out.say_size(space.free);"
 new = "let free = out.say_size(space.used);"
 
 [[bug]]
+name = "strip_beside_hidden"
+meaning = "the strip shows items of 0 bytes while items with bytes are left out"
+old = "let count = if place.caption > 0 && rest == 0 { others } else { 0 };"
+new = "let count = if place.caption > 0 { others } else { 0 };"
+
+[[bug]]
+name = "strip_in_deeper_folders"
+meaning = "each folder below the opened one has a strip too"
+old = "let count = if place.caption > 0 && rest == 0 { others } else { 0 };"
+new = "let count = if rest == 0 { others } else { 0 };"
+
+[[bug]]
+name = "strip_takes_half"
+meaning = "the strip takes half of the place"
+old = "let high = if caption < height / 8 { caption } else { height / 8 };"
+new = "let high = height / 2;"
+
+[[bug]]
+name = "strip_over_the_tiles"
+meaning = "the tiles with bytes lie under the strip"
+old = "let main = Rect { x: 0, y: 0, width, height: height - high };"
+new = "let main = Rect { x: 0, y: 0, width, height };"
+
+[[bug]]
+name = "strip_too_crowded"
+meaning = "each item has its own part however small it gets"
+old = "let each = count as u64 <= strip_slots(strip, place.caption) && empties.len() == count as usize;"
+new = "let each = empties.len() == count as usize;"
+
+[[bug]]
+name = "strip_without_count"
+meaning = "items that are too many for the strip have no tile at all"
+old = "else if each { items.len() } else { 1 };"
+new = "else if each { items.len() } else { 0 };"
+
+[[bug]]
+name = "nothing_said_as_a_size"
+meaning = "an item of 0 bytes is not said to have 0 bytes"
+old = "let mut steps = if item.size > 0 {"
+new = "let mut steps = if true {"
+
+[[bug]]
+name = "further_name_not_said"
+meaning = "a further name of a file does not say that it is counted under another name"
+old = "Kind::Again => out.say(b\"0 bytes, this file is counted under another name\"),"
+new = "Kind::Again => out.say(b\"0 bytes\"),"
+
+[[bug]]
 name = "unknown_input_redraws"
 meaning = "an input that the map doesn't know draws all again"
 file = "src/program.rt"
 old = "_ => (nothing(), Steps::none()),"
 new = "_ => (self.changed(Animate::Nothing), Steps::none()),"
+
+[[bug]]
+name = "strip_count_says_plus"
+meaning = "the tile of many items of 0 bytes says only a plus and their number"
+old = "if tile.empties {"
+new = "if false {"

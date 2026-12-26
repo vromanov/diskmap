@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.map.specs use drawing, fill_steps, looking, room_steps
 from Rattle.map.crate.given use arrange-given, fill-given, impl-Map-draw-given, impl-Map-tile_at-given, impl-Map-tile_of-given
-from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, beside_root, scaled, sizes_from, tiles_from, under_header, PictureView,
+from Rattle.map.specs use AllInside, AllTilesIn, Blank, Covers, DrawsTiles, Full, Levels, Standing, beside_root, scaled, sizes_from, strip_from, tiles_from, under_header, PictureView,
   header_units, tiles_units, draw_units
 from Rattle.map.crate.given use impl-Map-text_room-given
 from Rattle.map.types use Tile
@@ -22,6 +22,12 @@ fill = record {
     ≡ now.args.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.others now.at 0 now.cuts)
     × AllInside now.width now.height now.cut-iterator × (now.i + length now.cut-iterator ≡ length now.cuts)
     × (now.written ≡ now.i);
+  -- The tiles so far and those for the parts of the strip that are left are all.
+  loop-part = λ now. (now.tiles.old ++ strip_from now.place now.area now.items now.count now.j now.part-iterator
+    ≡ (now.args.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.others now.at 0 now.cuts)
+      ++ strip_from now.place now.area now.items now.count 0 now.parts)
+    × AllInside now.area.width now.area.height now.part-iterator × (now.j + length now.part-iterator ≡ length now.parts)
+    × (now.added ≡ now.j);
 }
 
 -- The tiles before `i` have been looked at. Those from `i` to `end` are the level above, and the new ones stand behind them.

@@ -530,9 +530,12 @@ fn main() -> u8 {
             }
         }
         "text_ime" => {
-            let text = vec![97u32; n];
-            let committed = vec![0x1F600u32; n];
-            probe::measure(1, || { black_box(ime_insert(black_box(&text), n, black_box(&committed))); });
+            // A text of 16 units for each item, so that both sizes whose times are compared take fresh pages from the system each
+            // round. A shorter one gets the last round's warm pages back, and the time seems to grow faster than the text.
+            let length = 16 * n;
+            let text = vec![97u32; length];
+            let committed = vec![0x1F600u32; length];
+            probe::measure(1, || { black_box(ime_insert(black_box(&text), length, black_box(&committed))); });
         }
         "list_scroll" => {
             let state = Scroll { offset: 0, visible: 10, total: n };
@@ -659,8 +662,8 @@ fn main() -> u8 {
         }
         "scan" => {
             let from = Disk { shape: String::from(shape), n };
-            // A chain of folders starts no thread, and the others start eight.
-            let rounds = if shape == "deep" { probe::ROUNDS } else { 25 };
+            // Nine rounds keep the largest case under 5 s. A scan that doesn't free 256 KB of each round shows.
+            let rounds = if shape == "deep" { probe::ROUNDS } else { 9 };
             probe::measure_rounds(rounds, 1, || {
                 let (scan, asked, walked) = scan::scan(black_box(&from), Tree::new(&[67]).unwrap(), 65536, 3);
                 asked.forget();
