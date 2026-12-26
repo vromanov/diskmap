@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod View ⦃this_target : ThisTarget⦄ where
+
 -- What the browser is after each input of `view::show`, and what its two pictures hold.
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌

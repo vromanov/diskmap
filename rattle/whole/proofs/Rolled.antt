@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Rolled ⦃this_target : ThisTarget⦄ where
+
 -- What `roll_up` makes of the finished tree of the made-up disk: `R` has the bytes and the files of all.
 
 from Prim.Native.Nat use ℕ, min, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌

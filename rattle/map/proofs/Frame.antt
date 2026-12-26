@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Frame ⦃this_target : ThisTarget⦄ where
+
 -- All that a frame draws lies in the window.
 from Prim.Native.Nat use ℕ, max, min, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front

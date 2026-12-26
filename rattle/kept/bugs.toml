@@ -157,3 +157,31 @@ meaning = "a kept map is read without the drive's numbers"
 file = "src/file.rt"
 old = "tree.measured(space);"
 new = "tree.measured(None);"
+
+[[bug]]
+name = "coarse_has_no_sizes"
+meaning = "the coarse tree of F5 has folders of no size"
+file = "src/lib.rt"
+old = '''    let (restored, changed) = coarse.restore(&totals);
+    steps.add(changed);
+    if !restored {
+        return (None, steps);
+    }
+'''
+new = ''''''
+
+[[bug]]
+name = "coarse_loses_the_drive"
+meaning = "the coarse tree of F5 forgets what the drive said"
+file = "src/lib.rt"
+old = '''coarse.measured(tree.space());'''
+new = '''coarse.measured(None);'''
+
+[[bug]]
+name = "coarse_is_nothing"
+meaning = "the lazy answer: no coarse tree, so F5 keeps the whole one"
+file = "src/lib.rt"
+old = '''    (Some(coarse), steps)
+'''
+new = '''    (None, steps)
+'''

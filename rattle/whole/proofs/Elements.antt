@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Elements ⦃this_target : ThisTarget⦄ where
+
 -- What the panel of `elements` is like: only its button can be pressed, and nothing lies over it.
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌

@@ -8,6 +8,7 @@ rattle_library(
         "//crates/disk",
         "//crates/draw",
         "//crates/engine",
+        "//crates/kept",
         "//crates/layout",
         "//crates/rights",
         "//crates/steps",

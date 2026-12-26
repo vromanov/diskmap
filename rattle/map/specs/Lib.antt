@@ -1,9 +1,14 @@
 pub from Rattle.disk.specs use spread
 from Rattle.disk.specs use spread
+from RattleGenerated.Prelude use ThisTarget
+mod specs ⦃this_target : ThisTarget⦄ where
+
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
 from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, empties_of, hidden_at, large_of, name, other_used, others_of, path, rest_of
 from Rattle.disk.types use Child, Hidden, Node, Space, Tree, Kind, File, Folder, Link, Again
+pub from Rattle.kept.specs use RootFolder, Short
+from Rattle.kept.specs use Coarse, RootFolder, Short
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
 from Rattle.draw.specs use colour, filled, readable_by, written
@@ -1546,6 +1551,17 @@ abbrev pub keep_steps : program-Stage → Map → ℕ
 keep_steps (program-Stage.Shown before) map = cond (is_some before.last) (mark_steps before map) 0
 keep_steps _ map = 0
 
+-- The map of the coarse tree in place of `before`'s: in its folder or the nearest one above it, with its mark, and as a map
+-- from the last time that is read anew.
+abbrev pub Coarser : Map → ℕ → ℕ → ℕ → Map → Type 0
+Coarser before width height dpi next =
+  Coarse before.tree next.tree × (next.unreadable ≡ before.unreadable)
+    × (next.last ≡ some (record { when = none; percent = 0; }))
+    × (next.width ≡ width) × (next.height ≡ height) × (next.dpi ≡ dpi)
+    × Followed next.tree.nodes next.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) next.folder
+    × MarkedTile before next next.hovered
+    × Full next.tree.nodes next.tree.hidden (beside_root next.tree.nodes next.tree.space next.folder) next.folder (under_header width height dpi) (scaled 20 dpi) (length next.tiles) next.tiles
+
 -- On a map from the last time the reading's percentage grows, and never falls. Nothing else changes.
 abbrev pub ReadOn : (now : ℕ) → program-Browser → program-Browser → Answer → Type 0
 ReadOn now old new answer = At old.stage
@@ -1642,8 +1658,11 @@ Hears news old new answer = Heard news
         Reread (program-Stage.Shown map) = Of map.last
           where
             Of : Option LastTime → Type 0
-            Of none = (new ≡ record old { stage = program-Stage.Shown (record map { last = some (record { when = none; percent = 0; }); }); })
+            Of none = (next : Map) × (new ≡ record old { stage = program-Stage.Shown next; })
               × (answer ≡ drawn_anew old.width old.height Nothing)
+              × (Coarser map old.width old.height old.dpi next
+                 ⊎ ((next ≡ record map { last = some (record { when = none; percent = 0; }); })
+                    × (Short map.tree.nodes → RootFolder map.tree.nodes → ⊥)))
             Of (some _) = (new ≡ old) × (answer ≡ quiet)
         Reread _ = (new ≡ old) × (answer ≡ quiet)
     Heard (program-News.Ways chosen lost) =
@@ -1859,6 +1878,17 @@ browsing _ _ = 0
 
 -- What news costs. A new tree is arranged for the window. A map that comes back from aside is arranged for the window too,
 -- if that has another size now. Every other input costs what `browsing` says.
+-- The steps of making the coarse map in place of `before`.
+abbrev pub coarser_steps : Map → Option Map → ℕ
+coarser_steps before none = 800000 + length before.tree.nodes
+coarser_steps before (some next) =
+  800000 + length before.tree.nodes + (depth before.tree.nodes before.folder + 1) * (length next.tree.nodes + 1)
+    + arranging_of next + mark_steps before next
+
+abbrev pub anew : program-Stage → program-Stage → ℕ
+anew (program-Stage.Shown before) (program-Stage.Shown next) = cond (is_some before.last) 0 (coarser_steps before (some next))
+anew _ _ = 0
+
 abbrev pub built : program-Stage → ℕ
 built (program-Stage.Shown map) = arranging_of map
 built _ = 0
@@ -1873,6 +1903,7 @@ brought old new = browsing old.stage new.stage + Restored old.aside new.stage
 abbrev pub hear_cost : program-News → program-Browser → program-Browser → ℕ
 hear_cost (program-News.Done way tree unreadable) old new = built new.stage + finding tree old.stage new.stage
 hear_cost (program-News.Last tree when) old new = built new.stage
+hear_cost program-News.Again old new = anew old.stage new.stage
 hear_cost _ old new = brought old new
 
 abbrev pub spent : Input program-News → program-Browser → program-Browser → ℕ

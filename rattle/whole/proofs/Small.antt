@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Small ⦃this_target : ThisTarget⦄ where
+
 -- What the clauses of the small libraries say of the inputs of `small`.
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌

@@ -11,6 +11,9 @@ pub mod Frame
 pub mod Marks
 pub mod Opening
 
+from Rattle.map.crate.needs use program-impl-Browser-again-returns-clause-does-goal
+from Rattle.map.specs use Coarser, HearsAgain, RootFolder, Short
+from Rattle.engine.types use Answer, Nothing as Still
 from Prim.Native.Nat use suc, zero, ℕ, min, ◌%◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use Followed, name, names_to, path, rest_of
@@ -1557,3 +1560,43 @@ impl-Map-draw_header-write-3-requires-clause-unnamed-2 known =
   let new = known.borrow-say_hint.new.texts.items in
   let (led, lead, about) = known.say_hint-hint.ensures.texts in
   omega (lead_grows map.last old led lead, about_grows map map.hovered led new about, known.len-start-3.ensures.value)
+
+-- What F5 brings, from what the code knows: the stage that was shown, and what took its place.
+heard_anew : (old new : program-Browser) (answer : Answer) (before next : Map)
+  → old.stage ≡ program-Stage.Shown before → before.last ≡ none
+  → new ≡ record old { stage = program-Stage.Shown next; } → answer ≡ drawn_anew old.width old.height Still
+  → (Coarser before old.width old.height old.dpi next
+     ⊎ ((next ≡ record before { last = some (record { when = none; percent = 0; }); })
+        × (Short before.tree.nodes → RootFolder before.tree.nodes → ⊥)))
+  → HearsAgain old new answer
+heard_anew old new answer before next stage unread made drawn how =
+  let shown : old.stage ≡ program-Stage.Shown (record before { last = none; }) =
+    stage ∙ ap (λ last. program-Stage.Shown (record before { last = last; })) unread in
+  subst (λ state. HearsAgain state new answer) (sym (ap (λ stage. record old { stage = stage; }) shown))
+    (let heard : HearsAgain (record old { stage = program-Stage.Shown (record before { last = none; }); }) new answer =
+       (next, made, drawn, how) in
+     heard)
+
+pub program-impl-Browser-again-returns-clause-does {𝓁} : program-impl-Browser-again-returns-clause-does-goal {𝓁}
+program-impl-Browser-again-returns-clause-does known =
+  let before = known.in-Shown.field-0 in
+  let old = known.args.self.old in
+  elim known.match-next.branch [
+    | inl way ↦
+      let next = way.in-Some-next.field-0 in
+      heard_anew old known.args.self.new known.changed.result before next known.in-Shown.is known.in-None.is
+        (grind (default_tactic, known.end-self, way.self-stage-is)) known.changed.ensures.value
+        (inl (known.coarser-next.ensures.made next way.in-Some-next.is))
+    | inr way ↦ elim way.after-match-stage-in-None.branch [
+        | inl deep ↦
+          let same : deep.in-Shown-stage.field-0 ≡ before =
+            grind (default_tactic, deep.in-Shown-stage.is, known.in-Shown.is) in
+          let next = deep.borrow-map.new in
+          let marked : next ≡ record before { last = some (record { when = none; percent = 0; }); } =
+            deep.end-map ∙ ap (λ map. record map { last = some (record { when = none; percent = 0; }); }) same in
+          heard_anew old known.args.self.new known.changed.result before next known.in-Shown.is known.in-None.is
+            (grind (default_tactic, known.end-self, way.self-stage-is, deep.end-value)) known.changed.ensures.value
+            (inr (marked, λ short rooted. known.coarser-next.ensures.given short rooted way.in-None-next.is))
+        | inr deep ↦ absurd (grind (default_tactic, known.in-Shown.is, deep.in_default-stage.is))
+      ]
+  ]

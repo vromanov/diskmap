@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Tiles ⦃this_target : ThisTarget⦄ where
+
 -- The map of the made-up tree has at most five tiles, so its texts are short and a picture can hold them: `d`, `a` and what is
 -- small beside them, and in `d` the file `b` and what is small beside that.
 

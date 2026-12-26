@@ -126,6 +126,29 @@ fn replacing(tree: Tree, unreadable: Unread, folder: u32, width: u32, height: u3
     (map, steps)
 }
 
+/// The map of the coarse tree of `before`'s, in the folder that is open there or the nearest one above it, with its mark,
+/// and as a map from the last time that is read anew. `None` only for a tree that no scan gives.
+/// Memory: the coarse tree, and that of `arrange` and of `Tree::same_place`.
+fn coarser(before: &Map, width: u32, height: u32, dpi: u32) -> (Option<Map>, Steps)
+    ensures made { (next : types.Map) → result.0 ≡ Some next → specs.Coarser before.now width height dpi next }
+    ensures given {
+        specs.Short before.now.tree.nodes → specs.RootFolder before.now.tree.nodes → result.0 ≡ None → ⊥
+    }
+    ensures fast { result.1 ≤ specs.coarser_steps before.now result.0 }
+{
+    let (tree, mut steps) = kept::coarse(&before.tree);
+    let Some(tree) = tree else { return (None, steps) };
+    let (folder, found) = tree.same_place(&before.tree, before.folder);
+    steps.add(found);
+    let (mut map, built) = Map::at(tree, before.unreadable, folder, width, height, dpi);
+    steps.add(built);
+    let (mark, looked) = map.mark_from(before);
+    steps.add(looked);
+    map.hovered = mark;
+    map.last = Some(LastTime { when: None, percent: 0 });
+    (Some(map), steps)
+}
+
 /// The answer to an input that changed nothing.
 fn nothing() -> Answer
     ensures { result ≡ specs.quiet }
@@ -185,19 +208,28 @@ impl Browser {
     }
 
     /// The disk is read anew, as the person asked: the map that is shown stays and says how far that is, until the new one
-    /// takes its place.
-    /// Memory: none.
-    fn again(&mut self) -> Answer
-        ensures does { specs.HearsAgain self.old self.new result }
-        ensures answers { specs.Answers self.old self.new result }
-        ensures still { result.animate ≡ Shows.Nothing }
+    /// takes its place. It is made of the coarse tree of `kept`, so that no whole tree is held while the next one is read.
+    /// Memory: that of the coarse tree and of its map, while the old one is still there.
+    fn again(&mut self) -> (Answer, Steps)
+        ensures does { specs.HearsAgain self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures still { result.0.animate ≡ Shows.Nothing }
+        ensures fast { result.1 ≤ specs.anew self.old.stage self.new.stage }
     {
-        let Stage::Shown(map) = &mut self.stage else { return nothing() };
-        if let Some(_) = map.last {
-            return nothing();
+        let Stage::Shown(before) = &self.stage else { return (nothing(), Steps::none()) };
+        if let Some(_) = before.last {
+            return (nothing(), Steps::none());
         }
-        map.last = Some(LastTime { when: None, percent: 0 });
-        self.changed(Animate::Nothing)
+        let (next, steps) = coarser(before, self.width, self.height, self.dpi);
+        match next {
+            Some(next) => self.stage = Stage::Shown(next),
+            None => {
+                if let Stage::Shown(map) = &mut self.stage {
+                    map.last = Some(LastTime { when: None, percent: 0 });
+                }
+            }
+        }
+        (self.changed(Animate::Nothing), steps)
     }
 
     /// The way that the switch shows.
@@ -662,7 +694,7 @@ impl Browser {
             News::Done { way, tree, unreadable } => self.done(way, tree, unreadable),
             News::Kept => self.kept(),
             News::Last { tree, when } => self.last(tree, when),
-            News::Again => (self.again(), Steps::none()),
+            News::Again => self.again(),
             News::Ways { chosen, lost } => {
                 let is_new = self.header.tell(chosen, trouble(lost), self.width, self.height, self.dpi);
                 (self.merged(nothing(), is_new), Steps::none())

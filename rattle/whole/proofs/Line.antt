@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Line ⦃this_target : ThisTarget⦄ where
+
 -- A number below 10 is written as one digit.
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌

@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Opening ⦃this_target : ThisTarget⦄ where
+
 -- One more tile is opened: the tiles for what its folder holds go to the end of the list.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, has_some, same_or_not
