@@ -475,7 +475,7 @@ fn launch(number: &[u16], argument: &str) -> Vec<u16> {
 fn setup(folder: &str, both: bool, verb: &'static str, argument: String) -> Setup {
     Setup {
         root: long_path(&Files::open(), &wide(folder)), both, cuts: 3, verb, parameters: launch, argument,
-        settings: SETTINGS.to_string(), maps: None,
+        settings: SETTINGS.to_string(), maps: None, past: None,
     }
 }
 

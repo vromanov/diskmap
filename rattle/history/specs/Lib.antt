@@ -1,0 +1,99 @@
+from RattleGenerated.Prelude use ThisTarget, ⊤
+mod specs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.history.types use Saved
+from native.Bool use eqb, leb, ltb
+from RattleGenerated.Prelude use Bool, false, true
+from native.List use get_or, length
+from std.Bool use cond, ◌||◌, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub nothing_saved : Saved
+nothing_saved = record { place = 0; time = 0; bytes = 0 }
+
+abbrev pub saved : List Saved → ℕ → Saved
+saved files at = get_or files at nothing_saved
+
+-- The day of a person whose clock is `shift` seconds ahead.
+abbrev pub day_of : ℕ → ℕ → ℕ
+day_of time shift = min (2 ^ 64 - 1) (time + shift) / 86400
+
+-- Each day of the last 14 has its own number, then each week up to 63 days of age, then each month.
+abbrev pub span_of : ℕ → ℕ → ℕ → ℕ
+span_of time now shift =
+  cond (ltb (day_of now shift - day_of time shift) 14) (day_of time shift * 3)
+    (cond (ltb (day_of now shift - day_of time shift) 63) (day_of time shift / 7 * 3 + 1)
+      (day_of time shift / 30 * 3 + 2))
+
+abbrev pub newer : List Saved → ℕ → ℕ → Bool
+newer files one other =
+  cond (ltb (saved files other).time (saved files one).time) true
+    (cond (eqb (saved files one).time (saved files other).time) (ltb other one) false)
+
+-- Whether the map at `k` replaces that at `at`.
+abbrev pub replaces : List Saved → ℕ → ℕ → ℕ → ℕ → Bool
+replaces files k at now shift =
+  cond (eqb (saved files k).place (saved files at).place)
+    (cond (eqb (span_of (saved files k).time now shift) (span_of (saved files at).time now shift)) (newer files k at) false)
+    false
+
+-- Whether one of the first `n` maps replaces that at `at`.
+abbrev pub is_replaced : List Saved → ℕ → ℕ → ℕ → ℕ → Bool
+is_replaced files at now shift zero = false
+is_replaced files at now shift (suc n) = cond (replaces files n at now shift) true (is_replaced files at now shift n)
+
+-- What the map at `k` adds to the taken_by of that at `at`: its bytes, if no other replaces it and it isn't older.
+abbrev pub counts : List Saved → List Bool → ℕ → ℕ → ℕ
+counts files thin at k = cond (get_or thin k false) 0 (cond (newer files at k) 0 (saved files k).bytes)
+
+abbrev pub taken_by : List Saved → List Bool → ℕ → ℕ → ℕ
+taken_by files thin at zero = 0
+taken_by files thin at (suc n) = taken_by files thin at n + counts files thin at n
+
+abbrev pub thins : List Saved → ℕ → ℕ → ℕ → List Bool
+thins files now shift zero = []
+thins files now shift (suc n) = thins files now shift n ++ (is_replaced files n now shift (length files) ∷ [])
+
+abbrev pub goes : List Saved → ℕ → ℕ → ℕ → ℕ → Bool
+goes files now shift limit k =
+  cond (is_replaced files k now shift (length files)) true
+    (ltb limit (taken_by files (thins files now shift (length files)) k (length files)))
+
+abbrev pub gone_up_to : List Saved → ℕ → ℕ → ℕ → ℕ → List Bool
+gone_up_to files now shift limit zero = []
+gone_up_to files now shift limit (suc n) = gone_up_to files now shift limit n ++ (goes files now shift limit n ∷ [])
+
+-- The bytes of those of the first `n` maps that stay.
+abbrev pub kept_bytes : List Saved → List Bool → ℕ → ℕ
+kept_bytes files gone zero = 0
+kept_bytes files gone (suc n) = kept_bytes files gone n + cond (get_or gone n true) 0 (saved files n).bytes
+
+-- No two maps of one place and one day stay.
+abbrev pub OneADay : List Saved → ℕ → List Bool → Type 0
+OneADay files shift gone =
+  (i j : ℕ) → i < length files → j < length files → get_or gone i true ≡ false → get_or gone j true ≡ false
+    → (saved files i).place ≡ (saved files j).place
+    → day_of (saved files i).time shift ≡ day_of (saved files j).time shift → i ≡ j
+
+abbrev pub old : List Saved → ℕ → ℕ → Bool
+old files now at = leb ((saved files at).time + 86400) now
+
+abbrev pub takes : List Saved → ℕ → ℕ → ℕ → Bool
+takes files now i before =
+  cond (old files now i) (cond (old files now before) (newer files i before) true)
+    (cond (old files now before) false (newer files before i))
+
+-- Whether the map at `i` is at least as good to compare with as that at `k`.
+abbrev pub Beats : List Saved → ℕ → ℕ → ℕ → Type 0
+Beats files now i k =
+  cond (old files now i) (old files now k ≡ true → newer files k i ≡ false)
+    ((old files now k ≡ false) × (newer files i k ≡ false))
+
+abbrev pub Chosen : List Saved → ℕ → ℕ → ℕ → Option ℕ → Type 0
+Chosen files place now n none = (k : ℕ) → k < n → (saved files k).place ≡ place → ⊥
+Chosen files place now n (some i) =
+  (i < n) × ((saved files i).place ≡ place)
+    × ((k : ℕ) → k < n → (saved files k).place ≡ place → Beats files now i k)

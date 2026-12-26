@@ -1,0 +1,85 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "past_as_fine_as_today"
+meaning = "a map of the past keeps as much as the map of the next start, so a year doesn't fit"
+old = 'const PAST_PARTS: u64 = 100000;'
+new = 'const PAST_PARTS: u64 = 691200;'
+
+[[bug]]
+name = "lazy_keeps_all"
+meaning = "no map ever goes"
+old = '        let goes = if thin[k] { true } else { taken > limit };'
+new = '        let goes = false;'
+
+[[bug]]
+name = "lazy_drops_all"
+meaning = "every map goes"
+old = '        let goes = if thin[k] { true } else { taken > limit };'
+new = '        let goes = true;'
+
+[[bug]]
+name = "limit_is_not_looked_at"
+meaning = "only the thinning removes maps, so they can take more than the limit"
+old = '        let goes = if thin[k] { true } else { taken > limit };'
+new = '        let goes = thin[k];'
+
+[[bug]]
+name = "one_more_than_the_limit"
+meaning = "a map that fills the limit exactly goes"
+old = '        let goes = if thin[k] { true } else { taken > limit };'
+new = '        let goes = if thin[k] { true } else { taken >= limit };'
+
+[[bug]]
+name = "older_counted_too"
+meaning = "older maps count against a newer one, so the newest can go"
+old = '    } else if newer(files, at, k) {'
+new = '    } else if newer(files, k, at) {'
+
+[[bug]]
+name = "places_are_mixed"
+meaning = "a map of another place replaces this one"
+old = '    if files[k].place != files[at].place {'
+new = '    if files[k].place > files[at].place {'
+
+[[bug]]
+name = "older_replaces"
+meaning = "the first map of a day stays and not the last"
+old = '        newer(files, k, at)'
+new = '        newer(files, at, k)'
+
+[[bug]]
+name = "a_week_at_once"
+meaning = "of the last two weeks only one map a week stays"
+old = 'const DAILY: u64 = 14;'
+new = 'const DAILY: u64 = 7;'
+
+[[bug]]
+name = "months_of_weeks_meet"
+meaning = "a week and a month can have the same number, so one replaces the other"
+old = 'if age < DAILY { day * 3 } else if age < WEEKLY { day / 7 * 3 + 1 } else { day / 30 * 3 + 2 }'
+new = 'if age < DAILY { day * 3 } else if age < WEEKLY { day / 7 * 3 } else { day / 30 * 3 }'
+
+[[bug]]
+name = "youngest_is_compared"
+meaning = "a map of an hour ago is preferred to one of last week"
+old = '        if is_old(files, before, now) { newer(files, i, before) } else { true }'
+new = '        newer(files, i, before)'
+
+[[bug]]
+name = "newest_young_one"
+meaning = "with no map a day old, the newest is taken and not the oldest"
+old = '        newer(files, before, i)'
+new = '        newer(files, i, before)'
+
+[[bug]]
+name = "another_place_is_compared"
+meaning = "a map of another folder or drive is compared with"
+old = '        if files[i].place == place {'
+new = '        if files[i].place >= place {'
+
+[[bug]]
+name = "the_list_is_copied"
+meaning = "the sum of the newer maps copies the list each time"
+old = '        total = total.saturating_add(counted(files, thin, at, i));'
+new = '        let copy = files.to_vec(); total = total.saturating_add(counted(&copy, thin, at, i));'

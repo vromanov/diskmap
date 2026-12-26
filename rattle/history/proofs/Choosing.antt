@@ -1,0 +1,89 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Choosing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.history.specs use Beats, Chosen, newer, old, saved, takes
+from Rattle.history.types use Saved
+from Rattle.history.crate.proofs.Order use newer_flip, newer_self, newer_trans
+from Rattle.history.crate.proofs.Marks use differ, split_last
+from RattleGenerated.Prelude use Bool, false, true
+from std.Bool use cond
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+
+-- `Beats` with the ages as they are: of the map `i` and the map `k`.
+abbrev Rank : Bool → Bool → Bool → Bool → Type 0
+Rank oi ok later earlier = cond oi (ok ≡ true → later ≡ false) ((ok ≡ false) × (earlier ≡ false))
+
+rank_self : (b newer_one : Bool) → newer_one ≡ false → Rank b b newer_one newer_one
+rank_self true _ none_newer = λ _. none_newer
+rank_self false _ none_newer = (refl, none_newer)
+
+self_beats : (files : List Saved) (now i : ℕ) → Beats files now i i
+self_beats files now i = rank_self (old files now i) (newer files i i) (newer_self files i)
+
+rank_takes : (files : List Saved) (i b : ℕ) (oi ob : Bool)
+  → cond oi (cond ob (newer files i b) true) (cond ob false (newer files b i)) ≡ false
+  → Rank ob oi (newer files i b) (newer files b i)
+rank_takes files i b true true left = λ _. left
+rank_takes files i b true false left = absurd (differ left)
+rank_takes files i b false true left = λ is. absurd (differ (sym is))
+rank_takes files i b false false left = (refl, left)
+
+left_beats : (files : List Saved) (now i b : ℕ) → takes files now i b ≡ false → Beats files now b i
+left_beats files now i b left = rank_takes files i b (old files now i) (old files now b) left
+
+rank_on : (files : List Saved) (i b k : ℕ) (oi ob ok : Bool)
+  → cond oi (cond ob (newer files i b) true) (cond ob false (newer files b i)) ≡ true
+  → Rank ob ok (newer files k b) (newer files b k)
+  → Rank oi ok (newer files k i) (newer files i k)
+rank_on files i b k true true true taken rank = λ _. newer_trans files k b i (rank refl) (newer_flip files i b taken)
+rank_on files i b k true true false _ _ = λ is. absurd (differ (sym is))
+rank_on files i b k true false true _ (notold, _) = absurd (differ notold)
+rank_on files i b k true false false _ _ = λ is. absurd (differ (sym is))
+rank_on files i b k false true _ taken _ = absurd (differ (sym taken))
+rank_on files i b k false false ok taken (notold, earlier) =
+  (notold, newer_trans files i b k (newer_flip files b i taken) earlier)
+
+beats_on : (files : List Saved) (now i b k : ℕ) → takes files now i b ≡ true → Beats files now b k → Beats files now i k
+beats_on files now i b k taken beats =
+  rank_on files i b k (old files now i) (old files now b) (old files now k) taken beats
+
+pub another_place : (files : List Saved) (place now i : ℕ) (best : Option ℕ) → ((saved files i).place ≡ place → ⊥)
+  → Chosen files place now i best → Chosen files place now (suc i) best
+another_place files place now i none other all = λ k short same. elim (split_last k i short) [
+  | inl below ↦ all k below same
+  | inr here ↦ other (subst (λ j. (saved files j).place ≡ place) here same)
+]
+another_place files place now i (some b) other (low, own, all) =
+  (omega (low), own, λ k short same. elim (split_last k i short) [
+    | inl below ↦ all k below same
+    | inr here ↦ absurd (other (subst (λ j. (saved files j).place ≡ place) here same))
+  ])
+
+pub first_of_place : (files : List Saved) (place now i : ℕ) → (saved files i).place ≡ place
+  → Chosen files place now i none → Chosen files place now (suc i) (some i)
+first_of_place files place now i own all =
+  (grind (auto), own, λ k short same. elim (split_last k i short) [
+    | inl below ↦ absurd (all k below same)
+    | inr here ↦ subst (λ j. Beats files now i j) (sym here) (self_beats files now i)
+  ])
+
+pub a_better_one : (files : List Saved) (place now i b : ℕ) → (saved files i).place ≡ place → takes files now i b ≡ true
+  → Chosen files place now i (some b) → Chosen files place now (suc i) (some i)
+a_better_one files place now i b own taken (low, _, all) =
+  (grind (auto), own, λ k short same. elim (split_last k i short) [
+    | inl below ↦ beats_on files now i b k taken (all k below same)
+    | inr here ↦ subst (λ j. Beats files now i j) (sym here) (self_beats files now i)
+  ])
+
+pub no_better_one : (files : List Saved) (place now i b : ℕ) → takes files now i b ≡ false
+  → Chosen files place now i (some b) → Chosen files place now (suc i) (some b)
+no_better_one files place now i b left (low, own, all) =
+  (omega (low), own, λ k short same. elim (split_last k i short) [
+    | inl below ↦ all k below same
+    | inr here ↦ subst (λ j. Beats files now b j) (sym here) (left_beats files now i b left)
+  ])
