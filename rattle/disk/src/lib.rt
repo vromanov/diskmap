@@ -5,6 +5,7 @@
 
 ghost { from native.List use get_elem? as item_at };
 ghost { from std.List use Perm };
+ghost { from Prim.Native.Nat use suc };
 
 use steps::Steps;
 
@@ -367,6 +368,66 @@ impl Tree {
         let node = self.nodes[i as usize];
         let start = node.name_at as usize;
         &self.names[start..start + node.name_length as usize]
+    }
+
+    /// The first child of `at` that is a folder with this name. Comparing two names counts as no step.
+    /// Memory: none.
+    fn folder_named(&self, at: u32, name: &[u16]) -> (Option<u32>, Steps)
+        requires known { at < length self.now.nodes }
+        ensures found { (c : ℕ) → result.0 ≡ Some c → specs.FolderNamedIn self.now.nodes self.now.names at name.now c }
+        ensures none { result.0 ≡ None → (c : ℕ) → specs.FolderNamedIn self.now.nodes self.now.names at name.now c → ⊥ }
+        ensures fast { result.1 ≤ length self.now.nodes }
+    {
+        let (first, children) = self.children(at);
+        let mut steps = Steps::none();
+        let mut k = 0;
+        while k < children.len() {
+            steps.one();
+            let child = first + k as u32;
+            let is_folder = match children[k].kind {
+                Kind::Folder => true,
+                Kind::File => false,
+                Kind::Link => false,
+            };
+            if is_folder && self.name(child) == name {
+                return (Some(child), steps);
+            }
+            k += 1;
+        }
+        (None, steps)
+    }
+
+    /// The node of this tree under the same names as `folder` of `other`, or else the last folder above it that has them.
+    /// So a folder that is open in one tree is opened again in a later one, or the nearest one above it that is still there.
+    /// Memory: a number for each folder above `folder`.
+    pub fn same_place(&self, other: &Tree, folder: u32) -> (u32, Steps)
+        requires known { folder < length other.now.nodes }
+        ensures there { result.0 < length self.now.nodes }
+        ensures followed {
+            specs.Followed self.now.nodes self.now.names 0 (specs.names_to (suc folder) other.now.nodes other.now.names folder) result.0
+        }
+        ensures fast { result.1 ≤ (specs.depth other.now.nodes folder + 1) * (length self.now.nodes + 1) }
+    {
+        let mut steps = Steps::none();
+        let mut chain = Vec::new();
+        let mut up = folder;
+        while up != 0 {
+            steps.one();
+            chain.push(up);
+            up = other.node(up).parent;
+        }
+        let mut at = 0;
+        let mut left = chain.len();
+        while left > 0 {
+            left -= 1;
+            let (child, looked) = self.folder_named(at, other.name(chain[left]));
+            steps.add(looked);
+            match child {
+                Some(child) => at = child,
+                None => return (at, steps),
+            }
+        }
+        (at, steps)
     }
 
     /// Writes the path of a node to the end of `out`, and says where it starts. `None` if `out` is too short.

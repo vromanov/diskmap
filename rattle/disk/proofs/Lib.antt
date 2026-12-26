@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Finding
 pub mod Growing
 pub mod Largest
 pub mod Paths
@@ -8,7 +9,7 @@ pub mod Restoring
 pub mod Rolling
 
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
+from Prim.Native.Nat use ℕ, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min
 from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
 from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal, impl-Tree-hidden-returns-goal, impl-Tree-restore-loop-i-preserved-goal,
   impl-Tree-restore-invariant_of-self-goal, impl-Tree-restore-returns-clause-done-goal, are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal,
@@ -19,17 +20,25 @@ from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal,
   impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal,
   impl-Tree-roll_up-in_bounds-value-2-goal, impl-Tree-roll_up-in_bounds-value-3-goal,
   impl-Tree-roll_up-invariant_of-self-goal, impl-Tree-roll_up-loop-i-preserved-goal
+from Rattle.disk.crate.needs use impl-Tree-folder_named-returns-then-eq-clause-found-goal, impl-Tree-folder_named-loop-k-preserved-goal,
+  impl-Tree-folder_named-returns-clause-none-goal, impl-Tree-same_place-loop-up-init-goal, impl-Tree-same_place-loop-up-preserved-goal,
+  impl-Tree-same_place-loop-left-init-goal, impl-Tree-same_place-loop-left-preserved-goal,
+  impl-Tree-same_place-returns-in-None-clause-followed-goal
+use Rattle.disk.crate.proofs.Finding as finding
 use Rattle.disk.crate.proofs.Growing as growing
 use Rattle.disk.crate.proofs.Largest as largest
 use Rattle.disk.crate.proofs.Paths as paths
 use Rattle.disk.crate.proofs.Rolling as rolling
 use Rattle.disk.crate.proofs.Restoring as restoring
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.specs use ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
-from Rattle.disk.types use Child, Entry, Node, Total
+from Rattle.disk.specs use FolderNamedIn, Followed, down_names, names_to, parent_in, ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
+from Rattle.disk.types use Child, Entry, Kind, Node, Total
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from native.Bool use eqb, eqb-eq-true_iff
 from native.List use drop, get_elem?, length, length-append, length-drop, length-set, set, take
 from std.List use List, Perm, Permᴰ, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -536,3 +545,242 @@ impl-Tree-children-returns-clause-counted known =
   omega (ap length listed, restoring.cut_long nodes node.first_child node.children inside,
     restoring.range_held nodes known.args.folder node.first_child node.children inside
       (λ k child low high at_k. (was.families.1 known.args.folder k node child at_folder low high at_k).1))
+
+pub impl-Tree-folder_named-returns-then-eq-clause-found {𝓁} : impl-Tree-folder_named-returns-then-eq-clause-found-goal {𝓁}
+impl-Tree-folder_named-returns-then-eq-clause-found known c is_c =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let at = known.args.at in
+  let k = known.loop-k.k in
+  let kids = children_in nodes (get_elem? nodes at) in
+  let first = first_in (get_elem? nodes at) in
+  let same : known.child.result ≡ c = grind only is_c in
+  let is_first : known.children-first.result.0 ≡ first = known.children-first.ensures.first in
+  let is_kids : known.children-first.result.1.now ≡ kids = known.children-first.ensures.listed in
+  let at_c : first + k ≡ c = omega (same, known.child.is, is_first) in
+  let short : k < length kids = omega (known.loop-k-test.is, known.len.ensures.value, ap length is_kids) in
+  let element = known.element-children.value in
+  let at_k : get_elem? kids k ≡ some element = ap (λ list. get_elem? list k) (sym is_kids) ∙ known.element-children.is in
+  let there : get_elem? nodes c ≡ some element =
+    ap (get_elem? nodes) (sym at_c) ∙ finding.child_at nodes at k element at_k in
+  let folder_kind : element.kind ≡ Kind.Folder = elim known.match-kind.branch [
+      | inl way ↦ way.in-Folder.is
+      | inr other ↦ elim other [
+          | inl way ↦ absurd (grind only (way.is_folder-is, known.if-is_folder.is))
+          | inr way ↦ absurd (grind only (way.is_folder-is, known.if-is_folder.is))
+        ]
+    ] in
+  let equal : known.name.result.now ≡ known.args.name.now = grind (with_lists, known.eq.ensures.value, known.if-eq.is) in
+  ( omega at_c
+  , omega (at_c, short)
+  , (element, there, folder_kind)
+  , ap (name nodes names) (sym same) ∙ sym known.name.ensures.value ∙ equal )
+
+pub impl-Tree-folder_named-loop-k-preserved {𝓁} : impl-Tree-folder_named-loop-k-preserved-goal {𝓁}
+impl-Tree-folder_named-loop-k-preserved known =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let at = known.args.at in
+  let k = known.loop-k.k in
+  let kids = children_in nodes (get_elem? nodes at) in
+  let first = first_in (get_elem? nodes at) in
+  let is_first : known.children-first.result.0 ≡ first = known.children-first.ensures.first in
+  let is_kids : known.children-first.result.1.now ≡ kids = known.children-first.ensures.listed in
+  let short : k < length known.children-first.result.1.now = omega (known.loop-k-test.is, known.len.ensures.value) in
+  let element = known.element-children.value in
+  let at_k : get_elem? kids k ≡ some element = ap (λ list. get_elem? list k) (sym is_kids) ∙ known.element-children.is in
+  let there : get_elem? nodes (first + k) ≡ some element = finding.child_at nodes at k element at_k in
+  let is_child : known.child.result ≡ first + k = omega (known.child.is, is_first) in
+  let not_here : FolderNamedIn nodes names at known.args.name.now (first + k) → ⊥ =
+    λ (_, _, (node, at_node, kind), named).
+      let same : element ≡ node = grind only (there, at_node) in
+      let folder_kind : element.kind ≡ Kind.Folder = ap (λ n. n.kind) same ∙ kind in
+      elim known.not-then-is_folder.branch [
+        | inl way ↦ elim known.match-kind.branch [
+            | inl found ↦ absurd (grind only (found.is_folder-is, way.if-is_folder.is))
+            | inr other ↦ elim other [
+                | inl file ↦ absurd (grind only (sym file.in-File.is ∙ folder_kind))
+                | inr link ↦ absurd (grind only (sym link.in-Link.is ∙ folder_kind))
+              ]
+          ]
+        | inr way ↦
+          let equal : way.name.result.now ≡ known.args.name.now =
+            way.name.ensures.value ∙ ap (name nodes names) is_child ∙ named in
+          absurd (grind (with_lists, equal, way.eq.ensures.value, way.if-eq.is))
+      ] in
+  let next : known.k.result ≡ k + 1 = known.k.is in
+  ( omega (next, short)
+  , (λ j early named.
+      let cases : (j < k) ⊎ (j ≡ k) = omega (early, next) in
+      elim cases [
+        | inl before ↦ known.loop-k.invariant.1 j before
+            (subst (λ n. FolderNamedIn nodes names at known.args.name.now (n + j)) refl named)
+        | inr last ↦
+          not_here (subst (FolderNamedIn nodes names at known.args.name.now)
+            (omega (is_first, last)) named)
+      ])
+  , omega (next, known.one.ensures.value, known.loop-k.invariant.2) )
+
+pub impl-Tree-folder_named-returns-clause-none {𝓁} : impl-Tree-folder_named-returns-clause-none-goal {𝓁}
+impl-Tree-folder_named-returns-clause-none known _ c named =
+  let nodes = known.args.self.now.nodes in
+  let at = known.args.at in
+  let kids = children_in nodes (get_elem? nodes at) in
+  let first = first_in (get_elem? nodes at) in
+  let is_first : known.children-first.result.0 ≡ first = known.children-first.ensures.first in
+  let is_kids : known.children-first.result.1.now ≡ kids = known.children-first.ensures.listed in
+  let (low, high, _, _) = named in
+  let j = c - first in
+  let looked : j < known.loop-k.k =
+    omega (low, high, known.loop-k-test.is, known.len.ensures.value, ap length is_kids) in
+  known.loop-k.invariant.1 j looked
+    (subst (FolderNamedIn nodes known.args.self.now.names at known.args.name.now)
+      (omega (low, is_first)) named)
+
+pub impl-Tree-same_place-loop-up-init {𝓁} : impl-Tree-same_place-loop-up-init-goal {𝓁}
+impl-Tree-same_place-loop-up-init known =
+  let nodes = known.args.other.now.nodes in
+  let names = known.args.other.now.names in
+  let folder = known.args.folder in
+  let empty = known.new-chain.ensures.value in
+  let none_yet : length known.new-chain.result ≡ 0 = ap length empty in
+  let whole = names_to (suc folder) nodes names folder in
+  ( known.requires.known
+  , omega none_yet
+  , (λ i c found. absurd (omega (at_bound known.new-chain.result i found, none_yet)))
+  , sym (append-nil whole)
+      ∙ ap (λ fuel. names_to fuel nodes names folder ++ [])
+        (let same : suc folder ≡ suc folder - length known.new-chain.result = omega none_yet in same)
+      ∙ ap (λ chain. names_to (suc folder - length known.new-chain.result) nodes names folder ++ down_names nodes names chain)
+        (sym empty)
+  , omega known.none-steps.ensures.value
+  , omega (none_yet, known.none-steps.ensures.value)
+  )
+
+pub impl-Tree-same_place-loop-up-preserved {𝓁} : impl-Tree-same_place-loop-up-preserved-goal {𝓁}
+impl-Tree-same_place-loop-up-preserved known =
+  let nodes = known.args.other.now.nodes in
+  let names = known.args.other.now.names in
+  let folder = known.args.folder in
+  let up = known.loop-up.up in
+  let chain = known.loop-up.chain in
+  let node = known.node-up.result in
+  let (inside, room, all, whole, deep, counted) = known.loop-up.invariant in
+  let first = known.ranges.other-invariant.parents_first in
+  let late : 0 < up = omega known.loop-up-test.is in
+  let at_up : get_elem? nodes up ≡ some node = known.node-up.ensures.value in
+  let higher : node.parent < up = first up node late at_up in
+  let longer : known.borrow-push.new ≡ chain ++ [ up ] = known.push.ensures.value in
+  let count : length known.borrow-push.new ≡ length chain + 1 =
+    omega (ap length longer, length-append chain [ up ]) in
+  let fuel : suc folder - length chain ≡ suc (folder - length chain) = omega (room, late) in
+  let less : suc folder - length known.borrow-push.new ≡ folder - length chain = omega (count, room, late) in
+  let is_parent : parent_in (get_elem? nodes up) ≡ node.parent = ap parent_in at_up in
+  let step : names_to (suc folder - length chain) nodes names up
+      ≡ names_to (folder - length chain) nodes names node.parent ++ [ name nodes names up ] =
+    ap (λ f. names_to f nodes names up) fuel ∙ finding.names_step (folder - length chain) nodes names up late
+      ∙ ap (λ p. names_to (folder - length chain) nodes names p ++ [ name nodes names up ]) is_parent in
+  ( omega (higher, inside)
+  , omega (higher, room, count)
+  , (λ i c found.
+      finding.below_snoc (length nodes) chain up inside all i c (ap (λ list. get_elem? list i) (sym longer) ∙ found))
+  , whole
+      ∙ ap (λ front. front ++ down_names nodes names chain) step
+      ∙ append_assoc (names_to (folder - length chain) nodes names node.parent) [ name nodes names up ]
+          (down_names nodes names chain)
+      ∙ ap (λ back. names_to (folder - length chain) nodes names node.parent ++ back) (sym (finding.down_snoc nodes names chain up))
+      ∙ ap (λ f. names_to f nodes names node.parent ++ down_names nodes names (chain ++ [ up ])) (sym less)
+      ∙ ap (λ list. names_to (suc folder - length known.borrow-push.new) nodes names node.parent ++ down_names nodes names list)
+          (sym longer)
+  , omega (known.one.ensures.value, deep, paths.depth_step nodes first up node late at_up)
+  , omega (known.one.ensures.value, counted, count)
+  )
+
+pub impl-Tree-same_place-loop-left-init {𝓁} : impl-Tree-same_place-loop-left-init-goal {𝓁}
+impl-Tree-same_place-loop-left-init known =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let others = known.args.other.now.nodes in
+  let other_names = known.args.other.now.names in
+  let folder = known.args.folder in
+  let chain = known.loop-up.chain in
+  let up = known.loop-up.up in
+  let (inside, room, all, whole, deep, counted) = known.loop-up.invariant in
+  let top : up ≡ 0 = omega known.loop-up-test.is in
+  let is_left : known.len-left.result ≡ length chain = known.len-left.ensures.value in
+  let is_down : names_to (suc folder) others other_names folder ≡ down_names others other_names chain =
+    whole ∙ ap (λ i. names_to (suc folder - length chain) others other_names i ++ down_names others other_names chain) top
+      ∙ ap (λ front. front ++ down_names others other_names chain)
+        (finding.names_root (suc folder - length chain) others other_names) in
+  let is_all : take known.len-left.result chain ≡ chain =
+    ap (λ n. take n chain) is_left ∙ finding.take_all chain in
+  let (node, at_root) = has_some nodes 0 (omega known.ranges.self-invariant.some_root) in
+  let same : known.len-left.result * length nodes ≡ length chain * length nodes = ap (λ n. n * length nodes) is_left in
+  ( omega is_left
+  , at_bound nodes 0 at_root
+  , all
+  , omega (deep, counted)
+  , (λ found followed.
+      subst (λ list. Followed nodes names 0 list found) (ap (down_names others other_names) is_all ∙ sym is_down) followed)
+  , omega (counted, is_left, same)
+  )
+
+pub impl-Tree-same_place-loop-left-preserved {𝓁} : impl-Tree-same_place-loop-left-preserved-goal {𝓁}
+impl-Tree-same_place-loop-left-preserved known =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let others = known.args.other.now.nodes in
+  let other_names = known.args.other.now.names in
+  let chain = known.loop-up.chain in
+  let at = known.loop-left.at in
+  let l = known.left.result in
+  let (within, there, all, short, leads, paid) = known.loop-left.invariant in
+  let lower : l + 1 ≡ known.loop-left.left = omega (known.left.is, known.loop-left-test.is) in
+  let value = known.element-value.value in
+  let at_value : get_elem? chain l ≡ some value =
+    ap (λ list. get_elem? list l) (sym known.deref.ensures.value) ∙ known.element-value.is in
+  let named : FolderNamedIn nodes names at (name others other_names value) known.in-Some.field-0 =
+    subst (λ wanted. FolderNamedIn nodes names at wanted known.in-Some.field-0) known.name.ensures.value
+      (known.folder_named-child.ensures.found known.in-Some.field-0 known.in-Some.is) in
+  let (_, _, (node, at_node, _), _) = named in
+  let cut : take known.loop-left.left chain ≡ take l chain ++ [ value ] =
+    ap (λ n. take n chain) (let same : known.loop-left.left ≡ suc l = omega lower in same) ∙ finding.take_snoc chain l value at_value in
+  let is_names : down_names others other_names (take known.loop-left.left chain)
+      ≡ name others other_names value ∷ down_names others other_names (take l chain) =
+    ap (down_names others other_names) cut ∙ finding.down_snoc others other_names (take l chain) value in
+  let less : known.loop-left.left * length nodes ≡ l * length nodes + length nodes =
+    ap (λ n. n * length nodes) (sym lower) ∙ grind in
+  ( omega (lower, within)
+  , at_bound nodes known.in-Some.field-0 at_node
+  , all
+  , short
+  , (λ found followed.
+      leads found (subst (λ list. Followed nodes names at list found) (sym is_names)
+        (inl (known.in-Some.field-0, named,
+          followed))))
+  , omega (paid, less, known.add.ensures.value, known.folder_named-child.ensures.fast)
+  )
+
+pub impl-Tree-same_place-returns-in-None-clause-followed {𝓁} : impl-Tree-same_place-returns-in-None-clause-followed-goal {𝓁}
+impl-Tree-same_place-returns-in-None-clause-followed known =
+  let nodes = known.args.self.now.nodes in
+  let names = known.args.self.now.names in
+  let others = known.args.other.now.nodes in
+  let other_names = known.args.other.now.names in
+  let chain = known.loop-up.chain in
+  let at = known.loop-left.at in
+  let l = known.left.result in
+  let (within, there, all, short, leads, paid) = known.loop-left.invariant in
+  let lower : l + 1 ≡ known.loop-left.left = omega (known.left.is, known.loop-left-test.is) in
+  let value = known.element-value.value in
+  let at_value : get_elem? chain l ≡ some value =
+    ap (λ list. get_elem? list l) (sym known.deref.ensures.value) ∙ known.element-value.is in
+  let cut : take known.loop-left.left chain ≡ take l chain ++ [ value ] =
+    ap (λ n. take n chain) (let same : known.loop-left.left ≡ suc l = omega lower in same) ∙ finding.take_snoc chain l value at_value in
+  let is_names : down_names others other_names (take known.loop-left.left chain)
+      ≡ name others other_names value ∷ down_names others other_names (take l chain) =
+    ap (down_names others other_names) cut ∙ finding.down_snoc others other_names (take l chain) value in
+  let nothing : (c : ℕ) → FolderNamedIn nodes names at (name others other_names value) c → ⊥ =
+    λ c named. known.folder_named-child.ensures.none known.in-None.is c
+      (subst (λ wanted. FolderNamedIn nodes names at wanted c) (sym known.name.ensures.value) named) in
+  leads at (subst (λ list. Followed nodes names at list at) (sym is_names) (inr (nothing, refl)))

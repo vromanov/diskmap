@@ -191,3 +191,31 @@ meaning = "the first child of a folder is left out"
 file = "src/lib.rt"
 old = "&self.nodes[first..first + node.children as usize]"
 new = "&self.nodes[first + node.children as usize / 2..first + node.children as usize]"
+
+[[bug]]
+name = "opens_a_file_by_name"
+meaning = "a file with the folder's name is opened as the folder"
+file = "src/lib.rt"
+old = "                Kind::File => false,\n                Kind::Link => false,\n            };\n            if is_folder && self.name(child) == name {"
+new = "                Kind::File => true,\n                Kind::Link => false,\n            };\n            if is_folder && self.name(child) == name {"
+
+[[bug]]
+name = "any_folder_will_do"
+meaning = "the first folder is opened, whatever its name is"
+file = "src/lib.rt"
+old = "if is_folder && self.name(child) == name {"
+new = "if is_folder && name.len() == name.len() {"
+
+[[bug]]
+name = "forgets_the_folder"
+meaning = "the scanned folder is opened instead of the one that was open"
+file = "src/lib.rt"
+old = "                None => return (at, steps),\n            }\n        }\n        (at, steps)"
+new = "                None => return (at, steps),\n            }\n        }\n        (0, steps)"
+
+[[bug]]
+name = "walks_one_folder_up"
+meaning = "only the name of the open folder is followed, from the top"
+file = "src/lib.rt"
+old = "up = other.node(up).parent;"
+new = "up = if other.node(up).parent == 0 { 0 } else { 0 };"
