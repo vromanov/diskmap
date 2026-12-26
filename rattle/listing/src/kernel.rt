@@ -62,6 +62,26 @@ unsafe extern "C" {
         requires after_failure { thread.now.failed ≡ 1 }
         ensures asked { specs.LastError result };
 
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfinalpathnamebyhandlew
+    // `FILE_NAME_NORMALIZED` and `VOLUME_NAME_DOS`, both 0. Windows writes at most `size` units.
+    safe fn GetFinalPathNameByHandleW(handle: usize, path: &mut Long, size: u32, flags: u32, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires fits { (size ≤ 32768) × (flags ≡ 0) }
+        ensures asked { specs.Resolved handle result path.new.units };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationbyhandlew
+    // Only the file system's name is asked for. Windows writes at most `size` units of it.
+    safe fn GetVolumeInformationByHandleW(handle: usize, volume_name: usize, volume_size: u32, serial: usize, longest: usize, flags: usize, name: &mut [u16; 16], size: u32, thread: &mut Thread) -> u32
+        requires open { handle ≢ 18446744073709551615 }
+        requires only_name { (volume_name ≡ 0) × (volume_size ≡ 0) × (serial ≡ 0) × (longest ≡ 0) × (flags ≡ 0) }
+        requires fits { size ≤ 16 }
+        ensures asked { specs.Systemed handle result name.new };
+
+    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew
+    safe fn GetDriveTypeW(root: &[u16; 4], thread: &mut Thread) -> u32
+        requires ends { get_elem? root.now 3 ≡ Some 0 }
+        ensures asked { specs.Typed root.now result };
+
     // https://learn.microsoft.com/en-us/windows/win32/api/handleapi/nf-handleapi-closehandle
     safe fn CloseHandle(handle: Handle, thread: &mut Thread) -> u32
         requires open { handle.value ≢ 18446744073709551615 }
@@ -119,6 +139,37 @@ fn open_long(path: &[u16], thread: &mut Thread) -> Option<Search>
     front.copy_from_slice(path);
     name.units[path.len()] = 0;
     opened(create_long(&name, 1, 7, 0, 3, 0x0200_0000, 0, thread))
+}
+
+/// What Windows says of the volume of an open folder.
+#[derive(Drop)]
+pub(crate) struct Place {
+    /// The start of the folder's resolved path.
+    pub(crate) path: [u16; 7],
+    /// What `GetDriveTypeW` says of the drive letter in it.
+    pub(crate) drive: u32,
+    /// The name of the volume's file system, zero-terminated.
+    pub(crate) system: [u16; 16],
+}
+
+/// `None` if Windows gives no resolved path or no name of the file system, as for a folder of a server.
+/// Memory: 64 KB of the stack for the path.
+pub(crate) fn place_of(folder: &Search, thread: &mut Thread) -> Option<Place> {
+    let mut whole = Long { units: [0; 32768] };
+    let length = GetFinalPathNameByHandleW(folder.handle.value, &mut whole, 32768, 0, thread);
+    if length == 0 || length >= 32768 {
+        return None;
+    }
+    let mut system = [0u16; 16];
+    if GetVolumeInformationByHandleW(folder.handle.value, 0, 0, 0, 0, 0, &mut system, 16, thread) == 0 {
+        return None;
+    }
+    let root = [whole.units[4], 58, 92, 0];
+    let drive = GetDriveTypeW(&root, thread);
+    let mut path = [0u16; 7];
+    let (front, _) = whole.units.split_at(7);
+    path.copy_from_slice(front);
+    Some(Place { path, drive, system })
 }
 
 /// A path with a zero inside would name another folder.

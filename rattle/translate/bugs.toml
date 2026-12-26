@@ -197,3 +197,27 @@ name = "no_file_of_an_entry"
 meaning = "no name is ever known to be of a file that another name has"
 old = "listing.ids.push(Id { file, holds: content });"
 new = "let _ = (file, Id { file: 0, holds: 0 });"
+
+[[bug]]
+name = "a_share_is_merged"
+meaning = "files of a server's share are taken for one, though their numbers can clash"
+old = "let letter = path[4];"
+new = "let letter = 65u16;"
+
+[[bug]]
+name = "a_remote_drive_is_merged"
+meaning = "a mapped network drive is merged by its numbers"
+old = "(drive == 2 || drive == 3 || drive == 6)"
+new = "(drive == 2 || drive == 3 || drive == 4 || drive == 6)"
+
+[[bug]]
+name = "any_file_system_is_merged"
+meaning = "a volume of another file system is merged by numbers that it doesn't promise"
+old = "&& is_ntfs(system)\n"
+new = "\n"
+
+[[bug]]
+name = "a_longer_name_is_ntfs"
+meaning = "a file system whose name starts with NTFS is taken for it"
+old = "system[3] == 83 && system[4] == 0"
+new = "system[3] == 83"

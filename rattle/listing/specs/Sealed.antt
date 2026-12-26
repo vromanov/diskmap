@@ -18,3 +18,12 @@ LastError _ = ⊤
 
 pub Closed : (handle : ℕ) → Type 0
 Closed _ = ⊤
+
+pub Resolved : (handle : ℕ) → (answer : ℕ) → (units : List ℕ) → Type 0
+Resolved _ _ _ = ⊤
+
+pub Systemed : (handle : ℕ) → (answer : ℕ) → (units : List ℕ) → Type 0
+Systemed _ _ _ = ⊤
+
+pub Typed : (root : List ℕ) → (answer : ℕ) → Type 0
+Typed _ _ = ⊤

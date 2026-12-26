@@ -58,6 +58,42 @@ fn record_of(number: u64) -> u32
     if low < 4294967296 { low as u32 } else { 0 }
 }
 
+/// Whether a path starts `\\?\X:\`, with a drive letter.
+/// Steps: constant.
+/// Memory: none.
+fn on_a_letter(path: &[u16; 7]) -> bool
+    ensures { result ≡ specs.on_a_letter path.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let letter = path[4];
+    path[0] == 92 && path[1] == 92 && path[2] == 63 && path[3] == 92
+        && (letter >= 65 && letter <= 90 || letter >= 97 && letter <= 122) && path[5] == 58 && path[6] == 92
+}
+
+/// Whether a zero-terminated name is `NTFS`.
+/// Steps: constant.
+/// Memory: none.
+fn is_ntfs(system: &[u16; 16]) -> bool
+    ensures { result ≡ specs.is_ntfs system.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    system[0] == 78 && system[1] == 84 && system[2] == 70 && system[3] == 83 && system[4] == 0
+}
+
+/// Whether the file numbers of a volume name files: the same number on two names says that they are one file. Only a local
+/// NTFS volume promises that. `path` is the start of a folder's resolved path, `drive` what `GetDriveTypeW` says of its drive
+/// letter, and `system` the zero-terminated name of the volume's file system. A share of a server can name NTFS too, and its
+/// numbers can clash, so a path without a drive letter and a remote drive are refused.
+/// Steps: constant.
+/// Memory: none.
+pub fn numbers_name_files(path: &[u16; 7], drive: u32, system: &[u16; 16]) -> bool
+    ensures { result ≡ specs.numbers_name_files path.now drive system.now }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    // Removable, fixed or a RAM disk.
+    on_a_letter(path) && (drive == 2 || drive == 3 || drive == 6) && is_ntfs(system)
+}
+
 /// Whether programs are dark, from what `RegGetValueW` answered for `AppsUseLightTheme`: its status and the number that it
 /// wrote. The number 0 means dark. Without the value, as on an older Windows, it is dark too.
 /// Steps: constant.

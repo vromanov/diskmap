@@ -11,7 +11,7 @@ from std.Option use some
 
 pub mod Sealed
 
-pub from Rattle.listing.specs.Sealed use Answered, Closed, LastError, Opened
+pub from Rattle.listing.specs.Sealed use Answered, Closed, LastError, Opened, Resolved, Systemed, Typed
 pub from Rattle.translate.specs use Chain
 pub from Rattle.translate.specs use AddsChain, RoomChain, listing_error
 

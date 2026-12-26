@@ -83,6 +83,23 @@ fn unread() -> Listing
     Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() }
 }
 
+/// Whether the file numbers that `list` gives for this folder and those below it name files: `translate::numbers_name_files`
+/// of what Windows says of its volume. `false` if Windows doesn't say.
+/// Memory: 128 KB of the stack.
+pub fn numbers_name_files(path: &[u16]) -> bool {
+    let mut thread = Thread { failed: 0 };
+    let windows = kernel::Windows;
+    let (opened, steps) = windows.create(path, &mut thread);
+    steps.forget();
+    let Some(folder) = opened else { return false };
+    let place = kernel::place_of(&folder, &mut thread);
+    windows.close(folder, &mut thread);
+    match place {
+        Some(place) => translate::numbers_name_files(&place.path, place.drive, &place.system),
+        None => false,
+    }
+}
+
 /// All that a folder holds, or an unread listing. A folder with an end takes what `create` takes, for each of its buffers one step
 /// and those of `add_listing`, and one step for the call that says the end. A call of Windows counts as no step.
 /// Memory: the listing. The buffer is on the stack.

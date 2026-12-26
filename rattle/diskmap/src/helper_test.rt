@@ -550,6 +550,26 @@ impl Window {
         self.tick();
     }
 
+    /// Clicks the first text of the picture that starts with `label`, such as the name on a tile. `false` if none does.
+    fn click_text(&mut self, label: &str) -> bool {
+        let mut picture = Picture::new(0, 0);
+        let (made, steps) = self.browser.make_room(&mut picture);
+        steps.forget();
+        assert!(made);
+        self.browser.view(&mut picture).forget();
+        let wanted: Vec<u16> = label.encode_utf16().collect();
+        let texts = picture.texts.as_slice();
+        for command in picture.commands.as_slice() {
+            if let Command::Write { area, style: _, from, to } = command {
+                if texts[*from as usize..*to as usize].starts_with(&wanted) {
+                    self.click(area.x as i32 + 2, area.y as i32 + 2);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// All that the window shows with the mouse on one point of the map: each command's place, and each text.
     fn shows(&mut self) -> (Vec<u32>, Vec<u16>) {
         self.give(Input::Moved { x: 300, y: 400 });
@@ -580,8 +600,8 @@ fn turned_back(image: &str, folder: &str, tally: &mut Tally) {
         window.tick();
     }
     window.run_for(200);
-    // The folder `deep` of the image, at the top of the map. Then the halves of the switch.
-    window.click(652, 62);
+    // The folder `many` of the image, found by the name on its tile: the tiles move with the sizes. Then the halves of the switch.
+    let clicked = window.click_text("many");
     window.run_for(200);
     let before = window.shows();
     window.click(1204, 37);
@@ -604,7 +624,7 @@ fn turned_back(image: &str, folder: &str, tally: &mut Tally) {
     window.click(1204, 37);
     window.run_for(500);
     let went_on = window.runner.walked().0;
-    let is_opened = String::from_utf16_lossy(&before.1).contains("\\deep");
+    let is_opened = clicked && String::from_utf16_lossy(&before.1).contains("\\many");
     let fine = is_opened && other != before && listed > 0 && at_once && same && is_waiting && went_on > still;
     tally.check("back to the map", fine, format!(
         "the open folder again after {took} ms, the ordinary scan waits at {still} folders and goes on to {went_on}"

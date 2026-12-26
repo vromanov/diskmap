@@ -62,11 +62,12 @@ new = "let (added, walked)"
 [[bug]]
 name = "lazy_unread"
 meaning = "no folder is ever read"
-old = "let mut thread = Thread { failed: 0 };"
+old = "let mut thread = Thread { failed: 0 };\n    let (opened, mut steps) = kernel.create(path, &mut thread);"
 new = """if path.len() < 100000 {
         return (unread(), Steps::none());
     }
-    let mut thread = Thread { failed: 0 };"""
+    let mut thread = Thread { failed: 0 };
+    let (opened, mut steps) = kernel.create(path, &mut thread);"""
 
 [[bug]]
 name = "writes_to_the_disk"

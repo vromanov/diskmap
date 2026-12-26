@@ -164,7 +164,8 @@ fn whole(path: &str) -> Vec<u16> {
 fn print_ids(folder: &str) {
     let (listing, steps) = listing::list(&Windows, &whole(folder));
     steps.forget();
-    println!("== {folder}: read {}, {} entries, {} ids, content {}", listing.is_read, listing.entries.len(), listing.ids.len(), listing.content);
+    println!("== {folder}: read {}, {} entries, {} ids, content {}, numbers name files: {}", listing.is_read, listing.entries.len(),
+             listing.ids.len(), listing.content, listing::numbers_name_files(&whole(folder)));
     for (entry, id) in listing.entries.iter().zip(&listing.ids) {
         let start = entry.name_at as usize;
         let name = String::from_utf16_lossy(&listing.names[start..start + entry.name_length as usize]);

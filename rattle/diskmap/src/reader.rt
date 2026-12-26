@@ -131,6 +131,8 @@ impl Shared {
 
 struct Reader {
     shared: Arc<Shared>,
+    /// Whether the volume's file numbers name files. Where they don't, each name of a file counts.
+    merges: bool,
 }
 
 impl Folders for Reader {
@@ -146,8 +148,11 @@ impl Folders for Reader {
             return (None, once);
         }
         self.shared.listed.fetch_add(1, Ordering::Relaxed);
-        let (listing, walked) = listing::list(&Windows, path);
+        let (mut listing, walked) = listing::list(&Windows, path);
         walked.forget();
+        if !self.merges {
+            listing.ids = Vec::new();
+        }
         if listing.is_read {
             let mut progress = self.shared.progress.lock().unwrap();
             let (now, heard_steps) = heard(*progress, &listing);
@@ -177,7 +182,8 @@ pub fn long_path(files: &Files, path: &[u16]) -> Vec<u16> {
 /// Reads all that the folder holds, on 2^`cuts` threads. `None` if `shared` was told to stop.
 pub fn read_all(_files: Files, shared: &Arc<Shared>, root: &[u16], cuts: u32) -> Option<Scan> {
     let tree = Tree::new(root).expect("the path of a folder is shorter than 65536");
-    let (scan, asked, walked) = scan::scan(&Reader { shared: shared.clone() }, tree, ROUND, cuts);
+    let reader = Reader { shared: shared.clone(), merges: listing::numbers_name_files(root) };
+    let (scan, asked, walked) = scan::scan(&reader, tree, ROUND, cuts);
     asked.forget();
     walked.forget();
     scan

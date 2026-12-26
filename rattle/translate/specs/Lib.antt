@@ -1,9 +1,9 @@
 from Prim.Native.Nat use min, ◌^◌, ◌-◌, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link
 from Rattle.scan.types use Id, Listing
-from native.Bool use eqb, ltb
+from native.Bool use eqb, leb, ltb
 from native.List use get_elem?, get_or, length, drop
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use Option, none, some
@@ -41,6 +41,23 @@ abbrev pub entry_of : (attributes size : ℕ) → (name names : List ℕ) → En
 entry_of attributes size name names = record {
   name_at = length names; name_length = length name; kind = kind_of attributes; size = size_of (kind_of attributes) size;
 }
+
+-- The path starts `\\?\X:\`, with a drive letter.
+abbrev pub on_a_letter : List ℕ → Bool
+on_a_letter path = eqb (get_or path 0 0) 92 && eqb (get_or path 1 0) 92 && eqb (get_or path 2 0) 63 && eqb (get_or path 3 0) 92
+  && (leb 65 (get_or path 4 0) && leb (get_or path 4 0) 90 || leb 97 (get_or path 4 0) && leb (get_or path 4 0) 122)
+  && eqb (get_or path 5 0) 58 && eqb (get_or path 6 0) 92
+
+-- `DRIVE_REMOVABLE`, `DRIVE_FIXED` or `DRIVE_RAMDISK`.
+abbrev pub local_drive : ℕ → Bool
+local_drive drive = eqb drive 2 || eqb drive 3 || eqb drive 6
+
+abbrev pub is_ntfs : List ℕ → Bool
+is_ntfs system = eqb (get_or system 0 0) 78 && eqb (get_or system 1 0) 84 && eqb (get_or system 2 0) 70
+  && eqb (get_or system 3 0) 83 && eqb (get_or system 4 0) 0
+
+abbrev pub numbers_name_files : (path : List ℕ) → (drive : ℕ) → (system : List ℕ) → Bool
+numbers_name_files path drive system = on_a_letter path && local_drive drive && is_ntfs system
 
 -- The record of a file is the low 48 bits of its ID. 0 stands for none.
 abbrev pub record_of : ℕ → ℕ
