@@ -3,15 +3,15 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.ntfs.crate.given use
   add_extensions-given, all_zero-given, any_used-given, make_jobs-given, mft_layout-given,
-  parse_attributes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
+  parse_attributes-given, record_takes-given, position-given, push_jobs-given, push_units-given, repair_record-given, root_drive-given,
   runs-given, count_links-given, add_up-given, place_links-given, children_table-given, tree_from_parts-given, take_names-given, uint-given, validate_parts-given, name_units-given
 from Prim.Native.Nat use ℕ, min, ◌%◌, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌, ◌<◌, ◌≤◌
 from native.List use length, drop, take, get_or, get_elem?
 from native.Bool use ltb, leb
 from std.Bool use cond, ◌||◌
-from Rattle.ntfs.specs use units_of, counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
+from Rattle.ntfs.specs use takes_from, units_of, counted_at, used_in, used_by, links_of, named, Placed, little, marked, restored, runs as specs-runs, then_runs, run_list, units, all_zero as zero_test, path_length, validate_parts_loop, physical, some_used, added_walk, listed, pieces, attributes_from, joined_maybe, view, facts, found_first, with_names, names_of, seen_of, Fact, AddsReads, ReadableRuns, PlannedSoFar
 from Rattle.ntfs.types use Run, Link, Part
-from Rattle.ntfs.specs use Item, Spot, collected, texts, owners_of, entries_for, Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners, is_a_folder
+from Rattle.ntfs.specs use Item, Spot, collected, collected_hold, summed, texts, owners_of, entries_for, Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners, is_a_folder
 from Rattle.disk.types use Node
 from Rattle.disk.specs use Named
 from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight
@@ -125,6 +125,16 @@ parse_attributes = record {
   loop-at-measure = λ now. length now.bytes - now.at;
 }
 
+-- What was added and what the attributes that are left take is what all attributes take.
+abbrev pub record_takes {𝓁} : record_takes-given {𝓁, _}
+record_takes = record {
+  loop-at = λ now. (now.at ≤ length now.bytes.now) × (now.steps ≤ now.at)
+    × ((fuel : ℕ) × (length now.bytes.now - now.at < fuel)
+      × (min (2 ^ 64 - 1) (now.taken + takes_from fuel (drop now.at now.bytes.now))
+        ≡ min (2 ^ 64 - 1) (takes_from (suc (length now.bytes.now)) (attributes_from now.bytes.now))));
+  loop-at-measure = λ now. length now.bytes - now.at;
+}
+
 abbrev pub root_drive {𝓁} : root_drive-given {𝓁, _}
 root_drive = record {
   loop-length = λ now. (now.length ≤ length now.path.now)
@@ -234,5 +244,9 @@ take_names = record {
     × (now.entries.old ≡ now.args.entries.old ++ entries_for (length now.args.names.old) items)
     × (now.names.old ≡ now.args.names.old ++ texts items)
     × (now.owners.old ≡ now.args.owners.old ++ owners_of items)
+    × (summed now.args.content.old (collected_hold now.args.parts.now now.args.sizes.now now.args.holds.now
+          now.args.kinds.now now.args.seen.old now.args.spots.now)
+        ≡ summed now.content.old (collected_hold now.args.parts.now now.args.sizes.now now.args.holds.now
+          now.args.kinds.now now.seen.old now.spot-iterator))
     × (now.steps ≡ length done);
 }

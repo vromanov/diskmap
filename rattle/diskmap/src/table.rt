@@ -78,7 +78,10 @@ struct Table<'a> {
     boot: Boot,
     bitmap: &'a [u8],
     count: u32,
+    /// What each record takes on the disk: the sum over the records that say something of its streams.
     sizes: &'a [AtomicU64],
+    /// The bytes that each record holds: the length of its stream without a name.
+    holds: &'a [AtomicU64],
     kinds: &'a [AtomicU8],
     pieces: Vec<&'a [Job]>,
     next: AtomicUsize,
@@ -102,8 +105,11 @@ impl<'a> Table<'a> {
                     if let Some(update) = forget(ntfs::parse_record(
                         &mut bytes[at..at + record_size], number as u32, self.count, &mut part,
                     )) {
+                        if update.disk != 0 {
+                            self.sizes[update.owner as usize].fetch_add(update.disk, Ordering::Relaxed);
+                        }
                         if let Some(size) = update.size {
-                            self.sizes[update.owner as usize].store(size, Ordering::Relaxed);
+                            self.holds[update.owner as usize].store(size, Ordering::Relaxed);
                         }
                         if update.kind != 0 {
                             self.kinds[update.owner as usize].fetch_or(update.kind, Ordering::Relaxed);
@@ -192,6 +198,7 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
     }
     let jobs = at_step("job list", forget(ntfs::make_jobs(&layout.data, boot, &bitmap, count)))?;
     let sizes: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
+    let holds: Vec<AtomicU64> = (0..count as usize).map(|_| AtomicU64::new(0)).collect();
     let kinds: Vec<AtomicU8> = (0..count as usize).map(|_| AtomicU8::new(0)).collect();
     let pieces: Vec<&[Job]> = jobs.chunks(jobs.len().div_ceil(PIECES).max(1)).collect();
     shared.table_has(pieces.len() as u32);
@@ -200,13 +207,14 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
     let parts = at_step(
         "record read",
         parse_all(&Table {
-            handle, boot, bitmap: &bitmap, count, sizes: &sizes, kinds: &kinds,
+            handle, boot, bitmap: &bitmap, count, sizes: &sizes, holds: &holds, kinds: &kinds,
             pieces, next: AtomicUsize::new(0), shared,
         }),
     )?;
     let read_us = read_start.elapsed().as_micros();
     let tree_start = Instant::now();
     let sizes: Vec<u64> = sizes.into_iter().map(|value| value.into_inner()).collect();
+    let holds: Vec<u64> = holds.into_iter().map(|value| value.into_inner()).collect();
     let kinds: Vec<u8> = kinds.into_iter().map(|value| value.into_inner()).collect();
     let mut unreadable = 0u64;
     for part in &parts {
@@ -218,10 +226,11 @@ fn read_open(handle: &VolumeHandle, root: &[u16], shared: &Shared) -> Result<Tab
     if let Err(error) = forget(ntfs::validate_parts(&parts)) {
         return Err(format!("tree: {}", error.reason()));
     }
-    let tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &kinds, root)))?;
+    let tree = at_step("tree", forget(ntfs::tree_from_parts(&parts, &sizes, &holds, &kinds, root)))?;
     let tree_us = tree_start.elapsed().as_micros();
     drop(parts);
     drop(sizes);
+    drop(holds);
     drop(kinds);
     Ok(TableScan {
         scan: Scan { tree, unreadable }, head_us, read_us, tree_us,

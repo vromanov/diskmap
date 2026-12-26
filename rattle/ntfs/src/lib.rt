@@ -122,7 +122,10 @@ impl Part {
 #[derive(Clone, Copy)]
 pub struct Update {
     pub owner: u32,
+    /// The bytes that the file holds: the length of its stream without a name. Only the record with its first piece says it.
     pub size: Option<u64>,
+    /// What the streams of this record take on the disk, those with a name too. A file takes the sum over its records.
+    pub disk: u64,
     pub kind: u8,
 }
 
@@ -773,6 +776,74 @@ fn push_units(names: &mut Vec<u16>, value: &[u8], count: usize) -> Steps
     steps
 }
 
+/// Record 8 is `$BadClus`. Its stream `$Bad` says that it takes the whole volume, and it takes none of it.
+const BAD_CLUSTERS: u32 = 8;
+
+/// Where the header of a data stream says what it takes: at byte 64 if it is compressed, which byte 12 says, or sparse, which
+/// the high bit of byte 13 says, and at byte 40 if not.
+/// Steps: constant.
+/// Memory: none.
+fn taken_at(attribute: &[u8]) -> usize
+    requires { 14 ≤ length attribute.now }
+    ensures value { result ≡ specs.taken_at attribute.now }
+{
+    if attribute[12] != 0 || attribute[13] >= 128 { 64 } else { 40 }
+}
+
+/// What the piece of a data stream in one attribute takes on the disk, with a name or without. 0 for another attribute and
+/// for a piece that isn't the first, because the first says it for the whole stream. A stream inside its record takes what
+/// its bytes take there, in steps of 8, as the listing of a folder says. A compressed or sparse one has the sum of its
+/// clusters at byte 64, and each other one what was set aside for it at byte 40. 0 if the attribute is too short to say it.
+/// Steps: constant.
+/// Memory: none.
+fn stream_bytes(attribute: &[u8]) -> u64
+    requires { 24 ≤ length attribute.now }
+    ensures value { result ≡ specs.stream_bytes attribute.now }
+{
+    let Some(kind) = u32_at(attribute, 0) else { return 0 };
+    if kind != 0x80 {
+        return 0;
+    }
+    if attribute[8] == 0 {
+        let Some(held) = u32_at(attribute, 16) else { return 0 };
+        return (held as u64 + 7) / 8 * 8;
+    }
+    let Some(first) = u64_at(attribute, 16) else { return 0 };
+    if first != 0 {
+        return 0;
+    }
+    match u64_at(attribute, taken_at(attribute)) {
+        Some(taken) => taken,
+        None => 0,
+    }
+}
+
+/// What the data streams of a repaired record take on the disk, or the largest number if that is too much. It reads the
+/// attributes up to the first damage, so it is asked only for a record that has none.
+/// Memory: none.
+fn record_takes(bytes: &[u8]) -> (u64, Steps)
+    ensures value { result.0 ≡ specs.record_takes bytes.now }
+    ensures fast { result.1 ≤ length bytes.now }
+{
+    let mut steps = Steps::none();
+    let mut taken = 0u64;
+    let Some(start) = u16_at(bytes, 20) else { return (taken, steps) };
+    let mut at = start as usize;
+    if at > bytes.len() {
+        return (taken, steps);
+    }
+    while at < bytes.len() {
+        steps.one();
+        let Some(attribute) = attribute_at(&bytes[at..]) else { break };
+        if attribute.len() == 0 {
+            break;
+        }
+        taken = taken.saturating_add(stream_bytes(attribute));
+        at += attribute.len();
+    }
+    (taken, steps)
+}
+
 /// Adds what one attribute says about a record of `owner`. `false` if the attribute is damaged, or there is no room,
 /// which `part.error` then says.
 /// Memory: a link and the units of its name.
@@ -858,7 +929,7 @@ fn parse_attributes(bytes: &[u8], owner: u32, part: &mut Part) -> (Option<Seen>,
 /// Memory: the links and the names of the record.
 pub fn parse_record(record: &mut [u8], number: u32, count: u32, part: &mut Part) -> (Option<Update>, Steps)
     ensures value { specs.reads number count record.old record.new part.old part.new result.0 }
-    ensures fast { result.1 ≤ 4 * length record.old }
+    ensures fast { result.1 ≤ 5 * length record.old }
 {
     let mut steps = Steps::none();
     if part.error.is_some() {
@@ -911,7 +982,14 @@ pub fn parse_record(record: &mut [u8], number: u32, count: u32, part: &mut Part)
     if seen.link {
         kind += 4;
     }
-    (Some(Update { owner, size: seen.size, kind }), steps)
+    let disk = if owner == BAD_CLUSTERS {
+        0
+    } else {
+        let (taken, more) = record_takes(bytes);
+        steps.add(more);
+        taken
+    };
+    (Some(Update { owner, size: seen.size, disk, kind }), steps)
 }
 
 /// The drive of a path that names the root of a volume.
@@ -1136,13 +1214,16 @@ fn children_table(parts: &[Part], count: usize) -> (Option<(Vec<u32>, Vec<(u16, 
 /// there was room for the name.
 /// Memory: the entry, its owner and the name.
 fn take_name(
-    parts: &[Part], sizes: &[u64], kinds: &[u8], spot: (u16, u32),
-    seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>,
+    parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], spot: (u16, u32),
+    seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>, content: &mut u64,
 ) -> bool
     ensures kept {
         result ≡ true → let listed = specs.taken parts.now sizes.now kinds.now seen.old spot in
         (seen.new ≡ listed.1) × (entries.new ≡ entries.old ++ specs.entries_for (length names.old) listed.0)
         × (names.new ≡ names.old ++ specs.texts listed.0) × (owners.new ≡ owners.old ++ specs.owners_of listed.0)
+    }
+    ensures summed {
+        result ≡ true → content.new ≡ specs.summed content.old (specs.taken_hold parts.now sizes.now holds.now kinds.now seen.old spot)
     }
     ensures refused {
         result ≡ false → specs.Resolves parts.now spot
@@ -1184,6 +1265,12 @@ fn take_name(
     entries.push(Entry {
         name_at: names.len() as u32, name_length: name_length as u16, kind, size,
     });
+    let held = match kind {
+        Kind::File => if owner < holds.len() { holds[owner] } else { 0 },
+        Kind::Folder => 0,
+        Kind::Link => 0,
+    };
+    *content = content.saturating_add(held);
     names.extend_from_slice(&part.names[name_start..name_start + name_length]);
     owners.push(if is_folder { link.rec } else { u32::MAX });
     if is_folder {
@@ -1192,18 +1279,22 @@ fn take_name(
     true
 }
 
-/// Adds what one folder holds, in the order of the table. Says whether there was room for it. `content` gets the bytes of content
-/// of the files.
+/// Adds what one folder holds, in the order of the table. Says whether there was room for it. `content` gets the bytes that the
+/// files hold, from `holds`, which has them by record. `sizes` has what each record takes on the disk.
 /// Steps: one for each name of the folder.
 /// Memory: the listing.
 fn take_names(
-    parts: &[Part], sizes: &[u64], kinds: &[u8], spots: &[(u16, u32)],
+    parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], spots: &[(u16, u32)],
     seen: &mut Vec<bool>, entries: &mut Vec<Entry>, names: &mut Vec<u16>, owners: &mut Vec<u32>, content: &mut u64,
 ) -> (bool, Steps)
     ensures kept {
         result.0 ≡ true → let listed = specs.collected parts.now sizes.now kinds.now seen.old spots.now in
         (seen.new ≡ listed.1) × (entries.new ≡ entries.old ++ specs.entries_for (length names.old) listed.0)
         × (names.new ≡ names.old ++ specs.texts listed.0) × (owners.new ≡ owners.old ++ specs.owners_of listed.0)
+    }
+    ensures summed {
+        result.0 ≡ true → content.new
+            ≡ specs.summed content.old (specs.collected_hold parts.now sizes.now holds.now kinds.now seen.old spots.now)
     }
     ensures refused {
         result.0 ≡ false → specs.AllResolve parts.now spots.now
@@ -1216,12 +1307,8 @@ fn take_names(
     let mut steps = Steps::none();
     for &spot in spots {
         steps.one();
-        let before = entries.len();
-        if !take_name(parts, sizes, kinds, spot, seen, entries, names, owners) {
+        if !take_name(parts, sizes, holds, kinds, spot, seen, entries, names, owners, content) {
             return (false, steps);
-        }
-        if before < entries.len() {
-            *content = content.saturating_add(entries[before].size);
         }
     }
     (true, steps)
@@ -1248,7 +1335,7 @@ fn name_units(parts: &[Part]) -> (usize, Steps)
 /// Steps: four for each part, two for each link, four for each usable name, one for each record and one for
 /// each folder that is read. The bound is reached where each usable name is a folder of its own.
 /// Memory: the tree, 4 bytes for each record and 8 for each link.
-pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &[u16]) -> (Option<Tree>, Steps)
+pub fn tree_from_parts(parts: &[Part], sizes: &[u64], holds: &[u64], kinds: &[u8], root_name: &[u16]) -> (Option<Tree>, Steps)
     ensures built {
         (tree : DiskTree) → result.0 ≡ some tree
         → specs.shown_nodes tree.names tree.nodes
@@ -1311,7 +1398,7 @@ pub fn tree_from_parts(parts: &[Part], sizes: &[u64], kinds: &[u8], root_name: &
         let mut entry_owners = Vec::new();
         let mut content = 0;
         let (fits, more) = take_names(
-            parts, sizes, kinds, &kids[first..last], &mut seen, &mut entries, &mut names, &mut entry_owners, &mut content,
+            parts, sizes, holds, kinds, &kids[first..last], &mut seen, &mut entries, &mut names, &mut entry_owners, &mut content,
         );
         steps.add(more);
         if !fits {

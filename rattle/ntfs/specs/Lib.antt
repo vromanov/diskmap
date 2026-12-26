@@ -689,6 +689,36 @@ parsed walk owner old new result = elim result [
 ]
 
 ----------------------------------------------------------------------------------------------------------------------------------
+-- What the data streams take on the disk
+
+abbrev pub taken_at : List ℕ → ℕ
+taken_at attribute = cond (eqb (get_or attribute 12 1) 0 && ltb (get_or attribute 13 1) 128) 40 64
+
+-- What the piece of a data stream in one attribute takes. Only the first piece says it, for the whole stream.
+abbrev pub stream_bytes : List ℕ → ℕ
+stream_bytes attribute = cond (eqb (attribute_type attribute) 128)
+  (cond (resident attribute)
+    (cond (ltb (length attribute) 20) 0 ((little attribute 16 4 + 7) / 8 * 8))
+    (cond (eqb (little attribute 16 8) 0)
+      (cond (ltb (length attribute) (taken_at attribute + 8)) 0 (little attribute (taken_at attribute) 8))
+      0))
+  0
+
+-- The sum over the attributes of a record, up to the first damage. `fuel` bounds their number.
+abbrev pub takes_from : ℕ → List ℕ → ℕ
+takes_from zero _ = 0
+takes_from (suc fuel) rest = elim (attribute_at rest) [
+  | none ↦ 0
+  | some attribute ↦ cond (eqb (length attribute) 0) 0
+      (stream_bytes attribute + takes_from fuel (drop (length attribute) rest))
+]
+
+abbrev pub record_takes : List ℕ → ℕ
+record_takes record_bytes = min (2 ^ 64 - 1) (cond (has_attributes record_bytes)
+  (takes_from (suc (length record_bytes)) (attributes_from record_bytes))
+  0)
+
+----------------------------------------------------------------------------------------------------------------------------------
 -- One record
 
 -- What a record of the table is: nothing to read, damaged, or a record in use. A record in use names its owner, the base
@@ -696,7 +726,7 @@ parsed walk owner old new result = elim result [
 pub data Meaning : Type 0 where
   unused : Meaning
   damaged : Meaning
-  found : ℕ → Bool → Bool → List Fact → Meaning
+  found : ℕ → Bool → Bool → List Fact → ℕ → Meaning
 
 -- The record `number` of a table of `count` records, after its repair. Byte 22 has the flags, 1 for in use and 2 for a folder,
 -- and byte 32 the reference of the base record, which is 0 in a base record.
@@ -708,7 +738,8 @@ meaning_repaired bytes number count = cond (leb count number) damaged
         (found (cond (eqb (little bytes 32 8) 0) number (little bytes 32 8 % 2 ^ 48))
           (eqb (little bytes 32 8) 0)
           (eqb (little bytes 22 2 / 2 % 2) 1)
-          (record_facts bytes).0)
+          (record_facts bytes).0
+          (cond (eqb (cond (eqb (little bytes 32 8) 0) number (little bytes 32 8 % 2 ^ 48)) 8) 0 (record_takes bytes)))
         damaged)))
 
 abbrev pub meaning : List ℕ → ℕ → ℕ → Meaning
@@ -716,10 +747,11 @@ meaning bytes number count = cond (all_zero bytes) unused
   (cond (sealed bytes) (meaning_repaired (repaired bytes) number count) damaged)
 
 -- What a record in use gives to the volume arrays.
-abbrev pub update_of : ℕ → Bool → Bool → List Fact → Update
-update_of owner base folder found_facts = record {
+abbrev pub update_of : ℕ → Bool → Bool → List Fact → ℕ → Update
+update_of owner base folder found_facts disk = record {
   owner = owner;
   size = size_from none found_facts;
+  disk = disk;
   kind = kind_of base folder (link_in found_facts);
 }
 
@@ -728,7 +760,7 @@ abbrev pub gives_of : Meaning → (old new : Part) → Option Update → Type 0
 gives_of what old new result = elim what [
   | unused ↦ (result ≡ none) × (new ≡ old)
   | damaged ↦ (result ≡ none) × (new ≡ counted_bad old)
-  | found owner base folder seen_facts ↦ (result ≡ some (update_of owner base folder seen_facts))
+  | found owner base folder seen_facts disk ↦ (result ≡ some (update_of owner base folder seen_facts disk))
       × (new ≡ counted_record (with_names owner (names_of seen_facts) old))
 ]
 
@@ -952,6 +984,32 @@ collected parts sizes kinds seen (spot ∷ rest) =
   let one = taken parts sizes kinds seen spot in
   let more = collected parts sizes kinds one.1 rest in
   (one.0 ++ more.0, more.1)
+
+-- The sum of what is held, or the largest number if that is too much.
+abbrev pub summed : ℕ → ℕ → ℕ
+summed before more = min (2 ^ 64 - 1) (before + more)
+
+abbrev pub is_file : Kind → Bool
+is_file File = true
+is_file Folder = false
+is_file Shortcut = false
+
+-- What a listed name adds to the content of its folder: what its record holds if it is a file, and nothing otherwise.
+abbrev pub held_in : List Item → ℕ → ℕ
+held_in [] _ = 0
+held_in (item ∷ _) hold = cond (is_file item.sort) hold 0
+
+abbrev pub taken_hold : List Part → List ℕ → List ℕ → List ℕ → List Bool → Spot → ℕ
+taken_hold parts sizes holds kinds seen spot = elim (resolved parts spot) [
+  | none ↦ 0
+  | some hit ↦ held_in (one_name hit.0 hit.1 sizes kinds seen).0 (get_or holds hit.1.rec 0)
+]
+
+abbrev pub collected_hold : List Part → List ℕ → List ℕ → List ℕ → List Bool → List Spot → ℕ
+collected_hold parts sizes holds kinds seen [] = 0
+collected_hold parts sizes holds kinds seen (spot ∷ rest) =
+  taken_hold parts sizes holds kinds seen spot
+    + collected_hold parts sizes holds kinds (taken parts sizes kinds seen spot).1 rest
 
 -- All names one after another, as the tree keeps them.
 abbrev pub texts : List Item → List ℕ

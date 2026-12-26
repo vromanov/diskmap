@@ -308,3 +308,49 @@ name = "units_of_one_part"
 meaning = "only the last part's names get room"
 old = "units = units.saturating_add(part.names.len()).min(LIMIT);"
 new = "units = part.names.len().min(LIMIT);"
+
+[[bug]]
+name = "resident_stream_not_rounded"
+meaning = "a stream inside its record takes its bytes without the step of 8"
+old = "return (held as u64 + 7) / 8 * 8;"
+new = "return held as u64;"
+
+[[bug]]
+name = "later_piece_counted"
+meaning = "each piece of a data stream adds its size again"
+old = """if first != 0 {
+        return 0;
+    }"""
+new = """if first == u64::MAX {
+        return 0;
+    }"""
+
+[[bug]]
+name = "named_stream_dropped"
+meaning = "a stream with a name, such as the packed bytes of Windows, takes nothing"
+old = "if kind != 0x80 {"
+new = "if kind != 0x80 || attribute[9] != 0 {"
+
+[[bug]]
+name = "packed_size_ignored"
+meaning = "a compressed or sparse stream takes the sum set aside for it, not its clusters"
+old = "if attribute[12] != 0 || attribute[13] >= 128 { 64 } else { 40 }"
+new = "40"
+
+[[bug]]
+name = "bad_clusters_counted"
+meaning = "the list of bad clusters, which is as large as the volume, takes that much"
+old = "let disk = if owner == BAD_CLUSTERS {"
+new = "let disk = if owner == u32::MAX {"
+
+[[bug]]
+name = "content_not_summed"
+meaning = "a folder holds nothing"
+old = "Kind::File => if owner < holds.len() { holds[owner] } else { 0 },"
+new = "Kind::File => 0,"
+
+[[bug]]
+name = "content_is_what_is_taken"
+meaning = "a folder holds what its files take on the disk"
+old = "Kind::File => if owner < holds.len() { holds[owner] } else { 0 },"
+new = "Kind::File => size,"

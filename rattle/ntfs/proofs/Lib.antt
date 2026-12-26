@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget, Result, Ok, Err
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Boot
+pub mod Streams
 pub mod Lists
 pub mod Facts
 pub mod Layout
@@ -133,21 +134,27 @@ from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight, Owned, sta
   length_shown_nodes, length_shown_lines, length_line_owners, length_under, back_at, line_of, folder_counts,
   walk_done, walk_zero
 from Rattle.disk.specs use Fits, Grown, alone
+from Rattle.disk.types use Kind, File, Folder, Link as Shortcut
 from native.List use replicate, length-replicate
 from Rattle.ntfs.specs use Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners,
   is_a_folder, under, next_folder, listing, AllResolve, Listable, tabled
 from Rattle.ntfs.crate.needs use take_names-loop-spot-init-goal, take_names-loop-spot-preserved-goal,
-  take_names-returns-then-not-take_name-clause-refused-goal, take_names-returns-clause-kept-goal
+  take_names-returns-then-not-take_name-clause-refused-goal, take_names-returns-clause-kept-goal,
+  take_names-returns-clause-summed-goal
 from Rattle.ntfs.crate.proofs.Walk use at_middle, texts_more, owners_more, entries_more, length_entries
 from Rattle.ntfs.specs use collected
 from Rattle.ntfs.crate.needs use take_name-returns-else-get-clause-refused-goal,
   take_name-returns-else-copied-clause-refused-goal, take_name-returns-then-owner-len-clause-kept-goal,
   take_name-returns-then-kind_bits-eq0-clause-kept-goal, take_name-returns-then-deref-clause-kept-goal,
   take_name-returns-then-name_length-len-clause-kept-goal,
-  take_name-returns-then-len-ge4294967295-clause-refused-goal, take_name-returns-clause-kept-goal
+  take_name-returns-then-len-ge4294967295-clause-refused-goal, take_name-returns-clause-kept-goal,
+  take_name-returns-then-kind_bits-eq0-clause-summed-goal, take_name-returns-then-deref-clause-summed-goal,
+  take_name-returns-clause-summed-goal
 from Rattle.ntfs.crate.proofs.Walk use folder_yes, folder_no, outside, unused, seen_before, name_outside, shown,
   shown_item, takes_name, miss_part, miss_link, nothing, at_flag, sort_link, sort_folder, sort_file, bytes_none,
-  bytes_plain, text_length, one_entry, none_past
+  bytes_plain, text_length, one_entry, none_past, takes_hold, stays, summed_more, summed_none, of_file, of_folder,
+  of_shortcut, past_or
+from Rattle.ntfs.specs use taken_hold, collected_hold, held_in, is_file, summed
 from Rattle.core.specs.Sequences.Slice use between as slice_of
 from Rattle.ntfs.specs use a_folder, sort_of, bytes_of, taken as taken_at, Resolves, Roomy, texts, entries_for, owners_of
 from Rattle.ntfs.crate.needs use children_table-loop-part-init-goal, children_table-loop-part-preserved-goal,
@@ -3393,17 +3400,204 @@ take_name-returns-clause-kept known =
         × (known.args.owners.new ≡ known.args.owners.old ++ owners_of found.0))
       (sym listed) at_end
 
+pub take_name-returns-then-kind_bits-eq0-clause-summed {𝓁} : take_name-returns-then-kind_bits-eq0-clause-summed-goal {𝓁}
+take_name-returns-then-kind_bits-eq0-clause-summed known =
+  let parts = known.args.parts.now in
+  let spot = known.args.spot in
+  let part = known.in-Some.field-0.now in
+  let link = known.in-Some-copied.field-0 in
+  let part_lookup : (spot.0 < length parts) × (get_elem? parts spot.0 ≡ some part) =
+    grind (known.get-part.ensures.value, known.in-Some.is) in
+  let part_found = part_lookup.1 in
+  let link_found : get_elem? part.links spot.1 ≡ some link =
+    grind (known.get.ensures.value, known.copied-link.ensures.value, known.in-Some-copied.is, known.deref.ensures.value) in
+  let as_name = takes_name parts known.args.sizes.now known.args.kinds.now known.args.seen.old spot part link part_found
+    link_found in
+  let rec_in_kinds : link.rec < length known.args.kinds.now =
+    omega (known.if-owner-len.is, known.len.ensures.value, known.owner.is) in
+  let rec_in_sizes : link.rec < length known.args.sizes.now =
+    omega (known.if-owner-len-else-owner-len.is, known.len-else-owner-len.ensures.value, known.owner.is) in
+  let rec_in_seen : link.rec < length known.args.seen.old =
+    omega (known.if-owner-len-else-owner-len-2.is, known.len-else-owner-len-2.ensures.value, known.owner.is) in
+  let f = known.element-kinds.value in
+  let flags : get_or known.args.kinds.now link.rec 0 ≡ f =
+    at_value known.args.kinds.now link.rec f
+      (ap (get_elem? known.args.kinds.now) (sym known.owner.is) ∙ known.element-kinds.is) in
+  let empty : bit_and (get_or known.args.kinds.now link.rec 0) 1 ≡ 0 =
+    ap (λ x. bit_and x 1) flags ∙ known.if-kind_bits-eq0.is in
+  let none : taken_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot
+      ≡ 0 =
+    takes_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot part link
+      part_found link_found
+      ∙ ap (λ x. held_in x.0 (get_or known.args.holds.now link.rec 0)) (unused part link known.args.sizes.now known.args.kinds.now known.args.seen.old
+        rec_in_kinds rec_in_sizes rec_in_seen empty) in
+  λ _. stays known.args.content.old known.args.content.new
+    (taken_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot)
+    known.ranges.content known.end-content none
+
+pub take_name-returns-then-deref-clause-summed {𝓁} : take_name-returns-then-deref-clause-summed-goal {𝓁}
+take_name-returns-then-deref-clause-summed known =
+  let parts = known.args.parts.now in
+  let spot = known.args.spot in
+  let part = known.in-Some.field-0.now in
+  let link = known.in-Some-copied.field-0 in
+  let part_lookup : (spot.0 < length parts) × (get_elem? parts spot.0 ≡ some part) =
+    grind (known.get-part.ensures.value, known.in-Some.is) in
+  let part_found = part_lookup.1 in
+  let link_found : get_elem? part.links spot.1 ≡ some link =
+    grind (known.get.ensures.value, known.copied-link.ensures.value, known.in-Some-copied.is, known.deref.ensures.value) in
+  let as_name = takes_name parts known.args.sizes.now known.args.kinds.now known.args.seen.old spot part link part_found
+    link_found in
+  let rec_in_kinds : link.rec < length known.args.kinds.now =
+    omega (known.if-owner-len.is, known.len.ensures.value, known.owner.is) in
+  let rec_in_sizes : link.rec < length known.args.sizes.now =
+    omega (known.if-owner-len-else-owner-len.is, known.len-else-owner-len.ensures.value, known.owner.is) in
+  let rec_in_seen : link.rec < length known.args.seen.old =
+    omega (known.if-owner-len-else-owner-len-2.is, known.len-else-owner-len-2.ensures.value, known.owner.is) in
+  let f = known.element-kinds.value in
+  let flags : get_or known.args.kinds.now link.rec 0 ≡ f =
+    at_value known.args.kinds.now link.rec f
+      (ap (get_elem? known.args.kinds.now) (sym known.owner.is) ∙ known.element-kinds.is) in
+  let folder_is : known.after-if-kind_bits-ne0.is_folder ≡ a_folder f =
+    elim known.after-if-kind_bits-ne0.branch [
+      | inl way ↦ way.is_folder-is
+          ∙ sym (folder_yes f way.if-kind_bits-ne0.is way.if-kind_bits-eq0-then-kind_bits-ne0.is)
+      | inr way ↦ way.is_folder-is ∙ sym (folder_no f (elim way.not-then-kind_bits-ne0.branch [
+          | inl two ↦ inl two.if-kind_bits-ne0.is
+          | inr four ↦ inr four.if-kind_bits-eq0-then-kind_bits-ne0.is
+        ]))
+    ] in
+  let full : bit_and (get_or known.args.kinds.now link.rec 0) 1 ≡ 0 → ⊥ =
+    λ empty. known.if-kind_bits-eq0.is (sym (ap (λ x. bit_and x 1) flags) ∙ empty) in
+  let folder : a_folder (get_or known.args.kinds.now link.rec 0) ≡ true =
+    ap a_folder flags ∙ sym folder_is ∙ known.if-is_folder.is in
+  let same : known.deref-then-is_folder.result.now ≡ known.args.seen.old =
+    grind (known.deref-then-is_folder.ensures.value) in
+  let found : get_elem? known.args.seen.old link.rec ≡ some known.element-value.value =
+    ap (λ l. get_elem? l link.rec) (sym same)
+      ∙ ap (get_elem? known.deref-then-is_folder.result.now) (sym known.owner.is) ∙ known.element-value.is in
+  let again : get_or known.args.seen.old link.rec false ≡ true =
+    at_flag known.args.seen.old link.rec known.element-value.value found ∙ known.if-deref.is in
+  let none : taken_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot
+      ≡ 0 =
+    takes_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot part link
+      part_found link_found
+      ∙ ap (λ x. held_in x.0 (get_or known.args.holds.now link.rec 0)) (seen_before part link known.args.sizes.now known.args.kinds.now known.args.seen.old
+        rec_in_kinds rec_in_sizes rec_in_seen full folder again) in
+  λ _. stays known.args.content.old known.args.content.new
+    (taken_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot)
+    known.ranges.content known.end-content none
+
+pub take_name-returns-clause-summed {𝓁} : take_name-returns-clause-summed-goal {𝓁}
+take_name-returns-clause-summed known =
+  let parts = known.args.parts.now in
+  let spot = known.args.spot in
+  let part = known.in-Some.field-0.now in
+  let link = known.in-Some-copied.field-0 in
+  let part_lookup : (spot.0 < length parts) × (get_elem? parts spot.0 ≡ some part) =
+    grind (known.get-part.ensures.value, known.in-Some.is) in
+  let part_found = part_lookup.1 in
+  let link_found : get_elem? part.links spot.1 ≡ some link =
+    grind (known.get.ensures.value, known.copied-link.ensures.value, known.in-Some-copied.is, known.deref.ensures.value) in
+  let as_name = takes_name parts known.args.sizes.now known.args.kinds.now known.args.seen.old spot part link part_found
+    link_found in
+  let rec_in_kinds : link.rec < length known.args.kinds.now =
+    omega (known.if-owner-len.is, known.len.ensures.value, known.owner.is) in
+  let rec_in_sizes : link.rec < length known.args.sizes.now =
+    omega (known.if-owner-len-else-owner-len.is, known.len-else-owner-len.ensures.value, known.owner.is) in
+  let rec_in_seen : link.rec < length known.args.seen.old =
+    omega (known.if-owner-len-else-owner-len-2.is, known.len-else-owner-len-2.ensures.value, known.owner.is) in
+  let f = known.element-kinds.value in
+  let flags : get_or known.args.kinds.now link.rec 0 ≡ f =
+    at_value known.args.kinds.now link.rec f
+      (ap (get_elem? known.args.kinds.now) (sym known.owner.is) ∙ known.element-kinds.is) in
+  let folder_is : known.after-if-kind_bits-ne0.is_folder ≡ a_folder f =
+    elim known.after-if-kind_bits-ne0.branch [
+      | inl way ↦ way.is_folder-is
+          ∙ sym (folder_yes f way.if-kind_bits-ne0.is way.if-kind_bits-eq0-then-kind_bits-ne0.is)
+      | inr way ↦ way.is_folder-is ∙ sym (folder_no f (elim way.not-then-kind_bits-ne0.branch [
+          | inl two ↦ inl two.if-kind_bits-ne0.is
+          | inr four ↦ inr four.if-kind_bits-eq0-then-kind_bits-ne0.is
+        ]))
+    ] in
+  let fresh : (a_folder f && get_or known.args.seen.old link.rec false) ≡ false =
+    elim known.not-then-is_folder.branch [
+      | inl way ↦
+        let plain : a_folder f ≡ false = sym folder_is ∙ way.if-is_folder.is in
+        ap (λ x. x && get_or known.args.seen.old link.rec false) plain ∙ grind
+      | inr way ↦
+        let same : way.deref-then-is_folder.result.now ≡ known.args.seen.old =
+          grind (way.deref-then-is_folder.ensures.value) in
+        let found : get_elem? known.args.seen.old link.rec ≡ some way.element-value.value =
+          ap (λ l. get_elem? l link.rec) (sym same)
+            ∙ ap (get_elem? way.deref-then-is_folder.result.now) (sym known.owner.is) ∙ way.element-value.is in
+        let unseen : get_or known.args.seen.old link.rec false ≡ false =
+          at_flag known.args.seen.old link.rec way.element-value.value found ∙ way.if-deref.is in
+        ap (λ x. a_folder f && x) unseen ∙ grind
+    ] in
+  let starts : link.at ≤ length part.names =
+    omega (known.if-name_start-len.is, known.len-2.ensures.value, known.name_start.is) in
+  let fits : link.len ≤ length part.names - link.at =
+    omega (known.if-name_length-len.is, known.len-else-name_start-len.ensures.value, known.name_start.is,
+      known.name_length.is) in
+  let shows = shown part link known.args.sizes.now known.args.kinds.now known.args.seen.old f rec_in_kinds
+    rec_in_sizes rec_in_seen flags known.if-kind_bits-eq0.is fresh starts fits in
+  let sorted : known.if-kind_bits-ne0-2.kind ≡ sort_of f =
+    elim known.if-kind_bits-ne0-2.branch [
+      | inl way ↦ way.kind-is ∙ sym (sort_link f way.if-kind_bits-ne0-2.is)
+      | inr way ↦ way.kind-is ∙ elim way.if-is_folder-else-kind_bits-ne0.branch [
+          | inl yes_folder ↦ yes_folder.kind-is
+              ∙ sym (sort_folder f (sym folder_is ∙ yes_folder.if-is_folder-else-kind_bits-ne0.is)
+                  way.if-kind_bits-ne0-2.is)
+          | inr no_folder ↦ no_folder.kind-is
+              ∙ sym (sort_file f (sym folder_is ∙ no_folder.if-is_folder-else-kind_bits-ne0.is)
+                  way.if-kind_bits-ne0-2.is)
+        ]
+    ] in
+  let h = get_or known.args.holds.now link.rec 0 in
+  let held : known.match-kind.held ≡ cond (is_file (sort_of f)) h 0 =
+    elim known.match-kind.branch [
+      | inl file ↦
+        let is_one : sort_of f ≡ File = sym sorted ∙ file.in-File.is in
+        let read : file.if-owner-len-in-File.held ≡ h =
+          elim file.if-owner-len-in-File.branch [
+            | inl inside ↦
+              inside.held-is ∙ sym (at_value known.args.holds.now link.rec inside.element-holds.value
+                (ap (get_elem? known.args.holds.now) (sym known.owner.is) ∙ inside.element-holds.is))
+            | inr past ↦
+              past.held-is ∙ sym (past_or known.args.holds.now link.rec
+                (omega (past.if-owner-len-in-File.is, file.len-in-File.ensures.value, known.owner.is)))
+          ] in
+        file.held-is ∙ read ∙ sym (of_file (sort_of f) h is_one)
+      | inr other ↦
+        elim other [
+          | inl folder ↦ folder.held-is ∙ sym (of_folder (sort_of f) h (sym sorted ∙ folder.in-Folder.is))
+          | inr link_one ↦ link_one.held-is ∙ sym (of_shortcut (sort_of f) h (sym sorted ∙ link_one.in-Link.is))
+        ]
+    ] in
+  let whole : taken_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot
+      ≡ cond (is_file (sort_of f)) h 0 =
+    takes_hold parts known.args.sizes.now known.args.holds.now known.args.kinds.now known.args.seen.old spot part link
+      part_found link_found
+      ∙ ap (λ x. held_in x.0 h) shows in
+  let added : known.args.content.new ≡ summed known.args.content.old known.match-kind.held =
+    known.end-content ∙ omega (known.saturating_add-content.ensures.value) in
+  λ _. added ∙ ap (summed known.args.content.old) (held ∙ sym whole)
+
 pub take_names-loop-spot-init {𝓁} : take_names-loop-spot-init-goal {𝓁}
 take_names-loop-spot-init known =
   let same : known.into_iter.result ≡ known.args.spots.now = grind (known.into_iter.ensures.value) in
   ([], [], sym same,
     ap (collected known.args.parts.now known.args.sizes.now known.args.kinds.now known.args.seen.old) (sym same),
     sym (append-nil known.args.entries.old), sym (append-nil known.args.names.old),
-    sym (append-nil known.args.owners.old), grind (known.none-steps.ensures.value))
+    sym (append-nil known.args.owners.old),
+    ap (λ l. summed known.args.content.old (collected_hold known.args.parts.now known.args.sizes.now
+        known.args.holds.now known.args.kinds.now known.args.seen.old l)) (sym same),
+    grind (known.none-steps.ensures.value))
 
 pub take_names-loop-spot-preserved {𝓁} : take_names-loop-spot-preserved-goal {𝓁}
 take_names-loop-spot-preserved known =
-  let (done, items, split, whole, entries, names, owners, steps) = known.loop-spot.invariant in
+  let (done, items, split, whole, entries, names, owners, sums, steps) = known.loop-spot.invariant in
   let parts = known.args.parts.now in
   let sizes = known.args.sizes.now in
   let kinds = known.args.kinds.now in
@@ -3434,12 +3628,21 @@ take_names-loop-spot-preserved known =
     owners_is ∙ ap (λ x. x ++ owners_of one.0) owners
       ∙ append_assoc known.args.owners.old (owners_of items) (owners_of one.0)
       ∙ ap (λ x. known.args.owners.old ++ x) (sym (owners_more items one.0)),
+    sums ∙ ap (λ l. summed known.loop-spot.content (collected_hold parts sizes known.args.holds.now kinds
+        known.loop-spot.seen l)) here
+      ∙ sym (summed_more known.loop-spot.content
+          (taken_hold parts sizes known.args.holds.now kinds known.loop-spot.seen spot)
+          (collected_hold parts sizes known.args.holds.now kinds one.1 known.borrow-next.new))
+      ∙ ap (λ c. summed c (collected_hold parts sizes known.args.holds.now kinds one.1 known.borrow-next.new))
+          (sym (known.take_name.ensures.summed known.if-not-take_name.is))
+      ∙ ap (λ s. summed known.borrow-take_name.new
+          (collected_hold parts sizes known.args.holds.now kinds s known.borrow-next.new)) (sym seen_is),
     omega (steps, known.one.ensures.value, longer))
 
 pub take_names-returns-then-not-take_name-clause-refused {𝓁} :
   take_names-returns-then-not-take_name-clause-refused-goal {𝓁}
 take_names-returns-then-not-take_name-clause-refused known =
-  let (done, items, split, whole, entries, names, owners, steps) = known.loop-spot.invariant in
+  let (done, items, split, whole, entries, names, owners, sums, steps) = known.loop-spot.invariant in
   let parts = known.args.parts.now in
   let sizes = known.args.sizes.now in
   let kinds = known.args.kinds.now in
@@ -3476,7 +3679,7 @@ take_names-returns-then-not-take_name-clause-refused known =
 
 pub take_names-returns-clause-kept {𝓁} : take_names-returns-clause-kept-goal {𝓁}
 take_names-returns-clause-kept known =
-  let (done, items, split, whole, entries, names, owners, steps) = known.loop-spot.invariant in
+  let (done, items, split, whole, entries, names, owners, sums, steps) = known.loop-spot.invariant in
   let parts = known.args.parts.now in
   let sizes = known.args.sizes.now in
   let kinds = known.args.kinds.now in
@@ -3490,6 +3693,18 @@ take_names-returns-clause-kept known =
         × (known.args.names.new ≡ known.args.names.old ++ texts found.0)
         × (known.args.owners.new ≡ known.args.owners.old ++ owners_of found.0))
     (sym last) (known.end-seen, known.end-entries ∙ entries, known.end-names ∙ names, known.end-owners ∙ owners)
+
+pub take_names-returns-clause-summed {𝓁} : take_names-returns-clause-summed-goal {𝓁}
+take_names-returns-clause-summed known =
+  let (done, items, split, whole, entries, names, owners, sums, steps) = known.loop-spot.invariant in
+  let ended : known.loop-spot.spot-iterator ≡ [] = grind (known.next.ensures.value, known.in-None.is) in
+  let last : summed known.args.content.old (collected_hold known.args.parts.now known.args.sizes.now
+        known.args.holds.now known.args.kinds.now known.args.seen.old known.args.spots.now)
+      ≡ known.loop-spot.content =
+    sums ∙ ap (λ l. summed known.loop-spot.content (collected_hold known.args.parts.now known.args.sizes.now
+          known.args.holds.now known.args.kinds.now known.loop-spot.seen l)) ended
+      ∙ summed_none known.loop-spot.content known.ranges-loop-spot.content in
+  λ _. known.end-content ∙ sym last
 
 pub tree_from_parts-returns-then-folder_index-len-clause-refused {𝓁} : tree_from_parts-returns-then-folder_index-len-clause-refused-goal {𝓁}
 tree_from_parts-returns-then-folder_index-len-clause-refused known =

@@ -1,6 +1,6 @@
 -- The names of a folder as the tree takes them.
 from native.Nat use le-min
-from Prim.Native.Nat use ℕ, zero, suc, bit_and, min, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌
+from Prim.Native.Nat use ℕ, zero, suc, bit_and, min, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.types use Entry, Node, Kind, File, Folder, Link as Shortcut
 from Rattle.disk.specs use counted, all_placed, placed, name_in, FolderAt, NoFolder, Grown, alone
@@ -14,7 +14,7 @@ from std.Logic use ◌≢◌, ◌⊎◌, inl, inr
 from std.Option use Option, none, some
 from std.Path use ◌≡◌, refl, ap, sym, subst, ◌∙◌
 from Rattle.ntfs.types use Link, Part
-from Rattle.ntfs.specs use root_line, listing, used_by, used_in, links_of, named, named_in, in_folder, Line, is_a_folder, under, next_folder, walk, shown_lines, shown_nodes, line_texts, line_owners, Item, Spot, a_folder, sort_of, bytes_of, one_name, link_of, resolved, taken, collected, texts, owners_of, entries_for, Roomy, Resolves, AllResolve
+from Rattle.ntfs.specs use root_line, listing, used_by, used_in, links_of, named, named_in, in_folder, Line, is_a_folder, under, next_folder, walk, shown_lines, shown_nodes, line_texts, line_owners, Item, Spot, a_folder, sort_of, bytes_of, one_name, link_of, resolved, taken, collected, texts, owners_of, entries_for, Roomy, Resolves, AllResolve, taken_hold, held_in, is_file, summed
 
 -- The flags of a record decide whether it is a folder.
 pub folder_yes : (f : ℕ) → (bit_and f 2 ≡ 0 → ⊥) → bit_and f 4 ≡ 0 → a_folder f ≡ true
@@ -118,6 +118,46 @@ takes_name parts sizes kinds seen spot part link first second =
     ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) first
       ∙ ap (λ x. elim x [ | none ↦ none | some one ↦ some (part, one) ]) second in
   ap (λ x. elim x [ | none ↦ ([], seen) | some hit ↦ one_name hit.0 hit.1 sizes kinds seen ]) found
+
+pub takes_hold : (parts : List Part) (sizes holds kinds : List ℕ) (seen : List Bool) (spot : Spot) (part : Part) (link : Link)
+  → get_elem? parts spot.0 ≡ some part → get_elem? part.links spot.1 ≡ some link
+  → taken_hold parts sizes holds kinds seen spot
+      ≡ held_in (one_name part link sizes kinds seen).0 (get_or holds link.rec 0)
+unfolding taken_hold resolved link_of
+takes_hold parts sizes holds kinds seen spot part link first second =
+  let found : resolved parts spot ≡ some (part, link) =
+    ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) first
+      ∙ ap (λ x. elim x [ | none ↦ none | some one ↦ some (part, one) ]) second in
+  ap (λ x. elim x [ | none ↦ 0
+                    | some hit ↦ held_in (one_name hit.0 hit.1 sizes kinds seen).0 (get_or holds hit.1.rec 0) ]) found
+
+-- Nothing is added to the sum, and the sum stays as it was.
+pub stays : (before after more : ℕ) → before < 2 ^ 64 → after ≡ before → more ≡ 0 → after ≡ summed before more
+unfolding summed
+stays before after more small same nothing_more = omega (small, same, nothing_more)
+
+pub summed_more : (before one rest : ℕ) → summed (summed before one) rest ≡ summed before (one + rest)
+unfolding summed
+summed_more before one rest = omega
+
+pub summed_none : (before : ℕ) → before < 2 ^ 64 → summed before 0 ≡ before
+unfolding summed
+summed_none before small = omega (small)
+
+pub of_file : (kind : Kind) (held : ℕ) → kind ≡ File → cond (is_file kind) held 0 ≡ held
+of_file kind held is = ap (λ k. cond (is_file k) held 0) is
+
+pub of_folder : (kind : Kind) (held : ℕ) → kind ≡ Folder → cond (is_file kind) held 0 ≡ 0
+of_folder kind held is = ap (λ k. cond (is_file k) held 0) is
+
+pub of_shortcut : (kind : Kind) (held : ℕ) → kind ≡ Shortcut → cond (is_file kind) held 0 ≡ 0
+of_shortcut kind held is = ap (λ k. cond (is_file k) held 0) is
+
+pub past_or : (held : List ℕ) (i : ℕ) → length held ≤ i → get_or held i 0 ≡ 0
+past_or [] zero _ = refl
+past_or [] (suc i) _ = refl
+past_or (x ∷ rest) zero past = absurd (grind (past))
+past_or (x ∷ rest) (suc i) past = past_or rest i (omega (past))
 
 pub miss_part : (parts : List Part) (spot : Spot) → get_elem? parts spot.0 ≡ none → Resolves parts spot → ⊥
 unfolding resolved

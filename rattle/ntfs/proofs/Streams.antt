@@ -1,0 +1,170 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Streams ⦃this_target : ThisTarget⦄ where
+
+-- What the data streams of a record take on the disk.
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.ntfs.specs use attribute_at, attributes_from, has_attributes, little, record_takes, stream_bytes, takes_from, u32_at, u64_at
+from Rattle.ntfs.crate.proofs.Layout use attribute_size
+from Rattle.ntfs.crate.needs use stream_bytes-returns-then-attribute-eq0-goal, stream_bytes-returns-then-first-ne0-goal,
+  stream_bytes-returns-goal, taken_at-returns-goal, record_takes-loop-at-init-goal, record_takes-loop-at-preserved-goal,
+  record_takes-returns-goal
+from native.List use drop, drop-drop, get_elem?, get_or, length, length-drop
+from native.Bool use eqb, leb, ltb
+from std.Bool use cond, true, false
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- A byte that is there is what `get_or` gives.
+got : (list : List ℕ) (i value other : ℕ) → get_elem? list i ≡ some value → get_or list i other ≡ value
+got [] _ _ _ here = grind only here
+got (_ ∷ _) zero _ _ here = grind only here
+got (_ ∷ rest) (suc i) value other here = got rest i value other here
+
+pub stream_bytes-returns-then-attribute-eq0 {𝓁} : stream_bytes-returns-then-attribute-eq0-goal {𝓁}
+stream_bytes-returns-then-attribute-eq0 known =
+  let a = known.args.attribute.now in
+  let inside : get_or a 8 1 ≡ 0 = got a 8 known.element-attribute.value 1 known.element-attribute.is ∙ known.if-attribute-eq0.is in
+  grind (inside, known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u32_at-held.ensures.value,
+    known.in-Some-u32_at.is)
+
+pub stream_bytes-returns-then-first-ne0 {𝓁} : stream_bytes-returns-then-first-ne0-goal {𝓁}
+stream_bytes-returns-then-first-ne0 known =
+  let a = known.args.attribute.now in
+  let outside : get_or a 8 1 ≢ 0 = λ is. known.if-attribute-eq0.is
+    (sym (got a 8 known.element-attribute.value 1 known.element-attribute.is) ∙ is) in
+  grind (outside, known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u64_at-first.ensures.value,
+    known.in-Some-u64_at.is, known.if-first-ne0.is)
+
+pub stream_bytes-returns {𝓁} : stream_bytes-returns-goal {𝓁}
+stream_bytes-returns known =
+  let a = known.args.attribute.now in
+  let outside : get_or a 8 1 ≢ 0 = λ is. known.if-attribute-eq0.is
+    (sym (got a 8 known.element-attribute.value 1 known.element-attribute.is) ∙ is) in
+  elim known.match-u64_at-2.branch [
+    | inl way ↦ grind (outside, way.value-is, way.in-Some-u64_at-2.is, known.u64_at.ensures.value, known.taken_at.ensures.value,
+        known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u64_at-first.ensures.value,
+        known.in-Some-u64_at.is, known.if-first-ne0.is)
+    | inr way ↦ grind (outside, way.value-is, way.in-None-u64_at-2.is, known.u64_at.ensures.value, known.taken_at.ensures.value,
+        known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u64_at-first.ensures.value,
+        known.in-Some-u64_at.is, known.if-first-ne0.is)
+  ]
+
+pub taken_at-returns {𝓁} : taken_at-returns-goal {𝓁}
+taken_at-returns known =
+  let a = known.args.attribute.now in
+  elim known.after-if-attribute-ne0.branch [
+    | inl way ↦ elim way.after-if-attribute-ne0-2.branch [
+        | inl compressed ↦
+          let not_zero : get_or a 12 1 ≢ 0 = λ is. compressed.if-attribute-ne0.is
+            (sym (got a 12 known.element-attribute.value 1 known.element-attribute.is) ∙ is) in
+          grind (not_zero, way.value-is)
+        | inr sparse ↦
+          let high : get_or a 13 1 ≡ sparse.element-attribute-2.value =
+            got a 13 sparse.element-attribute-2.value 1 sparse.element-attribute-2.is in
+          grind (high, sparse.if-attribute-ge128.is, way.value-is)
+      ]
+    | inr way ↦
+      let zero : get_or a 12 1 ≡ 0 =
+        got a 12 known.element-attribute.value 1 known.element-attribute.is ∙ way.if-attribute-ne0.is in
+      let low : get_or a 13 1 ≡ way.element-attribute-2.value =
+        got a 13 way.element-attribute-2.value 1 way.element-attribute-2.is in
+      grind (zero, low, way.if-attribute-ge128.is, way.value-is)
+  ]
+
+-- One attribute of the walk: its bytes, and those of the attributes behind it.
+takes_next : (fuel : ℕ) (rest a : List ℕ) → attribute_at rest ≡ some a → length a ≢ 0
+  → takes_from (suc fuel) rest ≡ stream_bytes a + takes_from fuel (drop (length a) rest)
+takes_next fuel rest a found long = grind (found, long)
+
+takes_stops : (fuel : ℕ) (rest : List ℕ) → attribute_at rest ≡ none → takes_from fuel rest ≡ 0
+takes_stops zero _ _ = refl
+takes_stops (suc fuel) rest damaged = grind (damaged)
+
+takes_ends : (fuel : ℕ) (rest a : List ℕ) → attribute_at rest ≡ some a → length a ≡ 0 → takes_from fuel rest ≡ 0
+takes_ends zero _ _ _ _ = refl
+takes_ends (suc fuel) rest a found empty = grind (found, empty)
+
+takes_past : (fuel : ℕ) (rest : List ℕ) → length rest ≡ 0 → takes_from fuel rest ≡ 0
+takes_past fuel rest nothing =
+  let found : attribute_at rest ≡ some [] = grind (nothing) in
+  takes_ends fuel rest [] found refl
+
+pub record_takes-loop-at-init {𝓁} : record_takes-loop-at-init-goal {𝓁}
+record_takes-loop-at-init known =
+  let bytes = known.args.bytes.now in
+  let start : known.at.result ≡ little bytes 20 2 =
+    grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is) in
+  (omega (known.if-at-len.is, known.len.ensures.value), omega (known.none-steps.ensures.value),
+    (suc (length bytes), omega,
+      ap (λ n. min (2 ^ 64 - 1) (0 + takes_from (suc (length bytes)) (drop n bytes))) start
+        ∙ (let e : min (2 ^ 64 - 1) (0 + takes_from (suc (length bytes)) (attributes_from bytes))
+              ≡ min (2 ^ 64 - 1) (takes_from (suc (length bytes)) (attributes_from bytes)) = omega in e)))
+
+pub record_takes-loop-at-preserved {𝓁} : record_takes-loop-at-preserved-goal {𝓁}
+record_takes-loop-at-preserved known =
+  let bytes = known.args.bytes.now in
+  let at = known.loop-at.at in
+  let total = takes_from (suc (length bytes)) (attributes_from bytes) in
+  let (inside, counted, rest_of) = known.loop-at.invariant in
+  let (fuel, enough, sum) = rest_of in
+  let a = known.in-Some-attribute_at.field-0.now in
+  let slice : known.index.result.now ≡ drop at bytes = grind (known.index.ensures.value) in
+  let found : attribute_at (drop at bytes) ≡ some a =
+    sym (ap attribute_at slice) ∙ known.attribute_at-attribute.ensures.value
+      ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) known.in-Some-attribute_at.is in
+  let not_empty : length a ≢ 0 = grind (known.len-3.ensures.value, known.if-len-eq0.is) in
+  let (long, fits) = attribute_size (drop at bytes) a found not_empty in
+  let size : length (drop at bytes) ≡ length bytes - at = length-drop at bytes in
+  let next : known.at-2.result ≡ at + length a = omega (known.at-2.is, known.len-4.ensures.value) in
+  let further : drop (length a) (drop at bytes) ≡ drop known.at-2.result bytes =
+    drop-drop (length a) at bytes ∙ ap (λ n. drop n bytes) (sym next) in
+  let less : ℕ = fuel - 1 in
+  let more : fuel ≡ suc less = omega (enough) in
+  let step : takes_from fuel (drop at bytes) ≡ stream_bytes a + takes_from less (drop known.at-2.result bytes) =
+    ap (λ n. takes_from n (drop at bytes)) more ∙ takes_next less (drop at bytes) a found not_empty
+      ∙ ap (λ rest. stream_bytes a + takes_from less rest) further in
+  let added : known.saturating_add-taken.result ≡ min (2 ^ 64 - 1) (known.loop-at.taken + stream_bytes a) =
+    omega (known.saturating_add-taken.ensures.value, known.stream_bytes.ensures.value) in
+  (omega (next, fits, size, inside), omega (known.one.ensures.value, counted, next, long),
+    (less, omega (enough, next, long, fits, size),
+      omega (added, step, sum)))
+
+pub record_takes-returns {𝓁} : record_takes-returns-goal {𝓁}
+record_takes-returns known =
+  let bytes = known.args.bytes.now in
+  let at = known.loop-at.at in
+  let taken = known.loop-at.taken in
+  let total = takes_from (suc (length bytes)) (attributes_from bytes) in
+  let (inside, counted, rest_of) = known.loop-at.invariant in
+  let (fuel, enough, sum) = rest_of in
+  let started : has_attributes bytes ≡ true =
+    grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
+  let nothing : takes_from fuel (drop at bytes) ≡ 0 = elim known.after-loop-at.branch [
+    | inl way ↦
+      let slice : way.index.result.now ≡ drop at bytes = grind (way.index.ensures.value) in
+      let damaged : attribute_at (drop at bytes) ≡ none =
+        sym (ap attribute_at slice) ∙ way.attribute_at-attribute.ensures.value
+          ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) way.in-None-attribute_at.is in
+      takes_stops fuel (drop at bytes) damaged
+    | inr other ↦ elim other [
+        | inl way ↦
+          let slice : way.index.result.now ≡ drop at bytes = grind (way.index.ensures.value) in
+          let a = way.in-Some-attribute_at.field-0.now in
+          let found : attribute_at (drop at bytes) ≡ some a =
+            sym (ap attribute_at slice) ∙ way.attribute_at-attribute.ensures.value
+              ∙ ap (λ o. elim o [ | none ↦ none | some f ↦ some f.now ]) way.in-Some-attribute_at.is in
+          let empty : length a ≡ 0 = grind (way.len-3.ensures.value, way.if-len-eq0.is) in
+          takes_ends fuel (drop at bytes) a found empty
+        | inr way ↦
+          takes_past fuel (drop at bytes)
+            (omega (length-drop at bytes, way.loop-at-test.is, known.len-2.ensures.value))
+      ]
+  ] in
+  let is : record_takes bytes ≡ min (2 ^ 64 - 1) total =
+    ap (λ has. min (2 ^ 64 - 1) (cond has total 0)) started in
+  omega (is, sum, nothing, known.ranges-loop-at.taken)
+

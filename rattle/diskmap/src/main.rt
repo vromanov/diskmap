@@ -46,6 +46,7 @@ fn print_scan(folder: &str, cuts: u32) {
     println!("folders {}", progress.folders);
     println!("files {}", progress.files);
     println!("bytes {}", done.tree.node(0).size);
+    println!("holds {}", done.tree.content(0));
     println!("unreadable {}", done.unreadable);
     println!("scan_us {read}");
     println!("sum_us {summed}");
@@ -74,6 +75,7 @@ fn print_table(folder: &str) -> Result<(), String> {
     println!("folders {}", folders);
     println!("files {}", files);
     println!("bytes {}", scan.tree.node(0).size);
+    println!("holds {}", scan.tree.content(0));
     println!("unreadable {}", scan.unreadable);
     println!("head_us {head_us}");
     println!("read_us {read_us}");
