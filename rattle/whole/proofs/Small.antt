@@ -62,11 +62,6 @@ above_gets_its_click (some (suc (suc i))) there _ =
   let (_, is_layer, _, _, _, _) = there (suc (suc i)) refl in
   absurd (grind (windows, is_layer))
 
-pub keys_go_up : (w : ℕ) → ((j : ℕ) → w < j → Modal windows j → ⊥) → w < 2 → w ≡ 1
-keys_go_up zero not_beneath _ = absurd (not_beneath 1 omega upper_is_modal)
-keys_go_up (suc zero) _ _ = refl
-keys_go_up (suc (suc _)) _ below = absurd (omega only below)
-
 pub one_and_a_half : (old new : List ℕ) → AddsSize 1536 old new → new ≡ old ++ [ 49, 46, 53, 32, 75, 66 ]
 one_and_a_half old new (tenths, unit, whole, measures, number, is) =
   go unit tenths whole measures number is
