@@ -218,12 +218,12 @@ shown_cost tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, 
   let path : length (path_text map.tree.nodes names map.folder) ≤ 1 =
     subst (λ f. length (path_text map.tree.nodes names f) ≤ 1) (sym folder)
       (subst (λ l. length (path_text l names 0) ≤ 1) (sym nodes_are) root_path) in
-  let all_read : ltb 0 (count_of map.unreadable) ≡ false = ap (λ u. ltb 0 (count_of u)) unreadable in
   -- A map of this reading has no words before the hint.
   let no_lead : Rattle.map.specs.lead_steps map.last ≡ 0 = ap (λ l. Rattle.map.specs.lead_steps l) not_kept in
   let about : hint_steps_hovered map map.hovered ≡ length click_hint + 0 =
     ap (hint_steps_hovered map) hovered
-      ∙ ap (λ flag. length click_hint + cond flag (length full_stop + 40 + length (unread_words map.unreadable)) 0) all_read in
+      ∙ ap (λ u. length (Rattle.map.specs.mouse_line u) + cond (ltb 0 (count_of u))
+          (length full_stop + 40 + length (unread_words u)) 0) unreadable in
   let hint : hint_steps map ≡ length click_hint + 0 =
     let sum : hint_steps map ≡ Rattle.map.specs.lead_steps map.last + hint_steps_hovered map map.hovered = refl in
     sum ∙ omega (no_lead, about) in

@@ -150,12 +150,15 @@ impl Folders for Reader {
         }
         self.shared.listed.fetch_add(1, Ordering::Relaxed);
         let plain = Windows { numbered: false };
-        let (listing, walked) = if self.merges {
+        let (mut listing, walked) = if self.merges {
             listing::list_either(&Windows { numbered: true }, &plain, path)
         } else {
             listing::list(&plain, path)
         };
         walked.forget();
+        if self.merges {
+            ask_sizes(path, &mut listing);
+        }
         if listing.is_read {
             let mut progress = self.shared.progress.lock().unwrap();
             let (now, heard_steps) = heard(*progress, &listing);
@@ -168,6 +171,24 @@ impl Folders for Reader {
     /// The numbers of the tree take the place of those that `list` added up.
     fn tell(&self, _tree: &Tree, progress: Progress) {
         *self.shared.progress.lock().unwrap() = progress;
+    }
+}
+
+/// Asks by name for the size of each file that the listing says takes nothing though it holds something. `translate` says
+/// which those are. One that Windows then says nothing of stays at 0.
+fn ask_sizes(folder: &[u16], listing: &mut Listing) {
+    let folder = folder.strip_suffix(&[0]).unwrap_or(folder);
+    for (entry, id) in listing.entries.iter_mut().zip(&listing.ids) {
+        if !id.ask {
+            continue;
+        }
+        let mut path = folder.to_vec();
+        if path.last() != Some(&BACKSLASH) {
+            path.push(BACKSLASH);
+        }
+        path.extend_from_slice(&listing.names[entry.name_at as usize..][..entry.name_length as usize]);
+        path.push(0);
+        entry.size = lent::taken_size(&path).unwrap_or(0);
     }
 }
 

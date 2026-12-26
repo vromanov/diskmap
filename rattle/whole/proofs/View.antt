@@ -257,10 +257,9 @@ small tree (a, b, c, d, shape, a1, a2, b1, b2, c_file, d_file, n1, n2, n3, n4) w
     let bare : hint_units map ≡ Rattle.map.specs.hint_units_hovered map none =
       let sum : hint_units map ≡ Rattle.map.specs.lead_units map.last + Rattle.map.specs.hint_units_hovered map map.hovered = refl in
       sum ∙ omega (no_lead, about) in
-    let all_read : ltb 0 (count_of map.unreadable) ≡ false = ap (λ u. ltb 0 (count_of u)) unreadable in
-    let is : hint_units map ≡ length click_hint + 0 =
-      bare ∙ ap (λ flag. length click_hint + cond flag
-        (length Rattle.map.specs.full_stop + 26 + length (Rattle.map.specs.unread_words map.unreadable)) 0) all_read in
+      let is : hint_units map ≡ length click_hint + 0 =
+      bare ∙ ap (λ u. length (Rattle.map.specs.mouse_line u) + cond (ltb 0 (count_of u))
+        (length Rattle.map.specs.full_stop + 26 + length (Rattle.map.specs.unread_words u)) 0) unreadable in
     omega (is, click) in
   (omega only five, omega (tiles, path, total, hint))
 

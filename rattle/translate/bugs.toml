@@ -195,8 +195,8 @@ new = "        Kind::Folder => (0, 0, record_of(number)),\n"
 [[bug]]
 name = "no_file_of_an_entry"
 meaning = "no name is ever known to be of a file that another name has"
-old = "listing.ids.push(Id { file, holds: content });"
-new = "let _ = (file, Id { file: 0, holds: 0 });"
+old = "listing.ids.push(Id { file, holds: content, ask: must_ask(attributes, size, content) });"
+new = "let _ = (file, Id { file: 0, holds: 0, ask: false });"
 
 [[bug]]
 name = "a_share_is_merged"
@@ -251,3 +251,33 @@ name = "any_long_path"
 meaning = "a folder whose path starts like a root counts as one"
 old = "if path.len() != 7 {"
 new = "if path.len() < 7 {"
+
+[[bug]]
+name = "packed_not_asked"
+meaning = "a file that takes nothing by its listing is never asked about"
+old = "ask: must_ask(attributes, size, content) });"
+new = "ask: false });"
+
+[[bug]]
+name = "cloud_file_asked"
+meaning = "a file that lies in a cloud is asked about"
+old = "&& attributes / OFFLINE % 2 == 0 && attributes / RECALL_ON_OPEN % 2 == 0 && attributes / RECALL_ON_DATA_ACCESS % 2 == 0"
+new = ""
+
+[[bug]]
+name = "sparse_file_asked"
+meaning = "a sparse file, which takes nothing rightly, is asked about"
+old = "&& attributes / SPARSE_FILE % 2 == 0 "
+new = ""
+
+[[bug]]
+name = "link_asked"
+meaning = "a link is asked about, and the size of what it leads to counts twice"
+old = "&& attributes / REPARSE_POINT % 2 == 0\n"
+new = "\n"
+
+[[bug]]
+name = "every_file_asked"
+meaning = "each file that holds something is asked about, also one whose size the listing says"
+old = "size == 0 && holds > 0 &&"
+new = "holds > 0 &&"

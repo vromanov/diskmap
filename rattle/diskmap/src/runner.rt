@@ -100,7 +100,11 @@ fn give_back() {
 fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
     let listed = || read_all(Files::open(), shared, &setup.root, setup.cuts).map(|scan| {
         let unread = scan.unreadable;
-        (scan, Unread::Folders(unread))
+        let unread = match listing::numbers_name_files(&setup.root) {
+            true => Unread::Folders(unread),
+            false => Unread::FoldersEachName(unread),
+        };
+        (scan, unread)
     });
     let read = if setup.both {
         listed()

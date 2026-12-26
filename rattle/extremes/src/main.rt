@@ -245,7 +245,7 @@ impl Folders for Disk {
             entries: (0..count).map(|i| Entry { name_at: i as u32, name_length: 1, kind, size: 0 }).collect(),
             names: vec![97; count],
             content: 0,
-            ids: (0..if numbered { count } else { 0 }).map(|i| Id { file: (i / 2) as u32 + 1, holds: 0 }).collect(),
+            ids: (0..if numbered { count } else { 0 }).map(|i| Id { file: (i / 2) as u32 + 1, holds: 0, ask: false }).collect(),
         };
         (Some(listing), once)
     }
