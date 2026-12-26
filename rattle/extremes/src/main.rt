@@ -21,7 +21,6 @@ use steps::Steps;
 use translate::add_listing;
 
 /// A folder with `n` things in it, or `n` folders, each inside the last. Each name is one unit.
-#[unconfined]
 #[partial]
 fn disk(shape: &str, n: usize) -> Tree {
     let mut tree = Tree::new(&[67]).unwrap();
@@ -43,7 +42,6 @@ fn disk(shape: &str, n: usize) -> Tree {
 }
 
 /// `n` folders side by side in the root.
-#[unconfined]
 #[partial]
 fn side_by_side(n: usize) -> Tree {
     let mut tree = Tree::new(&[67]).unwrap();
@@ -55,7 +53,6 @@ fn side_by_side(n: usize) -> Tree {
 }
 
 /// Sends the tree block by block into a receiver, as the two sides of the pipe do. Returns the number of nodes that arrived.
-#[unconfined]
 #[partial]
 fn over_the_pipe(tree: &Tree) -> usize {
     let mut block = Vec::new();
@@ -75,7 +72,6 @@ fn over_the_pipe(tree: &Tree) -> usize {
 
 /// `flat` sends `n` names in one folder, `deep` a chain of `n` folders, `wide` `n` folders side by side. `noise` receives
 /// `n` random bytes. `claimed` receives `n` entries of a listing that says it has four billion of them.
-#[unconfined]
 #[partial]
 fn handover_case(shape: &str, n: usize) {
     if shape == "noise" || shape == "claimed" {
@@ -177,7 +173,6 @@ fn forget<T>(counted: (T, Steps)) -> T {
 }
 
 /// A repaired-to-be file record of 1024 bytes: in use, with one name "a" in the folder `parent`.
-#[unconfined]
 #[partial]
 fn file_record(parent: u8) -> Vec<u8> {
     let mut record = vec![0u8; 1024];
@@ -196,7 +191,6 @@ fn file_record(parent: u8) -> Vec<u8> {
 
 /// Parses `n` records, the same buffer again and again. `made` records are whole files. `noise` ones keep only the header
 /// of a record, with random bytes behind it, so the parser goes into attributes that mean nothing.
-#[unconfined]
 #[partial]
 fn ntfs_records(shape: &str, n: usize) {
     let whole = file_record(5);
@@ -224,7 +218,6 @@ fn ntfs_records(shape: &str, n: usize) {
 
 /// The volume arrays of a table with `n` records beyond the system ones. `flat` puts each name in the root. `deep` puts each
 /// folder in the one before it. `circle` does the same and names the first folder in the last one as well.
-#[unconfined]
 #[partial]
 fn ntfs_tree(shape: &str, n: usize) {
     let count = n + 16;
@@ -249,7 +242,6 @@ fn ntfs_tree(shape: &str, n: usize) {
     probe::measure_rounds(30, 1, || { black_box(forget(tree_from_parts(black_box(&parts), &values, &[], &kinds, &[67], &mut records))); });
 }
 
-#[unconfined]
 #[partial]
 fn main() -> u8 {
     let given: Vec<String> = std::env::args().skip(1).collect();

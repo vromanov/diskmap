@@ -25,7 +25,6 @@ impl Random {
 }
 
 /// A summed tree of about `wanted` nodes: one entry in eight is a folder. File sizes are spread over `spread` powers of two.
-#[unconfined]
 #[partial]
 fn tree(wanted: usize, seed: u64, spread: u64) -> Tree {
     let mut random = Random(seed);
@@ -146,7 +145,6 @@ fn matches(whole: &Tree, small: &Small, loaded: &Tree, floor: u64, most: usize) 
 }
 
 /// Test 1: random trees at random limits, written and read back.
-#[unconfined]
 #[partial]
 fn round_trips() -> bool {
     let mut random = Random(7);
@@ -171,7 +169,6 @@ fn round_trips() -> bool {
 }
 
 /// Test 2: a file that is cut, changed, longer or of another volume gives no map.
-#[unconfined]
 #[partial]
 fn refusals() -> bool {
     let whole = tree(600, 3, 20);
@@ -204,7 +201,6 @@ fn refusals() -> bool {
 }
 
 /// Test 3: a file whose sum is right and whose content is not: random bytes behind the header, with the sum made again.
-#[unconfined]
 #[partial]
 fn forged() -> bool {
     let whole = tree(60, 5, 20);
@@ -231,7 +227,6 @@ fn forged() -> bool {
 }
 
 /// Test 4: the sizes and times for a tree like a full disk.
-#[unconfined]
 #[partial]
 fn full_disk(wanted: usize) -> bool {
     let whole = tree(wanted, 1, 34);

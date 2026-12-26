@@ -68,7 +68,6 @@ fn tree(wanted: usize, seed: u64) -> Tree {
 
 /// A tree of at least `wanted` nodes in the shape of a system volume: one entry in eight is a folder, a folder has 8 entries
 /// on average, and a name has 23 units on average.
-#[unconfined]
 #[partial]
 fn volume(wanted: usize) -> Tree {
     let mut random = Random(1);
@@ -202,7 +201,6 @@ fn refused(bytes: &[u8]) -> Option<u8> {
 }
 
 /// A line of /proc/self/status in KB.
-#[unconfined]
 #[partial]
 fn kilobytes(name: &str) -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
@@ -214,7 +212,6 @@ fn kilobytes(name: &str) -> u64 {
     0
 }
 
-#[unconfined]
 #[partial]
 fn forget_peak() {
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
@@ -269,7 +266,6 @@ fn wrong_reason() -> u8 {
     0
 }
 
-#[unconfined]
 #[partial]
 fn main() -> u8 {
     // A small tree: every two pieces, every byte changed, every prefix.
@@ -347,7 +343,6 @@ fn main() -> u8 {
 }
 
 /// `sendable` without its steps, which exist only in the proof.
-#[unconfined]
 #[partial]
 fn can_send(tree: &Tree) -> bool {
     let (fine, steps) = sendable(tree);
@@ -356,7 +351,6 @@ fn can_send(tree: &Tree) -> bool {
 }
 
 /// Sends a tree and receives it block by block, as over a pipe, and prints the time of each side and the memory.
-#[unconfined]
 #[partial]
 fn measure(nodes: usize) -> u8 {
     let sent = volume(nodes);
