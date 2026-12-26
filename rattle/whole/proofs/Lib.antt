@@ -123,8 +123,8 @@ view-show-returns-then-not-drawn-2 known =
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
-  let (map, at_end, tree_is, unreadable, folder, hovered, full) = last in
-  let (few, short) = small known.args.tree known.requires.1 known.args.width map tree_is unreadable folder hovered full in
+  let (map, at_end, tree_is, unreadable, folder, hovered, not_kept, full) = last in
+  let (few, short) = small known.args.tree known.requires.1 known.args.width map tree_is unreadable folder hovered not_kept full in
   let refused = known.frame-drawn-2.ensures.refused known.if-not-drawn-2.is in
   let large = subst (λ b. Rattle.map.specs.TooLarge b)
     (ap (λ s. record known.borrow-feed-3.new { stage = s; }) at_end.0) refused in
@@ -145,7 +145,7 @@ view-show-in_bounds-value-3 known =
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
-  let (map, at_end, tree_is, unreadable, folder, hovered, full) = last in
+  let (map, at_end, tree_is, unreadable, folder, hovered, not_kept, full) = last in
   let (base, drawn, same_commands, _) = unheaded known.borrow-feed-3.new at_end.4 known.borrow-frame-2.new
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
   let of_map = subst (λ s. Rattle.map.specs.PicturedStage known.borrow-feed-3.new s base) at_end.0 drawn in
@@ -170,7 +170,7 @@ view-show-returns-else-as_slice-2 known =
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
-  let (map, at_end, tree_is, unreadable, folder, hovered, full) = last in
+  let (map, at_end, tree_is, unreadable, folder, hovered, not_kept, full) = last in
   let (base, drawn, same_commands, _) = unheaded known.borrow-feed-3.new at_end.4 known.borrow-frame-2.new
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
   let of_map = subst (λ s. Rattle.map.specs.PicturedStage known.borrow-feed-3.new s base) at_end.0 drawn in
@@ -203,7 +203,7 @@ view-show-returns known =
     passed.0 passed.1
     (subst (λ all. Rattle.engine.specs.Fed Passed all known.borrow-step.new known.borrow-feed-3.new)
       known.vec!from_array-2.ensures.value known.feed-last.ensures.fed) in
-  let (map, at_end, tree_is, unreadable, folder, hovered, full) = last in
+  let (map, at_end, tree_is, unreadable, folder, hovered, not_kept, full) = last in
   let (base, drawn, same_commands, _) = unheaded known.borrow-feed-3.new at_end.4 known.borrow-frame-2.new
     (known.frame-drawn-2.ensures.drawn known.if-not-drawn-2.is) in
   let of_map = subst (λ s. Rattle.map.specs.PicturedStage known.borrow-feed-3.new s base) at_end.0 drawn in

@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.disk.types use Child, Entry, File, Folder, Kind, Link, Node
+from Rattle.disk.types use Child, Entry, File, Folder, Hidden, Kind, Link, Node, Total
 from native.Bool use eqb, leb
 from native.List use drop, get_elem?, length, set
 from std.Bool use cond
@@ -55,6 +55,38 @@ Families nodes = ((k : ℕ) (child : Node) → 0 < k → get_elem? nodes k ≡ s
       × (folder.first_child ≤ k) × (k < folder.first_child + folder.children))
   × ((i k : ℕ) (folder child : Node) → get_elem? nodes i ≡ some folder → folder.first_child ≤ k
     → k < folder.first_child + folder.children → get_elem? nodes k ≡ some child → (0 < k) × (child.parent ≡ i))
+
+-- Each node from `first` on, `count` of them, is a child of the folder, and none is the root.
+abbrev pub Theirs : List Node → ℕ → ℕ → ℕ → Type 0
+Theirs nodes folder first count = (k : ℕ) (child : Node) → first ≤ k → k < first + count → get_elem? nodes k ≡ some child
+  → (0 < k) × (child.parent ≡ folder)
+
+-- How many nodes have this folder as their parent.
+abbrev pub held_by : List Node → ℕ → ℕ
+held_by nodes folder = held (λ _. 1) folder nodes
+
+-- A node with the size and the number of files of its total.
+abbrev pub restored : Node → Total → Node
+restored node total = record {
+  size = total.size; files = total.files; parent = node.parent; first_child = node.first_child; children = node.children;
+  name_at = node.name_at; name_length = node.name_length; kind = node.kind;
+}
+
+abbrev pub Restored : List Total → List Node → List Node → Type 0
+Restored totals old new = (length new ≡ length old)
+  × ((k : ℕ) (node : Node) (total : Total) → get_elem? old k ≡ some node → get_elem? totals k ≡ some total
+     → get_elem? new k ≡ some (restored node total))
+
+abbrev pub HiddenOf : List Total → List Hidden → Type 0
+HiddenOf totals hidden = (length hidden ≡ length totals)
+  × ((k : ℕ) (total : Total) → get_elem? totals k ≡ some total → get_elem? hidden k ≡ some total.hidden)
+
+abbrev pub hidden_in : Option Hidden → Hidden
+hidden_in none = record { items = 0; bytes = 0; }
+hidden_in (some hidden) = hidden
+
+abbrev pub hidden_at : List Hidden → ℕ → Hidden
+hidden_at hidden i = hidden_in (get_elem? hidden i)
 
 -- How many files a node counts as before the sums are made.
 abbrev pub counted : Kind → ℕ
@@ -191,3 +223,28 @@ place_of child = (2 ^ 64 - 1 - child.size) * 2 ^ 32 + child.node
 abbrev pub Descending : List Child → Type 0
 Descending children = (i j : ℕ) (one other : Child) → i < j → get_elem? children i ≡ some one → get_elem? children j ≡ some other
   → (other.size < one.size) ⊎ ((other.size ≡ one.size) × (one.node ≤ other.node))
+
+-- The node `c` is a child of `at`, a folder, and has this name.
+abbrev pub FolderNamedIn : List Node → (names : List ℕ) → (at : ℕ) → (wanted : List ℕ) → (c : ℕ) → Type 0
+FolderNamedIn nodes names at wanted c = (first_in (get_elem? nodes at) ≤ c)
+  × (c < first_in (get_elem? nodes at) + length (children_in nodes (get_elem? nodes at)))
+  × ((node : Node) × (get_elem? nodes c ≡ some node) × (node.kind ≡ Folder))
+  × (name nodes names c ≡ wanted)
+
+-- The names from the scanned folder down to a node, without that of the scanned folder.
+abbrev pub names_to : ℕ → List Node → List ℕ → ℕ → List (List ℕ)
+names_to zero _ _ _ = []
+names_to (suc fuel) nodes names i =
+  cond (eqb i 0) [] (names_to fuel nodes names (parent_in (get_elem? nodes i)) ++ [ name nodes names i ])
+
+-- Folder by folder the next name is followed, and the walk ends where no folder has it.
+abbrev pub Followed : List Node → (names : List ℕ) → (at : ℕ) → List (List ℕ) → (found : ℕ) → Type 0
+Followed nodes names at [] found = found ≡ at
+Followed nodes names at (wanted ∷ rest) found =
+  ((c : ℕ) × FolderNamedIn nodes names at wanted c × Followed nodes names c rest found)
+  ⊎ (((c : ℕ) → FolderNamedIn nodes names at wanted c → ⊥) × (found ≡ at))
+
+-- The names of the nodes of a chain that was walked from a node up, from the top down.
+abbrev pub down_names : List Node → List ℕ → List ℕ → List (List ℕ)
+down_names nodes names [] = []
+down_names nodes names (c ∷ rest) = down_names nodes names rest ++ [ name nodes names c ]

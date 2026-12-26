@@ -1,0 +1,99 @@
+//! The kept maps on this computer: one file for each place that was scanned, in a folder of the program under the person's
+//! local application data. Nothing sends them anywhere. A file there gets the rights of the folder above it, so the person,
+//! the system and the administrators can read it, and nobody else.
+//!
+//! A file is written beside the old one, sent to the disk and then takes its place, so that a crash leaves the old one.
+//! `kept` says what the bytes are, and refuses a file that is damaged, cut off, of another version or of another volume.
+
+#![dialect(Rust)]
+
+use disk::Tree;
+use kept::file::{Loaded, decode, encode};
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::unix::fs::MetadataExt;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// No kept file is longer than this: `kept::MOST` items with the longest names of Windows take less.
+const LONGEST: u64 = 128 << 20;
+
+/// The path as `std` takes it: without the `\\?\` in front.
+fn plain(root: &[u16]) -> String {
+    let path = String::from_utf16_lossy(root);
+    match (path.strip_prefix("\\\\?\\UNC\\"), path.strip_prefix("\\\\?\\")) {
+        (Some(share), _) => format!("\\\\{share}"),
+        (None, Some(local)) => local.to_string(),
+        (None, None) => path,
+    }
+}
+
+/// The number of the volume that holds `root`. `None` if Windows doesn't give it.
+pub fn serial(root: &[u16]) -> Option<u64> {
+    fs::metadata(plain(root)).ok().map(|about| about.dev())
+}
+
+/// The folder of the kept maps, which may not be there yet. `None` if Windows names no local application data.
+/// `std` takes a path apart at `/` alone, so no other mark is left in it.
+pub fn folder() -> Option<String> {
+    let data = std::env::var("LOCALAPPDATA").ok()?;
+    Some(format!("{}/Disk map/maps", data.replace('\\', "/")))
+}
+
+/// The file of the place `root`, the path in the form of `long_path`. Two places can share a file. The later one then
+/// replaces the earlier one, and `load` gives a map only for the place that the file names.
+pub fn file_of(folder: &str, root: &[u16]) -> String {
+    let mut sum = 0xcbf2_9ce4_8422_2325u64;
+    for &unit in root {
+        sum = (sum ^ unit as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    format!("{folder}/{sum:016x}.map")
+}
+
+/// The bytes of the file that keeps the small map of `tree`, a summed tree of `root`. `None` if there is nothing to keep.
+pub fn pack(root: &[u16], tree: &Tree) -> Option<Vec<u8>> {
+    let serial = serial(root)?;
+    let total = tree.node(0).size;
+    let (small, steps) = kept::keep(tree, kept::floor(total), kept::MOST);
+    steps.forget();
+    let time = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let mut bytes = Vec::new();
+    let (good, steps) = encode(&small?, serial, time, &mut bytes);
+    steps.forget();
+    if good { Some(bytes) } else { None }
+}
+
+/// Puts `bytes` in the place of the file of `root`. After an error the old file is as it was.
+pub fn write(folder: &str, root: &[u16], bytes: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
+    let file = file_of(folder, root);
+    let beside = format!("{file}.new");
+    let written = fs::File::create(&beside).and_then(|mut out| {
+        out.write_all(bytes)?;
+        out.sync_all()
+    });
+    let placed = written.and_then(|()| fs::rename(&beside, &file));
+    if placed.is_err() {
+        // What could not be put in place is of no use. It may not be there at all.
+        let _ = fs::remove_file(&beside);
+    }
+    placed
+}
+
+/// The kept map of `root`, with the time when it was written, in seconds since 1970. `None` if there is none that fits.
+pub fn load(folder: &str, root: &[u16]) -> Option<Loaded> {
+    let serial = serial(root)?;
+    let file = fs::File::open(file_of(folder, root)).ok()?;
+    if file.metadata().ok()?.len() > LONGEST {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(LONGEST).read_to_end(&mut bytes).ok()?;
+    let (loaded, steps) = decode(&bytes, serial);
+    steps.forget();
+    let loaded = loaded?;
+    // A tree has at least the folder that was scanned, whose name is its whole path.
+    if loaded.tree.name(0) != root {
+        return None;
+    }
+    Some(loaded)
+}

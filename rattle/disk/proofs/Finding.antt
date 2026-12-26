@@ -1,0 +1,66 @@
+-- Going up one tree and down another by the names.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_take
+from Rattle.disk.specs use children_in, down_names, first_in, name, names_to, parent_in
+from Rattle.disk.types use Node
+from native.Bool use eqb-eq-false_iff
+from native.List use drop, get_elem?, length, length-drop, length-take, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+at_dropped : {A : Type 0} (list : List A) (n i : ℕ) → get_elem? (drop n list) i ≡ get_elem? list (n + i)
+at_dropped list zero i = ap (get_elem? list) (let same : i ≡ zero + i = omega in same)
+at_dropped [] (suc n) i = refl
+at_dropped (x ∷ rest) (suc n) i =
+  at_dropped rest n i ∙ ap (get_elem? (x ∷ rest)) (let same : suc (n + i) ≡ suc n + i = omega in same)
+
+-- The child at a position of a folder's list is the node that many after its first one.
+pub child_at : (nodes : List Node) (at k : ℕ) (node : Node) → get_elem? (children_in nodes (get_elem? nodes at)) k ≡ some node
+  → get_elem? nodes (first_in (get_elem? nodes at) + k) ≡ some node
+child_at nodes at k node found = by_folder (get_elem? nodes at) found
+  where
+  by_folder : (looked : Option Node) → get_elem? (children_in nodes looked) k ≡ some node
+    → get_elem? nodes (first_in looked + k) ≡ some node
+  by_folder none wrong = absurd (grind only wrong)
+  by_folder (some folder) found_it =
+    let first = folder.first_child in
+    let end = folder.first_child + folder.children in
+    let short : k < length (drop first (take end nodes)) =
+      at_bound (drop first (take end nodes)) k found_it in
+    let inside : first + k < end =
+      omega (short, length-drop first (take end nodes), length-take end nodes) in
+    sym (at_take nodes end (first + k) inside) ∙ sym (at_dropped (take end nodes) first k) ∙ found_it
+
+pub below_snoc : (n : ℕ) (l : List ℕ) (c : ℕ) → c < n → ((i v : ℕ) → get_elem? l i ≡ some v → v < n)
+  → (i v : ℕ) → get_elem? (l ++ [ c ]) i ≡ some v → v < n
+below_snoc n [] c low all zero v found = let same : c ≡ v = grind only found in omega (same, low)
+below_snoc n [] c low all (suc i) v found = absurd (grind only found)
+below_snoc n (d ∷ rest) c low all zero v found = all zero v found
+below_snoc n (d ∷ rest) c low all (suc i) v found = below_snoc n rest c low (λ j w at_j. all (suc j) w at_j) i v found
+
+pub down_snoc : (nodes : List Node) (names chain : List ℕ) (c : ℕ)
+  → down_names nodes names (chain ++ [ c ]) ≡ name nodes names c ∷ down_names nodes names chain
+down_snoc nodes names [] c = refl
+down_snoc nodes names (d ∷ rest) c = ap (λ list. list ++ [ name nodes names d ]) (down_snoc nodes names rest c)
+
+pub take_snoc : {A : Type 0} (list : List A) (j : ℕ) (v : A) → get_elem? list j ≡ some v → take (suc j) list ≡ take j list ++ [ v ]
+take_snoc [] j v found = absurd (grind only found)
+take_snoc (x ∷ rest) zero v found = let same : x ≡ v = grind only found in ap (λ y. [ y ]) same
+take_snoc (x ∷ rest) (suc j) v found = ap (λ list. x ∷ list) (take_snoc rest j v found)
+
+pub take_all : {A : Type 0} (list : List A) → take (length list) list ≡ list
+take_all [] = refl
+take_all (x ∷ rest) = ap (λ list. x ∷ list) (take_all rest)
+
+pub names_root : (fuel : ℕ) (nodes : List Node) (names : List ℕ) → names_to fuel nodes names 0 ≡ []
+names_root zero nodes names = refl
+names_root (suc fuel) nodes names = refl
+
+pub names_step : (fuel : ℕ) (nodes : List Node) (names : List ℕ) (i : ℕ) → 0 < i
+  → names_to (suc fuel) nodes names i ≡ names_to fuel nodes names (parent_in (get_elem? nodes i)) ++ [ name nodes names i ]
+names_step fuel nodes names zero late = absurd (omega late)
+names_step fuel nodes names (suc i) late =
+  ap (λ is_root. cond is_root [] (names_to fuel nodes names (parent_in (get_elem? nodes (suc i))) ++ [ name nodes names (suc i) ]))
+    ((eqb-eq-false_iff (suc i) 0).1 (λ never. absurd (omega never)))

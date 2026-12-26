@@ -1,0 +1,272 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+//! Runs the real code of `kept`. Random trees are kept, written and read back, and compared node by node. A small file is cut
+//! at each length and each of its bytes is changed to each other value. Then a tree like a full disk is kept and timed.
+//! It exits with the number of the first test that failed.
+
+use std::hint::black_box;
+use std::time::Instant;
+
+use disk::{Entry, Kind, Tree};
+use kept::file::{decode, encode};
+use kept::{Small, keep};
+
+/// A small random number generator, so that each run makes the same inputs.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+/// A summed tree of about `wanted` nodes: one entry in eight is a folder. File sizes are spread over `spread` powers of two.
+#[unconfined]
+#[partial]
+fn tree(wanted: usize, seed: u64, spread: u64) -> Tree {
+    let mut random = Random(seed);
+    let root: [u16; 3] = [67, 58, 92];
+    let mut tree = Tree::new(&root).unwrap();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut names: Vec<u16> = Vec::new();
+    loop {
+        let (folder, steps) = tree.take_folder();
+        steps.forget();
+        let Some(folder) = folder else { break };
+        if folder != 0 && tree.len() >= wanted {
+            continue;
+        }
+        entries.clear();
+        names.clear();
+        let count = if folder == 0 { 1 + wanted as u64 / 20 } else { random.below(16) };
+        for _ in 0..count {
+            let length = 1 + random.below(45);
+            let name_at = names.len() as u32;
+            for _ in 0..length {
+                names.push(97 + random.below(26) as u16);
+            }
+            let kind = match random.below(16) {
+                0 | 1 => Kind::Folder,
+                2 => Kind::Link,
+                _ => Kind::File,
+            };
+            let power = random.below(spread);
+            let size = match kind {
+                Kind::File => random.below(2u64 << power),
+                Kind::Folder | Kind::Link => 0,
+            };
+            entries.push(Entry { name_at, name_length: length as u16, kind, size });
+        }
+        let (added, steps) = tree.add_children(folder, &entries, &names);
+        steps.forget();
+        assert!(added.is_some());
+    }
+    tree.roll_up().forget();
+    tree
+}
+
+fn code(kind: Kind) -> u8 {
+    match kind {
+        Kind::File => 0,
+        Kind::Folder => 1,
+        Kind::Link => 2,
+    }
+}
+
+fn made(tree: &Tree, floor: u64, most: usize) -> Small {
+    let (small, steps) = keep(tree, floor, most);
+    steps.forget();
+    small.unwrap()
+}
+
+fn written(small: &Small, serial: u64, time: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    let (done, steps) = encode(small, serial, time, &mut out);
+    steps.forget();
+    assert!(done);
+    out
+}
+
+fn read(data: &[u8], serial: u64) -> Option<kept::file::Loaded> {
+    let (loaded, steps) = decode(data, serial);
+    steps.forget();
+    loaded
+}
+
+/// Whether what was read back is the whole tree at each node that was kept: kind, name, size, files, parent, and the rest.
+fn matches(whole: &Tree, small: &Small, loaded: &Tree, floor: u64, most: usize) -> bool {
+    if loaded.len() != small.from.len() {
+        return false;
+    }
+    (0..loaded.len() as u32).all(|j| {
+        let (node, original) = (loaded.node(j), whole.node(small.from[j as usize]));
+        let same = code(node.kind) == code(original.kind)
+            && loaded.name(j) == whole.name(small.from[j as usize])
+            && node.size == original.size
+            && node.files == original.files
+            && (j == 0 || small.from[node.parent as usize] == original.parent);
+        if code(node.kind) != 1 {
+            return same;
+        }
+        let (first, children) = whole.children(small.from[j as usize]);
+        let mut at = node.first_child;
+        let (mut items, mut bytes) = (0u32, 0u64);
+        for (k, child) in children.iter().enumerate() {
+            let number = first + k as u32;
+            if at < node.first_child + node.children && small.from[at as usize] == number {
+                at += 1;
+                if child.size < floor {
+                    return false;
+                }
+            } else {
+                if child.size >= floor && loaded.len() < most {
+                    return false;
+                }
+                items += 1;
+                bytes = bytes.saturating_add(child.size);
+            }
+        }
+        let hidden = loaded.hidden(j);
+        same && at == node.first_child + node.children && hidden.items == items && hidden.bytes == bytes
+    })
+}
+
+/// Test 1: random trees at random limits, written and read back.
+#[unconfined]
+#[partial]
+fn round_trips() -> bool {
+    let mut random = Random(7);
+    for seed in 1..=2000u64 {
+        let whole = tree(1 + random.below(400) as usize, seed, 1 + random.below(40));
+        let total = whole.node(0).size;
+        let floor = match random.below(4) {
+            0 => 0,
+            1 => 1,
+            2 => total / (1 + random.below(1000)),
+            _ => total,
+        };
+        let most = if random.below(3) == 0 { 1 + random.below(20) as usize } else { 1000000 };
+        let small = made(&whole, floor, most);
+        let data = written(&small, seed, seed * 31);
+        let Some(loaded) = read(&data, seed) else { return false };
+        if loaded.time != seed * 31 || !matches(&whole, &small, &loaded.tree, floor, most) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Test 2: a file that is cut, changed, longer or of another volume gives no map.
+#[unconfined]
+#[partial]
+fn refusals() -> bool {
+    let whole = tree(600, 3, 20);
+    let small = made(&whole, 1, 1000);
+    let data = written(&small, 1234, 5678);
+    println!("refusals: a file of {} nodes and {} bytes", small.from.len(), data.len());
+    if read(&data, 1234).is_none() || read(&data, 1235).is_some() {
+        return false;
+    }
+    if (0..data.len()).any(|length| read(&data[..length], 1234).is_some()) {
+        return false;
+    }
+    let mut longer = data.clone();
+    longer.push(0);
+    if read(&longer, 1234).is_some() {
+        return false;
+    }
+    let mut changed = data.clone();
+    for i in 0..data.len() {
+        for other in 1..=255u8 {
+            changed[i] = data[i] ^ other;
+            if read(&changed, 1234).is_some() {
+                println!("refusals: byte {i} changed by {other} was accepted");
+                return false;
+            }
+        }
+        changed[i] = data[i];
+    }
+    true
+}
+
+/// Test 3: a file whose sum is right and whose content is not: random bytes behind the header, with the sum made again.
+#[unconfined]
+#[partial]
+fn forged() -> bool {
+    let whole = tree(60, 5, 20);
+    let data = written(&made(&whole, 1, 1000), 9, 9);
+    let mut random = Random(11);
+    let mut accepted = 0;
+    for _ in 0..20000 {
+        let mut other = data[..data.len() - 8].to_vec();
+        for _ in 0..1 + random.below(8) {
+            let at = 25 + random.below(other.len() as u64 - 25) as usize;
+            other[at] = random.below(256) as u8;
+        }
+        other.truncate(29 + random.below(other.len() as u64 - 28) as usize);
+        let sum = other.iter().fold(0u64, |sum, &byte| sum.wrapping_mul(1099511628211).wrapping_add(byte as u64));
+        other.extend_from_slice(&sum.to_le_bytes());
+        // It must not crash. A change of a name or a size can still give a map.
+        if let Some(loaded) = read(&other, 9) {
+            accepted += 1;
+            black_box(loaded.tree.len());
+        }
+    }
+    println!("forged: {accepted} of 20000 gave a map, none crashed");
+    true
+}
+
+/// Test 4: the sizes and times for a tree like a full disk.
+#[unconfined]
+#[partial]
+fn full_disk(wanted: usize) -> bool {
+    let whole = tree(wanted, 1, 34);
+    let total = whole.node(0).size;
+    let pixels = 3840u64 * 2160;
+    let floor = (12 * total as u128 / pixels as u128) as u64;
+    println!("disk: {} nodes, {} GB, floor {} KB", whole.len(), total >> 30, floor >> 10);
+    for (label, floor) in [("floor", floor), ("floor/4", floor / 4)] {
+        let start = Instant::now();
+        let small = made(&whole, floor.max(1), 150000);
+        let kept_in = start.elapsed();
+        let start = Instant::now();
+        let data = written(&small, 1, 1);
+        let encoded_in = start.elapsed();
+        let start = Instant::now();
+        let loaded = read(&data, 1);
+        let decoded_in = start.elapsed();
+        println!(
+            "  {label}: {} nodes kept, {} bytes, keep {:?}, encode {:?}, decode {:?}",
+            small.from.len(),
+            data.len(),
+            kept_in,
+            encoded_in,
+            decoded_in
+        );
+        if loaded.is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+fn main() {
+    if !round_trips() {
+        std::process::exit(1);
+    }
+    println!("round trips: 2000 trees");
+    if !refusals() {
+        std::process::exit(2);
+    }
+    println!("refusals: all cuts, all one-byte changes, a longer file, another volume");
+    if !forged() {
+        std::process::exit(3);
+    }
+    if !full_disk(22000000) {
+        std::process::exit(4);
+    }
+}

@@ -1,0 +1,108 @@
+-- The loops of the file's bytes.
+from RattleGenerated.Prelude use ThisTarget
+mod Filing ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at
+from Rattle.kept.specs use Begun, Framed, mark, sum_of, time_in
+from Rattle.handover.specs use le32, le64, u64_of
+from Rattle.kept.crate.proofs.Lists use take_first
+from native.List use drop, get_elem?
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from native.List use get_or, length, length-append, take
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub no_value : {A : Type 0} (value : A) → none ≡ some value → ⊥
+no_value value wrong =
+  let impossible : zero ≡ suc zero = ap (λ found. elim found [ | none ↦ zero | some _ ↦ suc zero ]) wrong in
+  omega (impossible)
+
+taken_at : (bytes : List ℕ) (count i : ℕ) (byte : ℕ) → i < count → get_elem? bytes i ≡ some byte
+  → get_elem? (take count bytes) i ≡ some byte
+taken_at bytes zero i byte below found = absurd (omega (below))
+taken_at [] (suc count) i byte below found = absurd (omega (at_bound [] i found))
+taken_at (first ∷ rest) (suc count) zero byte below found = found
+taken_at (first ∷ rest) (suc count) (suc i) byte below found = taken_at rest count i byte (omega (below)) found
+
+-- The sum of what is left after one more byte.
+pub one_byte : (bytes : List ℕ) (count i total byte next : ℕ) → i < count → get_elem? bytes i ≡ some byte
+  → next ≡ (total * 1099511628211 % 2 ^ 64 + byte) % 2 ^ 64
+  → sum_of next (drop (suc i) (take count bytes)) ≡ sum_of total (drop i (take count bytes))
+one_byte bytes count i total byte next below found is_next =
+  let here : drop i (take count bytes) ≡ (byte ∷ drop (suc i) (take count bytes)) =
+    drop_at (take count bytes) i (taken_at bytes count i byte below found) in
+  ap (λ sum. sum_of sum (drop (suc i) (take count bytes))) is_next ∙ sym (ap (sum_of total) here)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- What follows the start of the file leaves the start as it is.
+
+pub begun_more : (serial time : ℕ) (before more after : List ℕ) → Begun before serial time → after ≡ before ++ more
+  → Begun after serial time
+begun_more serial time before more after (tail, long, is_before) is_after =
+  ( tail ++ more
+  , omega (long, length-append tail more)
+  , is_after ∙ ap (λ list. list ++ more) is_before
+      ∙ append_assoc mark (le64 serial ++ (le64 time ++ tail)) more
+      ∙ ap (λ list. mark ++ list) (append_assoc (le64 serial) (le64 time ++ tail) more
+        ∙ ap (λ list. le64 serial ++ list) (append_assoc (le64 time) tail more))
+  )
+
+u64_back : (value : ℕ) (rest : List ℕ) → u64_of (le64 value ++ rest) 0 ≡ value
+u64_back value rest = omega
+
+byte_behind : (front back : List ℕ) (at k : ℕ) → at ≡ length front + k → get_or (front ++ back) at 0 ≡ get_or back k 0
+byte_behind [] back at k is_at =
+  let same : at ≡ k = omega (is_at) in
+  ap (λ n. get_or back n 0) same
+byte_behind (first ∷ rest) back at k is_at =
+  let one_on : at ≡ suc (length rest + k) =
+    let long : length (first ∷ rest) ≡ suc (length rest) = refl in
+    omega (is_at, long) in
+  ap (λ n. get_or (first ∷ (rest ++ back)) n 0) one_on ∙ byte_behind rest back (length rest + k) k refl
+
+u64_behind : (front back : List ℕ) → u64_of (front ++ back) (length front) ≡ u64_of back 0
+u64_behind front back =
+  let n = length front in
+  omega (byte_behind front back n 0 (omega), byte_behind front back (n + 1) 1 (omega),
+    byte_behind front back (n + 2) 2 (omega), byte_behind front back (n + 2 + 1) 3 (omega),
+    byte_behind front back (n + 4) 4 (omega), byte_behind front back (n + 4 + 1) 5 (omega),
+    byte_behind front back (n + 4 + 2) 6 (omega), byte_behind front back (n + 4 + 2 + 1) 7 (omega))
+
+append_nil : (list : List ℕ) → list ++ [] ≡ list
+append_nil [] = refl
+append_nil (first ∷ rest) = ap (λ more. first ∷ more) (append_nil rest)
+
+-- A started file with the sum of all of it behind it is framed.
+pub framed_of : (serial time total : ℕ) (before whole : List ℕ) → Begun before serial time → total ≡ sum_of 0 before
+  → whole ≡ before ++ le64 total → Framed whole serial × (time_in whole ≡ time)
+framed_of serial time total before whole (tail, long, is_before) is_sum is_whole =
+  let front = le64 serial ++ (le64 time ++ tail) in
+  let spelt : whole ≡ mark ++ (front ++ le64 total) =
+    is_whole ∙ ap (λ list. list ++ le64 total) is_before ∙ append_assoc mark front (le64 total) in
+  let eight : length (le64 total) ≡ 8 = refl in
+  let before_long : length before ≡ 9 + (8 + (8 + length tail)) =
+    ap length is_before ∙ length-append mark front
+      ∙ ap (λ n. length mark + n) (length-append (le64 serial) (le64 time ++ tail)
+        ∙ ap (λ n. length (le64 serial) + n) (length-append (le64 time) tail)) in
+  let whole_long : length whole ≡ length before + 8 = ap length is_whole ∙ length-append before (le64 total) ∙ omega (eight) in
+  let shorter : length whole - 8 ≡ length before = omega (whole_long) in
+  let first : take 9 whole ≡ mark = ap (take 9) spelt in
+  let number : u64_of whole 9 ≡ serial =
+    ap (λ list. u64_of list 9) (spelt ∙ ap (λ list. mark ++ list) (append_assoc (le64 serial) (le64 time ++ tail) (le64 total)))
+      ∙ u64_back serial ((le64 time ++ tail) ++ le64 total) in
+  let dated : u64_of whole 17 ≡ time =
+    ap (λ list. u64_of list 17) (spelt ∙ ap (λ list. mark ++ list)
+        (append_assoc (le64 serial) (le64 time ++ tail) (le64 total)
+          ∙ ap (λ list. le64 serial ++ list) (append_assoc (le64 time) tail (le64 total))))
+      ∙ u64_back time (tail ++ le64 total) in
+  let last : u64_of whole (length whole - 8) ≡ sum_of 0 (take (length whole - 8) whole) =
+    let stored : u64_of whole (length whole - 8) ≡ total =
+      ap (λ n. u64_of whole n) shorter ∙ ap (λ list. u64_of list (length before)) is_whole
+        ∙ u64_behind before (le64 total) ∙ ap (λ list. u64_of list 0) (sym (append_nil (le64 total)))
+        ∙ u64_back total [] in
+    let summed : take (length whole - 8) whole ≡ before =
+      ap (λ n. take n whole) shorter ∙ ap (take (length before)) is_whole ∙ take_first before (le64 total) in
+    stored ∙ is_sum ∙ ap (sum_of 0) (sym summed) in
+  ((omega (whole_long, before_long, long), first, number, last), dated)

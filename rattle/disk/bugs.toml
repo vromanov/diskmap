@@ -135,8 +135,8 @@ new = "large.push(Child { size: node.size, node: at as u32 + 1 });"
 [[bug]]
 name = "names_checked_twice"
 meaning = "the answer is right, but the names of a listing are checked two times"
-old = "steps.add(looked);"
-new = "steps.add(looked);\n        let (_, again) = are_named(entries, names.len());\n        steps.add(again);"
+old = "steps.add(looked);\n        if !named {"
+new = "steps.add(looked);\n        let (_, again) = are_named(entries, names.len());\n        steps.add(again);\n        if !named {"
 
 [[bug]]
 name = "reserve_adds_a_unit"
@@ -149,3 +149,73 @@ name = "reserve_drops_nodes"
 meaning = "making room empties the tree"
 old = "self.nodes.reserve(nodes);"
 new = "self.nodes.clear();\n        self.nodes.reserve(nodes);"
+
+[[bug]]
+name = "hidden_is_of_the_first_folder"
+meaning = "each folder says what the root holds beside its nodes"
+file = "src/lib.rt"
+old = "let i = folder as usize;\n        if i < self.hidden.len()"
+new = "let i = folder as usize * 0;\n        if i < self.hidden.len()"
+
+[[bug]]
+name = "hidden_is_lazy"
+meaning = "no folder holds anything beside its nodes"
+file = "src/lib.rt"
+old = "if i < self.hidden.len() { self.hidden[i] }"
+new = "if i < self.hidden.len() { Hidden { items: 0, bytes: 0 } }"
+
+[[bug]]
+name = "restore_keeps_the_files"
+meaning = "a restored folder keeps the number of files that it had"
+file = "src/lib.rt"
+old = "Node { size: total.size, files: total.files, ..node }"
+new = "Node { size: total.size, ..node }"
+
+[[bug]]
+name = "restore_skips_the_last"
+meaning = "the last node gets no total"
+file = "src/lib.rt"
+old = "while i < self.nodes.len() {\n            steps.one();\n            let node = self.nodes[i];\n            let total"
+new = "while i + 1 < self.nodes.len() {\n            steps.one();\n            let node = self.nodes[i];\n            let total"
+
+[[bug]]
+name = "restore_keeps_old_hidden"
+meaning = "what was hidden before stays, so the items move"
+file = "src/lib.rt"
+old = "self.hidden.clear();"
+new = ""
+
+[[bug]]
+name = "children_skip_the_first"
+meaning = "the first child of a folder is left out"
+file = "src/lib.rt"
+old = "&self.nodes[first..first + node.children as usize]"
+new = "&self.nodes[first + node.children as usize / 2..first + node.children as usize]"
+
+[[bug]]
+name = "opens_a_file_by_name"
+meaning = "a file with the folder's name is opened as the folder"
+file = "src/lib.rt"
+old = "                Kind::File => false,\n                Kind::Link => false,\n            };\n            if is_folder && self.name(child) == name {"
+new = "                Kind::File => true,\n                Kind::Link => false,\n            };\n            if is_folder && self.name(child) == name {"
+
+[[bug]]
+name = "any_folder_will_do"
+meaning = "the first folder is opened, whatever its name is"
+file = "src/lib.rt"
+old = "if is_folder && self.name(child) == name {"
+new = "if is_folder && name.len() == name.len() {"
+
+[[bug]]
+name = "forgets_the_folder"
+meaning = "the scanned folder is opened instead of the one that was open"
+file = "src/lib.rt"
+old = "                None => return (at, steps),\n            }\n        }\n        (at, steps)"
+new = "                None => return (at, steps),\n            }\n        }\n        (0, steps)"
+
+[[bug]]
+name = "walks_one_folder_up"
+meaning = "only the name of the open folder is followed, from the top"
+file = "src/lib.rt"
+old = "up = other.node(up).parent;"
+new = "up = if other.node(up).parent == 0 { 0 } else { 0 };"

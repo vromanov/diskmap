@@ -1,12 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use min, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, suc, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.crate.given use are_named-given, impl-Tree-add_children-given, impl-Tree-largest-given,
-  impl-Tree-path_into-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
-from Rattle.disk.specs use EntriesNamed, NoFolder, RolledFrom, all_placed, depth, large_from, path, small_count, small_sum
-from native.List use drop, length
+  impl-Tree-folder_named-given, impl-Tree-path_into-given, impl-Tree-restore-given, impl-Tree-same_place-given, impl-Tree-roll_up-given, impl-Tree-take_folder-given
+from Rattle.disk.specs use EntriesNamed, FolderNamedIn, Followed, down_names, names_to, NoFolder, RolledFrom, all_placed, depth, large_from, path, restored, small_count, small_sum
+from native.List use drop, length, take
 from std.List use ◌++◌
+from std.Option use some
+from native.List use get_elem?
 from std.Path use ◌≡◌
 
 -- The nodes from `i` on were added to their parents, and won't change any more.
@@ -67,4 +69,53 @@ impl-Tree-largest = record {
     × (now.at + length now.node-iterator ≤ 4294967295) × (now.rest ≤ 2 ^ 64 - 1)
     × (now.others ≤ now.at) × (now.others + small_count now.least now.node-iterator ≡ small_count now.least now.node-iterator-initial)
     × (now.steps + length now.node-iterator ≡ length now.node-iterator-initial);
+}
+
+-- The nodes before `i` have their totals, those from `i` on are as they were.
+abbrev pub impl-Tree-restore {𝓁} : impl-Tree-restore-given {𝓁, _}
+impl-Tree-restore = record {
+  loop-i = λ now.
+    (now.i ≤ length now.args.self.old.nodes) × (length now.self.old.nodes ≡ length now.args.self.old.nodes)
+    × (length now.args.totals.now ≡ length now.args.self.old.nodes)
+    × ((k : ℕ) (node : _) (total : _) → k < now.i → get_elem? now.args.self.old.nodes k ≡ some node
+       → get_elem? now.args.totals.now k ≡ some total → get_elem? now.self.old.nodes k ≡ some (restored node total))
+    × ((k : ℕ) → now.i ≤ k → get_elem? now.self.old.nodes k ≡ get_elem? now.args.self.old.nodes k)
+    × (length now.self.old.hidden ≡ now.i)
+    × ((k : ℕ) (total : _) → k < now.i → get_elem? now.args.totals.now k ≡ some total
+       → get_elem? now.self.old.hidden k ≡ some total.hidden)
+    × (now.self.old.names ≡ now.args.self.old.names) × (now.self.old.next ≡ now.args.self.old.next)
+    × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.self.nodes - now.i;
+}
+
+-- No child before `k` is a folder with the name.
+abbrev pub impl-Tree-folder_named {𝓁} : impl-Tree-folder_named-given {𝓁, _}
+impl-Tree-folder_named = record {
+  loop-k = λ now. (now.k ≤ length now.children.now)
+    × ((j : ℕ) → j < now.k → FolderNamedIn now.self.now.nodes now.self.now.names now.args.at now.args.name.now (now.first + j) → ⊥)
+    × (now.steps ≡ now.k);
+  loop-k-measure = λ now. length now.children - now.k;
+}
+
+-- Up: the names from the top down to `folder` are those down to `up`, and then those of the chain. Down: what follows from
+-- `at` with the names that are left follows from the top with all of them.
+abbrev pub impl-Tree-same_place {𝓁} : impl-Tree-same_place-given {𝓁, _}
+impl-Tree-same_place = record {
+  loop-up = λ now. (now.up < length now.other.now.nodes) × (now.up + length now.chain ≤ now.args.folder)
+    × ((i c : ℕ) → get_elem? now.chain i ≡ some c → c < length now.other.now.nodes)
+    × (names_to (suc now.args.folder) now.other.now.nodes now.other.now.names now.args.folder
+      ≡ names_to (suc now.args.folder - length now.chain) now.other.now.nodes now.other.now.names now.up
+        ++ down_names now.other.now.nodes now.other.now.names now.chain)
+    × (now.steps + depth now.other.now.nodes now.up ≡ depth now.other.now.nodes now.args.folder)
+    × (now.steps ≡ length now.chain);
+  loop-up-measure = λ now. now.up;
+  loop-left = λ now. (now.left ≤ length now.chain) × (now.at < length now.self.now.nodes)
+    × ((i c : ℕ) → get_elem? now.chain i ≡ some c → c < length now.other.now.nodes)
+    × (length now.chain ≤ depth now.args.other.now.nodes now.args.folder)
+    × ((found : ℕ) → Followed now.self.now.nodes now.self.now.names now.at
+          (down_names now.other.now.nodes now.other.now.names (take now.left now.chain)) found
+        → Followed now.self.now.nodes now.self.now.names 0
+          (names_to (suc now.args.folder) now.other.now.nodes now.other.now.names now.args.folder) found)
+    × (now.steps + now.left * length now.self.now.nodes ≤ length now.chain + length now.chain * length now.self.now.nodes);
+  loop-left-measure = λ now. now.left;
 }

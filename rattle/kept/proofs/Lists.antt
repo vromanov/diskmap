@@ -1,0 +1,391 @@
+-- Facts about the lists that `keep` builds.
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.specs use all_placed, held, held_by, name, placed
+from Rattle.disk.types use Entry, Node, Total
+from Rattle.kept.specs use Short, entry_in, joined, keeps, listed, picked, total_in, totals_for, walked
+from Rattle.disk.specs use EntriesNamed, Named, name_in
+from RattleGenerated.Prelude use Bool, false, true
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb, ltb-eq-true_iff
+from native.List use drop, get_elem?, length, length-append, length-drop, length-take, take
+from std.Bool use cond
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- Slices
+
+pub zero_plus : (n : ℕ) → zero + n ≡ n
+zero_plus n = omega
+
+pub one_more : (a b : ℕ) → suc a + b ≡ suc (a + b)
+one_more a b = omega
+
+pub take_front : {A : Type 0} (front back : List A) (count : ℕ) → count ≤ length front → take count (front ++ back) ≡ take count front
+take_front front back zero inside = refl
+take_front [] back (suc count) inside = absurd (omega (inside))
+take_front (first ∷ rest) back (suc count) inside = ap (λ list. first ∷ list) (take_front rest back count (omega (inside)))
+
+pub take_all : {A : Type 0} (list : List A) → take (length list) list ≡ list
+take_all [] = refl
+take_all (first ∷ rest) = ap (λ list. first ∷ list) (take_all rest)
+
+behind : {A : Type 0} (front back : List A) → drop (length front) (take (length front + length back) (front ++ back)) ≡ back
+behind [] back = ap (λ n. take n back) (zero_plus (length back)) ∙ take_all back
+behind (first ∷ rest) back =
+  ap (λ n. drop (suc (length rest)) (take n (first ∷ (rest ++ back)))) (one_more (length rest) (length back))
+    ∙ behind rest back
+
+pub take_first : {A : Type 0} (b c : List A) → take (length b) (b ++ c) ≡ b
+take_first [] c = refl
+take_first (first ∷ rest) c = ap (λ list. first ∷ list) (take_first rest c)
+
+middle : {A : Type 0} (a b c : List A) → drop (length a) (take (length a + length b) (a ++ (b ++ c))) ≡ b
+middle [] b c = ap (λ n. take n (b ++ c)) (zero_plus (length b)) ∙ take_first b c
+middle (first ∷ rest) b c =
+  ap (λ n. drop (suc (length rest)) (take n (first ∷ (rest ++ (b ++ c))))) (one_more (length rest) (length b))
+    ∙ middle rest b c
+
+pub cut_long : {A : Type 0} (list : List A) (first count : ℕ) → first + count ≤ length list
+  → length (between list first (first + count)) ≡ count
+unfolding between
+cut_long list first count inside = grind (default_tactic, length-take, length-drop)
+
+pub cut_front : {A : Type 0} (front back : List A) (low high : ℕ) → high ≤ length front
+  → between (front ++ back) low high ≡ between front low high
+unfolding between
+cut_front front back low high inside = ap (drop low) (take_front front back high inside)
+
+pub cut_behind : {A : Type 0} (front back : List A) (low high : ℕ) → low ≡ length front → high ≡ length front + length back
+  → between (front ++ back) low high ≡ back
+unfolding between
+cut_behind front back low high is_low is_high =
+  ap (λ n. drop n (take high (front ++ back))) is_low
+    ∙ ap (λ n. drop (length front) (take n (front ++ back))) is_high
+    ∙ behind front back
+
+pub cut_middle : {A : Type 0} (a b c : List A) (low high : ℕ) → low ≡ length a → high ≡ length a + length b
+  → between (a ++ (b ++ c)) low high ≡ b
+unfolding between
+cut_middle a b c low high is_low is_high =
+  ap (λ n. drop n (take high (a ++ (b ++ c)))) is_low
+    ∙ ap (λ n. drop (length a) (take n (a ++ (b ++ c)))) is_high
+    ∙ middle a b c
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- A list with a first element
+
+pub head_or_tail : {A : Type 0} (first : A) (rest : List A) (k : ℕ) (x : A) → get_elem? (first ∷ rest) k ≡ some x
+  → ((k ≡ 0) × (x ≡ first)) ⊎ ((j : ℕ) × (k ≡ suc j) × (get_elem? rest j ≡ some x))
+head_or_tail first rest zero x found = inl (refl, ap (λ it. elim it [ | none ↦ first | some value ↦ value ]) (sym found))
+head_or_tail first rest (suc j) x found = inr (j, refl, found)
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- What is picked
+
+bool_cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool_cases true = inl refl
+bool_cases false = inr refl
+
+step_yes : (floor most have at : ℕ) (node : Node) (rest : List Node) → keeps floor most have node.size ≡ true
+  → picked floor most have at (node ∷ rest) ≡ (at ∷ picked floor most (have + 1) (at + 1) rest)
+step_yes floor most have at node rest taken =
+  ap (λ keep. cond keep (at ∷ picked floor most (have + 1) (at + 1) rest) (picked floor most have (at + 1) rest)) taken
+
+step_no : (floor most have at : ℕ) (node : Node) (rest : List Node) → keeps floor most have node.size ≡ false
+  → picked floor most have at (node ∷ rest) ≡ picked floor most have (at + 1) rest
+step_no floor most have at node rest passed =
+  ap (λ keep. cond keep (at ∷ picked floor most (have + 1) (at + 1) rest) (picked floor most have (at + 1) rest)) passed
+
+keeps_room : (floor most have size : ℕ) → keeps floor most have size ≡ true → have < most
+keeps_room floor most have size taken = elim (bool_cases (leb floor size)) [
+  | inl enough ↦ (ltb-eq-true_iff have most).0 (sym (ap (λ it. cond it (ltb have most) false) enough) ∙ taken)
+  | inr small ↦
+    let wrong : false ≡ true = sym (ap (λ it. cond it (ltb have most) false) small) ∙ taken in
+    let impossible : zero ≡ suc zero = ap (λ b. cond b (suc zero) zero) wrong in
+    let bad : ⊥ = omega (impossible) in
+    absurd bad
+]
+
+pub picked_inside : (floor most have at : ℕ) (nodes : List Node) (k x : ℕ)
+  → get_elem? (picked floor most have at nodes) k ≡ some x → (at ≤ x) × (x < at + length nodes)
+picked_inside floor most have at [] k x found = absurd (omega (at_bound [] k found))
+picked_inside floor most have at (node ∷ rest) k x found = elim (bool_cases (keeps floor most have node.size)) [
+  | inl taken ↦
+    let there = ap (λ list. get_elem? list k) (sym (step_yes floor most have at node rest taken)) ∙ found in
+    elim (head_or_tail at (picked floor most (have + 1) (at + 1) rest) k x there) [
+      | inl first ↦ (omega (first.1), omega (first.1))
+      | inr later ↦
+        let (j, _, deeper) = later in
+        let (low, high) = picked_inside floor most (have + 1) (at + 1) rest j x deeper in
+        (omega (low), omega (high))
+    ]
+  | inr passed ↦
+    let there = ap (λ list. get_elem? list k) (sym (step_no floor most have at node rest passed)) ∙ found in
+    let (low, high) = picked_inside floor most have (at + 1) rest k x there in
+    (omega (low), omega (high))
+]
+
+pub picked_once : (floor most have at : ℕ) (nodes : List Node) (a b x : ℕ)
+  → get_elem? (picked floor most have at nodes) a ≡ some x → get_elem? (picked floor most have at nodes) b ≡ some x → a ≡ b
+picked_once floor most have at [] a b x one other = absurd (omega (at_bound [] a one))
+picked_once floor most have at (node ∷ rest) a b x one other = elim (bool_cases (keeps floor most have node.size)) [
+  | inl taken ↦
+    let tail = picked floor most (have + 1) (at + 1) rest in
+    let here = step_yes floor most have at node rest taken in
+    elim (head_or_tail at tail a x (ap (λ list. get_elem? list a) (sym here) ∙ one)) [
+      | inl a_first ↦ elim (head_or_tail at tail b x (ap (λ list. get_elem? list b) (sym here) ∙ other)) [
+          | inl b_first ↦ omega (a_first.0, b_first.0)
+          | inr b_later ↦
+            let (j, _, deeper) = b_later in
+            absurd (omega ((picked_inside floor most (have + 1) (at + 1) rest j x deeper).0, a_first.1))
+        ]
+      | inr a_later ↦
+        let (i, a_is, a_deeper) = a_later in
+        elim (head_or_tail at tail b x (ap (λ list. get_elem? list b) (sym here) ∙ other)) [
+          | inl b_first ↦ absurd (omega ((picked_inside floor most (have + 1) (at + 1) rest i x a_deeper).0, b_first.1))
+          | inr b_later ↦
+            let (j, b_is, b_deeper) = b_later in
+            omega (a_is, b_is, picked_once floor most (have + 1) (at + 1) rest i j x a_deeper b_deeper)
+        ]
+    ]
+  | inr passed ↦
+    let here = step_no floor most have at node rest passed in
+    picked_once floor most have (at + 1) rest a b x (ap (λ list. get_elem? list a) (sym here) ∙ one)
+      (ap (λ list. get_elem? list b) (sym here) ∙ other)
+]
+
+pub picked_room : (floor most have at : ℕ) (nodes : List Node) → have ≤ most
+  → have + length (picked floor most have at nodes) ≤ most
+picked_room floor most have at [] room = omega (room)
+picked_room floor most have at (node ∷ rest) room = elim (bool_cases (keeps floor most have node.size)) [
+  | inl taken ↦
+    let more : have < most = keeps_room floor most have node.size taken in
+    let count = ap length (step_yes floor most have at node rest taken) in
+    let deeper = picked_room floor most (have + 1) (at + 1) rest (omega (more)) in
+    omega (count, deeper)
+  | inr passed ↦
+    let count = ap length (step_no floor most have at node rest passed) in
+    let deeper = picked_room floor most have (at + 1) rest room in
+    omega (count, deeper)
+]
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The lists that are made of the picked numbers
+
+pub listed_long : (nodes : List Node) (units : List ℕ) (at : ℕ) (numbers : List ℕ)
+  → length (listed nodes units at numbers) ≡ length numbers
+listed_long nodes units at [] = refl
+listed_long nodes units at (i ∷ rest) = ap suc (listed_long nodes units (at + length (name nodes units i)) rest)
+
+pub totals_long : (nodes : List Node) (numbers : List ℕ) → length (totals_for nodes numbers) ≡ length numbers
+totals_long nodes [] = refl
+totals_long nodes (i ∷ rest) = ap suc (totals_long nodes rest)
+
+pub placed_long : (folder base : ℕ) (entries : List Entry) → length (all_placed folder base entries) ≡ length entries
+placed_long folder base [] = refl
+placed_long folder base (entry ∷ rest) = ap suc (placed_long folder base rest)
+
+pub totals_at : (nodes : List Node) (numbers : List ℕ) (k : ℕ) (total : Total)
+  → get_elem? (totals_for nodes numbers) k ≡ some total
+  → (x : ℕ) × (get_elem? numbers k ≡ some x) × (total ≡ total_in (get_elem? nodes x))
+totals_at nodes [] k total found = absurd (omega (at_bound [] k found))
+totals_at nodes (i ∷ rest) k total found =
+  elim (head_or_tail (total_in (get_elem? nodes i)) (totals_for nodes rest) k total found) [
+    | inl first ↦ (i, ap (get_elem? (i ∷ rest)) first.0, first.1)
+    | inr later ↦
+      let (j, is_next, deeper) = later in
+      let (x, at_x, is_total) = totals_at nodes rest j total deeper in
+      (x, ap (get_elem? (i ∷ rest)) is_next ∙ at_x, is_total)
+  ]
+
+pub placed_at : (folder base : ℕ) (entries : List Entry) (k : ℕ) (node : Node)
+  → get_elem? (all_placed folder base entries) k ≡ some node
+  → (entry : Entry) × (get_elem? entries k ≡ some entry) × (node ≡ placed folder base entry)
+placed_at folder base [] k node found = absurd (omega (at_bound [] k found))
+placed_at folder base (entry ∷ rest) k node found =
+  elim (head_or_tail (placed folder base entry) (all_placed folder base rest) k node found) [
+    | inl first ↦ (entry, ap (get_elem? (entry ∷ rest)) first.0, first.1)
+    | inr later ↦
+      let (j, is_next, deeper) = later in
+      let (one, at_one, is_node) = placed_at folder base rest j node deeper in
+      (one, ap (get_elem? (entry ∷ rest)) is_next ∙ at_one, is_node)
+  ]
+
+-- The entry number `k` is that of the picked number `k`, and its name stands after the names before it.
+pub listed_at : (nodes : List Node) (units : List ℕ) (at : ℕ) (numbers : List ℕ) (k : ℕ) (entry : Entry)
+  → get_elem? (listed nodes units at numbers) k ≡ some entry
+  → (x : ℕ) × (get_elem? numbers k ≡ some x)
+    × (entry ≡ entry_in (at + length (joined nodes units (take k numbers))) (get_elem? nodes x))
+listed_at nodes units at [] k entry found = absurd (omega (at_bound [] k found))
+listed_at nodes units at (i ∷ rest) k entry found =
+  elim (head_or_tail (entry_in at (get_elem? nodes i)) (listed nodes units (at + length (name nodes units i)) rest) k entry
+      found) [
+    | inl first ↦
+      let none_before : joined nodes units (take k (i ∷ rest)) ≡ [] =
+        ap (λ n. joined nodes units (take n (i ∷ rest))) first.0 in
+      let same : at + length (joined nodes units (take k (i ∷ rest))) ≡ at = omega (ap length none_before) in
+      (i, ap (get_elem? (i ∷ rest)) first.0, first.1 ∙ ap (λ n. entry_in n (get_elem? nodes i)) (sym same))
+    | inr later ↦
+      let (j, is_next, deeper) = later in
+      let (x, at_x, is_entry) = listed_at nodes units (at + length (name nodes units i)) rest j entry deeper in
+      let before : joined nodes units (take k (i ∷ rest)) ≡ name nodes units i ++ joined nodes units (take j rest) =
+        ap (λ n. joined nodes units (take n (i ∷ rest))) is_next in
+      let same : at + length (name nodes units i) + length (joined nodes units (take j rest))
+          ≡ at + length (joined nodes units (take k (i ∷ rest))) =
+        omega (ap length before, length-append (name nodes units i) (joined nodes units (take j rest))) in
+      (x, ap (get_elem? (i ∷ rest)) is_next ∙ at_x, is_entry ∙ ap (λ n. entry_in n (get_elem? nodes x)) same)
+  ]
+
+pub joined_split : (nodes : List Node) (units : List ℕ) (numbers : List ℕ) (k x : ℕ)
+  → get_elem? numbers k ≡ some x
+  → joined nodes units numbers
+    ≡ joined nodes units (take k numbers) ++ (name nodes units x ++ joined nodes units (drop (suc k) numbers))
+joined_split nodes units [] k x found = absurd (omega (at_bound [] k found))
+joined_split nodes units (i ∷ rest) zero x found =
+  let is_i : x ≡ i = ap (λ it. elim it [ | none ↦ i | some value ↦ value ]) (sym found) in
+  ap (λ n. name nodes units n ++ joined nodes units rest) (sym is_i)
+joined_split nodes units (i ∷ rest) (suc k) x found =
+  ap (λ list. name nodes units i ++ list) (joined_split nodes units rest k x found)
+    ∙ sym (append_assoc (name nodes units i) (joined nodes units (take k rest))
+      (name nodes units x ++ joined nodes units (drop (suc k) rest)))
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- No node is walked twice, so all walked children are at most the nodes of the tree
+
+pub walked_one : (nodes : List Node) (numbers : List ℕ) (i x : ℕ) → get_elem? numbers i ≡ some x
+  → walked nodes (take (suc i) numbers) ≡ walked nodes (take i numbers) + held_by nodes x
+walked_one nodes [] i x found = absurd (omega (at_bound [] i found))
+walked_one nodes (first ∷ rest) zero x found =
+  let is_first : x ≡ first = ap (λ it. elim it [ | none ↦ first | some value ↦ value ]) (sym found) in
+  let one : walked nodes (take (suc zero) (first ∷ rest)) ≡ held_by nodes first + 0 = refl in
+  let passed : walked nodes (take zero (first ∷ rest)) ≡ 0 = refl in
+  omega (one, passed, ap (held_by nodes) is_first)
+walked_one nodes (first ∷ rest) (suc i) x found =
+  let more : walked nodes (take (suc (suc i)) (first ∷ rest)) ≡ held_by nodes first + walked nodes (take (suc i) rest) =
+    refl in
+  let less : walked nodes (take (suc i) (first ∷ rest)) ≡ held_by nodes first + walked nodes (take i rest) = refl in
+  omega (more, less, walked_one nodes rest i x found)
+
+abbrev occurrences : List ℕ → ℕ → ℕ
+occurrences [] p = 0
+occurrences (x ∷ rest) p = cond (eqb p x) 1 0 + occurrences rest p
+
+walked_nothing : (numbers : List ℕ) → walked [] numbers ≡ 0
+walked_nothing [] = refl
+walked_nothing (x ∷ rest) =
+  let none : held_by [] x ≡ 0 = refl in
+  let value : walked [] (x ∷ rest) ≡ held_by [] x + walked [] rest = refl in
+  omega (value, none, walked_nothing rest)
+
+walked_first : (node : Node) (nodes : List Node) (numbers : List ℕ)
+  → walked (node ∷ nodes) numbers ≡ occurrences numbers node.parent + walked nodes numbers
+walked_first node nodes [] = refl
+walked_first node nodes (x ∷ rest) =
+  let head : held_by (node ∷ nodes) x ≡ cond (eqb node.parent x) 1 0 + held_by nodes x = refl in
+  omega (head, walked_first node nodes rest)
+
+abbrev pub Once : List ℕ → Type 0
+Once numbers = (a b x : ℕ) → get_elem? numbers a ≡ some x → get_elem? numbers b ≡ some x → a ≡ b
+
+absent : (numbers : List ℕ) (p : ℕ) → ((a : ℕ) → get_elem? numbers a ≡ some p → zero ≡ suc zero) → occurrences numbers p ≡ 0
+absent [] p never = refl
+absent (x ∷ rest) p never = elim (bool_cases (eqb p x)) [
+  | inl same ↦
+    let is_x : p ≡ x = (eqb-eq-true_iff p x).0 same in
+    let bad : ⊥ = omega (never 0 (ap some (sym is_x))) in
+    absurd bad
+  | inr other ↦
+    let value : occurrences (x ∷ rest) p ≡ cond (eqb p x) (suc zero) zero + occurrences rest p = refl in
+    let nothing : cond (eqb p x) (suc zero) zero ≡ zero = ap (λ it. cond it (suc zero) zero) other in
+    omega (value, nothing, absent rest p (λ a found. never (suc a) found))
+
+]
+
+at_most_once : (numbers : List ℕ) (p : ℕ) → Once numbers → occurrences numbers p ≤ 1
+at_most_once [] p once = omega
+at_most_once (x ∷ rest) p once = elim (bool_cases (eqb p x)) [
+  | inl same ↦
+    let is_x : p ≡ x = (eqb-eq-true_iff p x).0 same in
+    let gone : occurrences rest p ≡ zero = absent rest p (λ a found.
+      let same_place : suc a ≡ 0 = once (suc a) 0 p found (ap some (sym is_x)) in
+      omega (same_place)) in
+    let value : occurrences (x ∷ rest) p ≡ cond (eqb p x) (suc zero) zero + occurrences rest p = refl in
+    let one : cond (eqb p x) (suc zero) zero ≡ suc zero = ap (λ it. cond it (suc zero) zero) same in
+    omega (value, one, gone)
+  | inr other ↦
+    let value : occurrences (x ∷ rest) p ≡ cond (eqb p x) (suc zero) zero + occurrences rest p = refl in
+    let nothing : cond (eqb p x) (suc zero) zero ≡ zero = ap (λ it. cond it (suc zero) zero) other in
+    let deeper = at_most_once rest p (λ a b y one other.
+      let same : suc a ≡ suc b = once (suc a) (suc b) y one other in
+      omega (same)) in
+    omega (value, nothing, deeper)
+]
+
+pub walked_bound : (nodes : List Node) (numbers : List ℕ) → Once numbers → walked nodes numbers ≤ length nodes
+walked_bound [] numbers once = omega (walked_nothing numbers)
+walked_bound (node ∷ rest) numbers once =
+  omega (walked_first node rest numbers, at_most_once numbers node.parent once, walked_bound rest numbers once)
+
+-- A name of a tree is as long as its node says, so short names make short lists of names.
+pub name_long : (nodes : List Node) (units : List ℕ) (i : ℕ) (node : Node) → Named nodes (length units)
+  → get_elem? nodes i ≡ some node → length (name nodes units i) ≡ node.name_length
+name_long nodes units i node named at_i =
+  ap (λ found. length (name_in units found)) at_i ∙ cut_long units node.name_at node.name_length (named i node at_i)
+
+short_of : (nodes : List Node) (units : List ℕ) (i : ℕ) (found : Option Node) → get_elem? nodes i ≡ found
+  → Named nodes (length units) → Short nodes → length (name nodes units i) ≤ 255
+short_of nodes units i none is_none named short = omega (ap (λ found. length (name_in units found)) is_none)
+short_of nodes units i (some node) is_some named short =
+  omega (name_long nodes units i node named is_some, short i node is_some)
+
+pub name_short : (nodes : List Node) (units : List ℕ) (i : ℕ) → Named nodes (length units) → Short nodes
+  → length (name nodes units i) ≤ 255
+name_short nodes units i named short = short_of nodes units i (get_elem? nodes i) refl named short
+
+pub joined_short : (nodes : List Node) (units numbers : List ℕ) → Named nodes (length units) → Short nodes
+  → length (joined nodes units numbers) ≤ 255 * length numbers
+joined_short nodes units [] named short = omega
+joined_short nodes units (i ∷ rest) named short =
+  let value : joined nodes units (i ∷ rest) ≡ name nodes units i ++ joined nodes units rest = refl in
+  omega (ap length value, length-append (name nodes units i) (joined nodes units rest), name_short nodes units i named short,
+    joined_short nodes units rest named short)
+
+-- Each entry of a listing of picked nodes has its name inside the names.
+inside_names : (nodes : List Node) (units : List ℕ) (numbers : List ℕ) (x : ℕ) (entry : Entry) (lead rest : List ℕ)
+  (found : Option Node) → get_elem? nodes x ≡ found → Named nodes (length units) → entry ≡ entry_in (length lead) found
+  → length (joined nodes units numbers) ≡ length lead + (length (name nodes units x) + length rest)
+  → entry.name_at + entry.name_length ≤ length (joined nodes units numbers)
+inside_names nodes units numbers x entry lead rest none is_none named spelt whole =
+  omega (ap (λ e. e.name_at) spelt, ap (λ e. e.name_length) spelt, whole)
+inside_names nodes units numbers x entry lead rest (some node) is_some named spelt whole =
+  omega (ap (λ e. e.name_at) spelt, ap (λ e. e.name_length) spelt, whole, name_long nodes units x node named is_some)
+
+-- Each entry of a listing of picked nodes has its name inside the names.
+pub listed_named : (nodes : List Node) (units numbers : List ℕ) → Named nodes (length units)
+  → EntriesNamed (length (joined nodes units numbers)) (listed nodes units 0 numbers)
+listed_named nodes units numbers named k entry at_k =
+  let (x, at_x, is_entry) = listed_at nodes units 0 numbers k entry at_k in
+  let lead = joined nodes units (take k numbers) in
+  let rest = joined nodes units (drop (suc k) numbers) in
+  let zeroed : zero + length lead ≡ length lead = omega in
+  let whole : length (joined nodes units numbers) ≡ length lead + (length (name nodes units x) + length rest) =
+    ap length (joined_split nodes units numbers k x at_x) ∙ length-append lead (name nodes units x ++ rest)
+      ∙ ap (λ n. length lead + n) (length-append (name nodes units x) rest) in
+  let spelt : entry ≡ entry_in (length lead) (get_elem? nodes x) =
+    is_entry ∙ ap (λ at. entry_in at (get_elem? nodes x)) zeroed in
+  inside_names nodes units numbers x entry lead rest (get_elem? nodes x) refl named spelt whole
+
+pub take_gives : {A : Type 0} (list : List A) (count k : ℕ) (found : A)
+  → get_elem? (take count list) k ≡ some found → get_elem? list k ≡ some found
+take_gives list zero k found at_k = absurd (omega (at_bound [] k at_k))
+take_gives [] (suc count) k found at_k = absurd (omega (at_bound [] k at_k))
+take_gives (first ∷ rest) (suc count) zero found at_k = at_k
+take_gives (first ∷ rest) (suc count) (suc k) found at_k = take_gives rest count k found at_k

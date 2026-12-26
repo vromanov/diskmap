@@ -23,6 +23,11 @@ pub one_size : (sizes : List ℕ) (child : Child) (children : List Child) (rest 
   → (sizes ++ [ child.size ]) ++ sizes_from children rest ≡ sizes ++ sizes_from (child ∷ children) rest
 one_size sizes child children rest = append_assoc sizes [ child.size ] (sizes_from children rest)
 
+-- The sizes of the large children, and behind them that of the rest if there is one.
+pub with_rest : (large : List Child) (rest : ℕ) → sizes_from large rest ≡ sizes_from large 0 ++ sizes_from [] rest
+with_rest [] rest = refl
+with_rest (child ∷ children) rest = ap (λ list. child.size ∷ list) (with_rest children rest)
+
 -- Each tile is that of a cut.
 at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
   → get_elem? (tiles_from nodes place large others i cuts) j ≡ some tile

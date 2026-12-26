@@ -21,7 +21,7 @@ from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i
   fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-overflow_add-i-goal,
   fill-returns-clause-filled-goal, fill-returns-clause-fast-goal,
   arrange-returns-clause-fast-goal, say_caption-returns-else-node-clause-fast-goal, impl-Map-say_total-returns-clause-texts-goal, impl-Map-say_total-returns-clause-fast-goal,
-  impl-Map-say_hint-returns-clause-fast-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
+  impl-Map-say_about-returns-clause-fast-goal, fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
   fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal,
   impl-Map-update-invariant_of-self-goal, impl-Map-update-in_bounds-value-2-goal,
   impl-Map-update-opened_tile-of-requires-clause-there-goal, impl-Map-tile_of-returns-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
@@ -43,7 +43,7 @@ from Rattle.map.specs use AllWithin, Draws, DrawsWays, Points, SameSize, blurred
   tile_of, tiles_from, under_header, without_mark
 from Rattle.draw.specs use filled, written
 from Rattle.map.specs use caption_units_node, caption_units, tiles_units, header_units, draw_units, Blank, whole
-from Rattle.map.specs use drawing as drawn_in, arranging, fill_steps, opening_steps, hint_steps, hint_steps_hovered, hint_steps_node, hint_steps_tile,
+from Rattle.map.specs use drawing as drawn_in, arranging, fill_steps, opening_steps, about_steps, hint_steps_hovered, hint_steps_node, hint_steps_tile,
   looking, room_steps, tile_steps
 from Rattle.map.specs use caption_steps_node
 from Rattle.disk.specs use children_of, large_of, rest_of as rest_below
@@ -65,11 +65,12 @@ from Rattle.map.specs use HeaderState
 from RattleGenerated.Prelude use ⊤
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.map.specs use behind_bytes, behind_count
 
 pub fill-loop-child-preserved {𝓁} : fill-loop-child-preserved-goal {𝓁}
 fill-loop-child-preserved known =
   let child = known.in-Some.field-0.now in
-  let rest = known.largest-shares.result.0.rest in
+  let rest : ℕ = 0 in
   let is_next : known.loop-child.child-iterator ≡ (child ∷ known.borrow-next.new) =
     grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
   ( ap (λ list. list ++ sizes_from known.borrow-next.new rest) known.push.ensures.value
@@ -101,7 +102,7 @@ fill-loop-cut-preserved known =
   let place = known.args.place in
   let nodes = known.args.tree.now.nodes in
   let large = known.largest-shares.result.0.large in
-  let others = known.largest-shares.result.0.others in
+  let others = known.saturating_add-others.result in
   let i = known.loop-cut.i in
   let cut = known.in-Some-next.field-0.now in
   let rest = known.borrow-next-2.new in
@@ -136,20 +137,31 @@ fill-returns-clause-filled known =
   let sizes = known.if-rest-gt0.sizes in
   let is_last : known.loop-child.child-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
   let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
-  let is_sizes : sizes ≡ sizes_from shares.large shares.rest = elim known.if-rest-gt0.branch [
+  let rest = known.saturating_add-rest.result in
+  let behind : List ℕ = sizes_from [] rest in
+  let at_end : known.loop-child.sizes ≡ sizes_from shares.large 0 =
+    sym (append-nil known.loop-child.sizes)
+      ∙ ap (λ list. known.loop-child.sizes ++ sizes_from list 0) (sym is_last) ∙ known.loop-child.invariant.0 in
+  let is_sizes : sizes ≡ sizes_from shares.large rest = elim known.if-rest-gt0.branch [
       | inl way ↦
-        let some_rest : eqb shares.rest 0 ≡ false = (eqb-eq-false_iff shares.rest 0).1 (λ e. omega only (e, way.if-rest-gt0.is)) in
+        let some_rest : eqb rest 0 ≡ false = (eqb-eq-false_iff rest 0).1 (λ e. omega (e, way.if-rest-gt0.is)) in
         way.sizes-is ∙ way.push-then-rest-gt0.ensures.value
-          ∙ ap (λ yes. known.loop-child.sizes ++ cond yes [] [ shares.rest ]) (sym some_rest)
-          ∙ ap (λ list. known.loop-child.sizes ++ sizes_from list shares.rest) (sym is_last) ∙ known.loop-child.invariant.0
+          ∙ ap (λ yes. known.loop-child.sizes ++ cond yes [] [ rest ]) (sym some_rest)
+          ∙ ap (λ front. front ++ behind) at_end ∙ sym (filling.with_rest shares.large rest)
       | inr way ↦
-        let no_rest : eqb shares.rest 0 ≡ true = (eqb-eq-true_iff shares.rest 0).1 (omega way.if-rest-gt0.is) in
+        let no_rest : eqb rest 0 ≡ true = (eqb-eq-true_iff rest 0).1 (omega way.if-rest-gt0.is) in
         way.sizes-is ∙ sym (append-nil known.loop-child.sizes)
-          ∙ ap (λ yes. known.loop-child.sizes ++ cond yes [] [ shares.rest ]) (sym no_rest)
-          ∙ ap (λ list. known.loop-child.sizes ++ sizes_from list shares.rest) (sym is_last) ∙ known.loop-child.invariant.0
+          ∙ ap (λ yes. known.loop-child.sizes ++ cond yes [] [ rest ]) (sym no_rest)
+          ∙ ap (λ front. front ++ behind) at_end ∙ sym (filling.with_rest shares.large rest)
     ] in
-  let is_all : known.deref.result.now ≡ sizes_from shares.large (min (2 ^ 64 - 1) (rest_of nodes place.folder known.least_size-least.result)) =
-    known.deref.ensures.value ∙ is_sizes ∙ ap (sizes_from shares.large) known.largest-shares.ensures.rest in
+  let least = known.least_size-least.result in
+  let is_rest : rest ≡ behind_bytes nodes known.args.tree.now.hidden place.folder least =
+    omega (known.saturating_add-rest.ensures.value, known.largest-shares.ensures.rest, ap (λ h. h.bytes) known.hidden-hidden.ensures.value) in
+  let is_others : known.saturating_add-others.result ≡ behind_count nodes known.args.tree.now.hidden place.folder least =
+    omega (known.saturating_add-others.ensures.value, known.largest-shares.ensures.others,
+      ap (λ h. h.items) known.hidden-hidden.ensures.value) in
+  let is_all : known.deref.result.now ≡ sizes_from shares.large (behind_bytes nodes known.args.tree.now.hidden place.folder least) =
+    known.deref.ensures.value ∙ is_sizes ∙ ap (sizes_from shares.large) is_rest in
   ( (λ narrow. absurd (omega (narrow, known.if-width-lt4.is)))
   , (λ low. absurd (omega (low, known.if-height-lt4.is)))
   , (λ folder at_folder _ _.
@@ -165,9 +177,10 @@ fill-returns-clause-filled known =
           ( known.tile-cuts.ensures.one_each, known.tile-cuts.ensures.inside, known.tile-cuts.ensures.apart
           , (λ some_size. (known.tile-cuts.ensures.no_gaps some_size, known.tile-cuts.ensures.by_weight some_size)))
       , known.end-tiles ∙ sym (append-nil known.loop-cut.tiles)
-          ∙ ap (λ list. known.loop-cut.tiles ++ tiles_from nodes place shares.large shares.others known.loop-cut.i list) (sym is_end)
+          ∙ ap (λ list. known.loop-cut.tiles
+              ++ tiles_from nodes place shares.large known.saturating_add-others.result known.loop-cut.i list) (sym is_end)
           ∙ known.loop-cut.invariant.0
-          ∙ ap (λ n. known.args.tiles.old ++ tiles_from nodes place shares.large n 0 known.tile-cuts.result.0) known.largest-shares.ensures.others
+          ∙ ap (λ n. known.args.tiles.old ++ tiles_from nodes place shares.large n 0 known.tile-cuts.result.0) is_others
       ))
   )
 
@@ -188,18 +201,19 @@ fill-returns-clause-fast known =
   let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
   let taken : known.loop-child.taken ≡ length shares.large = omega (known.loop-child.invariant.1, ap length is_last) in
   let few : length shares.large ≤ children_of nodes folder = omega (is_large, fit.0) in
-  let count : length sizes ≤ children_of nodes folder = elim known.if-rest-gt0.branch [
+  -- One size more than the folder has children: a kept map may have left some out.
+  let count : length sizes ≤ children_of nodes folder + 1 = elim known.if-rest-gt0.branch [
       | inl way ↦
-        let some_left : 0 < rest_below nodes folder least = omega (way.if-rest-gt0.is, known.largest-shares.ensures.rest) in
         omega (ap length way.sizes-is, ap length way.push-then-rest-gt0.ensures.value,
-          length-append known.loop-child.sizes [ shares.rest ], known.loop-child.invariant.2, taken, is_large, fit.1 some_left)
+          length-append known.loop-child.sizes [ known.saturating_add-rest.result ], known.loop-child.invariant.2, taken, few)
       | inr way ↦ omega (ap length way.sizes-is, known.loop-child.invariant.2, taken, few)
     ] in
-  let given : length known.deref.result.now ≤ children_of nodes folder = omega (ap length known.deref.ensures.value, count) in
-  let paid : children_of nodes folder + length shares.large + known.tile-cuts.result.1 + length known.deref.result.now
-      ≤ filling (children_of nodes folder) =
-    counting.within_filling (children_of nodes folder) (length shares.large) (length known.deref.result.now) known.tile-cuts.result.1
-      few given known.tile-cuts.ensures.fast in
+  let given : length known.deref.result.now ≤ children_of nodes folder + 1 =
+    omega (ap length known.deref.ensures.value, count) in
+  let paid : children_of nodes folder + 1 + length shares.large + known.tile-cuts.result.1 + length known.deref.result.now
+      ≤ filling (children_of nodes folder + 1) =
+    counting.within_filling (children_of nodes folder + 1) (length shares.large) (length known.deref.result.now)
+      known.tile-cuts.result.1 (omega few) given known.tile-cuts.ensures.fast in
   omega (paid, known.none-steps.ensures.value, known.add.ensures.value, known.add-2.ensures.value, known.add-3.ensures.value,
     known.add-4.ensures.value, known.largest-shares.ensures.fast, taken, known.loop-cut.invariant.3, known.loop-cut.invariant.2,
     ap length is_end, known.tile-cuts.ensures.one_each)
@@ -208,27 +222,30 @@ pub fill-returns-clause-group {𝓁} : fill-returns-clause-group-goal {𝓁}
 fill-returns-clause-group known =
   let shares = known.largest-shares.result.0 in
   let is_end : known.loop-cut.cut-iterator ≡ [] = grind (default_tactic, known.next-2.ensures.value, known.in-None-next.is) in
-  filling.group known.args.tree.now.nodes known.args.place shares.large shares.others known.tile-cuts.result.0 known.args.tiles.old
+  let others = known.saturating_add-others.result in
+  filling.group known.args.tree.now.nodes known.args.place shares.large others known.tile-cuts.result.0 known.args.tiles.old
     known.args.tiles.new known.largest-shares.ensures.real known.tile-cuts.ensures.inside known.tile-cuts.ensures.apart
     (known.end-tiles ∙ sym (append-nil known.loop-cut.tiles)
       ∙ ap (λ list. known.loop-cut.tiles
-          ++ tiles_from known.args.tree.now.nodes known.args.place shares.large shares.others known.loop-cut.i list) (sym is_end)
+          ++ tiles_from known.args.tree.now.nodes known.args.place shares.large others known.loop-cut.i list) (sym is_end)
       ∙ known.loop-cut.invariant.0)
 
 pub arrange-loop-level-init {𝓁} : arrange-loop-level-init-goal {𝓁}
 arrange-loop-level-init known =
   let args = known.args in
   let nodes = args.tree.now.nodes in
+  let hidden = args.tree.now.hidden in
   let place = outermost args.folder args.area in
-  let (standing, full, now) = opening.begun nodes args.folder args.area args.label known.borrow-fill.new
+  let (standing, full, now) = opening.begun nodes hidden args.folder args.area args.label known.borrow-fill.new
     (subst (λ old. Group nodes place old known.borrow-fill.new) known.clear.ensures.empties known.fill-steps.ensures.group)
-    (subst (λ old. Filled nodes place old known.borrow-fill.new) known.clear.ensures.empties known.fill-steps.ensures.filled) in
+    (subst (λ old. Filled nodes hidden place old known.borrow-fill.new) known.clear.ensures.empties known.fill-steps.ensures.filled) in
   (omega, omega, omega, standing, full, now, omega known.fill-steps.ensures.fast)
 
 pub arrange-loop-i-preserved {𝓁} : arrange-loop-i-preserved-goal {𝓁}
 arrange-loop-i-preserved known =
   let args = known.args in
   let nodes = args.tree.now.nodes in
+  let hidden = args.tree.now.hidden in
   let i = known.loop-i.i in
   let tiles = known.loop-i.tiles in
   let tile = known.element-value.value in
@@ -237,18 +254,18 @@ arrange-loop-i-preserved known =
   let at_i = ap (λ list. get_elem? list i) (sym known.deref.ensures.value) ∙ known.element-value.is in
   let next : known.i.result ≡ i + 1 = known.i.is in
   let End : ℕ → List Tile → Type 0 = λ n list. Standing nodes args.folder args.area args.label n list
-    × Full nodes args.folder args.area args.label n list × Levels n known.len-end.result known.loop-level.level list in
+    × Full nodes hidden args.folder args.area args.label n list × Levels n known.len-end.result known.loop-level.level list in
   let done : End (i + 1) now = elim known.after-match-opened.branch [
       | inl way ↦
         let place = way.in-Some.field-0 in
         let opens : opened nodes args.label tile i ≡ some place = sym known.opened.ensures.value ∙ way.in-Some.is in
         subst (End (i + 1)) (sym way.tiles-is)
-          (opening.added nodes args.folder args.area args.label i known.len-end.result known.loop-level.level tiles tile at_i known.loop-i-test.is
+          (opening.added nodes hidden args.folder args.area args.label i known.len-end.result known.loop-level.level tiles tile at_i known.loop-i-test.is
             standing full above place way.borrow-fill-in-Some.new known.requires.label.0 opens room way.fill-filled.ensures.group
             way.fill-filled.ensures.filled)
       | inr way ↦
         subst (End (i + 1)) (sym way.tiles-is)
-          (opening.skipped nodes args.folder args.area args.label i known.len-end.result known.loop-level.level tiles tile at_i known.loop-i-test.is
+          (opening.skipped nodes hidden args.folder args.area args.label i known.len-end.result known.loop-level.level tiles tile at_i known.loop-i-test.is
             standing full above (sym known.opened.ensures.value ∙ way.in-None.is))
     ] in
   let longer : length tiles ≤ length now = elim known.after-match-opened.branch [
@@ -304,6 +321,7 @@ pub arrange-returns-clause-fast {𝓁} : arrange-returns-clause-fast-goal {𝓁}
 arrange-returns-clause-fast known =
   let args = known.args in
   let nodes = args.tree.now.nodes in
+  let hidden = args.tree.now.hidden in
   let tiles = known.loop-level.tiles in
   let (few, _, most, _, _, _, paid) = known.loop-level.invariant in
   let whole = counting.looking_grows nodes args.label tiles known.loop-level.i (length tiles) few in
@@ -315,6 +333,7 @@ pub arrange-returns-clause-full {𝓁} : arrange-returns-clause-full-goal {𝓁}
 arrange-returns-clause-full known =
   let args = known.args in
   let nodes = args.tree.now.nodes in
+  let hidden = args.tree.now.hidden in
   let tiles = known.loop-level.tiles in
   let i = known.loop-level.i in
   let (few, _, most, _, full, levels, _) = known.loop-level.invariant in
@@ -324,7 +343,7 @@ arrange-returns-clause-full known =
     λ k tile late at_k.
       let deep = (levels k tile at_k).0 late (at_bound tiles k at_k) in
       opening.deep_closed nodes args.label tile k (omega (deep, deepest)) in
-  let done : Full nodes args.folder args.area args.label (length tiles) tiles =
+  let done : Full nodes hidden args.folder args.area args.label (length tiles) tiles =
     ( full.0
     , (λ k tile place _ at_k opens.
       let side : (k < i) ⊎ (i ≤ k) = omega in
@@ -334,8 +353,8 @@ arrange-returns-clause-full known =
           let never : none ≡ some place = sym (closed k tile late at_k) ∙ opens in
           absurd (grind only never)
       ])
-    , opening.made_all nodes args.folder args.area args.label tiles (length tiles - i) i (omega few) full.2 closed) in
-  subst (λ list. Full nodes args.folder args.area args.label (length list) list) (sym same) done
+    , opening.made_all nodes hidden args.folder args.area args.label tiles (length tiles - i) i (omega few) full.2 closed) in
+  subst (λ list. Full nodes hidden args.folder args.area args.label (length list) list) (sym same) done
 
 pub impl-Map-tile_at-loop-i-init {𝓁} : impl-Map-tile_at-loop-i-init-goal {𝓁}
 impl-Map-tile_at-loop-i-init known =
@@ -437,6 +456,7 @@ pub say_path-returns {𝓁} : say_path-returns-goal {𝓁}
 say_path-returns known =
   let args = known.args in
   let nodes = args.tree.now.nodes in
+  let hidden = args.tree.now.hidden in
   let names = args.tree.now.names in
   let i = args.node in
   let old = args.out.old.texts.items in
@@ -660,13 +680,13 @@ impl-Map-say_total-returns-clause-fast known =
   omega (known.add.ensures.value, known.add-2.ensures.value, known.add-3.ensures.value, known.say_size-steps.ensures.fast,
     known.say-word.ensures.fast, known.say_number-number.ensures.fast, number, known.say_for-files.ensures.fast)
 
-pub impl-Map-say_hint-returns-clause-fast {𝓁} : impl-Map-say_hint-returns-clause-fast-goal {𝓁}
-impl-Map-say_hint-returns-clause-fast known =
+pub impl-Map-say_about-returns-clause-fast {𝓁} : impl-Map-say_about-returns-clause-fast-goal {𝓁}
+impl-Map-say_about-returns-clause-fast known =
   let map = known.args.self.now in
   let i = known.in-Some.field-0 in
   let tile = known.element-value.value in
   let at_i = ap (λ list. get_elem? list i) (sym known.deref-tile.ensures.value) ∙ known.element-value.is in
-  let is_tile : hint_steps map ≡ hint_steps_node map tile tile.node =
+  let is_tile : about_steps map ≡ hint_steps_node map tile tile.node =
     ap (hint_steps_hovered map) known.in-Some.is ∙ ap (hint_steps_tile map) at_i in
   elim known.match-node.branch [
     | inl way ↦

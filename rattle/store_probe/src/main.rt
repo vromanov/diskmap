@@ -1,0 +1,138 @@
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+//! Checks on real Windows, without rights, what `store` takes for granted about it. It writes into the folder that it gets,
+//! which it takes for the program's folder and for the scanned place, and leaves one kept map there to look at. It asks for
+//! the number of the volume of `C:\` and scans nothing.
+//!
+//!     store_probe FOLDER
+
+use disk::{Entry, Kind, Tree};
+use std::cell::Cell;
+use std::fs;
+use std::time::{SystemTime, UNIX_EPOCH};
+use store::{file_of, folder, load, pack, serial, write};
+
+struct Count {
+    broken: Cell<u64>,
+}
+
+impl Count {
+    fn check(&self, is_kept: bool, what: &str) {
+        if !is_kept {
+            self.broken.set(self.broken.get() + 1);
+        }
+        println!("{}: {what}", if is_kept { "kept" } else { "BROKEN" });
+    }
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+/// A summed tree of `root` with two folders and three files, whose sizes say which round made it.
+fn tree(root: &[u16], round: u64) -> Tree {
+    let mut tree = Tree::new(root).expect("a short root");
+    let entry = |name_at, name_length, kind, size| Entry { name_at, name_length, kind, size };
+    let entries = [entry(0, 4, Kind::Folder, 0), entry(4, 4, Kind::File, 100 + round), entry(8, 4, Kind::Folder, 0)];
+    let (first, steps) = tree.add_children(0, &entries, &wide("subsfileрабö"));
+    steps.forget();
+    let entries = [entry(0, 3, Kind::File, 7000 + round), entry(3, 3, Kind::Link, 0)];
+    let (_, steps) = tree.add_children(first.expect("the entries fit"), &entries, &wide("biglnk"));
+    steps.forget();
+    tree.roll_up().forget();
+    tree
+}
+
+fn same(one: &Tree, other: &Tree) -> bool {
+    one.len() == other.len()
+        && (0..one.len() as u32).all(|i| {
+            let (a, b) = (one.node(i), other.node(i));
+            one.name(i) == other.name(i) && a.size == b.size && a.files == b.files && a.parent == b.parent
+        })
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+fn kept_of(folder: &str, root: &[u16], wanted: &Tree) -> bool {
+    load(folder, root).is_some_and(|loaded| same(wanted, &loaded.tree) && now() >= loaded.time && now() - loaded.time < 60)
+}
+
+fn put(folder: &str, root: &[u16], tree: &Tree) -> bool {
+    pack(root, tree).is_some_and(|bytes| write(folder, root, &bytes).is_ok())
+}
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let [given] = words.as_slice() else {
+        println!("store_probe FOLDER");
+        return;
+    };
+    let count = Count { broken: Cell::new(0) };
+    let base = given.replace('\\', "/");
+    let root = wide(&format!("\\\\?\\{}", given.replace('/', "\\")));
+    let maps = format!("{base}/maps");
+
+    let data = std::env::var("LOCALAPPDATA").unwrap_or_default().replace('\\', "/");
+    let own = folder();
+    println!("the folder of the program: {}", own.clone().unwrap_or_default());
+    count.check(own.is_some_and(|own| !data.is_empty() && own == format!("{data}/Disk map/maps")), "it is below LOCALAPPDATA");
+
+    let drive = serial(&wide("\\\\?\\C:\\"));
+    println!("the number of the volume of C:\\: {:08X}", drive.unwrap_or(0));
+    count.check(drive.is_some_and(|number| number != 0), "C:\\ has a number");
+    count.check(serial(&wide("\\\\?\\C:\\")) == drive && serial(&wide("\\\\?\\C:\\Windows")) == drive, "one number for the whole volume");
+    count.check(serial(&root).is_some(), "the given folder has one");
+    count.check(serial(&wide(&format!("\\\\?\\{given}\\missing"))).is_none(), "a missing folder has none");
+
+    let first = tree(&root, 1);
+    count.check(load(&maps, &root).is_none(), "no map before the first one is written");
+    count.check(put(&maps, &root, &first), "a map is written, and its folder is made");
+    count.check(kept_of(&maps, &root, &first), "it is read back with its sizes, names and time");
+
+    let second = tree(&root, 2);
+    count.check(put(&maps, &root, &second) && kept_of(&maps, &root, &second), "a second map takes its place");
+
+    let file = file_of(&maps, &root);
+    let third = tree(&root, 3);
+    let held = fs::File::open(&file);
+    let placed = put(&maps, &root, &third);
+    println!("while another reader has the file open, the new one takes its place: {placed}");
+    let shown = if placed { &third } else { &second };
+    count.check(held.is_ok() && kept_of(&maps, &root, shown), "while another reader has it open, a whole map stays in the place");
+    drop(held);
+    count.check(put(&maps, &root, &third) && kept_of(&maps, &root, &third), "and once it is closed, the new one takes it");
+
+    let beside = format!("{file}.new");
+    count.check(!fs::metadata(&beside).is_ok(), "no file is left beside it");
+    count.check(fs::write(&beside, b"cut off").is_ok() && kept_of(&maps, &root, &third), "a half written file beside it does no harm");
+    count.check(put(&maps, &root, &first) && kept_of(&maps, &root, &first), "and the next write goes over it");
+
+    let good = fs::read(&file).unwrap_or_default();
+    println!("the file: {file}, {} bytes", good.len());
+    let changed = (0..good.len()).all(|at| {
+        let mut bytes = good.clone();
+        bytes[at] ^= 1;
+        fs::write(&file, &bytes).is_ok() && load(&maps, &root).is_none()
+    });
+    count.check(!good.is_empty() && changed, "with any one byte changed there is no map");
+    let cut = (0..good.len()).all(|length| fs::write(&file, &good[..length]).is_ok() && load(&maps, &root).is_none());
+    count.check(!good.is_empty() && cut, "cut off at any length there is no map");
+    count.check(fs::write(&file, &good).is_ok() && kept_of(&maps, &root, &first), "as it was, it is a map again");
+
+    // The file of one place, in the place of another's on the same volume.
+    let other = format!("{base}/other");
+    let other_root = wide(&format!("\\\\?\\{}", other.replace('/', "\\")));
+    let copied = fs::create_dir_all(&other).is_ok() && fs::write(file_of(&maps, &other_root), &good).is_ok();
+    count.check(copied && load(&maps, &other_root).is_none(), "the map of another place is not shown");
+
+    let blocked = format!("{base}/blocked");
+    let refused = fs::write(&blocked, b"a file").is_ok()
+        && pack(&root, &second).is_some_and(|bytes| write(&blocked, &root, &bytes).is_err());
+    count.check(refused && kept_of(&maps, &root, &first), "a folder that can't be made gives an error and changes nothing");
+
+    let broken = count.broken.get();
+    println!("{}", if broken == 0 { "all kept".to_string() } else { format!("BROKEN: {broken}") });
+}

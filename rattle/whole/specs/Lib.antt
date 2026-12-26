@@ -129,9 +129,9 @@ laid = record { first_x = 0; first_width = 5; second_x = 5; second_width = 5; }
 abbrev pub read_steps : ℕ
 read_steps = 36
 
--- To arrange the map of the made-up tree: 2 rounds, 12 to fill the root, one for each of at most five tiles, and 4 to fill `d`.
+-- To arrange the map of the made-up tree: 2 rounds, 20 to fill the root, one for each of at most five tiles, and 12 to fill `d`.
 abbrev pub arrange_steps : ℕ
-arrange_steps = 2 + 12 + 5 + 4
+arrange_steps = 2 + 20 + 5 + 12
 
 -- The walk of `view::show`. Its first two inputs take 2 rounds, and each frame and input costs what `map` says for it: the
 -- reading line once, then the four later inputs, of which one arranges the map and three look at five tiles at most.

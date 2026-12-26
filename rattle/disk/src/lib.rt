@@ -5,6 +5,7 @@
 
 ghost { from native.List use get_elem? as item_at };
 ghost { from std.List use Perm };
+ghost { from Prim.Native.Nat use suc };
 
 use steps::Steps;
 
@@ -43,12 +44,29 @@ pub struct Node {
     pub kind: Kind,
 }
 
+/// What a folder holds that has no node of its own: how many items, and their bytes. A scanned tree has none.
+#[derive(Clone, Copy)]
+pub struct Hidden {
+    pub items: u32,
+    pub bytes: u64,
+}
+
+/// What a node of a small tree is in the whole one: its size, its number of files, and what it holds beside its nodes.
+#[derive(Clone, Copy)]
+pub struct Total {
+    pub size: u64,
+    pub files: u32,
+    pub hidden: Hidden,
+}
+
 /// The first node is the folder that was scanned. The folders from `next` on still have to be read.
 #[derive(Drop)]
 pub struct Tree {
     nodes: Vec<Node>,
     names: Vec<u16>,
     next: usize,
+    /// One for each node after `restore`, and none before.
+    hidden: Vec<Hidden>,
     ghost some_root: { 0 < length nodes },
     ghost few: { (length nodes ≤ 4294967295) × (length names ≤ 4294967295) × (next ≤ length nodes) },
     ghost parents_first: { specs.ParentsFirst nodes },
@@ -119,6 +137,7 @@ impl Tree {
             (tree : types.Tree) → result ≡ Some tree
             → (tree.names ≡ root.now) × (tree.next ≡ 0) × (tree.nodes ≡ [ specs.alone (length root.now) ])
         }
+        ensures bare { (tree : types.Tree) → result ≡ Some tree → tree.hidden ≡ [] }
         ensures refused { result ≡ None → 2 ^ 16 ≤ length root.now }
     {
         if root.len() > 65535 {
@@ -137,7 +156,7 @@ impl Tree {
             name_length: root.len() as u16,
             kind: Kind::Folder,
         });
-        Some(Tree { nodes, names, next: 0 })
+        Some(Tree { nodes, names, next: 0, hidden: Vec::new() })
     }
 
     /// Makes room at once for this many more nodes and units of names, so that neither list grows by copying while they come.
@@ -281,6 +300,63 @@ impl Tree {
         steps
     }
 
+    /// The nodes that a folder holds itself, in the order of its listing, and the number of the first of them.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn children(&self, folder: u32) -> (u32, &[Node])
+        requires { folder < length self.now.nodes }
+        ensures first { result.0 ≡ specs.first_in (item_at self.now.nodes folder) }
+        ensures listed { result.1.now ≡ specs.children_in self.now.nodes (item_at self.now.nodes folder) }
+        ensures inside { result.0 + length result.1.now ≤ length self.now.nodes }
+        ensures theirs { specs.Theirs self.now.nodes folder result.0 (length result.1.now) }
+        ensures counted { length result.1.now ≤ specs.held_by self.now.nodes folder }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let node = self.nodes[folder as usize];
+        let first = node.first_child as usize;
+        (node.first_child, &self.nodes[first..first + node.children as usize])
+    }
+
+    /// What the folder holds beside its nodes. Nothing in a tree that wasn't restored.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn hidden(&self, folder: u32) -> Hidden
+        ensures { result ≡ specs.hidden_at self.now.hidden folder }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let i = folder as usize;
+        if i < self.hidden.len() { self.hidden[i] } else { Hidden { items: 0, bytes: 0 } }
+    }
+
+    /// Makes a small tree stand for a whole one: each node gets the size and the number of files of its total, and what it
+    /// holds beside its nodes. `false` and no change if there is not one total for each node.
+    /// Memory: 16 bytes for each node.
+    pub fn restore(&mut self, totals: &[Total]) -> (bool, Steps)
+        ensures done {
+            result.0 ≡ true → (length totals.now ≡ length self.old.nodes) × specs.Restored totals.now self.old.nodes self.new.nodes
+                × specs.HiddenOf totals.now self.new.hidden
+        }
+        ensures refused { result.0 ≡ false → (self.new ≡ self.old) × (length totals.now ≡ length self.old.nodes → ⊥) }
+        ensures same_rest { (self.new.names ≡ self.old.names) × (self.new.next ≡ self.old.next) }
+        ensures fast { result.1 ≤ length self.old.nodes }
+    {
+        let mut steps = Steps::none();
+        if totals.len() != self.nodes.len() {
+            return (false, steps);
+        }
+        self.hidden.clear();
+        let mut i = 0;
+        while i < self.nodes.len() {
+            steps.one();
+            let node = self.nodes[i];
+            let total = totals[i];
+            self.nodes[i] = Node { size: total.size, files: total.files, ..node };
+            self.hidden.push(total.hidden);
+            i += 1;
+        }
+        (true, steps)
+    }
+
     /// The name alone, as the listing gave it.
     /// Steps: constant.
     /// Memory: none.
@@ -292,6 +368,66 @@ impl Tree {
         let node = self.nodes[i as usize];
         let start = node.name_at as usize;
         &self.names[start..start + node.name_length as usize]
+    }
+
+    /// The first child of `at` that is a folder with this name. Comparing two names counts as no step.
+    /// Memory: none.
+    fn folder_named(&self, at: u32, name: &[u16]) -> (Option<u32>, Steps)
+        requires known { at < length self.now.nodes }
+        ensures found { (c : ℕ) → result.0 ≡ Some c → specs.FolderNamedIn self.now.nodes self.now.names at name.now c }
+        ensures none { result.0 ≡ None → (c : ℕ) → specs.FolderNamedIn self.now.nodes self.now.names at name.now c → ⊥ }
+        ensures fast { result.1 ≤ length self.now.nodes }
+    {
+        let (first, children) = self.children(at);
+        let mut steps = Steps::none();
+        let mut k = 0;
+        while k < children.len() {
+            steps.one();
+            let child = first + k as u32;
+            let is_folder = match children[k].kind {
+                Kind::Folder => true,
+                Kind::File => false,
+                Kind::Link => false,
+            };
+            if is_folder && self.name(child) == name {
+                return (Some(child), steps);
+            }
+            k += 1;
+        }
+        (None, steps)
+    }
+
+    /// The node of this tree under the same names as `folder` of `other`, or else the last folder above it that has them.
+    /// So a folder that is open in one tree is opened again in a later one, or the nearest one above it that is still there.
+    /// Memory: a number for each folder above `folder`.
+    pub fn same_place(&self, other: &Tree, folder: u32) -> (u32, Steps)
+        requires known { folder < length other.now.nodes }
+        ensures there { result.0 < length self.now.nodes }
+        ensures followed {
+            specs.Followed self.now.nodes self.now.names 0 (specs.names_to (suc folder) other.now.nodes other.now.names folder) result.0
+        }
+        ensures fast { result.1 ≤ (specs.depth other.now.nodes folder + 1) * (length self.now.nodes + 1) }
+    {
+        let mut steps = Steps::none();
+        let mut chain = Vec::new();
+        let mut up = folder;
+        while up != 0 {
+            steps.one();
+            chain.push(up);
+            up = other.node(up).parent;
+        }
+        let mut at = 0;
+        let mut left = chain.len();
+        while left > 0 {
+            left -= 1;
+            let (child, looked) = self.folder_named(at, other.name(chain[left]));
+            steps.add(looked);
+            match child {
+                Some(child) => at = child,
+                None => return (at, steps),
+            }
+        }
+        (at, steps)
     }
 
     /// Writes the path of a node to the end of `out`, and says where it starts. `None` if `out` is too short.

@@ -1,7 +1,7 @@
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
-from Rattle.disk.specs use Descending, IsChild, children_of, counted, large_of, name, others_of, path, rest_of
-from Rattle.disk.types use Child, Node, Tree
+from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, hidden_at, large_of, name, others_of, path, rest_of
+from Rattle.disk.types use Child, Hidden, Node, Tree
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
 from Rattle.draw.specs use filled, written
@@ -13,7 +13,7 @@ from Rattle.engine.specs use CanZoom
 from Rattle.draw.types use Caption, Centre, Command, Fill, Hint, Picture, Style, Title, TitleRight, Write
 from Rattle.engine.types use Answer, Asked, BackTab, Backspace, Enter, Escape, Input, Key-Type, LessMotion, Tab, Theme, Tick
 from Rattle.engine.types use Key, Moved as Mouse-moved, News as News-of, Pressed as Mouse-pressed, Sized as Window-sized
-from Rattle.map.types use Unread, Folders, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
+from Rattle.map.types use LastTime, Stamp, Unread, Folders, Records, Back, Event, KeyboardEvent, Map, Moved, Next, Place, Pressed, Previous, Select, Sized, Tile
 from Rattle.map.types use header-Header, header-Note, program-Browser, program-News, program-Stage
 from Rattle.words.specs use AddsNumber, AddsSize
 from RattleGenerated.Prelude use ⊤
@@ -101,16 +101,25 @@ CutBySize width height sizes cuts = (length cuts ≡ length sizes)
   × AllApart cuts
   × (0 < length sizes → (areas cuts ≡ width * height) × Tiled (sum_to sizes) 0 (length sizes) (window width height) cuts)
 
+-- What stands behind the last tile of a folder: the children that are too small to be seen, and those that a kept map left
+-- out of its tree.
+abbrev pub behind_bytes : List Node → List Hidden → (folder least : ℕ) → ℕ
+behind_bytes nodes hidden folder least =
+  min (2 ^ 64 - 1) (min (2 ^ 64 - 1) (rest_of nodes folder least) + (hidden_at hidden folder).bytes)
+
+abbrev pub behind_count : List Node → List Hidden → (folder least : ℕ) → ℕ
+behind_count nodes hidden folder least = min (2 ^ 32 - 1) (others_of nodes folder least + (hidden_at hidden folder).items)
+
 -- The place got a tile for each large child of its folder, from the largest to the smallest, and one for all others.
-abbrev pub Filled : List Node → Place → List Tile → List Tile → Type 0
-Filled nodes place old new = (place.area.width < 4 → new ≡ old) × (place.area.height < 4 → new ≡ old)
+abbrev pub Filled : List Node → List Hidden → Place → List Tile → List Tile → Type 0
+Filled nodes hidden place old new = (place.area.width < 4 → new ≡ old) × (place.area.height < 4 → new ≡ old)
   × ((folder : Node) → get_elem? nodes place.folder ≡ some folder → 4 ≤ place.area.width → 4 ≤ place.area.height
      → (least : ℕ) × (large : List Child) × (cuts : List Rect)
        × IsLeast folder.size (place.area.width * place.area.height) least
        × Perm (large_of nodes place.folder least) large
        × Descending large
-       × CutBySize place.area.width place.area.height (sizes_from large (min (2 ^ 64 - 1) (rest_of nodes place.folder least))) cuts
-       × (new ≡ old ++ tiles_from nodes place large (others_of nodes place.folder least) 0 cuts))
+       × CutBySize place.area.width place.area.height (sizes_from large (behind_bytes nodes hidden place.folder least)) cuts
+       × (new ≡ old ++ tiles_from nodes place large (behind_count nodes hidden place.folder least) 0 cuts))
 
 -- `r` lies in `area`.
 abbrev pub Inside : Rect → Rect → Type 0
@@ -174,24 +183,24 @@ abbrev pub outermost : ℕ → Rect → Place
 outermost folder area = record { folder = folder; area = area; depth = 0; holder = 0; base = 0; }
 
 -- What one tile adds to the list: nothing if it stays closed, or else what its folder holds.
-abbrev pub Step : List Node → List Tile → List Tile → Option Place → Type 0
-Step nodes before now none = now ≡ before
-Step nodes before now (some place) = Filled nodes place before now
+abbrev pub Step : List Node → List Hidden → List Tile → List Tile → Option Place → Type 0
+Step nodes hidden before now none = now ≡ before
+Step nodes hidden before now (some place) = Filled nodes hidden place before now
 
 -- The list is the outermost tiles and then what each of the first `i` tiles adds, in that order. There is no other tile.
-abbrev pub Made : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
-Made nodes folder area label zero tiles = Filled nodes (outermost folder area) [] tiles
-Made nodes folder area label (suc i) tiles = (before : List Tile) × (tile : Tile) × (get_elem? before i ≡ some tile)
-  × Made nodes folder area label i before × Step nodes before tiles (opened nodes label tile i)
+abbrev pub Made : List Node → List Hidden → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
+Made nodes hidden folder area label zero tiles = Filled nodes hidden (outermost folder area) [] tiles
+Made nodes hidden folder area label (suc i) tiles = (before : List Tile) × (tile : Tile) × (get_elem? before i ≡ some tile)
+  × Made nodes hidden folder area label i before × Step nodes hidden before tiles (opened nodes label tile i)
 
 -- The outermost tiles are all that the folder holds. Of the first `i` tiles, each that can be opened has all that its folder holds.
 -- And no tile stands in the list that none of these added.
-abbrev pub Full : List Node → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
-Full nodes folder area label i tiles =
-  ((top rest : List Tile) × (tiles ≡ top ++ rest) × Filled nodes (outermost folder area) [] top)
+abbrev pub Full : List Node → List Hidden → ℕ → Rect → (label i : ℕ) → List Tile → Type 0
+Full nodes hidden folder area label i tiles =
+  ((top rest : List Tile) × (tiles ≡ top ++ rest) × Filled nodes hidden (outermost folder area) [] top)
   × ((k : ℕ) (tile : Tile) (place : Place) → k < i → get_elem? tiles k ≡ some tile → opened nodes label tile k ≡ some place
-     → (front new rest : List Tile) × (tiles ≡ new ++ rest) × Filled nodes place front new)
-  × Made nodes folder area label i tiles
+     → (front new rest : List Tile) × (tiles ≡ new ++ rest) × Filled nodes hidden place front new)
+  × Made nodes hidden folder area label i tiles
 
 -- The tiles from `from` on and before `end` are those of the level above, and behind them stand those of this level.
 abbrev pub Levels : (from end level : ℕ) → List Tile → Type 0
@@ -471,12 +480,119 @@ unread_one (Folders _) = unread_one_word
 unread_one (Records _) = damaged_one_word
 
 -- What the second line of the header says: the tile under the mouse, or what the mouse can do and how much could not be read.
-abbrev pub HintText : Map → Option ℕ → List ℕ → List ℕ → Type 0
-HintText map none old new = (count_of map.unreadable ≡ 0 → new ≡ old ++ click_hint)
+abbrev pub AboutText : Map → Option ℕ → List ℕ → List ℕ → Type 0
+AboutText map none old new = (count_of map.unreadable ≡ 0 → new ≡ old ++ click_hint)
   × (0 < count_of map.unreadable → (number : List ℕ) × AddsNumber (count_of map.unreadable) ((old ++ click_hint) ++ full_stop) number
      × (new ≡ number ++ said_for (count_of map.unreadable) (unread_one map.unreadable) (unread_words map.unreadable)))
-HintText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
+AboutText map (some i) old new = (tile : Tile) × (get_elem? map.tiles i ≡ some tile)
   × TileText map.tree.nodes map.tree.names tile tile.node old new
+
+-- "Map of "
+abbrev pub map_of_word : List ℕ
+map_of_word =
+  [ 77, 97, 112, 32, 111, 102, 32 ]
+
+-- ". Reading anew: "
+abbrev pub anew_word : List ℕ
+anew_word =
+  [ 46, 32, 82, 101, 97, 100, 105, 110, 103, 32, 97, 110, 101, 119, 58, 32 ]
+
+-- "%.   "
+abbrev pub percent_end_word : List ℕ
+percent_end_word =
+  [ 37, 46, 32, 32, 32 ]
+
+-- " January, "
+abbrev pub month_1_word : List ℕ
+month_1_word =
+  [ 32, 74, 97, 110, 117, 97, 114, 121, 44, 32 ]
+
+-- " February, "
+abbrev pub month_2_word : List ℕ
+month_2_word =
+  [ 32, 70, 101, 98, 114, 117, 97, 114, 121, 44, 32 ]
+
+-- " March, "
+abbrev pub month_3_word : List ℕ
+month_3_word =
+  [ 32, 77, 97, 114, 99, 104, 44, 32 ]
+
+-- " April, "
+abbrev pub month_4_word : List ℕ
+month_4_word =
+  [ 32, 65, 112, 114, 105, 108, 44, 32 ]
+
+-- " May, "
+abbrev pub month_5_word : List ℕ
+month_5_word =
+  [ 32, 77, 97, 121, 44, 32 ]
+
+-- " June, "
+abbrev pub month_6_word : List ℕ
+month_6_word =
+  [ 32, 74, 117, 110, 101, 44, 32 ]
+
+-- " July, "
+abbrev pub month_7_word : List ℕ
+month_7_word =
+  [ 32, 74, 117, 108, 121, 44, 32 ]
+
+-- " August, "
+abbrev pub month_8_word : List ℕ
+month_8_word =
+  [ 32, 65, 117, 103, 117, 115, 116, 44, 32 ]
+
+-- " September, "
+abbrev pub month_9_word : List ℕ
+month_9_word =
+  [ 32, 83, 101, 112, 116, 101, 109, 98, 101, 114, 44, 32 ]
+
+-- " October, "
+abbrev pub month_10_word : List ℕ
+month_10_word =
+  [ 32, 79, 99, 116, 111, 98, 101, 114, 44, 32 ]
+
+-- " November, "
+abbrev pub month_11_word : List ℕ
+month_11_word =
+  [ 32, 78, 111, 118, 101, 109, 98, 101, 114, 44, 32 ]
+
+-- " December, "
+abbrev pub month_12_word : List ℕ
+month_12_word =
+  [ 32, 68, 101, 99, 101, 109, 98, 101, 114, 44, 32 ]
+
+-- A number that is no month says December.
+abbrev pub month_word : ℕ → List ℕ
+month_word month = get_or [ month_12_word, month_1_word, month_2_word, month_3_word, month_4_word, month_5_word, month_6_word, month_7_word, month_8_word, month_9_word, month_10_word, month_11_word ] month month_12_word
+
+abbrev pub colon_word : ℕ → List ℕ
+colon_word minute = cond (ltb minute 10) [ 58, 48 ] [ 58 ]
+
+-- What stands before the second line of a kept map, such as `Map of 25 December, 14:05. Reading anew: 37%.   `.
+abbrev pub LeadText : Option LastTime → List ℕ → List ℕ → Type 0
+LeadText none old new = new ≡ old
+LeadText (some last) old new = (day hour minute percent : List ℕ)
+  × AddsNumber last.when.day (old ++ map_of_word) day
+  × AddsNumber last.when.hour (day ++ month_word last.when.month) hour
+  × AddsNumber last.when.minute (hour ++ colon_word last.when.minute) minute
+  × AddsNumber last.percent (minute ++ anew_word) percent
+  × (new ≡ percent ++ percent_end_word)
+
+-- What the second line of the header says: that the map is from the last time, if it is, and then the rest.
+abbrev pub HintText : Map → Option ℕ → List ℕ → List ℕ → Type 0
+HintText map hovered old new = (led : List ℕ) × LeadText map.last old led × AboutText map hovered led new
+
+-- The most text units that the words before the second line can add, and the most steps of adding them.
+abbrev pub lead_units : Option LastTime → ℕ
+lead_units none = 0
+lead_units (some _) =
+  length map_of_word + 20 + length month_9_word + 20 + 2 + 20 + length anew_word + 20 + length percent_end_word
+
+abbrev pub lead_steps : Option LastTime → ℕ
+lead_steps none = 0
+lead_steps (some _) =
+  length map_of_word + 40 + length month_9_word + 40 + 2 + 40 + length anew_word + 40 + length percent_end_word
 
 -- The most text units that the size and the file count can add.
 abbrev pub total_units : ℕ
@@ -496,8 +612,11 @@ hint_units_hovered map none =
   length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 20 + length (unread_words map.unreadable)) 0
 hint_units_hovered map (some i) = hint_units_tile map (get_elem? map.tiles i)
 
+abbrev pub about_units : Map → ℕ
+about_units map = hint_units_hovered map map.hovered
+
 abbrev pub hint_units : Map → ℕ
-hint_units map = hint_units_hovered map map.hovered
+hint_units map = lead_units map.last + about_units map
 
 -- The most text units that the whole header can add.
 abbrev pub header_units : Map → ℕ
@@ -668,7 +787,7 @@ unread = program-Stage.Waiting 0 0 0
 
 -- What the map is of stays: the tree, and how much of the disk could not be read.
 abbrev pub SameTree : Map → Map → Type 0
-SameTree old new = (new.tree ≡ old.tree) × (new.unreadable ≡ old.unreadable)
+SameTree old new = (new.tree ≡ old.tree) × (new.unreadable ≡ old.unreadable) × (new.last ≡ old.last)
 
 -- ---- The two ways in the header
 
@@ -911,8 +1030,13 @@ abbrev pub is_shown_stage : program-Stage → Bool
 is_shown_stage (program-Stage.Shown _) = true
 is_shown_stage _ = false
 
+-- Whether the shown map is the one that was kept from the last time.
+abbrev pub shows_old : program-Stage → Bool
+shows_old (program-Stage.Shown map) = is_some map.last
+shows_old _ = false
+
 abbrev pub keeps_map : program-Browser → Bool
-keeps_map state = is_shown_stage state.stage && state.opened && not state.asked
+keeps_map state = is_shown_stage state.stage && state.opened && not state.asked && not (shows_old state.stage)
 
 abbrev pub same_way : Way → Way → Bool
 same_way ByTable ByTable = true
@@ -949,7 +1073,7 @@ is_folders ByFolders = true
 is_folders ByTable = false
 
 abbrev pub note_of : program-Browser → header-Note
-note_of state = note (header state.header) (is_shown_stage state.stage && is_folders state.made)
+note_of state = note (header state.header) (is_shown_stage state.stage && is_folders state.made && not (shows_old state.stage))
 
 abbrev pub unfocused_over : program-Stage → HeaderState → HeaderState
 unfocused_over (program-Stage.Shown map) part = cond (is_marked map.hovered) (blurred part) part
@@ -1087,6 +1211,60 @@ abbrev pub BelowHundred : program-Stage → Type 0
 BelowHundred (program-Stage.Table percent) = percent < 100
 BelowHundred _ = ⊤
 
+-- How much of a disk of `total` bytes is read: below 100, as the disk can hold more than the last time.
+abbrev pub percent_found : (read total : ℕ) → ℕ
+percent_found read total = cond (eqb total 0) 0 (min 99 (read * 100 / total))
+
+abbrev pub or_all : Option ℕ → ℕ
+or_all none = 99
+or_all (some percent) = percent
+
+-- How far the reading was when the map from the last time came.
+abbrev pub read_so_far : program-Stage → (total : ℕ) → ℕ
+read_so_far (program-Stage.Waiting _ _ bytes) total = percent_found bytes total
+read_so_far (program-Stage.Table percent) total = percent
+read_so_far program-Stage.Building total = 99
+read_so_far (program-Stage.Shown _) total = 0
+
+-- What the bytes that were found are of the size that the shown map has.
+abbrev pub found_of : program-Stage → ℕ → ℕ
+found_of (program-Stage.Shown map) bytes = percent_found bytes (size_in (get_elem? map.tree.nodes 0))
+found_of _ bytes = 0
+
+-- On a map from the last time the reading's percentage grows, and never falls. Nothing else changes.
+abbrev pub ReadOn : (now : ℕ) → program-Browser → program-Browser → Answer → Type 0
+ReadOn now old new answer = At old.stage
+  where
+    Of : Map → Option LastTime → Type 0
+    Of map none = ⊥
+    Of map (some last) =
+      (now ≤ last.percent → (new ≡ old) × (answer ≡ quiet))
+      × (last.percent < now
+         → (new ≡ record old { stage = program-Stage.Shown (record map { last = some (record { when = last.when; percent = now; }); }); })
+           × (answer ≡ drawn_anew old.width old.height Nothing))
+    At : program-Stage → Type 0
+    At (program-Stage.Shown map) = Of map map.last
+    At _ = ⊥
+
+-- The finished map takes the place of the one from the last time, whichever way made it, and whether a folder was open or
+-- not. It shows the folder that was open there, or the nearest one above it that is still there.
+abbrev pub Replaces : Way → Tree → Unread → program-Browser → program-Browser → Answer → Type 0
+Replaces way tree unreadable old new answer = At old.stage
+  where
+    At : program-Stage → Type 0
+    At (program-Stage.Shown before) = (map : Map)
+      × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.last ≡ none) × (map.hovered ≡ none)
+      × Followed map.tree.nodes map.tree.names 0 (names_to (suc before.folder) before.tree.nodes before.tree.names before.folder) map.folder
+      × Full map.tree.nodes map.tree.hidden map.folder (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+      × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = not (eqb map.folder 0); asked = false; aside = none; })
+      × (answer ≡ drawn_anew old.width old.height Nothing)
+    At _ = ⊥
+
+-- The steps of finding the open folder of the map from the last time in the new tree.
+abbrev pub finding : Tree → program-Stage → ℕ
+finding tree (program-Stage.Shown before) = cond (is_some before.last) ((depth before.tree.nodes before.folder + 1) * (length tree.nodes + 1)) 0
+finding tree _ = 0
+
 -- What the threads that read tell. Numbers of the folders after news of the table say that the table was given up: they take
 -- its place on the screen, and nothing of it stays. A map that is shown stays, unless the person asked for another one.
 abbrev pub Hears : program-News → program-Browser → program-Browser → Answer → Type 0
@@ -1105,21 +1283,33 @@ Hears news old new answer = Heard news
       × (map.width ≡ old.width → map.height ≡ old.height → map.dpi ≡ old.dpi → next ≡ map)
     Heard : program-News → Type 0
     Heard (program-News.Found found seen size) =
-      (holds_map old ≡ true → (new ≡ old) × (answer ≡ quiet))
+      (shows_old old.stage ≡ true → ReadOn (found_of old.stage size) old new answer)
+      × (shows_old old.stage ≡ false → holds_map old ≡ true → (new ≡ old) × (answer ≡ quiet))
       × (holds_map old ≡ false
          → ((old.stage ≡ program-Stage.Waiting found seen size) × (new ≡ old) × (answer ≡ quiet))
            ⊎ (((old.stage ≡ program-Stage.Waiting found seen size) → ⊥)
-              × (new ≡ record old { stage = program-Stage.Waiting found seen size; aside = put_aside old; })
-              × (answer ≡ drawn_anew old.width old.height Nothing)))
+              × (shows_old old.stage ≡ true
+                 ⊎ ((new ≡ record old { stage = program-Stage.Waiting found seen size; aside = put_aside old; })
+                    × (answer ≡ drawn_anew old.width old.height Nothing)))))
     Heard (program-News.Table read pieces) =
-      (ignores_table old ≡ true → (new ≡ old) × (answer ≡ quiet))
-      × (ignores_table old ≡ false → Turns (on_table old.stage (percent_read read pieces)))
+      (shows_old old.stage ≡ true → ReadOn (or_all (percent_read read pieces)) old new answer)
+      × (shows_old old.stage ≡ false → ignores_table old ≡ true → (new ≡ old) × (answer ≡ quiet))
+      × (shows_old old.stage ≡ false → ignores_table old ≡ false → Turns (on_table old.stage (percent_read read pieces)))
     Heard (program-News.Done way tree unreadable) =
-      (drops old way ≡ true → (new ≡ old) × (answer ≡ quiet))
-      × (drops old way ≡ false → (map : Map)
-         × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none)
-         × Full map.tree.nodes 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+      (shows_old old.stage ≡ true → Replaces way tree unreadable old new answer)
+      × (shows_old old.stage ≡ false → drops old way ≡ true → (new ≡ old) × (answer ≡ quiet))
+      × (shows_old old.stage ≡ false → drops old way ≡ false → (map : Map)
+         × (map.tree ≡ tree) × (map.unreadable ≡ unreadable) × (map.folder ≡ 0) × (map.hovered ≡ none) × (map.last ≡ none)
+         × Full map.tree.nodes map.tree.hidden 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
          × (new ≡ record old { stage = program-Stage.Shown map; made = way; opened = false; asked = false; aside = none; })
+         × (answer ≡ drawn_anew old.width old.height Nothing))
+    Heard (program-News.Last tree when) =
+      (is_shown_stage old.stage ≡ true → (new ≡ old) × (answer ≡ quiet))
+      × (is_shown_stage old.stage ≡ false → (map : Map)
+         × (map.tree ≡ tree) × (map.unreadable ≡ Folders 0) × (map.folder ≡ 0) × (map.hovered ≡ none)
+         × (map.last ≡ some (record { when = when; percent = read_so_far old.stage (size_in (get_elem? tree.nodes 0)); }))
+         × Full map.tree.nodes map.tree.hidden 0 (under_header old.width old.height old.dpi) (scaled 20 old.dpi) (length map.tiles) map.tiles
+         × (new ≡ record old { stage = program-Stage.Shown map; opened = false; asked = false; aside = none; })
          × (answer ≡ drawn_anew old.width old.height Nothing))
     Heard program-News.Kept =
       (is_waiting old ≡ false → (new ≡ old) × (answer ≡ quiet))
@@ -1142,6 +1332,9 @@ HearsDone way tree unreadable old new answer = Hears (program-News.Done way tree
 
 abbrev pub HearsKept : program-Browser → program-Browser → Answer → Type 0
 HearsKept old new answer = Hears program-News.Kept old new answer
+
+abbrev pub HearsLast : Tree → Stamp → program-Browser → program-Browser → Answer → Type 0
+HearsLast tree when old new answer = Hears (program-News.Last tree when) old new answer
 
 -- What each input does to the disk map.
 abbrev pub Browses : Input program-News → program-Browser → program-Browser → Answer → Type 0
@@ -1205,7 +1398,7 @@ abbrev pub filling : ℕ → ℕ
 filling children = 4 * children + cutting children
 
 abbrev pub fill_steps : List Node → ℕ → ℕ
-fill_steps nodes folder = filling (children_of nodes folder)
+fill_steps nodes folder = filling (children_of nodes folder + 1)
 
 abbrev pub opening_steps : List Node → Option Place → ℕ
 opening_steps nodes none = 0
@@ -1267,8 +1460,11 @@ hint_steps_hovered map none =
   length click_hint + cond (ltb 0 (count_of map.unreadable)) (length full_stop + 40 + length (unread_words map.unreadable)) 0
 hint_steps_hovered map (some i) = hint_steps_tile map (get_elem? map.tiles i)
 
+abbrev pub about_steps : Map → ℕ
+about_steps map = hint_steps_hovered map map.hovered
+
 abbrev pub hint_steps : Map → ℕ
-hint_steps map = hint_steps_hovered map map.hovered
+hint_steps map = lead_steps map.last + about_steps map
 
 abbrev pub header_steps : Map → ℕ
 header_steps map = path_steps map.tree.nodes map.tree.names map.folder + total_steps + hint_steps map
@@ -1328,7 +1524,8 @@ brought old new = browsing old.stage new.stage + Restored old.aside new.stage
     Restored _ _ = 0
 
 abbrev pub hear_cost : program-News → program-Browser → program-Browser → ℕ
-hear_cost (program-News.Done way tree unreadable) old new = built new.stage
+hear_cost (program-News.Done way tree unreadable) old new = built new.stage + finding tree old.stage
+hear_cost (program-News.Last tree when) old new = built new.stage
 hear_cost _ old new = brought old new
 
 abbrev pub spent : Input program-News → program-Browser → program-Browser → ℕ

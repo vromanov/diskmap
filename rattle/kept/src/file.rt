@@ -1,0 +1,204 @@
+//! The bytes of a small map's file: a mark, a version, the serial number of the volume, the time, a table with the totals of
+//! the folders, the tree as `handover` sends it, and a sum over all of it. All numbers are little-endian. A file that is
+//! cut off, changed, of another version or of another volume gives no map.
+
+use disk::{Hidden, Kind, Total, Tree};
+use handover::{Receiver, Sender};
+use steps::Steps;
+
+use super::Small;
+
+/// The mark and the version, which is the last byte.
+const MARK: [u8; 9] = [68, 77, 75, 69, 80, 84, 77, 80, 1];
+
+/// Before the table: the mark with the version, the serial number, the time and the number of rows.
+const HEAD: usize = 29;
+
+/// One row of the table: the size, the number of files, the number of hidden items and their bytes.
+const ROW: usize = 24;
+
+/// A map that was read back, and when it was written.
+#[derive(Drop)]
+pub struct Loaded {
+    pub tree: Tree,
+    pub time: u64,
+}
+
+/// The sum of the first `count` bytes. One changed byte changes it, because each step keeps two different sums apart.
+/// Memory: none.
+fn sum(data: &[u8], count: usize) -> (u64, Steps)
+    requires { count ≤ length data.now }
+    ensures value { result.0 ≡ specs.sum_of 0 (take count data.now) }
+    ensures fast { result.1 ≡ count }
+{
+    let mut steps = Steps::none();
+    let mut total: u64 = 0;
+    let mut i = 0;
+    while i < count {
+        steps.one();
+        total = total.wrapping_mul(1099511628211).wrapping_add(data[i] as u64);
+        i += 1;
+    }
+    (total, steps)
+}
+
+/// Writes the whole file of a small map. `false` if this tree can't be written so that it is read back as it is: `keep` gives
+/// no such tree.
+/// Memory: the file in `out`, and one block of the stream.
+pub fn encode(small: &Small, serial: u64, time: u64, out: &mut Vec<u8>) -> (bool, Steps)
+    ensures framed { result.0 ≡ true → specs.Framed out.new serial × (specs.time_in out.new ≡ time) }
+{
+    let mut steps = Steps::none();
+    out.clear();
+    let tree = &small.tree;
+    let (fits, looked) = handover::sendable(tree);
+    steps.add(looked);
+    let count = tree.len();
+    if !fits || small.totals.len() != count {
+        return (false, steps);
+    }
+    let mut rows: u32 = 0;
+    let mut i = 0;
+    while i < count {
+        steps.one();
+        let node = tree.node(i as u32);
+        match node.kind {
+            Kind::Folder => {
+                if rows == 4294967295 {
+                    return (false, steps);
+                }
+                rows += 1;
+            }
+            Kind::File | Kind::Link => {
+                let total = small.totals[i];
+                if total.size != node.size || total.files != node.files || total.hidden.items != 0 || total.hidden.bytes != 0 {
+                    return (false, steps);
+                }
+            }
+        }
+        i += 1;
+    }
+    for &byte in &MARK {
+        steps.one();
+        out.push(byte);
+    }
+    handover::put64(out, serial);
+    handover::put64(out, time);
+    handover::put32(out, rows);
+    let mut i = 0;
+    while i < count {
+        steps.one();
+        match tree.node(i as u32).kind {
+            Kind::Folder => {
+                let total = small.totals[i];
+                handover::put64(out, total.size);
+                handover::put32(out, total.files);
+                handover::put32(out, total.hidden.items);
+                handover::put64(out, total.hidden.bytes);
+            }
+            Kind::File | Kind::Link => {}
+        }
+        i += 1;
+    }
+    handover::start(out);
+    let mut sender = Sender::new(0);
+    let mut block = Vec::new();
+    loop {
+        steps.one();
+        let more = sender.next_block(tree, &mut block);
+        steps.add(more);
+        if block.is_empty() {
+            break;
+        }
+        out.extend_from_slice(&block);
+    }
+    let (total, summed) = sum(out, out.len());
+    steps.add(summed);
+    handover::put64(out, total);
+    (true, steps)
+}
+
+/// Whether the bytes are a whole file of this version for this volume: the mark, the serial number and the sum.
+/// Memory: none.
+fn framed(data: &[u8], serial: u64) -> (bool, Steps)
+    ensures yes { result.0 ≡ true → specs.Framed data.now serial }
+    ensures no { result.0 ≡ false → specs.Framed data.now serial → ⊥ }
+    ensures fast { result.1 ≤ length data.now + 1 }
+{
+    let mut steps = Steps::none();
+    if data.len() < HEAD + 8 {
+        return (false, steps);
+    }
+    steps.one();
+    if data[..9] != MARK[..] {
+        return (false, steps);
+    }
+    if handover::u64_at(data, 9) != serial {
+        return (false, steps);
+    }
+    let end = data.len() - 8;
+    let (total, summed) = sum(data, end);
+    steps.add(summed);
+    (handover::u64_at(data, end) == total, steps)
+}
+
+/// The map in the bytes, or nothing: no other answer and no message, so that the program then starts as it does without a
+/// file. The tree is the one that the stream holds, with the totals of the table, and it was written at `time`.
+/// Memory: the tree, and 24 bytes for each of its nodes.
+pub fn decode(data: &[u8], serial: u64) -> (Option<Loaded>, Steps)
+    ensures only {
+        (loaded : _) → result.0 ≡ Some loaded → specs.Framed data.now serial × (loaded.time ≡ specs.time_in data.now)
+    }
+{
+    let (good, mut steps) = framed(data, serial);
+    if !good {
+        return (None, steps);
+    }
+    let time = handover::u64_at(data, 17);
+    let rows = handover::u32_at(data, 25) as usize;
+    let end = data.len() - 8;
+    if rows > (end - HEAD) / ROW {
+        return (None, steps);
+    }
+    let after = HEAD + rows * ROW;
+    let mut receiver = Receiver::new();
+    let taken = receiver.take(&data[after..end]);
+    steps.add(taken);
+    let Ok(received) = receiver.finish() else { return (None, steps) };
+    let mut tree = received.tree;
+    let count = tree.len();
+    let mut totals = Vec::new();
+    let mut row = 0;
+    let mut i = 0;
+    while i < count {
+        steps.one();
+        let node = tree.node(i as u32);
+        match node.kind {
+            Kind::Folder => {
+                if row >= rows {
+                    return (None, steps);
+                }
+                let at = HEAD + row * ROW;
+                let size = handover::u64_at(data, at);
+                let files = handover::u32_at(data, at + 8);
+                let items = handover::u32_at(data, at + 12);
+                let bytes = handover::u64_at(data, at + 16);
+                totals.push(Total { size, files, hidden: Hidden { items, bytes } });
+                row += 1;
+            }
+            Kind::File | Kind::Link => {
+                totals.push(Total { size: node.size, files: node.files, hidden: Hidden { items: 0, bytes: 0 } });
+            }
+        }
+        i += 1;
+    }
+    if row != rows {
+        return (None, steps);
+    }
+    let (restored, changed) = tree.restore(&totals);
+    steps.add(changed);
+    if !restored {
+        return (None, steps);
+    }
+    (Some(Loaded { tree, time }), steps)
+}

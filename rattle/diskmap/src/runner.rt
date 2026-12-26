@@ -1,14 +1,16 @@
-//! Carries out what `rights::Ways` says: starts, pauses and stops the two ways to read, and writes the choice down. It has
-//! no window, so the test program runs it as the window does.
+//! Carries out what `rights::Ways` says: starts, pauses and stops the two ways to read, and writes the choice down. It keeps
+//! the map of each finished scan, and reads that of the last time. It has no window, so the test program runs it as the
+//! window does.
 
 #![dialect(Rust)]
 
 use crate::helper::{self, Heard, Outcome};
+use crate::keeping::Keeper;
 use crate::reader::{Pieces, Shared, read_all};
 use crate::table::read_table;
 use disk::Tree;
 use lent::Files;
-use map::Unread;
+use map::{Stamp, Unread};
 use rights::{Happened, Order, Orders, View, Way, Ways, Why};
 use scan::Progress;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,6 +32,8 @@ pub struct Setup {
     pub argument: String,
     /// Where the choice is kept, below `HKEY_CURRENT_USER`.
     pub settings: String,
+    /// The folder of the kept maps. `None` keeps none.
+    pub maps: Option<String>,
 }
 
 /// A tree that is ready to be shown, summed up.
@@ -64,6 +68,9 @@ pub struct Runner {
     walk: Walking,
     table: Option<Reading>,
     said: Arc<Mutex<Vec<Said>>>,
+    keeper: Keeper,
+    /// The map of the last time, until the window takes it.
+    last: Option<(Tree, Stamp)>,
 }
 
 /// Whether this process can open the volume itself: somebody started it with the rights.
@@ -78,7 +85,7 @@ fn has_rights(root: &[u16]) -> bool {
 }
 
 /// The ordinary scan. Where the table is no way of its own, this one still takes it if it can be read without asking.
-fn walk(setup: &Setup, shared: &Arc<Shared>) {
+fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
     let listed = || read_all(Files::open(), shared, &setup.root, setup.cuts).map(|scan| {
         let unread = scan.unreadable;
         (scan, Unread::Folders(unread))
@@ -97,15 +104,19 @@ fn walk(setup: &Setup, shared: &Arc<Shared>) {
             }
         }
     };
+    let mut kept = None;
     if let Some((mut scan, unread)) = read {
         scan.tree.roll_up().forget();
+        kept = keeper.pack(&scan.tree);
         shared.finish(scan, unread);
     }
     shared.end();
+    // The map is shown before the disk is asked to take the file.
+    keeper.write(kept);
 }
 
 /// The fast way: the table, read here if this process may, and else by a process that asks for the rights.
-fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &Mutex<Vec<Said>>) {
+fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &Mutex<Vec<Said>>, keeper: &Keeper) {
     let say = |what| said.lock().unwrap().push(what);
     let outcome = if has_rights(&setup.root) {
         say(Said::Accepted(turn));
@@ -126,14 +137,17 @@ fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &
         })
         .0
     };
+    let mut kept = None;
     let outcome = match outcome {
         Outcome::Tree(mut received) => {
             received.tree.roll_up().forget();
+            kept = keeper.pack(&received.tree);
             Outcome::Tree(received)
         }
         other => other,
     };
     say(Said::Ended(turn, outcome));
+    keeper.write(kept);
 }
 
 impl Runner {
@@ -142,8 +156,12 @@ impl Runner {
         let (status, number) = lent::scan_setting(&setup.settings);
         let (ways, orders) = Ways::new(setup.both, rights::remembered(status, number));
         let walk = Walking { turn: 0, shared: Arc::new(Shared::new()) };
-        let mut runner =
-            Runner { ways, setup: Arc::new(setup), walk, table: None, said: Arc::new(Mutex::new(Vec::new())) };
+        let keeper = Keeper::new(setup.maps.clone(), setup.root.clone());
+        // Read before a scan starts, so that no new file takes its place meanwhile.
+        let last = keeper.last();
+        let mut runner = Runner {
+            ways, setup: Arc::new(setup), walk, table: None, said: Arc::new(Mutex::new(Vec::new())), keeper, last,
+        };
         runner.obey(orders);
         runner
     }
@@ -154,8 +172,8 @@ impl Runner {
             Order::Begin(turn) => {
                 let shared = Arc::new(Shared::new());
                 self.walk = Walking { turn, shared: shared.clone() };
-                let setup = self.setup.clone();
-                thread::spawn(move || walk(&setup, &shared));
+                let (setup, keeper) = (self.setup.clone(), self.keeper.clone());
+                thread::spawn(move || walk(&setup, &shared, &keeper));
             }
             Order::Pause => self.walk.shared.pause(),
             Order::Resume => self.walk.shared.resume(),
@@ -166,8 +184,8 @@ impl Runner {
                 let closed = Arc::new(AtomicBool::new(false));
                 let shared = Arc::new(Shared::new());
                 self.table = Some(Reading { closed: closed.clone(), shared: shared.clone() });
-                let (setup, said) = (self.setup.clone(), self.said.clone());
-                thread::spawn(move || table(&setup, turn, &closed, &shared, &said));
+                let (setup, said, keeper) = (self.setup.clone(), self.said.clone(), self.keeper.clone());
+                thread::spawn(move || table(&setup, turn, &closed, &shared, &said, &keeper));
             }
             Order::Stop => {
                 if let Some(table) = &self.table {
@@ -180,6 +198,16 @@ impl Runner {
             // A setting that can't be written changes nothing for this window.
             let _ = lent::keep_scan_setting(&self.setup.settings, rights::written(way));
         }
+    }
+
+    /// The map of the last time, once.
+    pub fn take_last(&mut self) -> Option<(Tree, Stamp)> {
+        self.last.take()
+    }
+
+    /// Where the maps are kept, to wait for it at the end.
+    pub fn keeper(&self) -> Keeper {
+        self.keeper.clone()
     }
 
     fn take(&mut self, event: Happened) {

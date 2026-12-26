@@ -1,0 +1,148 @@
+from RattleGenerated.Prelude use ThisTarget
+mod specs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, min, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌, ◌-◌
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.disk.specs use children_in, counted, first_in, name
+from Rattle.handover.specs use le64, u64_of
+from Rattle.disk.types use Entry, File, Folder, Hidden, Kind, Link, Node, Total
+from native.Bool use leb, ltb
+from RattleGenerated.Prelude use Bool, false
+from native.List use get_elem?, length, take
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub from Rattle.disk.specs use held_by
+from Rattle.disk.specs use held_by
+
+-- Whether a child of this size is kept, when the small tree has `have` nodes.
+abbrev pub keeps : ℕ → ℕ → ℕ → ℕ → Bool
+keeps floor most have size = cond (leb floor size) (ltb have most) false
+
+-- The numbers of the kept ones of a list of nodes whose first one has the number `at`.
+abbrev pub picked : ℕ → ℕ → ℕ → ℕ → List Node → List ℕ
+picked floor most have at [] = []
+picked floor most have at (node ∷ rest) =
+  cond (keeps floor most have node.size) (at ∷ picked floor most (have + 1) (at + 1) rest)
+    (picked floor most have (at + 1) rest)
+
+-- The ones that are left out.
+abbrev pub left : ℕ → ℕ → ℕ → List Node → List Node
+left floor most have [] = []
+left floor most have (node ∷ rest) =
+  cond (keeps floor most have node.size) (left floor most (have + 1) rest) (node ∷ left floor most have rest)
+
+abbrev pub bytes_of : List Node → ℕ
+bytes_of [] = 0
+bytes_of (node ∷ rest) = node.size + bytes_of rest
+
+-- What a folder holds beside its nodes, when these are left out.
+abbrev pub hidden_for : List Node → Hidden
+hidden_for nodes = record { items = length nodes; bytes = min (2 ^ 64 - 1) (bytes_of nodes); }
+
+abbrev pub nothing : Hidden
+nothing = record { items = 0; bytes = 0; }
+
+abbrev pub total_in : Option Node → Total
+total_in none = record { size = 0; files = 0; hidden = nothing; }
+total_in (some node) = record { size = node.size; files = node.files; hidden = nothing; }
+
+abbrev pub totals_for : List Node → List ℕ → List Total
+totals_for nodes [] = []
+totals_for nodes (i ∷ rest) = total_in (get_elem? nodes i) ∷ totals_for nodes rest
+
+-- A folder's entry has no size: its total has it.
+abbrev pub entry_size : Kind → ℕ → ℕ
+entry_size Folder _ = 0
+entry_size File size = size
+entry_size Link size = size
+
+abbrev pub entry_in : ℕ → Option Node → Entry
+entry_in at none = record { name_at = at; name_length = 0; kind = File; size = 0; }
+entry_in at (some node) = record {
+  name_at = at; name_length = node.name_length; kind = node.kind; size = entry_size node.kind node.size;
+}
+
+-- The listing of these nodes, whose names stand one after the other from `at` on.
+abbrev pub listed : List Node → List ℕ → ℕ → List ℕ → List Entry
+listed nodes names at [] = []
+listed nodes names at (i ∷ rest) =
+  entry_in at (get_elem? nodes i) ∷ listed nodes names (at + length (name nodes names i)) rest
+
+abbrev pub joined : List Node → List ℕ → List ℕ → List ℕ
+joined nodes names [] = []
+joined nodes names (i ∷ rest) = name nodes names i ++ joined nodes names rest
+
+abbrev pub chosen : List Node → ℕ → ℕ → ℕ → ℕ → List ℕ
+chosen nodes floor most have folder =
+  picked floor most have (first_in (get_elem? nodes folder)) (children_in nodes (get_elem? nodes folder))
+
+abbrev pub dropped_of : List Node → ℕ → ℕ → ℕ → ℕ → List Node
+dropped_of nodes floor most have folder = left floor most have (children_in nodes (get_elem? nodes folder))
+
+-- What `pick` does with the lists.
+abbrev pub Picked : List Node → List ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List Total → List Total → List Entry → List ℕ
+  → Hidden → Type 0
+Picked nodes names folder floor most before after totals more entries units hidden =
+  (after ≡ before ++ chosen nodes floor most (length before) folder)
+  × (more ≡ totals ++ totals_for nodes (chosen nodes floor most (length before) folder))
+  × (entries ≡ listed nodes names 0 (chosen nodes floor most (length before) folder))
+  × (units ≡ joined nodes names (chosen nodes floor most (length before) folder))
+  × (hidden ≡ hidden_for (dropped_of nodes floor most (length before) folder))
+
+-- Each node of the small tree has the kind, the name, the size and the number of files of its node of the whole one.
+abbrev pub Same : List Node → List ℕ → List Node → List ℕ → List ℕ → List Total → Type 0
+Same nodes names small units from totals = (j i : ℕ) (node one : Node) (total : Total)
+  → get_elem? small j ≡ some one → get_elem? from j ≡ some i → get_elem? nodes i ≡ some node → get_elem? totals j ≡ some total
+  → (one.kind ≡ node.kind) × (name small units j ≡ name nodes names i) × (total.size ≡ node.size) × (total.files ≡ node.files)
+
+-- Nothing is kept without its parent: what holds a node in the small tree holds it in the whole one.
+abbrev pub Under : List Node → List Node → List ℕ → Type 0
+Under nodes small from = (j i above : ℕ) (node one : Node)
+  → 0 < j → get_elem? small j ≡ some one → get_elem? from j ≡ some i → get_elem? nodes i ≡ some node
+  → get_elem? from one.parent ≡ some above → node.parent ≡ above
+
+-- The nodes of a folder of the small tree are the kept ones of the whole folder, in their order, and its total says what
+-- is left out. The small tree had as many nodes as the folder's first child says when the folder was sorted.
+abbrev pub Whole : List Node → ℕ → ℕ → List Node → List ℕ → List Total → Type 0
+Whole nodes floor most small from totals = (j i : ℕ) (one : Node) (total : Total)
+  → get_elem? small j ≡ some one → counted one.kind ≡ 0 → get_elem? from j ≡ some i → get_elem? totals j ≡ some total
+  → (between from one.first_child (one.first_child + one.children) ≡ chosen nodes floor most one.first_child i)
+    × (total.hidden ≡ hidden_for (dropped_of nodes floor most one.first_child i))
+
+-- No name is longer than a name can be in a folder of Windows.
+abbrev pub Short : List Node → Type 0
+Short nodes = (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node → node.name_length ≤ 255
+
+abbrev pub RootFolder : List Node → Type 0
+RootFolder nodes = (node : Node) → get_elem? nodes 0 ≡ some node → node.kind ≡ Rattle.disk.types.Folder
+
+-- How many nodes these folders hold together.
+abbrev pub walked : List Node → List ℕ → ℕ
+walked nodes [] = 0
+walked nodes (folder ∷ rest) = held_by nodes folder + walked nodes rest
+
+----------------------------------------------------------------------------------------------------------------------------------
+-- The file
+
+abbrev pub sum_of : ℕ → List ℕ → ℕ
+sum_of total [] = total
+sum_of total (byte ∷ rest) = sum_of ((total * 1099511628211 % 2 ^ 64 + byte) % 2 ^ 64) rest
+
+-- The mark `DMKEPTMP`, and the version 1.
+abbrev pub mark : List ℕ
+mark = [ 68, 77, 75, 69, 80, 84, 77, 80, 1 ]
+
+-- A whole file of this version for this volume. Its last eight bytes are the sum of all before them.
+abbrev pub Framed : List ℕ → ℕ → Type 0
+Framed bytes serial = (37 ≤ length bytes) × (take 9 bytes ≡ mark) × (u64_of bytes 9 ≡ serial)
+  × (u64_of bytes (length bytes - 8) ≡ sum_of 0 (take (length bytes - 8) bytes))
+
+-- A file that was started: the mark, the serial number, the time and at least the number of rows.
+abbrev pub Begun : List ℕ → ℕ → ℕ → Type 0
+Begun bytes serial time = (tail : List ℕ) × (4 ≤ length tail) × (bytes ≡ mark ++ (le64 serial ++ (le64 time ++ tail)))
+
+abbrev pub time_in : List ℕ → ℕ
+time_in bytes = u64_of bytes 17

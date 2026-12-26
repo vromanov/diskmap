@@ -1,0 +1,106 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, min, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.disk.types use Node, Total
+from Rattle.disk.specs use counted
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.kept.crate.given use keep-given, pick-given
+from Rattle.kept.specs use Same, Short, Under, bytes_of, chosen, dropped_of, hidden_for, joined, left, listed, picked, totals_for
+from native.List use drop, get_elem?, length, take
+from Rattle.kept.specs use walked
+from std.List use List, ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- What was sorted so far and what the children that are left will give is what all children give.
+abbrev pub pick {𝓁} : pick-given {𝓁, _}
+pick = record {
+  loop-child = λ now.
+    (now.from.old ++ picked now.floor now.most (length now.from.old) now.at now.child-iterator
+      ≡ now.args.from.old ++ picked now.floor now.most (length now.args.from.old) now.first now.child-iterator-initial)
+    × (now.totals.old ++ totals_for now.tree.now.nodes (picked now.floor now.most (length now.from.old) now.at now.child-iterator)
+      ≡ now.args.totals.old ++ totals_for now.tree.now.nodes
+          (picked now.floor now.most (length now.args.from.old) now.first now.child-iterator-initial))
+    × (now.out.old.entries ++ listed now.tree.now.nodes now.tree.now.names (length now.out.old.names)
+          (picked now.floor now.most (length now.from.old) now.at now.child-iterator)
+      ≡ listed now.tree.now.nodes now.tree.now.names 0
+          (picked now.floor now.most (length now.args.from.old) now.first now.child-iterator-initial))
+    × (now.out.old.names ++ joined now.tree.now.nodes now.tree.now.names
+          (picked now.floor now.most (length now.from.old) now.at now.child-iterator)
+      ≡ joined now.tree.now.nodes now.tree.now.names
+          (picked now.floor now.most (length now.args.from.old) now.first now.child-iterator-initial))
+    × (now.items + length (left now.floor now.most (length now.from.old) now.child-iterator)
+      ≡ length (left now.floor now.most (length now.args.from.old) now.child-iterator-initial))
+    × (min (2 ^ 64 - 1) (now.bytes + bytes_of (left now.floor now.most (length now.from.old) now.child-iterator))
+      ≡ min (2 ^ 64 - 1) (bytes_of (left now.floor now.most (length now.args.from.old) now.child-iterator-initial)))
+    × (now.bytes ≤ 2 ^ 64 - 1)
+    × ((j : ℕ) (node : _) → get_elem? now.child-iterator j ≡ some node → get_elem? now.tree.now.nodes (now.at + j) ≡ some node)
+    × (now.at + length now.child-iterator ≤ 4294967295) × (now.items ≤ now.at)
+    × (now.steps + length now.child-iterator ≡ length now.child-iterator-initial)
+    × (Short now.tree.now.nodes → length now.args.from.old ≤ now.most
+       → (length now.out.old.names + 255 * length now.args.from.old ≤ 255 * length now.from.old)
+         × (length now.from.old ≤ now.most));
+}
+
+-- The small tree after the folders before `i`.
+abbrev pub Built : List Node → List ℕ → ℕ → ℕ → List Node → List ℕ → List ℕ → List Total → ℕ → Type 0
+Built nodes names floor most small units from totals i =
+  (length from ≡ length small)
+  × (length totals ≡ length small)
+  × (length small ≤ most)
+  × (i ≤ length small)
+  × (get_elem? from 0 ≡ some 0)
+  × Same nodes names small units from totals
+  × Under nodes small from
+  × ((j : ℕ) (one : Node) (x : ℕ) (total : Total) → j < i → get_elem? small j ≡ some one → counted one.kind ≡ 0
+     → get_elem? from j ≡ some x → get_elem? totals j ≡ some total
+     → (between from one.first_child (one.first_child + one.children) ≡ chosen nodes floor most one.first_child x)
+       × (total.hidden ≡ hidden_for (dropped_of nodes floor most one.first_child x)))
+  × ((j : ℕ) (one : Node) → i ≤ j → get_elem? small j ≡ some one → one.children ≡ 0)
+  × ((a b x : ℕ) → get_elem? from a ≡ some x → get_elem? from b ≡ some x → a ≡ b)
+  × ((j : ℕ) (one : Node) → 0 < j → get_elem? small j ≡ some one → one.parent < i)
+  × ((a x : ℕ) → get_elem? from a ≡ some x → x < length nodes)
+
+abbrev pub keep {𝓁} : keep-given {𝓁, _}
+keep = record {
+  loop-i = λ now.
+    Built now.tree.now.nodes now.tree.now.names now.floor now.most now.small.nodes now.small.names now.from now.totals now.i
+    × (now.steps + 2 ≤ now.i + walked now.tree.now.nodes (take now.i now.from) + 2 * length now.from)
+    × (Short now.tree.now.nodes → length now.small.names ≤ 255 * length now.small.nodes);
+  loop-i-measure = λ now. now.args.most - now.i;
+}
+
+mod _ where
+
+  from Rattle.kept.crate.given use file-sum-given, file-decode-given, file-encode-given
+  from Rattle.kept.specs use Begun, mark, sum_of
+  from Rattle.handover.specs use le64, rest
+  from Prim.Native.Nat use zero
+
+  -- What is summed so far goes on to the sum of all.
+  abbrev pub file-sum {𝓁} : file-sum-given {𝓁, _}
+  file-sum = record {
+    loop-i = λ now.
+      (now.i ≤ now.count) × (now.count ≤ length now.data.now)
+      × (sum_of now.total (drop now.i (take now.count now.data.now)) ≡ sum_of 0 (take now.count now.data.now))
+      × (now.steps ≡ now.i);
+    loop-i-measure = λ now. now.count - now.i;
+  }
+
+  abbrev pub file-decode {𝓁} : file-decode-given {𝓁, _}
+  file-decode = record {
+    loop-i = λ now. (now.i ≤ now.count) × (now.row ≤ now.rows) × (length now.totals ≡ now.i);
+    loop-i-measure = λ now. now.count - now.i;
+  }
+
+  abbrev pub file-encode {𝓁} : file-encode-given {𝓁, _}
+  file-encode = record {
+    loop-i = λ now. (now.i ≤ now.count) × (now.rows ≤ now.i);
+    loop-i-measure = λ now. now.count - now.i;
+    loop-byte = λ now. now.out.old ++ now.byte-iterator ≡ mark;
+    loop-i-2 = λ now. (now.i ≤ now.count) × Begun now.out.old now.serial now.time;
+    loop-i-2-measure = λ now. now.count - now.i;
+    loop-block = λ now. Begun now.out.old now.serial now.time;
+    loop-block-measure = λ now. length (rest now.sender now.tree.nodes now.tree.names);
+  }

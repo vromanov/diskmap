@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds a program with the unofficial Windows port of Rattle. Run it as root in WSL:
-#   wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap|listing_probe|volume_probe|pipe_probe|compare|bench|langbench [LEVEL]
+#   wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap|listing_probe|volume_probe|pipe_probe|store_probe|compare|bench|langbench [LEVEL]
 # The port's compiler is built here from its sources by the official compiler. Nobody has reviewed all of those sources,
 # so it runs with no network, no Windows drives and no home folder. It sees a copy of the program's sources, and can
 # write only to its output folder. RATTLE_KIT names another kit.
@@ -28,10 +28,10 @@ fi
 
 case $PROGRAM in
 diskmap)
-  cp -r "$PROJECT/rattle/diskmap" "$PROJECT"/rattle/{animation,buffer,disk,draw,engine,handover,layout,lent,listing,map,ntfs,pipe,rights,scan,scene,shell,steps,switch,translate,volume,window,words} "$WORK/job/"
+  cp -r "$PROJECT/rattle/diskmap" "$PROJECT"/rattle/{animation,buffer,disk,draw,engine,handover,kept,layout,lent,listing,map,ntfs,pipe,rights,scan,scene,shell,steps,store,switch,translate,volume,window,words} "$WORK/job/"
   for_target x86_64-windows "$WORK/job/diskmap/src/main.rt"
   for_target x86_64-windows "$WORK/job/diskmap/src/helper_test.rt"
-  for crate in animation buffer disk draw engine handover layout listing map ntfs pipe rights scan scene steps switch translate volume window words; do for_target x86_64-windows "$WORK/job/$crate/src/lib.rt"; done
+  for crate in animation buffer disk draw engine handover kept layout listing map ntfs pipe rights scan scene steps store switch translate volume window words; do for_target x86_64-windows "$WORK/job/$crate/src/lib.rt"; done
   ;;
 listing_probe)
   cp -r "$PROJECT"/rattle/{listing_probe,listing,disk,scan,steps,translate} "$WORK/job/"
@@ -42,6 +42,11 @@ volume_probe)
   cp -r "$PROJECT"/rattle/{volume_probe,volume,steps} "$WORK/job/"
   for_target x86_64-windows "$WORK/job/volume_probe/src/main.rt"
   for crate in steps volume; do for_target x86_64-windows "$WORK/job/$crate/src/lib.rt"; done
+  ;;
+store_probe)
+  cp -r "$PROJECT"/rattle/{store_probe,store,kept,handover,disk,steps} "$WORK/job/"
+  for_target x86_64-windows "$WORK/job/store_probe/src/main.rt"
+  for crate in disk handover kept steps store; do for_target x86_64-windows "$WORK/job/$crate/src/lib.rt"; done
   ;;
 pipe_probe)
   cp -r "$PROJECT"/rattle/{pipe_probe,pipe,steps} "$WORK/job/"
@@ -77,7 +82,7 @@ langbench)
     done
   done
   ;;
-*) echo "usage: build.sh diskmap|helper_test|listing_probe|volume_probe|pipe_probe|compare|bench|langbench [LEVEL]" >&2; exit 2 ;;
+*) echo "usage: build.sh diskmap|helper_test|listing_probe|volume_probe|pipe_probe|store_probe|compare|bench|langbench [LEVEL]" >&2; exit 2 ;;
 esac
 
 cat > "$WORK/job/run.sh" <<'EOF'
@@ -98,13 +103,14 @@ build() {
 
 if [ "$program" = diskmap ]; then
   # `listing`, `volume` and `pipe` declare these as `extern` functions, so the .exe imports them from this DLL.
-  build x86_64-windows "$name" animation,buffer,disk,draw,engine,handover,layout,lent,listing,map,ntfs,pipe,rights,scan,scene,shell,steps,switch,translate,volume,window,windows,words \
+  build x86_64-windows "$name" animation,buffer,disk,draw,engine,handover,kept,layout,lent,listing,map,ntfs,pipe,rights,scan,scene,shell,steps,store,switch,translate,volume,window,windows,words \
     --dll "kernel32.dll:CreateFileW,GetFileInformationByHandleEx,GetLastError,CloseHandle,ReadFile,GetOverlappedResult,CreateEventW,GetVolumeInformationW" "${pipe_dll[@]}" steps=/job/steps/src/lib.rt,core,std \
     animation=/job/animation/src/lib.rt,core,std,steps buffer=/job/buffer/src/lib.rt,core,std,steps \
     disk=/job/disk/src/lib.rt,core,std,steps layout=/job/layout/src/lib.rt,core,std,steps words=/job/words/src/lib.rt,core,std,buffer,steps \
     draw=/job/draw/src/lib.rt,core,std,buffer,layout,words,steps engine=/job/engine/src/lib.rt,core,std,animation,buffer,draw,layout,steps \
     ntfs=/job/ntfs/src/lib.rt,core,std,disk,steps \
-    handover=/job/handover/src/lib.rt,core,std,disk,steps rights=/job/rights/src/lib.rt,core,std,handover,steps \
+    handover=/job/handover/src/lib.rt,core,std,disk,steps \
+    kept=/job/kept/src/lib.rt,core,std,disk,handover,steps store=/job/store/src/lib.rt,core,std,disk,kept,steps rights=/job/rights/src/lib.rt,core,std,handover,steps \
     scene=/job/scene/src/lib.rt,core,std,steps window=/job/window/src/lib.rt,core,std,scene,steps \
     switch=/job/switch/src/lib.rt,core,std,buffer,draw,layout,scene,window,steps \
     scan=/job/scan/src/lib.rt,core,std,disk,steps \
@@ -114,7 +120,7 @@ if [ "$program" = diskmap ]; then
     volume=/job/volume/src/lib.rt,core,std,steps pipe=/job/pipe/src/lib.rt,core,std,steps \
     windows=/kit/windows/src/lib.rt,core,std lent=/job/lent/src/lib.rt,core,std,translate,windows,steps \
     shell=/job/shell/src/lib.rt,core,std,draw,engine,layout,lent,steps \
-    "$top=/job/diskmap/src/$root,core,std,disk,draw,engine,handover,lent,listing,map,ntfs,pipe,rights,scan,shell,translate,volume,windows,steps"
+    "$top=/job/diskmap/src/$root,core,std,disk,draw,engine,handover,lent,listing,map,ntfs,pipe,rights,scan,shell,store,translate,volume,windows,steps"
 elif [ "$program" = listing_probe ]; then
   build x86_64-windows listing_probe.exe disk,listing,scan,steps,translate,windows \
     --dll "kernel32.dll:CreateFileW,GetFileInformationByHandleEx,GetLastError,CloseHandle" \
@@ -127,6 +133,12 @@ elif [ "$program" = volume_probe ]; then
     --dll "kernel32.dll:CreateFileW,ReadFile,GetOverlappedResult,CreateEventW,CloseHandle,GetLastError,GetVolumeInformationW" \
     steps=/job/steps/src/lib.rt,core,std volume=/job/volume/src/lib.rt,core,std,steps windows=/kit/windows/src/lib.rt,core,std \
     volume_probe=/job/volume_probe/src/main.rt,core,std,steps,volume,windows
+elif [ "$program" = store_probe ]; then
+  build x86_64-windows store_probe.exe disk,handover,kept,steps,store,windows \
+    steps=/job/steps/src/lib.rt,core,std disk=/job/disk/src/lib.rt,core,std,steps \
+    handover=/job/handover/src/lib.rt,core,std,disk,steps kept=/job/kept/src/lib.rt,core,std,disk,handover,steps \
+    store=/job/store/src/lib.rt,core,std,disk,kept,steps windows=/kit/windows/src/lib.rt,core,std \
+    store_probe=/job/store_probe/src/main.rt,core,std,disk,steps,store,windows
 elif [ "$program" = pipe_probe ]; then
   build x86_64-windows pipe_probe.exe steps,pipe,windows "${pipe_dll[@]}" \
     steps=/job/steps/src/lib.rt,core,std pipe=/job/pipe/src/lib.rt,core,std,steps windows=/kit/windows/src/lib.rt,core,std \

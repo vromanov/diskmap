@@ -2,7 +2,7 @@
 //! and then the map. Where both ways can read the disk, the header has a switch between them.
 
 use crate::header::{trouble, Header, Note};
-use crate::{draw_building, draw_reading, draw_table, percent_read, Event, KeyboardEvent, Map, Unread};
+use crate::{draw_building, draw_reading, draw_table, percent_read, Event, KeyboardEvent, LastTime, Map, Stamp, Unread};
 use disk::Tree;
 use draw::Picture;
 use engine::{Animate, Answer, Input, Key, Program, Zoom};
@@ -29,6 +29,8 @@ pub enum News {
     Kept,
     /// What the header says of the two ways: the chosen one, if there are two, and why the fast one gave no tree.
     Ways { chosen: Option<Way>, lost: Option<Why> },
+    /// The map that was kept from the last time, and when it was written. It comes at the start, before anything is read.
+    Last { tree: Tree, when: Stamp },
 }
 
 /// What the window shows.
@@ -46,6 +48,8 @@ pub enum Stage {
 ///
 /// A map that is shown gives way to another one only if the person asked for it with the switch, or if it comes the other way
 /// and the person has not opened a folder yet. So a fast tree that comes after the ordinary map is in use is dropped.
+/// A map from the last time is different: it gives way to each finished map, and never to how far a reading is. The finished
+/// map then shows the folder that was open in it, or the nearest one above that is still there.
 #[derive(Drop)]
 pub struct Browser {
     stage: Stage,
@@ -77,6 +81,19 @@ fn is_same_way(one: Way, other: Way) -> bool
         (Way::ByFolders, Way::ByFolders) => true,
         _ => false,
     }
+}
+
+/// How much of a disk of `total` bytes is read, when `read` of them are found. It stays below 100, as the disk can hold more
+/// than the last time.
+fn percent_found(read: u64, total: u64) -> u32
+    ensures { result ≡ specs.percent_found read total }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if total == 0 {
+        return 0;
+    }
+    let percent = read as u128 * 100 / total as u128;
+    if percent < 99 { percent as u32 } else { 99 }
 }
 
 /// The answer to an input that changed nothing.
@@ -140,7 +157,11 @@ impl Browser {
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
         match self.stage {
-            Stage::Shown(_) => self.opened && !self.asked,
+            // A map from the last time gives way to each finished one, so no scan is given up for it.
+            Stage::Shown(ref map) => self.opened && !self.asked && match map.last {
+                Some(_) => false,
+                None => true,
+            },
             _ => false,
         }
     }
@@ -181,9 +202,13 @@ impl Browser {
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
         let ordinary = match self.stage {
-            Stage::Shown(_) => match self.made {
-                Way::ByFolders => true,
-                Way::ByTable => false,
+            Stage::Shown(ref map) => match map.last {
+                // A map from the last time was made by neither way of this reading.
+                Some(_) => false,
+                None => match self.made {
+                    Way::ByFolders => true,
+                    Way::ByTable => false,
+                },
             },
             _ => false,
         };
@@ -362,6 +387,62 @@ impl Browser {
         self.steer(event, true)
     }
 
+    /// Whether the shown map is the one from the last time.
+    fn shows_last(&self) -> bool
+        ensures { result ≡ specs.shows_old self.now.stage }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        match self.stage {
+            Stage::Shown(ref map) => match map.last {
+                Some(_) => true,
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Says on the map from the last time that `percent` of the disk is read. It never says less than before.
+    /// Memory: none.
+    fn read_on(&mut self, percent: u32) -> Answer
+        requires old_map { specs.shows_old self.old.stage ≡ true }
+        ensures does { specs.ReadOn percent self.old self.new result }
+        ensures answers { specs.Answers self.old self.new result }
+        ensures still { result.animate ≡ Shows.Nothing }
+    {
+        let Stage::Shown(map) = &mut self.stage else { return nothing() };
+        let Some(last) = map.last else { return nothing() };
+        if percent <= last.percent {
+            return nothing();
+        }
+        map.last = Some(LastTime { when: last.when, percent });
+        self.changed(Animate::Nothing)
+    }
+
+    /// Shows the map that was kept from the last time, if no map is shown yet, and says how far the reading already is.
+    /// Memory: that of `Map::new`.
+    fn last(&mut self, tree: Tree, when: Stamp) -> (Answer, Steps)
+        ensures does { specs.HearsLast tree when self.old self.new result.0 }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
+        ensures fast { result.1 ≤ specs.built self.new.stage }
+    {
+        let _nodes = tree.len();
+        let total = tree.node(0).size;
+        let percent = match self.stage {
+            Stage::Waiting { bytes, .. } => percent_found(bytes, total),
+            Stage::Table { percent } => percent,
+            Stage::Building => 99,
+            Stage::Shown(_) => return (nothing(), Steps::none()),
+        };
+        let (mut map, steps) = Map::new(tree, Unread::Folders(0), self.width, self.height, self.dpi);
+        map.last = Some(LastTime { when, percent });
+        self.stage = Stage::Shown(map);
+        self.opened = false;
+        self.asked = false;
+        self.aside = None;
+        (self.changed(Animate::Nothing), steps)
+    }
+
     /// Takes how much the ordinary scan has found. The same again changes nothing, and a map that nobody asked to replace
     /// stays. One that was asked to be replaced is put aside until the new one is done.
     /// Memory: none.
@@ -370,6 +451,12 @@ impl Browser {
         ensures answers { specs.Answers self.old self.new result }
         ensures still { result.animate ≡ Shows.Nothing }
     {
+        if self.shows_last() {
+            let Stage::Shown(map) = &self.stage else { return nothing() };
+            let _nodes = map.tree.len();
+            let percent = percent_found(size, map.tree.node(0).size);
+            return self.read_on(percent);
+        }
         if let Stage::Shown(_) = self.stage {
             if !self.asked {
                 return nothing();
@@ -395,6 +482,13 @@ impl Browser {
         ensures answers { specs.Answers self.old self.new result }
         ensures still { result.animate ≡ Shows.Nothing }
     {
+        if self.shows_last() {
+            let percent = match percent_read(read, pieces) {
+                Some(percent) => percent,
+                None => 99,
+            };
+            return self.read_on(percent);
+        }
         let before = match self.stage {
             Stage::Waiting { .. } => None,
             Stage::Table { percent } => Some(percent),
@@ -425,23 +519,37 @@ impl Browser {
     }
 
     /// Takes a tree. It is shown, unless a map is shown that nobody asked to replace, and either the person has opened a
-    /// folder in it or it was made the same way.
+    /// folder in it or it was made the same way. It always takes the place of a map from the last time, and then it shows
+    /// the folder that was open there.
     /// Memory: that of `Map::new`.
     fn done(&mut self, way: Way, tree: Tree, unreadable: Unread) -> (Answer, Steps)
         ensures does { specs.HearsDone way tree unreadable self.old self.new result.0 }
         ensures answers { specs.Answers self.old self.new result.0 }
         ensures zooms { (zoom : EngineZoom) → result.0.animate ≡ Moves zoom → specs.ZoomFits zoom.tile zoom.area }
-        ensures fast { result.1 ≤ specs.built self.new.stage }
+        ensures fast { result.1 ≤ specs.built self.new.stage + specs.finding tree self.old.stage }
     {
-        if let Stage::Shown(_) = self.stage {
-            if !self.asked && (self.opened || is_same_way(way, self.made)) {
-                return (nothing(), Steps::none());
+        let _nodes = tree.len();
+        if !self.shows_last() {
+            if let Stage::Shown(_) = self.stage {
+                if !self.asked && (self.opened || is_same_way(way, self.made)) {
+                    return (nothing(), Steps::none());
+                }
             }
         }
-        let (map, steps) = Map::new(tree, unreadable, self.width, self.height, self.dpi);
+        // The folder that is open in the map from the last time stays open.
+        let (folder, mut steps) = match self.stage {
+            Stage::Shown(ref map) => match map.last {
+                Some(_) => tree.same_place(&map.tree, map.folder),
+                None => (0, Steps::none()),
+            },
+            _ => (0, Steps::none()),
+        };
+        let (map, built) = Map::at(tree, unreadable, folder, self.width, self.height, self.dpi);
+        steps.add(built);
         self.stage = Stage::Shown(map);
         self.made = way;
-        self.opened = false;
+        // A folder that is open in the new map is in use, as one that the person opened there.
+        self.opened = folder != 0;
         self.asked = false;
         self.aside = None;
         (self.changed(Animate::Nothing), steps)
@@ -487,6 +595,7 @@ impl Browser {
             News::Table { read, pieces } => (self.table(read, pieces), Steps::none()),
             News::Done { way, tree, unreadable } => self.done(way, tree, unreadable),
             News::Kept => self.kept(),
+            News::Last { tree, when } => self.last(tree, when),
             News::Ways { chosen, lost } => {
                 let is_new = self.header.tell(chosen, trouble(lost), self.width, self.height, self.dpi);
                 (self.merged(nothing(), is_new), Steps::none())
