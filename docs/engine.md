@@ -9,7 +9,9 @@ Windows events -> focus and clicks -> tree of elements -> layout -> list of draw
 
 The proved part is made of pure functions. `update(state, input)` changes the state, and `view(state)` gives the drawing commands. They read no clock and no file, and change nothing that they weren't given. The state is passed on and not copied, so this costs no time and no memory. `rattle/patterns` has a small example.
 
-Every program runs in one loop. It gives the trait `Program` of `rattle/engine`: `update`, `make_room` and `view`. The pure `Driver` of the same
+Every program runs in one loop. It gives the trait `Program` of `rattle/engine`: `update`, `make_room` and `view`. A program handles the
+inputs that it knows and leaves all else to one last arm, so a new input of the engine touches no program. What each input means stands at
+`Input` and `Key` in `rattle/engine/src/lib.rt`. The pure `Driver` of the same
 library carries the animation and the theme. `rattle/shell` is the window: it turns messages into inputs, draws commands, and sets timers as the
 driver says. `rattle/draw` holds the commands. The disk map's program is `rattle/map`, and `rattle/diskmap` only starts it. The engine imports
 nothing of the disk map.
@@ -120,13 +122,16 @@ What comes after that, with what each step has to give, is in [todo.md](todo.md)
 | The whole check program | reading the made-up disk takes at most 41 steps, showing its map 986 and one use of each library 85 | proved in `rattle/whole`. Counted before the kept map: 36, 144 and 50 |
 | Driver | the timer of the animation runs exactly while an animation is active | proved in `rattle/engine` |
 | Driver | nothing is drawn again without a change, and the area that the program names is drawn again. If only the animation or the theme changed, the whole window is | proved in `rattle/engine` |
-| Driver | a user's input ends a running animation, and less motion ends it at once | proved in `rattle/engine` |
+| Driver | a user's input ends a running animation, and less motion ends it at once. The release of the button and a typed character end it only if the program says that something changed, so a click that starts a zoom doesn't end it when the button goes up | proved in `rattle/engine` |
 | Zoom | a program says only from which tile to which area, or back. A zoom starts at the value 0, where the window shows exactly the picture before. While it runs it only grows, or only shrinks. When its time is over there is none, so the window shows what `view` gives | proved for `step` and `moving` in `rattle/engine`, for any program |
 | Zoom | each colour lies between the two pictures. The one on top is mixed in by a weight from 0 to 255: it rises from 0 on opening and falls from 255 to 0 on going back, so no colour changes at once at the end | the weight is proved for `step` and `moving` in `rattle/engine`. The mixing is `AlphaBlend` of Windows, which isn't proved |
 | Zoom | with less motion no zoom ever runs and the marks are full, so the first frame after an input is what `view` gives. The click, back and the mark still work | proved for `step`, `moving` and `strength` in `rattle/engine` |
 | Zoom | another input ends it, and so does a change of the program's picture or of the colours. The window is told to keep the picture before when it starts, and to give it back when it ends | proved for `step` in `rattle/engine`. That the window does it isn't proved |
 | Disk map | another folder comes with a zoom out of its own tile, also when the click or Enter was on a file in it. Back zooms into the tile of the folder that was left, and without one there is no zoom | proved for `update` and `keyboard` in `rattle/map` |
-| Messages | a message of Windows is the right input | proved for `input_of` and `class_of` in `rattle/engine` |
+| Messages | a message of Windows is the right input | proved for `input_of`, `class_of`, `screen_point` and `wheel_of` in `rattle/engine` |
+| Messages | the wheel counts in whole steps toward the person, and what is less than a step is kept, so small turns of a touch pad add up and none gets lost | proved for `turned` in `rattle/engine` |
+| Messages | a typed letter above `0xFFFF`, which Windows sends as two halves, comes as one character. A half with no other half and a control character don't come | proved for `typed` in `rattle/engine`. That `shell` keeps the first half between the two messages isn't proved |
+| Messages | a release of the button also comes when Windows takes the mouse away, as a point outside of every window | proved for `input_of`. That `shell` takes the mouse while the button is down isn't proved |
 | Disk map's program | what each input changes, when a move is animated, what is drawn while the disk is read and after, and that the picture has room | proved in `rattle/map`, for `Browser` |
 | Listing a folder | all entries of all buffers, in the order of the calls, each once, or an unread listing: never a part as the whole. An empty folder is read and has no entries. The loop doesn't panic. A folder that the listing with file numbers doesn't read is listed without them, so numbers never turn it into an unread or an empty one | proved in `rattle/listing`, if Windows keeps the contracts below. That `list` ends is proved only for a disk whose folders end, which Windows doesn't promise |
 | Pipe to the process with rights | the pipe is made for this computer only, with one place, only if no other has its name, and only for reading. Its client can't let the server act in its name. The numbers and program names that trust is decided on are answers of named calls | proved in `rattle/pipe`, if Windows keeps the contracts below |
@@ -437,13 +442,13 @@ What these promises don't cover:
 
 ### Calls without a contract
 
-`rattle/lent` still calls 44 functions of Windows with no contract:
+`rattle/lent` still calls 47 functions of Windows with no contract:
 
 | For | Functions |
 |---|---|
 | Settings and paths | `RegGetValueW`, `RegSetKeyValueW`, `GetFullPathNameW` |
 | Drawing and text | `CreateFontW`, `CreateCompatibleDC`, `CreateCompatibleBitmap`, `SelectObject`, `DeleteObject`, `DeleteDC`, `GetStockObject`, `GetTextExtentExPointW`, `SetDCBrushColor`, `SetTextColor`, `SetBkMode`, `FillRect`, `DrawTextW`, `BitBlt`, `AlphaBlend` |
-| Window and input | `GetModuleHandleW`, `LoadCursorW`, `RegisterClassW`, `CreateWindowExW`, `ShowWindow`, `SetWindowPos`, `GetMessageW`, `TranslateMessage`, `DispatchMessageW`, `BeginPaint`, `EndPaint`, `InvalidateRect`, `GetDC`, `ReleaseDC`, `GetClientRect`, `GetWindowRect`, `SetTimer`, `KillTimer`, `GetKeyState`, `SystemParametersInfoW`, `GetDpiForWindow`, `SetProcessDpiAwarenessContext`, `QueryPerformanceFrequency`, `QueryPerformanceCounter` |
+| Window and input | `GetModuleHandleW`, `LoadCursorW`, `RegisterClassW`, `CreateWindowExW`, `ShowWindow`, `SetWindowPos`, `GetMessageW`, `TranslateMessage`, `DispatchMessageW`, `BeginPaint`, `EndPaint`, `InvalidateRect`, `GetDC`, `ReleaseDC`, `GetClientRect`, `GetWindowRect`, `SetTimer`, `KillTimer`, `GetKeyState`, `SystemParametersInfoW`, `GetDpiForWindow`, `SetProcessDpiAwarenessContext`, `QueryPerformanceFrequency`, `QueryPerformanceCounter`, `SetCapture`, `ReleaseCapture`, `ScreenToClient` |
 | Desktop | `DwmSetWindowAttribute`, `DwmGetColorizationColor` |
 
 The port's `windows` crate, which loads a library and calls what `lent` names, is outside this list.

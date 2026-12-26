@@ -337,15 +337,15 @@ new = "Some(_) => (nothing(), steps),"
 name = "tab_goes_back"
 meaning = "Tab goes the wrong way"
 file = "src/program.rt"
-old = "Key::Tab => self.tab(false),"
-new = "Key::Tab => self.tab(true),"
+old = "Input::Key(Key::Tab) => self.tab(false),"
+new = "Input::Key(Key::Tab) => self.tab(true),"
 
 [[bug]]
 name = "escape_opens"
 meaning = "Esc opens instead of going back"
 file = "src/program.rt"
-old = "Key::Escape => self.point(Event::Back, false),"
-new = "Key::Escape => self.steer(KeyboardEvent::Select, false),"
+old = "Input::Key(Key::Escape) => self.point(Event::Back, false),"
+new = "Input::Key(Key::Escape) => self.steer(KeyboardEvent::Select, false),"
 
 [[bug]]
 name = "right_click_opens"
@@ -897,3 +897,10 @@ meaning = "the header gives the used bytes as the free ones"
 file = "src/lib.rt"
 old = "let free = out.say_size(space.free);"
 new = "let free = out.say_size(space.used);"
+
+[[bug]]
+name = "unknown_input_redraws"
+meaning = "an input that the map doesn't know draws all again"
+file = "src/program.rt"
+old = "_ => (nothing(), Steps::none()),"
+new = "_ => (self.changed(Animate::Nothing), Steps::none()),"

@@ -614,8 +614,8 @@ impl Program<News> for Browser {
     ghost room_bound = { λ state. specs.stage_room state.stage };
     ghost view_bound = { λ state. specs.stage_view state.stage + 160 };
 
-    /// The keys and the other button of the mouse do what the map says, and Tab and Enter also work the switch. The theme,
-    /// less motion and the steps of the animation change nothing here.
+    /// The keys and the other button of the mouse do what the map says, and Tab and Enter also work the switch. Every other
+    /// input changes nothing here.
     /// Memory: that of the map.
     fn update(&mut self, input: Input<News>) -> (Answer, Steps) {
         match input {
@@ -623,17 +623,13 @@ impl Program<News> for Browser {
             Input::Moved { x, y } => self.hover(x, y),
             Input::Pressed { x, y } => self.click_at(x, y),
             Input::Asked { .. } => self.point(Event::Back, false),
-            Input::Key(key) => match key {
-                Key::Tab => self.tab(false),
-                Key::BackTab => self.tab(true),
-                Key::Enter => self.enter(),
-                Key::Backspace => self.point(Event::Back, false),
-                Key::Escape => self.point(Event::Back, false),
-            },
+            Input::Key(Key::Tab) => self.tab(false),
+            Input::Key(Key::BackTab) => self.tab(true),
+            Input::Key(Key::Enter) => self.enter(),
+            Input::Key(Key::Backspace) => self.point(Event::Back, false),
+            Input::Key(Key::Escape) => self.point(Event::Back, false),
             Input::News(news) => self.hear(news),
-            Input::Theme(_) => (nothing(), Steps::none()),
-            Input::LessMotion(_) => (nothing(), Steps::none()),
-            Input::Tick { .. } => (nothing(), Steps::none()),
+            _ => (nothing(), Steps::none()),
         }
     }
 
