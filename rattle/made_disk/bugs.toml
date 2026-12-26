@@ -1,0 +1,45 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`. That a buffer says what an item is, no promise
+# here says: `made_check` finds such a bug.
+
+[[bug]]
+name = "folder_never_ends"
+meaning = "a folder is listed from its start again and again"
+old = """
+        folder.next = next;
+"""
+new = ""
+
+[[bug]]
+name = "chain_not_checked"
+meaning = "a buffer that is no chain of entries is given out"
+old = """
+        if !added {
+            folder.bad = true;
+            return 0;
+        }
+"""
+new = ""
+
+[[bug]]
+name = "failure_not_marked"
+meaning = "a call that gives nothing doesn't say that it failed"
+old = """
+        thread.failed = 1;
+        let k = folder.folder;
+"""
+new = """
+        thread.failed = 0;
+        let k = folder.folder;
+"""
+
+[[bug]]
+name = "no_room_left_out"
+meaning = "an entry is written past the end of the buffer"
+old = 'if size > 8192 - at {'
+new = 'if size > 8192 {'
+
+[[bug]]
+name = "walk_loops"
+meaning = "a path is walked without end"
+old = 'at = if end == path.len() { end } else { end + 1 };'
+new = 'at = if end == path.len() { end } else { at };'

@@ -10,6 +10,7 @@ use crate::reader::{Pieces, Shared, read_all};
 use crate::table::read_table;
 use disk::{Space, Tree};
 use lent::Files;
+use made::Drive;
 use map::{Stamp, Unread};
 use rights::{Happened, Order, Orders, View, Way, Ways, Why};
 use scan::Progress;
@@ -36,6 +37,8 @@ pub struct Setup {
     pub maps: Option<String>,
     /// The folder of the maps of the past, or `None` to keep none.
     pub past: Option<String>,
+    /// A made drive that is read in place of the disk at `root`. No call to Windows asks about that place then.
+    pub made: Option<Drive>,
 }
 
 /// A tree that is ready to be shown, summed up.
@@ -95,6 +98,18 @@ pub fn measure(tree: &mut Tree, root: &[u16]) {
     tree.measured(space);
 }
 
+/// `measure`, for what `setup` reads. A made drive says that a fifth of it is free.
+fn measure_read(tree: &mut Tree, setup: &Setup) {
+    match &setup.made {
+        Some(drive) => {
+            let (stated, steps) = drive.totals();
+            steps.forget();
+            tree.measured(Some(Space { used: stated.bytes, free: stated.bytes / 4 }));
+        }
+        None => measure(tree, &setup.root),
+    }
+}
+
 /// Gives the memory that the read freed back to Windows, before the kept map is packed: the allocator keeps freed large blocks. Without
 /// this, on `C:/Windows` the window held 130 MB and not 88, and its peak was 136 MB and not 128. The call took 5 to 9 ms there.
 fn give_back() {
@@ -110,15 +125,16 @@ fn coarse(tree: &Tree) -> Option<Tree> {
 
 /// The ordinary scan. Where the table is no way of its own, this one still takes it if it can be read without asking.
 fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
-    let listed = || read_all(Files::open(), shared, &setup.root, setup.cuts).map(|scan| {
+    let listed = || read_all(Files::open(), shared, &setup.root, setup.cuts, setup.made).map(|scan| {
         let unread = scan.unreadable;
-        let unread = match listing::numbers_name_files(&setup.root) {
+        let unread = match setup.made.is_some() || listing::numbers_name_files(&setup.root) {
             true => Unread::Folders(unread),
             false => Unread::FoldersEachName(unread),
         };
         (scan, unread)
     });
-    let read = if setup.both {
+    // A made drive has no file table yet, and looking for one would open a volume.
+    let read = if setup.both || setup.made.is_some() {
         listed()
     } else {
         match read_table(&setup.root, shared) {
@@ -136,7 +152,7 @@ fn walk(setup: &Setup, shared: &Arc<Shared>, keeper: &Keeper) {
     if let Some((mut scan, unread)) = read {
         give_back();
         scan.tree.roll_up().forget();
-        measure(&mut scan.tree, &setup.root);
+        measure_read(&mut scan.tree, setup);
         kept = keeper.pack(&scan.tree);
         let coarse = coarse(&scan.tree);
         shared.finish(scan, unread, coarse);
@@ -174,7 +190,7 @@ fn table(setup: &Setup, turn: u32, closed: &AtomicBool, shared: &Shared, said: &
         Outcome::Tree(mut received) => {
             give_back();
             received.tree.roll_up().forget();
-            measure(&mut received.tree, &setup.root);
+            measure_read(&mut received.tree, setup);
             kept = keeper.pack(&received.tree);
             small = coarse(&received.tree);
             Outcome::Tree(received)

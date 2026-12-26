@@ -1,0 +1,91 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "folder_listed_twice"
+meaning = "two folders hold the same one"
+old = 'let first = self.deep + 1 + 8 * turn;'
+new = 'let first = self.deep + 1 + 7 * turn;'
+
+[[bug]]
+name = "folder_left_out"
+meaning = "the last of a folder's folders is in no listing"
+old = 'else if self.folders - first > 8 {'
+new = 'else if self.folders - first > 9 {'
+
+[[bug]]
+name = "chain_cut"
+meaning = "the end of the chain is in no listing"
+old = 'let chain = p < self.deep;'
+new = 'let chain = p + 1 < self.deep;'
+
+[[bug]]
+name = "files_shared"
+meaning = "two folders have a file in common"
+old = 'let more = if k < self.bulk % self.folders { 1 } else { 0 };'
+new = 'let more = if k <= self.bulk % self.folders { 1 } else { 0 };'
+
+[[bug]]
+name = "wide_forgotten"
+meaning = "the folders after the wide one repeat its numbers"
+old = 'let wide = if self.wide < k { self.extra } else { 0 };'
+new = 'let wide = 0;'
+
+[[bug]]
+name = "unreadable_total_forgotten"
+meaning = "the totals don't count the folder that can't be read"
+old = 'sum.unreadable += 1;'
+new = 'sum.unreadable += 0;'
+
+[[bug]]
+name = "second_name_counted"
+meaning = "the bytes of a file with two names are counted twice"
+old = """
+                        if !item.second {
+                            sum.bytes += item.taken;
+                        }
+"""
+new = """
+                        sum.bytes += item.taken;
+"""
+
+[[bug]]
+name = "last_file_not_summed"
+meaning = "the totals leave out the last item of each listing"
+old = 'while n < len {'
+new = 'while n + 1 < len {'
+
+[[bug]]
+name = "depends_on_the_call"
+meaning = "a file's number depends on where the call keeps its data in memory"
+old = 'let number = if is_link { 0 } else if second { at } else { at + 1 };'
+new = 'let number = if is_link { 0 } else if second { at } else { at + (&row as *const Row as usize % 4) as u32 };'
+
+[[bug]]
+name = "second_name_of_a_link"
+meaning = "a link gets a second name that counts as a file of its own bytes"
+old = """
+                Sort::File | Sort::Packed => true,
+                Sort::Link | Sort::Again => false,
+"""
+new = """
+                Sort::File | Sort::Packed => true,
+                Sort::Link | Sort::Again => true,
+"""
+
+[[bug]]
+name = "lazy_len"
+meaning = "a lazy drive has empty folders"
+old = 'chain + held.many + count'
+new = '0'
+
+[[bug]]
+name = "keeps_a_list"
+meaning = "the totals keep every item, so memory grows with the files"
+old = 'let item = self.item(k, n);'
+new = 'let item = self.item(k, n); let mut kept = Vec::new(); kept.push(item); steps.one();'
+
+[[bug]]
+name = "chain_branches"
+meaning = "a folder of the chain holds later folders too, which the drive holds already"
+old = 'let branches = p == 0 || p > self.deep;'
+new = 'let branches = true;'

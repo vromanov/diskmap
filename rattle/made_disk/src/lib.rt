@@ -1,0 +1,413 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The made drive of `made` where Windows stands: it fills the buffers that Windows' functions for listing a folder fill,
+//! so the program's own code reads them. No call here reaches a disk. Its root is `\\?\M:\`.
+//!
+//! That the drive's items and totals are right is proved in `made`. That a buffer says what an item is, is not proved here:
+//! `made_check` scans a drive through these buffers and compares the tree with the stated totals.
+
+use disk::Kind;
+use listing::{Buffer, Kernel, Thread};
+use made::{Drive, Item, Style};
+use scan::Listing;
+use steps::Steps;
+use translate::add_listing;
+
+ghost { from std.Bool use Bool };
+ghost { from std.List use List };
+
+const BACKSLASH: u16 = 92;
+/// Room for a name: its front, and ten digits.
+const NAME: usize = 24;
+/// The units of an entry's header, with file numbers and without.
+const NUMBERED_HEAD: usize = 44;
+const PLAIN_HEAD: usize = 34;
+/// `FILE_ATTRIBUTE_ARCHIVE`, and for a link `FILE_ATTRIBUTE_DIRECTORY` with `FILE_ATTRIBUTE_REPARSE_POINT`.
+const FILE: u32 = 0x20;
+const FOLDER: u32 = 0x10;
+const LINK: u32 = 0x410;
+/// `ERROR_NO_MORE_FILES`, and `ERROR_ACCESS_DENIED`.
+const NO_MORE: u32 = 18;
+const DENIED: u32 = 5;
+
+/// The root of the drive, `\\?\M:\`.
+/// Steps: constant.
+/// Memory: none.
+pub fn root() -> [u16; 7]
+    spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+{
+    [92, 92, 63, 92, 77, 58, 92]
+}
+
+/// What a name starts with, and how long that is. Folders with an even number have a Latin name, the others a Cyrillic one.
+/// Steps: constant.
+/// Memory: none.
+fn front(kind: Kind, style: Style, number: u32) -> ([u16; 8], usize)
+    ensures short { (2 ≤ result.1) × (result.1 ≤ 8) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    match kind {
+        Kind::Folder => if number % 2 == 0 {
+            // d-
+            ([100, 45, 0, 0, 0, 0, 0, 0], 2)
+        } else {
+            // Папка-
+            ([1055, 1072, 1087, 1082, 1072, 45, 0, 0], 6)
+        },
+        Kind::File | Kind::Link | Kind::Again => match style {
+            // file-
+            Style::Plain => ([102, 105, 108, 101, 45, 0, 0, 0], 5),
+            // Файл-
+            Style::Cyrillic => ([1060, 1072, 1081, 1083, 45, 0, 0, 0], 5),
+            // ß€𝔘-, whose third letter takes two units.
+            Style::Foreign => ([223, 8364, 55349, 56600, 45, 0, 0, 0], 5),
+            // NAME- and name-, which differ only in case.
+            Style::Upper => ([78, 65, 77, 69, 45, 0, 0, 0], 5),
+            Style::Lower => ([110, 97, 109, 101, 45, 0, 0, 0], 5),
+        },
+    }
+}
+
+/// The name of an item: its front and its number. Gives the units and how many count.
+/// Steps: constant, at most 10 digits.
+/// Memory: none.
+pub fn name_of(kind: Kind, style: Style, number: u32) -> ([u16; NAME], usize)
+    ensures short { (0 < result.1) × (result.1 ≤ 18) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut name = [0u16; NAME];
+    let (start, length) = front(kind, style, number);
+    let mut i = 0;
+    while i < length {
+        name[i] = start[i];
+        i += 1;
+    }
+    let mut digits = [0u16; 10];
+    let mut count = 0;
+    let mut left = number;
+    while count < 10 {
+        digits[count] = 48 + (left % 10) as u16;
+        count += 1;
+        left /= 10;
+        if left == 0 {
+            break;
+        }
+    }
+    let mut j = 0;
+    while j < count {
+        name[length + j] = digits[count - 1 - j];
+        j += 1;
+    }
+    (name, length + count)
+}
+
+/// The number that a name ends with, or `None` if it ends with no digit or the number is too large.
+/// Steps: one for each digit, and one.
+/// Memory: none.
+fn number_at_end(name: &[u16]) -> (Option<u32>, Steps)
+    ensures fast { result.1 ≤ length name.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let mut at = name.len();
+    let mut number: u64 = 0;
+    let mut scale: u64 = 1;
+    while at > 0 && name[at - 1] >= 48 && name[at - 1] <= 57 && scale <= 1000000000 {
+        steps.one();
+        number = number.saturating_add(((name[at - 1] - 48) as u64).saturating_mul(scale));
+        scale = scale.saturating_mul(10);
+        at -= 1;
+    }
+    if scale == 1 || number > 0xffff_ffff {
+        return (None, steps);
+    }
+    (Some(number as u32), steps)
+}
+
+/// The folder that a path names, if it names one of the drive: each of its names has to be that of a folder in the folder
+/// before it.
+/// Steps: a few for each unit of the path.
+/// Memory: none.
+pub fn find(drive: &Drive, path: &[u16]) -> (Option<u32>, Steps)
+    ensures within { (k : ℕ) → result.0 ≡ Some k → k < drive.now.folders }
+    ensures fast { result.1 ≤ 4 * length path.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = Steps::none();
+    let start = root();
+    if path.len() < start.len() || drive.folders() == 0 {
+        return (None, steps);
+    }
+    let mut i = 0;
+    while i < start.len() {
+        steps.one();
+        if path[i] != start[i] {
+            return (None, steps);
+        }
+        i += 1;
+    }
+    let mut folder = 0;
+    let mut at = start.len();
+    while at < path.len() {
+        let mut end = at;
+        while end < path.len() && path[end] != BACKSLASH {
+            steps.one();
+            end += 1;
+        }
+        let (part, _) = path.split_at(end);
+        let (_, part) = part.split_at(at);
+        let (number, read) = number_at_end(part);
+        steps.add(read);
+        let Some(k) = number else { return (None, steps) };
+        if k == 0 || k >= drive.folders() || drive.parent(k) != folder {
+            return (None, steps);
+        }
+        let (name, length) = name_of(Kind::Folder, Style::Plain, k);
+        if part.len() != length {
+            return (None, steps);
+        }
+        let mut j = 0;
+        while j < part.len() {
+            steps.one();
+            if part[j] != name[j] {
+                return (None, steps);
+            }
+            j += 1;
+        }
+        folder = k;
+        at = if end == path.len() { end } else { end + 1 };
+    }
+    (Some(folder), steps)
+}
+
+/// The made drive as Windows, with file numbers or without.
+#[derive(Clone, Copy)]
+pub struct MadeDisk {
+    pub drive: Drive,
+    pub numbered: bool,
+}
+
+/// A folder of the drive that is being listed: how many of its items were given.
+pub struct Open {
+    folder: u32,
+    next: u32,
+    len: u32,
+    /// A buffer that was made is no chain. It can't be, and would show as a folder that can't be read.
+    bad: bool,
+}
+
+/// Writes two units, the low one first.
+/// Steps: constant.
+/// Memory: none.
+fn put_word(units: &mut [u16; 8192], at: usize, value: u32)
+    requires { at + 1 < 8192 }
+    ensures { ⊤ }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    units[at] = (value % 65536) as u16;
+    units[at + 1] = (value / 65536) as u16;
+}
+
+/// Writes four units, the low ones first.
+/// Steps: constant.
+/// Memory: none.
+fn put_long(units: &mut [u16; 8192], at: usize, value: u64)
+    requires { at + 3 < 8192 }
+    ensures { ⊤ }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    put_word(units, at, (value % 4294967296) as u32);
+    put_word(units, at + 2, (value / 4294967296) as u32);
+}
+
+/// Writes the entry of one item at `at`, and gives its length in units. 0 if it doesn't fit there.
+/// Steps: constant.
+/// Memory: none.
+fn put_entry(units: &mut [u16; 8192], at: usize, item: Item, numbered: bool) -> usize
+    requires { at ≤ 8192 }
+    ensures none { result ≡ 0 → units.new ≡ units.old }
+    ensures inside { result ≢ 0 → (36 ≤ result) × (at + result ≤ 8192) }
+    ensures fits { at + 64 ≤ 8192 → result ≢ 0 }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let (name, length) = name_of(item.kind, item.style, item.name);
+    let head = if numbered { NUMBERED_HEAD } else { PLAIN_HEAD };
+    // Entries start at a multiple of 8 bytes.
+    let size = (head + length + 3) / 4 * 4;
+    if size > 8192 - at {
+        return 0;
+    }
+    let mut i = at;
+    while i < at + size {
+        units[i] = 0;
+        i += 1;
+    }
+    let attributes = match item.kind {
+        Kind::Folder => FOLDER,
+        Kind::Link => LINK,
+        Kind::File | Kind::Again => FILE,
+    };
+    put_word(units, at, size as u32 * 2);
+    put_long(units, at + 20, item.content);
+    put_long(units, at + 24, item.listed);
+    put_word(units, at + 28, attributes);
+    put_word(units, at + 30, length as u32 * 2);
+    if numbered {
+        put_long(units, at + 36, item.number as u64);
+    }
+    let mut j = 0;
+    while j < length {
+        units[at + head + j] = name[j];
+        j += 1;
+    }
+    size
+}
+
+impl Kernel<Open> for MadeDisk {
+    ghost numbers = { λ disk. disk.numbered };
+    ghost Refused = { λ _ _. ⊤ };
+    ghost Created = { λ _ _ folder. folder.len - folder.next ≤ 4294967296 };
+    ghost Gave = { λ _ _ _ _ _. ⊤ };
+    ghost Said = { λ _ _ _. ⊤ };
+    ghost Closed = { λ _ _. ⊤ };
+    ghost Ends = { λ _ _. ⊤ };
+    ghost left = { λ _ folder. folder.len - folder.next };
+    ghost most = { 4294967296 };
+    ghost opening = { λ _ path. 4 * length path };
+
+    #[total]
+    fn numbered(&self) -> bool {
+        self.numbered
+    }
+
+    #[total]
+    fn create(&self, path: &[u16], _thread: &mut Thread) -> (Option<Open>, Steps) {
+        let (found, steps) = find(&self.drive, path);
+        let folder = match found {
+            Some(k) => {
+                if self.drive.readable(k) {
+                    Some(Open { folder: k, next: 0, len: self.drive.len(k), bad: false })
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        (folder, steps)
+    }
+
+    #[total]
+    fn information(&self, folder: &mut Open, buffer: &mut Buffer, thread: &mut Thread) -> u32 {
+        thread.failed = 1;
+        let k = folder.folder;
+        if k >= self.drive.folders() || folder.next >= folder.len || folder.len != self.drive.len(k) {
+            return 0;
+        }
+        let mut at = 0;
+        let mut last = 0;
+        let mut next = folder.next;
+        while next < folder.len {
+            let size = put_entry(&mut buffer.units, at, self.drive.item(k, next), self.numbered);
+            if size == 0 {
+                break;
+            }
+            last = at;
+            at += size;
+            next += 1;
+        }
+        if at == 0 {
+            return 0;
+        }
+        put_word(&mut buffer.units, last, 0);
+        // The program's own reader says whether this is a chain of entries, as it promises then.
+        let mut read = Listing { is_read: false, entries: Vec::new(), names: Vec::new(), content: 0, ids: Vec::new() };
+        let (added, steps) = add_listing(&mut read, &buffer.units, self.numbered);
+        steps.forget();
+        if !added {
+            folder.bad = true;
+            return 0;
+        }
+        folder.next = next;
+        thread.failed = 0;
+        1
+    }
+
+    #[total]
+    fn last_error(&self, folder: &Open, _thread: &Thread) -> u32 {
+        if folder.bad { DENIED } else { NO_MORE }
+    }
+
+    #[total]
+    fn close(&self, folder: Open, _thread: &mut Thread) {
+        let Open { folder: _, next: _, len: _, bad: _ } = folder;
+    }
+}
+
+/// What the file of this name in the folder of this path takes on the disk, as Windows says when asked by name. `None` if
+/// there is no such file.
+/// Steps: a few for each unit of the path and the name.
+/// Memory: none.
+pub fn taken(drive: &Drive, folder: &[u16], name: &[u16]) -> Option<u64>
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let (found, walked) = find(drive, folder);
+    walked.forget();
+    let k = found?;
+    let (number, read) = number_at_end(name);
+    read.forget();
+    let number = number?;
+    let first = drive.start(k);
+    if number < first {
+        return None;
+    }
+    // The name of a file ends with its own number, or with that of the file before it.
+    let mut j = number - first;
+    let mut tries = 0u32;
+    while tries < 2 && j < drive.count(k) {
+        let file = drive.file(k, j);
+        let (made, length) = name_of(file.kind, file.style, file.name);
+        if length == name.len() {
+            let mut same = true;
+            let mut i = 0;
+            while i < length {
+                same = same && made[i] == name[i];
+                i += 1;
+            }
+            if same {
+                return Some(file.taken);
+            }
+        }
+        j += 1;
+        tries += 1;
+    }
+    None
+}
+
+/// A folder of the drive as the program reads it from Windows: its listing, and then by name the size of each file that the
+/// listing says takes nothing though it holds something.
+/// Memory: that of the listing.
+pub fn listed(disk: &MadeDisk, path: &[u16]) -> Listing
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    let (mut listing, steps) = listing::list(disk, path);
+    steps.forget();
+    let mut i = 0;
+    while i < listing.entries.len() && i < listing.ids.len() {
+        if listing.ids[i].ask {
+            let entry = listing.entries[i];
+            let start = entry.name_at as usize;
+            let length = entry.name_length as usize;
+            if start <= listing.names.len() && length <= listing.names.len() - start {
+                let (_, rest) = listing.names.split_at(start);
+                let (name, _) = rest.split_at(length);
+                if let Some(size) = taken(&disk.drive, path, name) {
+                    listing.entries[i] = disk::Entry { size, ..entry };
+                }
+            }
+        }
+        i += 1;
+    }
+    listing
+}

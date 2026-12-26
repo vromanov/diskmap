@@ -8,6 +8,7 @@ use crate::reader::long_path;
 use crate::runner::{Runner, Setup};
 use draw::Theme;
 use lent::Files;
+use made::Drive;
 use map::header::{is_same_note, trouble};
 use map::program::{Browser, News};
 use rights::{View, Way};
@@ -50,6 +51,16 @@ pub fn show(folder: &str, cuts: u32) {
         root, both, cuts, verb: "runas", parameters, argument: drive, settings: lent::SETTINGS.to_string(),
         maps: store::folder(),
         past: store::past_folder(),
+        made: None,
+    });
+    run(runner, None);
+}
+
+/// The window on a made drive. Nothing of it reads a disk, and no map is kept.
+pub fn show_made(drive: Drive, cuts: u32) {
+    let runner = Runner::start(Setup {
+        root: made_disk::root().to_vec(), both: false, cuts, verb: "runas", parameters, argument: String::new(),
+        settings: lent::SETTINGS.to_string(), maps: None, past: None, made: Some(drive),
     });
     run(runner, None);
 }

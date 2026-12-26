@@ -476,6 +476,7 @@ fn setup(folder: &str, both: bool, verb: &'static str, argument: String) -> Setu
     Setup {
         root: long_path(&Files::open(), &wide(folder)), both, cuts: 3, verb, parameters: launch, argument,
         settings: SETTINGS.to_string(), maps: None, past: None,
+        made: None,
     }
 }
 
@@ -842,7 +843,7 @@ fn names(path: &str) -> u8 {
     let files = Files::open();
     let root = long_path(&files, &wide(path));
     let tree = if std::path::Path::new(path).is_dir() {
-        let Some(mut scan) = reader::read_all(files, &Arc::new(Shared::new()), &root, 3) else { return 1 };
+        let Some(mut scan) = reader::read_all(files, &Arc::new(Shared::new()), &root, 3, None) else { return 1 };
         scan.tree.roll_up().forget();
         scan.tree
     } else {

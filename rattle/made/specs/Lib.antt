@@ -1,0 +1,198 @@
+from RattleGenerated.Prelude use ThisTarget
+mod specs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, min
+from Rattle.disk.types use Kind
+use Rattle.disk.types as disk
+from Rattle.made.types use Again, Children, Cyrillic, Drive, File, Foreign, Item, Link, Lower, Packed, Plain, Row, Sort, Style,
+  Totals, Upper
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The numbers of a drive stay within these limits.
+abbrev pub Sizes : (folders bulk deep extra wide : ℕ) → Type 0
+Sizes folders bulk deep extra wide = (0 < folders) × (folders ≤ 16777216) × (bulk ≤ 33554432) × (deep < folders)
+  × (extra ≤ 100000) × (wide < folders)
+
+abbrev pub least : ℕ → ℕ → ℕ
+least a b = cond (ltb a b) a b
+
+-- The files of folder `k` start after those of the folders before it.
+abbrev pub start : Drive → ℕ → ℕ
+start d k = k * (d.bulk / d.folders) + least k (d.bulk % d.folders) + cond (ltb d.wide k) d.extra 0
+
+abbrev pub count : Drive → ℕ → ℕ
+count d k = d.bulk / d.folders + cond (ltb k (d.bulk % d.folders)) 1 0 + cond (eqb k d.wide) d.extra 0
+
+abbrev pub parent : Drive → ℕ → ℕ
+parent d k = cond (leb k d.deep) (k - 1)
+  (cond (ltb (k - d.deep - 1) 8) 0 (d.deep + (k - d.deep - 1) / 8))
+
+abbrev pub beyond : (folders first : ℕ) → ℕ
+beyond folders first = cond (leb folders first) 0 (cond (ltb 8 (folders - first)) 8 (folders - first))
+
+-- Where the folders in `p` begin, and how many of the later folders it has: none for one of the chain.
+abbrev pub first : Drive → ℕ → ℕ
+first d p = d.deep + 1 + 8 * cond (ltb d.deep p) (p - d.deep) 0
+
+abbrev pub branched : Drive → ℕ → ℕ
+branched d p = cond (eqb p 0 || ltb d.deep p) (beyond d.folders (first d p)) 0
+
+abbrev pub children : Drive → ℕ → Children
+children d p = record {
+  chain = ltb p d.deep; first = first d p; many = branched d p;
+}
+
+-- Folder `c` is one of those that the listing of folder `p` holds.
+abbrev pub Held : Children → (p c : ℕ) → Type 0
+Held held p c = ((held.chain ≡ true) × (c ≡ p + 1)) ⊎ ((held.first ≤ c) × (c < held.first + held.many))
+
+abbrev pub readable : Drive → ℕ → Bool
+readable d k = not (d.locked && ltb 0 k && eqb k (d.folders - 1))
+
+-- How many folders the listing of folder `k` starts with.
+abbrev pub held : Drive → ℕ → ℕ
+held d k = cond (ltb k d.deep) 1 0 + branched d k
+
+abbrev pub len : Drive → ℕ → ℕ
+len d k = cond (readable d k) (held d k + count d k) 0
+
+abbrev pub blank : Row
+blank = record { sort = File; style = Plain; content = 0; }
+
+abbrev pub or_blank : Option Row → Row
+or_blank none = blank
+or_blank (some row) = row
+
+abbrev pub row : List Row → ℕ → Row
+row mix turn = or_blank (get_elem? mix turn)
+
+abbrev pub has_content : Sort → Bool
+has_content File = true
+has_content Packed = true
+has_content Link = false
+has_content Again = false
+
+abbrev pub again : Sort → Bool
+again File = false
+again Packed = false
+again Link = false
+again Again = true
+
+abbrev pub is_link : Sort → Bool
+is_link File = false
+is_link Packed = false
+is_link Link = true
+is_link Again = false
+
+abbrev pub is_packed : Sort → Bool
+is_packed File = false
+is_packed Packed = true
+is_packed Link = false
+is_packed Again = false
+
+-- Whether the file of this turn is a second name of the file before it.
+abbrev pub second : List Row → ℕ → Bool
+second mix turn = again (row mix turn).sort && ltb 0 turn && has_content (row mix (turn - 1)).sort
+
+-- The row that says what the file is: for a second name it is that of the file it names.
+abbrev pub of : List Row → ℕ → Row
+of mix turn = row mix (cond (second mix turn) (turn - 1) turn)
+
+abbrev pub weight : Drive → ℕ → ℕ
+weight d k = 1 + (k + d.seed % 7) % 7
+
+abbrev pub content : Drive → ℕ → Row → ℕ
+content d k of = cond (is_link of.sort) 0 (cond (ltb 16777216 of.content) 16777216 of.content * weight d k)
+
+-- What a file takes on the disk: whole clusters of 4096 bytes, and for a packed one about half.
+abbrev pub taken : Row → ℕ → ℕ
+taken of bytes = (cond (is_packed of.sort && ltb 0 bytes) (bytes / 2 + 1) bytes + 4095) / 4096 * 4096
+
+abbrev pub named : Style → ℕ → ℕ → ℕ
+named Lower at j = cond (ltb 0 j) (at - 1) at
+named Plain at _ = at
+named Cyrillic at _ = at
+named Foreign at _ = at
+named Upper at _ = at
+
+abbrev pub kind_of : Sort → Kind
+kind_of File = disk.File
+kind_of Packed = disk.File
+kind_of Link = disk.Link
+kind_of Again = disk.File
+
+-- The file number `j` of folder `k`.
+abbrev pub file : Drive → ℕ → ℕ → Item
+file d k j = record {
+  kind = kind_of (of d.mix (j % 8)).sort;
+  second = second d.mix (j % 8);
+  number = cond (is_link (of d.mix (j % 8)).sort) 0
+    (cond (second d.mix (j % 8)) (start d k + j) (start d k + j + 1));
+  content = content d k (of d.mix (j % 8));
+  listed = cond (is_packed (of d.mix (j % 8)).sort) 0
+    (taken (of d.mix (j % 8)) (content d k (of d.mix (j % 8))));
+  taken = taken (of d.mix (j % 8)) (content d k (of d.mix (j % 8)));
+  style = (row d.mix (j % 8)).style;
+  name = named (row d.mix (j % 8)).style (start d k + j) j;
+}
+
+abbrev pub folder : ℕ → Item
+folder number = record {
+  kind = disk.Folder; second = false; number = number; content = 0; listed = 0; taken = 0; style = Plain; name = number;
+}
+
+-- The number of the folder that stands at place `n` of the listing of folder `k`.
+abbrev pub child : Drive → ℕ → ℕ → ℕ
+child d k n = cond (ltb n (cond (ltb k d.deep) 1 0)) (k + 1) (first d k + (n - cond (ltb k d.deep) 1 0))
+
+-- The item at place `n` of the listing of folder `k`: its folders stand first, and then its files.
+abbrev pub item : Drive → ℕ → ℕ → Item
+item d k n = cond (ltb n (held d k)) (folder (child d k n)) (file d k (n - held d k))
+
+abbrev pub with_file : Totals → Bool → ℕ → Totals
+with_file sum second taken = record {
+  files = sum.files + 1; folders = sum.folders; bytes = cond second sum.bytes (sum.bytes + taken);
+  unreadable = sum.unreadable;
+}
+
+abbrev pub with_folder : Totals → Totals
+with_folder sum = record {
+  files = sum.files; folders = sum.folders + 1; bytes = sum.bytes; unreadable = sum.unreadable;
+}
+
+-- What one item of a listing adds to the totals.
+abbrev pub add : Totals → Kind → Bool → ℕ → Totals
+add sum disk.Folder _ _ = with_folder sum
+add sum disk.File second taken = with_file sum second taken
+add sum disk.Link second taken = with_file sum second taken
+add sum disk.Again second taken = with_file sum second taken
+
+-- The totals after the first `n` items of the listing of folder `k`.
+abbrev pub listed : Drive → ℕ → ℕ → Totals → Totals
+listed d k zero sum = sum
+listed d k (suc n) sum =
+  add (listed d k n sum) (item d k n).kind (item d k n).second (item d k n).taken
+
+abbrev pub opened : Totals → Bool → Totals
+opened sum true = sum
+opened sum false = record {
+  files = sum.files; folders = sum.folders; bytes = sum.bytes; unreadable = sum.unreadable + 1;
+}
+
+-- The totals after the listings of the first `k` folders. The drive itself is a folder before any listing.
+abbrev pub summed : Drive → ℕ → Totals
+summed d zero = record { files = 0; folders = 1; bytes = 0; unreadable = 0; }
+summed d (suc k) = listed d k (len d k) (opened (summed d k) (readable d k))
+
+-- What a scan of the whole drive has to find: the sum over every listing.
+abbrev pub totals : Drive → Totals
+totals d = summed d d.folders
+
+abbrev pub cut : (folders : ℕ) → ℕ
+cut folders = cond (eqb folders 0) 1 (cond (ltb 16777216 folders) 16777216 folders)
