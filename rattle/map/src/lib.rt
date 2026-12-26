@@ -131,7 +131,7 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     requires known { place.folder < length tree.now.nodes }
     requires room { specs.InWindow place.area }
     requires shallow { place.depth < 3 }
-    ensures filled { specs.Filled tree.now.nodes place tiles.old tiles.new }
+    ensures filled { specs.Filled tree.now.nodes tree.now.hidden place tiles.old tiles.new }
     ensures group { specs.Group tree.now.nodes place tiles.old tiles.new }
     ensures fast { result ≤ specs.fill_steps tree.now.nodes place.folder }
 {
@@ -150,8 +150,12 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
         sizes.push(child.size);
     }
     steps.add(taken);
-    if shares.rest > 0 {
-        sizes.push(shares.rest);
+    // A kept map leaves items out of its tree. They stand behind the last tile, with those that are too small to be seen.
+    let hidden = tree.hidden(place.folder);
+    let rest = shares.rest.saturating_add(hidden.bytes);
+    let others = shares.others.saturating_add(hidden.items);
+    if rest > 0 {
+        sizes.push(rest);
     }
     let (cuts, laid) = layout::tile(&sizes, width, height);
     steps.add(laid);
@@ -159,7 +163,7 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     let mut written = Steps::none();
     for &cut in &cuts {
         written.one();
-        tiles.push(tile_for(tree, &shares.large, shares.others, place, i, cut));
+        tiles.push(tile_for(tree, &shares.large, others, place, i, cut));
         i += 1;
     }
     steps.add(written);
@@ -204,7 +208,7 @@ fn arrange(tree: &Tree, folder: u32, area: Rect, label: u32, tiles: &mut Vec<Til
     requires label { (3 ≤ label) × (label < 2 ^ 16) }
     requires room { specs.InWindow area }
     ensures standing { specs.Standing tree.now.nodes folder area label (length tiles.new) tiles.new }
-    ensures full { specs.Full tree.now.nodes folder area label (length tiles.new) tiles.new }
+    ensures full { specs.Full tree.now.nodes tree.now.hidden folder area label (length tiles.new) tiles.new }
     ensures fast { result ≤ specs.arranging tree.now.nodes folder label tiles.new }
 {
     tiles.clear();
@@ -422,6 +426,44 @@ pub enum Unread {
     Records(u64),
 }
 
+/// The local date and time at which a kept map was written.
+#[derive(Clone, Copy)]
+pub struct Stamp {
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
+}
+
+/// What a map from the last time says: when it was written, and how much of the disk is read anew behind it.
+#[derive(Clone, Copy)]
+pub struct LastTime {
+    pub when: Stamp,
+    pub percent: u32,
+}
+
+/// The name of a month, from 1, between a space and a comma. A number that is no month says December.
+/// Steps: constant.
+fn month_word(month: u32) -> &'static [u8]
+    ensures { result.now ≡ specs.month_word month }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match month {
+        1 => b" January, ",
+        2 => b" February, ",
+        3 => b" March, ",
+        4 => b" April, ",
+        5 => b" May, ",
+        6 => b" June, ",
+        7 => b" July, ",
+        8 => b" August, ",
+        9 => b" September, ",
+        10 => b" October, ",
+        11 => b" November, ",
+        _ => b" December, ",
+    }
+}
+
 /// All that the window shows. The tiles are always those of its folder and its size.
 #[derive(Drop)]
 pub struct Map {
@@ -433,12 +475,14 @@ pub struct Map {
     dpi: u32,
     tiles: Vec<Tile>,
     hovered: Option<usize>,
+    /// The tree is the one that was kept from the last time, and the header says so.
+    last: Option<LastTime>,
     ghost known: { folder < length tree.nodes },
     ghost standing: {
         specs.Standing tree.nodes folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
     },
     ghost full: {
-        specs.Full tree.nodes folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
+        specs.Full tree.nodes tree.hidden folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length tiles) tiles
     },
     ghost hovered_there: { (i : ℕ) → hovered ≡ Some i → i < length tiles },
 }
@@ -449,16 +493,35 @@ impl Map {
     pub fn new(tree: Tree, unreadable: Unread, width: u32, height: u32, dpi: u32) -> (Map, Steps)
         ensures {
             (result.0.tree ≡ tree) × (result.0.unreadable ≡ unreadable) × (result.0.folder ≡ 0) × (result.0.width ≡ width) × (result.0.height ≡ height)
-            × (result.0.dpi ≡ dpi) × (result.0.hovered ≡ None)
+            × (result.0.dpi ≡ dpi) × (result.0.hovered ≡ None) × (result.0.last ≡ None)
         }
         ensures tiles {
-            specs.Full result.0.tree.nodes 0 (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles) result.0.tiles
+            specs.Full result.0.tree.nodes result.0.tree.hidden 0 (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles) result.0.tiles
+        }
+        ensures fast { result.1 ≤ specs.arranging_of result.0 }
+    {
+        // `len` gives the proof that there is a first node.
+        let _nodes = tree.len();
+        Map::at(tree, unreadable, 0, width, height, dpi)
+    }
+
+    /// Shows a folder of a tree that was not shown yet.
+    /// Memory: that of `arrange`.
+    fn at(tree: Tree, unreadable: Unread, folder: u32, width: u32, height: u32, dpi: u32) -> (Map, Steps)
+        requires known { folder < length tree.nodes }
+        ensures {
+            (result.0.tree ≡ tree) × (result.0.unreadable ≡ unreadable) × (result.0.folder ≡ folder) × (result.0.width ≡ width) × (result.0.height ≡ height)
+            × (result.0.dpi ≡ dpi) × (result.0.hovered ≡ None) × (result.0.last ≡ None)
+        }
+        ensures tiles {
+            specs.Full result.0.tree.nodes result.0.tree.hidden folder (specs.under_header width height dpi) (specs.scaled 20 dpi) (length result.0.tiles)
+                result.0.tiles
         }
         ensures fast { result.1 ≤ specs.arranging_of result.0 }
     {
         let mut tiles = Vec::new();
-        let steps = arrange(&tree, 0, under_header(width, height, dpi), scaled(LABEL, dpi), &mut tiles);
-        (Map { tree, unreadable, folder: 0, width, height, dpi, tiles, hovered: None }, steps)
+        let steps = arrange(&tree, folder, under_header(width, height, dpi), scaled(LABEL, dpi), &mut tiles);
+        (Map { tree, unreadable, folder, width, height, dpi, tiles, hovered: None, last: None }, steps)
     }
 
     /// The innermost tile at a point.
@@ -539,7 +602,7 @@ impl Map {
         requires { folder < length self.old.tree.nodes }
         ensures {
             (self.new.tree ≡ self.old.tree) × (self.new.unreadable ≡ self.old.unreadable) × (self.new.folder ≡ folder) × (self.new.width ≡ width) × (self.new.height ≡ height)
-            × (self.new.dpi ≡ dpi) × (self.new.hovered ≡ None)
+            × (self.new.dpi ≡ dpi) × (self.new.hovered ≡ None) × (self.new.last ≡ self.old.last)
         }
         ensures fast { result ≤ specs.arranging_of self.new }
     {
@@ -638,10 +701,10 @@ impl Map {
 
     /// The units that `say_hint` adds. `None` if they are more than any list holds.
     /// Memory: none.
-    fn hint_room(&self, room: &mut [u16]) -> (Option<usize>, Steps)
+    fn about_room(&self, room: &mut [u16]) -> (Option<usize>, Steps)
         requires { length room.old ≡ 32768 }
-        ensures fits { (units : ℕ) → result.0 ≡ Some units → units ≡ specs.hint_units self.now }
-        ensures too_many { result.0 ≡ None → 2 ^ 64 ≤ specs.hint_units self.now }
+        ensures fits { (units : ℕ) → result.0 ≡ Some units → units ≡ specs.about_units self.now }
+        ensures too_many { result.0 ≡ None → 2 ^ 64 ≤ specs.about_units self.now }
         ensures same_room { length room.new ≡ 32768 }
         ensures fast { result.1 ≤ specs.hint_walk self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
@@ -665,6 +728,29 @@ impl Map {
                 let (units, steps) = path_units(&self.tree, tile.inside, room);
                 (units.checked_add(20 + b" small items in ".len()), steps)
             }
+        }
+    }
+
+    /// The units of the second line: those of `about_room`, and those of the words of a kept map before them.
+    /// Memory: none.
+    fn hint_room(&self, room: &mut [u16]) -> (Option<usize>, Steps)
+        requires { length room.old ≡ 32768 }
+        ensures fits { (units : ℕ) → result.0 ≡ Some units → units ≡ specs.hint_units self.now }
+        ensures too_many { result.0 ≡ None → 2 ^ 64 ≤ specs.hint_units self.now }
+        ensures same_room { length room.new ≡ 32768 }
+        ensures fast { result.1 ≤ specs.hint_walk self.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let lead = match self.last {
+            None => 0,
+            Some(_) => {
+                b"Map of ".len() + 20 + b" September, ".len() + 20 + 2 + 20 + b". Reading anew: ".len() + 20 + b"%.   ".len()
+            }
+        };
+        let (about, steps) = self.about_room(room);
+        match about {
+            Some(about) => (about.checked_add(lead), steps),
+            None => (None, steps),
         }
     }
 
@@ -836,15 +922,15 @@ impl Map {
 
     /// Adds what is known of the tile under the mouse to the texts, or else what the mouse can do here.
     /// Memory: that of the texts.
-    fn say_hint(&self, out: &mut Picture) -> Steps
-        requires room { length out.old.texts.items + specs.hint_units self.now ≤ out.old.texts.capacity }
+    fn say_about(&self, out: &mut Picture) -> Steps
+        requires room { length out.old.texts.items + specs.about_units self.now ≤ out.old.texts.capacity }
         ensures commands { out.new.commands.items ≡ out.old.commands.items }
-        ensures texts { specs.HintText self.now self.now.hovered out.old.texts.items out.new.texts.items }
+        ensures texts { specs.AboutText self.now self.now.hovered out.old.texts.items out.new.texts.items }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
-        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.hint_units self.now }
-        ensures fast { result ≤ specs.hint_steps self.now }
+        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.about_units self.now }
+        ensures fast { result ≤ specs.about_steps self.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let Some(i) = self.hovered else {
@@ -887,6 +973,60 @@ impl Map {
                 steps
             }
         }
+    }
+
+    /// Adds when the kept map was written and how much of the disk is read anew, such as
+    /// `Map of 25 December, 14:05. Reading anew: 37%.   `. Nothing for a map of this reading.
+    /// Memory: that of the texts.
+    fn say_lead(&self, out: &mut Picture) -> Steps
+        requires room { length out.old.texts.items + specs.lead_units self.now.last ≤ out.old.texts.capacity }
+        ensures commands { out.new.commands.items ≡ out.old.commands.items }
+        ensures texts { specs.LeadText self.now.last out.old.texts.items out.new.texts.items }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.lead_units self.now.last }
+        ensures fast { result ≤ specs.lead_steps self.now.last }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(last) = self.last else { return Steps::none() };
+        let mut steps = out.say(b"Map of ");
+        let day = out.say_number(last.when.day as u64);
+        steps.add(day);
+        let month = out.say(month_word(last.when.month));
+        steps.add(month);
+        let hour = out.say_number(last.when.hour as u64);
+        steps.add(hour);
+        let colon = out.say(if last.when.minute < 10 { b":0" } else { b":" });
+        steps.add(colon);
+        let minute = out.say_number(last.when.minute as u64);
+        steps.add(minute);
+        let words = out.say(b". Reading anew: ");
+        steps.add(words);
+        let percent = out.say_number(last.percent as u64);
+        steps.add(percent);
+        let end = out.say(b"%.   ");
+        steps.add(end);
+        steps
+    }
+
+    /// Adds the second line of the header: that the map is from the last time, if it is, and then what is under the mouse.
+    /// Memory: that of the texts.
+    fn say_hint(&self, out: &mut Picture) -> Steps
+        requires room { length out.old.texts.items + specs.hint_units self.now ≤ out.old.texts.capacity }
+        ensures commands { out.new.commands.items ≡ out.old.commands.items }
+        ensures texts { specs.HintText self.now self.now.hovered out.old.texts.items out.new.texts.items }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures texts_bounded { length out.new.texts.items ≤ length out.old.texts.items + specs.hint_units self.now }
+        ensures fast { result ≤ specs.hint_steps self.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let mut steps = self.say_lead(out);
+        let about = self.say_about(out);
+        steps.add(about);
+        steps
     }
 
     /// Draws the two lines above the map, if the window is large enough for them. The last `reserve` points of the second

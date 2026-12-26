@@ -33,8 +33,8 @@ new = "Kind::File => 45,"
 [[bug]]
 name = "others_forgotten"
 meaning = "the small items have no tile, and there is a hole where they are"
-old = "if shares.rest > 0 {"
-new = "if shares.rest > 0 && shares.others > 1 {"
+old = "if rest > 0 {"
+new = "if rest > 0 && others > 1 {"
 
 [[bug]]
 name = "others_count_wrong"
@@ -764,3 +764,73 @@ name = "always_one"
 meaning = "every count is said without the plural"
 old = "if count == 1 { out.say(one) } else { out.say(many) }"
 new = "out.say(one)"
+
+[[bug]]
+name = "left_out_bytes_have_no_tile"
+meaning = "the bytes that a kept map left out are not in the rest tile"
+file = "src/lib.rt"
+old = "let rest = shares.rest.saturating_add(hidden.bytes);"
+new = "let rest = shares.rest;"
+
+[[bug]]
+name = "left_out_items_not_counted"
+meaning = "the rest tile counts only the small items"
+file = "src/lib.rt"
+old = "let others = shares.others.saturating_add(hidden.items);"
+new = "let others = shares.others;"
+
+[[bug]]
+name = "no_words_of_the_last_map"
+meaning = "a map from the last time does not say so"
+file = "src/lib.rt"
+old = "let mut steps = self.say_lead(out);"
+new = "let mut steps = Steps::none();"
+
+[[bug]]
+name = "minute_without_its_zero"
+meaning = "five past two reads as fifty"
+file = "src/lib.rt"
+old = "b\":0\" } else { b\":\" }"
+new = "b\":\" } else { b\":\" }"
+
+[[bug]]
+name = "the_last_map_is_kept_on"
+meaning = "a finished map of the other way is dropped for the one from last time"
+file = "src/program.rt"
+old = "if !self.shows_last() {\n            if let Stage::Shown(_) = self.stage {"
+new = "if self.opened || !self.shows_last() {\n            if let Stage::Shown(_) = self.stage {"
+
+[[bug]]
+name = "progress_takes_the_screen"
+meaning = "the scan's progress replaces the map from the last time once the switch is turned"
+file = "src/program.rt"
+old = "if self.shows_last() {\n            let Stage::Shown(map) = &self.stage else { return nothing() };"
+new = "if self.shows_last() && !self.asked {\n            let Stage::Shown(map) = &self.stage else { return nothing() };"
+
+[[bug]]
+name = "the_percentage_falls"
+meaning = "the reading of the folders takes back what the table said"
+file = "src/program.rt"
+old = "if percent <= last.percent {"
+new = "if percent == last.percent {"
+
+[[bug]]
+name = "a_scan_is_given_up_for_the_last_map"
+meaning = "a folder opened in the map from last time stops the fast scan"
+file = "src/program.rt"
+old = "Some(_) => false,\n                None => true,\n            },"
+new = "Some(_) => true,\n                None => true,\n            },"
+
+[[bug]]
+name = "back_to_the_top"
+meaning = "the finished map shows the whole disk though a folder was open"
+file = "src/program.rt"
+old = "Some(_) => tree.same_place(&map.tree, map.folder),"
+new = "Some(_) => (0, Steps::none()),"
+
+[[bug]]
+name = "the_last_map_over_a_new_one"
+meaning = "the map from the last time takes the place of a finished one"
+file = "src/program.rt"
+old = "Stage::Shown(_) => return (nothing(), Steps::none()),\n        };"
+new = "Stage::Shown(_) => 0,\n        };"

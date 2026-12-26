@@ -16,10 +16,10 @@ from std.Path use ◌≡◌
 -- The sizes so far and those of the children that are left are all. The tiles so far and those for the cuts that are left are all.
 abbrev pub fill {𝓁} : fill-given {𝓁, _}
 fill = record {
-  loop-child = λ now. (now.sizes ++ sizes_from now.child-iterator now.shares.rest ≡ sizes_from now.shares.large now.shares.rest)
+  loop-child = λ now. (now.sizes ++ sizes_from now.child-iterator 0 ≡ sizes_from now.shares.large 0)
     × (now.taken + length now.child-iterator ≡ length now.shares.large) × (length now.sizes ≡ now.taken);
-  loop-cut = λ now. (now.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others now.i now.cut-iterator
-    ≡ now.args.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.shares.others 0 now.cuts)
+  loop-cut = λ now. (now.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.others now.i now.cut-iterator
+    ≡ now.args.tiles.old ++ tiles_from now.tree.now.nodes now.place now.shares.large now.others 0 now.cuts)
     × AllInside now.width now.height now.cut-iterator × (now.i + length now.cut-iterator ≡ length now.cuts)
     × (now.written ≡ now.i);
 }
@@ -29,13 +29,13 @@ abbrev pub arrange {𝓁} : arrange-given {𝓁, _}
 arrange = record {
   loop-level = λ now. (now.i ≤ length now.tiles.old) × (1 ≤ now.level) × (now.level ≤ 3)
     × Standing now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
-    × Full now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
+    × Full now.tree.now.nodes now.tree.now.hidden now.folder now.area now.label now.i now.tiles.old
     × Levels now.i (length now.tiles.old) now.level now.tiles.old
     × (now.steps + 1 ≤ now.level + fill_steps now.tree.now.nodes now.folder + looking now.tree.now.nodes now.label now.tiles.old now.i);
   loop-level-measure = λ now. 3 - now.level;
   loop-i = λ now. (now.i ≤ now.end) × (now.end ≤ length now.tiles.old)
     × Standing now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
-    × Full now.tree.now.nodes now.folder now.area now.label now.i now.tiles.old
+    × Full now.tree.now.nodes now.tree.now.hidden now.folder now.area now.label now.i now.tiles.old
     × Levels now.i now.end now.level now.tiles.old
     × (now.steps ≤ now.level + fill_steps now.tree.now.nodes now.folder + looking now.tree.now.nodes now.label now.tiles.old now.i);
   loop-i-measure = λ now. now.end - now.i;
