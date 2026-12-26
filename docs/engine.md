@@ -67,6 +67,8 @@ The scripts of the gallery are in `rattle/gallery/scripts`. Each part gets one, 
 | `move X Y`, `press X Y`, `release X Y`, `click X Y`, `right X Y` | the mouse, in the pixels of the inside. A held button looks held |
 | `wheel X Y STEPS` | above 0 it is turned toward the person |
 | `leave` | the mouse goes out of the window |
+| `sizing RIGHT DOWN` | resizes with "Size" of the window's menu and the arrows, this many steps of 8 pixels. The first arrow of a side takes that edge, so below 0 it takes the left or the upper one |
+| `stretch RIGHT DOWN` | drags the lower right corner of the border with the mouse, this many steps of 8 pixels |
 | `still` | waits until two pictures in a row are the same, at most 5 s |
 | `wait MS` | does nothing for MS milliseconds, at most 600000 |
 | `until NAME SECONDS` | waits until the window is like NAME, a picture of this run or a .png file, at most SECONDS. For work that pauses, such as a long reading, where `still` ends too early |
@@ -74,12 +76,30 @@ The scripts of the gallery are in `rattle/gallery/scripts`. Each part gets one, 
 | `same NAME OTHER`, `differs NAME OTHER` | OTHER is a picture of this run, or a .png that `picture` saved, from the script's folder |
 | `close` | closes the window. A program that doesn't end in 5 s is ended |
 
-- It ends with 0 if all is as asked. It ends with 1 if a `same`, a `differs`, a `still`, an `until` or the program failed. It ends with 2 if the
-  script is wrong: it names the line and what to write. All lines are read before the program starts.
+- It ends with 0 if all is as asked. It ends with 1 if a `same`, a `differs`, a `still`, an `until`, a resize or the program failed. It ends
+  with 2 if the script is wrong: it names the line and what to write. All lines are read before the program starts.
+- `sizing` and `stretch` fail if a step isn't drawn within 100 ms. They print the slowest and the mean step.
+- A part of the window that lies off the hidden screen isn't painted there. Before a `picture`, write `size`, which moves the window back.
+- `size` takes about 100 ms itself: `hands` waits for the program to be between two messages, twice.
 - The program gets an empty folder of its own for kept maps, which is deleted after the run. The person's maps are not touched.
 - The program ends with `hands`, also when `hands` is stopped. They share a job.
 - No step changes files. To change them while the window is open, let the script take `picture ready` and then `until changed.png 30`.
   An outside program waits for ready.png to appear, and then changes the files.
+
+## A window that a person resizes
+
+Windows resizes a window in a loop of its own, inside of the window procedure. The procedure of the compiler's runtime only
+queues what it is told, so inside of that loop the program draws nothing and hears no timer until the button comes up.
+
+So `lent` takes the press on the border, and the "Size" of the window's menu when it comes as a message of its own, before
+Windows does. It moves the edges itself, and has the window painted after each step. Measured on 2026-12-26 on the hidden
+desktop, with two other programs proving on the same computer: a step is drawn in 14 to 17 ms in the mean, 25 ms at the worst,
+from 1200 x 700 to 2220 x 1160, for the gallery and for the disk map of a small folder.
+
+- The title bar still moves the window in Windows' loop, which keeps the snapping to the sides. Meanwhile the news wait.
+- Lost with the loop: a top or bottom border dragged to the screen's edge no longer snaps to the whole height. A double click
+  on it still does.
+- Not tried: "Size" chosen in the window's menu by a person. If Windows sends that command and doesn't queue it, its own loop runs.
 - `theme` is a message of our own, `WM_CHOOSE_COLOURS`, that every window of the engine understands.
 
 What a hidden desktop can't show:
