@@ -2,6 +2,7 @@ from Rattle.disk.specs use spread
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Colours
 pub mod Ways
 pub mod Counting
 pub mod Drawing

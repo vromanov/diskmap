@@ -27,7 +27,7 @@ new = "y: cut.y,"
 [[bug]]
 name = "file_like_folder"
 meaning = "a file has the colour of a folder"
-old = "Kind::File => 85,"
+old = "Kind::File => 82,"
 new = "Kind::File => 45,"
 
 [[bug]]

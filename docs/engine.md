@@ -36,6 +36,48 @@ which part hears a key, and it moves the focus from part to part.
 `rattle/gallery` is the second program on the engine, `out/gallery.exe` (`rattle/build.sh gallery`, with `dark` or `light` for the colours).
 It shows each ready part in each state: the first sample can be used, the others stand still.
 
+## How to test a window
+
+`out/hands.exe SCRIPT [FOLDER]` (`rattle/build.sh hands`) starts a program on a desktop that nobody sees, plays a text file to it
+and says what came out. Nobody's mouse or keyboard is used, and no window shows. `rattle/compare` opens its windows the same way.
+The scripts of the gallery are in `rattle/gallery/scripts`. Each part gets one, and they run from the repo's folder in both themes:
+
+    out/hands.exe rattle/gallery/scripts/switch.txt
+
+| Line | What it does |
+|---|---|
+| `run PROGRAM.exe ARGUMENT...` | starts the program. Quotes keep an argument with spaces together |
+| `size W H`, `scale PERCENT` | the size of the inside of the window, and the scale of its monitor |
+| `theme dark`, `theme light` | the colours of this window alone. Windows' own setting stays |
+| `key NAME` | such as `key Tab`, `key Shift+Tab`, `key Ctrl+A`. The program makes the typed character itself |
+| `type TEXT` | the finished characters, as an input method delivers them |
+| `move X Y`, `press X Y`, `release X Y`, `click X Y`, `right X Y` | the mouse, in the pixels of the inside. A held button looks held |
+| `wheel X Y STEPS` | above 0 it is turned toward the person |
+| `still` | waits until two pictures in a row are the same, at most 5 s |
+| `picture NAME` | saves NAME.png in FOLDER, which is `out/hands/SCRIPT'S NAME` if it isn't given |
+| `same NAME OTHER`, `differs NAME OTHER` | OTHER is a picture of this run, or a .png that `picture` saved, from the script's folder |
+| `close` | closes the window. A program that doesn't end in 5 s is ended |
+
+- It ends with 0 if all is as asked. It ends with 1 if a `same`, a `differs`, a `still` or the program failed. It ends with 2 if the
+  script is wrong: it names the line and what to write. All lines are read before the program starts.
+- The program gets an empty folder of its own for kept maps, which is deleted after the run. The person's maps are not touched.
+- The program ends with `hands`, also when `hands` is stopped. They share a job.
+- `theme` is a message of our own, `WM_CHOOSE_COLOURS`, that every window of the engine understands.
+
+What a hidden desktop can't show:
+
+| What | What happens | How this is known |
+|---|---|---|
+| a part of the window beyond the screen | it is black. So `hands` puts the inside at the screen's corner and refuses a larger one | tried: 2528 x 1522 on a 2560 x 1440 screen |
+| the theme of the title bar | it stays as Windows is set, also after `theme light`. The pictures don't have the title bar | tried with a whole-window picture |
+| a real change of the monitor's scale | the program hears the message and draws larger. Windows does not enlarge the title bar | tried: `scale 200` |
+| a missing `SetCapture` | a message goes to the window wherever the point is, so a drag beyond the window always arrives | from how `rattle/driver` posts it. No part drags yet |
+| an input method (IME) | `type` posts finished characters. Composing and its window don't happen | from how it posts them. No input method was tried |
+| a UAC prompt | it belongs to another desktop | not tried: tests ask for no rights |
+
+One run of about 65 failed: inputs did nothing and the window did not close. 40 runs in a row after it passed, and the cause is not
+known. A failed run that doesn't repeat is to be reported with its whole output.
+
 ## Promises
 
 | Part | Promise | State |
@@ -127,6 +169,9 @@ It shows each ready part in each state: the first sample can be used, the others
 | Tree through a pipe | a tree that is `sendable` arrives with the same nodes and names: the head, any progress messages and the sender's blocks, cut anywhere. `sendable` is a tree built by listings in the order of `take_folder`, with packed names and not summed up | proved in `rattle/handover` |
 | Tree through a pipe | any bytes give the tree that `rattle/handover/specs` says, or its reason. The tree is built with `Tree::new`, `take_folder` and `add_children` only | proved in `rattle/handover` |
 | Theme | dark and light palettes, contrast colours, and the system accent | proved in `rattle/draw` |
+| Contrast | each text has at least 4.5 to each ground that it can stand on, in both themes: large, small and hint letters on the background, and those on what is on and on what is off. No accent colour of Windows is behind a text or in one: it only rings what has the focus | proved by `readable` in `rattle/draw/proofs`, with the curve of sRGB checked for each part of those colours |
+| Light theme | what the palette doesn't name, such as a tile of the disk map, keeps its hue and is as strong as in the dark theme, only light: each part keeps its distance from the middle of the colour, and the middle turns over at 7/8 from white. Two parts of a colour keep their order, and grays stay gray | proved for `light_of` in `rattle/draw`, as a formula. The order and the grays follow from it |
+| Contrast on tiles | the caption of a tile of the disk map has at least 4.5 to the tile, in both themes: over all eight colours and the gray, at each strength that a tile can have | proved by `tiles` in `rattle/map/proofs/Colours.antt`, for the colours that `base_colour`, `folder_strength` and `file_strength` give. The strengths 25 and 45 of the small items and the gray stand there as numbers |
 | Edge | a found file is the right entry, and a link is never followed | proved in `rattle/translate` |
 | Edge | `C:` typed alone means the drive, not the folder that is current on it | proved for `is_bare_drive` in `rattle/translate`. That `long_path` uses it isn't proved: `helper_test` checks it |
 | Edge | a drive's numbers are asked only for `X:\` of a removable, fixed or RAM drive. Used is all allocation units but the free ones, and free the free ones | proved for `is_drive_root` and `space_of` in `rattle/translate`. The call is in `rattle/lent`, which has no promise: `helper_test` makes it for `C:` |
