@@ -59,7 +59,7 @@ library again. The old one, `draft/`, was deleted. The port's authors took under
 4. **The disk map.** First let the compiler say why it refuses. If it does, try the smaller claim: write the MIR of each proved library with the step
    `mir` for Linux and for Windows, and compare the two. If they are equal, the exe starts from the functions that were proved. This idea is
    new, and nobody has checked that the files can be compared byte by byte.
-5. Write the result into [engine.md](engine.md), "What the proof says about the Windows program", also if it is a no. If it works, `rattle/build.sh` gets
+5. Write the result into [engine.md](engine.md), "What the proof says about the Windows program", also if it is a no. If it works, `coil exe` gets
    the new way, the six pictures are compared again with `out/compare.exe`, and the time with `out/bench.exe`.
 
 Stop after step 1 if both ways fail there, and write down the message of the compiler.

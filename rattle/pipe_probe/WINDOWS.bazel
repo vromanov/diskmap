@@ -1,0 +1,11 @@
+# What `coil exe` reads beside BUILD.bazel: programs and libraries without proofs, and the DLLs of `extern` blocks.
+
+rattle_binary(
+    name = "pipe_probe",
+    deps = [
+        "//crates/steps",
+        "//crates/pipe",
+        "@rattle//library/std",
+        "@kit//windows",
+    ],
+)

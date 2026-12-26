@@ -51,12 +51,14 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Disk map\maps"
 | Version | Command | Needs |
 |---|---|---|
 | Rust | from this folder, `cargo build --release`, then copy `target\release\diskmap.exe` to `out\diskmap-rust.exe` | Rust with the MSVC linker |
-| Rattle | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh diskmap` | WSL 2 and a compiler for Windows, built here from the sources of [rattle-windows](https://github.com/qubitpage/rattle-windows), commit `31a6c67` |
-| `out\compare.exe` and `out\bench.exe`, which compare two versions | the same with `compare` or `bench` in place of `diskmap` | the same |
+| Rattle | `coil exe rattle/diskmap out/diskmap-rattle.exe` | Coil, our driver for the compiler on Windows, after its `coil prepare`. No WSL |
+| `out\compare.exe` and `out\bench.exe`, which compare two versions | `coil exe rattle/compare out/compare.exe`, the same with `bench` | the same |
 
-The compiler is `~/lab/port-main/kit/rattle`, SHA-256 `550dc896c16cc957f2f2428df7c1c63fa94c3e31884f729bcfbae066297ec05a`. No release has it yet. The compiler of v0.3.0, `~/lab/port/kit`, is byte by byte the one in the port's own release, and both make the same `diskmap`, `compare` and `bench`. `RATTLE_KIT` names the folder of another kit.
+`coil exe` takes each program's libraries from its `BUILD.bazel`. `WINDOWS.bazel` beside it names what only the Windows program needs: libraries and programs without proofs, and the DLLs of `extern` blocks.
 
-The Rattle port is unofficial, and its build checks no proof. `rattle/build.sh` runs its compiler with no network and no access to Windows drives.
+The compiler is built for Windows from the sources of [rattle-windows](https://github.com/qubitpage/rattle-windows), commit `31a6c67`. SHA-256 of its `rattle.exe`: `c18a3abc772163d5f8b3ebb4b6b346b25a76ac61ffe535230d851c4b59cfa2b8`. No release has it yet.
+
+The Rattle port is unofficial, and its build checks no proof. `coil exe` runs its compiler in a Windows container that sees copies of the sources, not the project.
 
 ## Proofs
 
@@ -112,7 +114,7 @@ Plain Rattle needs no checks because its proofs replace them. This build proves 
 
 | Build | Command, from this folder |
 |---|---|
-| Rattle, for Windows and Linux | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh langbench` |
+| Rattle, for Windows and Linux | `wsl -d Ubuntu-24.04 -u root -- bash ../diskmap/rattle/build.sh`, the one build that still needs WSL |
 | Rust, for Windows | `cargo build --profile usual -p langbench`, the same with `--features mimalloc`, and `cargo build --release -p langbench`. Copy each to `out\langbench\rust-NAME.exe` |
 | Rust, for Linux | `bash langbench/build_linux.sh` |
 

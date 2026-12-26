@@ -46,12 +46,12 @@ many there are and which are seen, and the program writes each seen label at the
 hundred cost. How far a step of the wheel goes is Windows' setting, which the wheel's input brings along. A click on the bar beside the
 thumb moves a page, and the thumb is at least a row high.
 
-`rattle/gallery` is the second program on the engine, `out/gallery.exe` (`rattle/build.sh gallery`, with `dark` or `light` for the colours).
+`rattle/gallery` is the second program on the engine, `out/gallery.exe` (`coil exe rattle/gallery_exe out/gallery.exe`, with `dark` or `light` for the colours).
 It shows each ready part in each state: the first sample can be used, the others stand still.
 
 ## How to test a window
 
-`out/hands.exe SCRIPT [FOLDER]` (`rattle/build.sh hands`) starts a program on a desktop that nobody sees, plays a text file to it
+`out/hands.exe SCRIPT [FOLDER]` (`coil exe rattle/hands out/hands.exe`) starts a program on a desktop that nobody sees, plays a text file to it
 and says what came out. Nobody's mouse or keyboard is used, and no window shows. `rattle/compare` opens its windows the same way.
 The scripts of the gallery are in `rattle/gallery/scripts`. Each part gets one, and they run from the repo's folder in both themes:
 
@@ -409,7 +409,7 @@ about that program on Linux, and it says what has to hold on Windows. One false 
   one call: asking twice and passing on the second answer is refused.
 
 `out/listing_probe.exe` checks them on real Windows, on the calls that `list` makes, with class 19 and then with class 14. It only
-reads. Build it with `rattle/build.sh listing_probe`. No test reads the drive `C:`, so a new run takes folders on `D:`:
+reads. Build it with `coil exe rattle/listing_probe out/listing_probe.exe`. No test reads the drive `C:`, so a new run takes folders on `D:`:
 `listing_probe EMPTY_FOLDER LONG_FOLDER A_FILE WALKED_FOLDER...`. Such a run on small folders kept every contract.
 
 The numbers below are older than that rule. They were measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, on
@@ -463,7 +463,7 @@ Taken for granted with them, and not written as a clause: `ReadFile` writes at m
 block once the wait has returned, and `GetVolumeInformationW` writes at most `size` units.
 
 `out/volume_probe.exe FOLDER` checks them on real Windows, with a file of 3 MB and 777 bytes in place of a volume. Build it with
-`rattle/build.sh volume_probe`. Measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, each line through the file cache and
+`coil exe rattle/volume_probe out/volume_probe.exe`. Measured on 2026-12-26, Windows 10.0.26300, NTFS, no administrator, each line through the file cache and
 past it:
 
 | Checked | Kept in |
@@ -530,7 +530,7 @@ The client's check says that the server runs the same program. It doesn't say th
 that made the same name would pass. No argument of the disk map names a pipe for it to make, so another program can't ask for that.
 
 `out/pipe_probe.exe FOLDER` checks the calls on real Windows. It starts copies of itself with the verb `open`. Build it with
-`rattle/build.sh pipe_probe`. Measured on 2026-12-26, Windows 10.0.26300, no administrator:
+`coil exe rattle/pipe_probe out/pipe_probe.exe`. Measured on 2026-12-26, Windows 10.0.26300, no administrator:
 
 | Checked | Kept in |
 |---|---|
