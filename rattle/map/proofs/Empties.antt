@@ -1,0 +1,257 @@
+-- The items of 0 bytes stand behind the large ones, and no child is left out while a smaller one has a tile.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.disk.types use Child, Node
+from Rattle.disk.specs use IsChild, children_in, empty_from, first_in, large_from, large_of, rest_of, small_sum
+from Rattle.map.specs use AllChildren, Fair, other_tile, sizes_from, tile_for, tile_of, tiles_from, weighed
+from Rattle.map.types use Place, Tile
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, ltb
+from native.Bridge use le_prop
+from native.List use get_elem?, get_elem?-eq-get_or, get_or_of_mem, length
+from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.map.crate.proofs.Filling as filling
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], Mem, Perm, mem-append_left, ◌++◌, ◌∷◌
+from std.HLevel use ⊥_prop
+from std.Logic use ∥∥₁_elim, ∥∥₁_map
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What the list of the large children says of each is more than that it is a child.
+pub listed : (nodes : List Node) (folder : ℕ) (list : List Child)
+  → ((i : ℕ) (child : Child) → get_elem? list i ≡ some child → IsChild nodes folder child) → AllChildren nodes folder list
+listed nodes folder list real i child at_i =
+  let (node, at_node, _, parent) = real i child at_i in
+  (node, at_node, parent)
+
+joined_at : (nodes : List Node) (folder least : ℕ) (large empties : List Child) → AllChildren nodes folder large
+  → AllChildren nodes folder empties → (i : ℕ) (child : Child) → get_elem? (large ++ weighed least empties) i ≡ some child
+  → (node : Node) × (get_elem? nodes child.node ≡ some node) × (node.parent ≡ folder)
+joined_at _ _ _ [] [] _ _ _ _ found = absurd (grind only found)
+joined_at nodes folder least [] (first ∷ rest) front back zero child found =
+  let (node, at_node, parent) = back 0 first refl in
+  let same : first.node ≡ child.node = grind only found in
+  (node, ap (get_elem? nodes) (sym same) ∙ at_node, parent)
+joined_at nodes folder least [] (_ ∷ rest) front back (suc i) child found =
+  joined_at nodes folder least [] rest front (λ j one at_j. back (suc j) one at_j) i child found
+joined_at _ _ _ (_ ∷ _) _ front _ zero child found = front 0 child found
+joined_at nodes folder least (_ ∷ rest) empties front back (suc i) child found =
+  joined_at nodes folder least rest empties (λ j one at_j. front (suc j) one at_j) back i child found
+
+pub joined : (nodes : List Node) (folder least : ℕ) (large empties : List Child) → AllChildren nodes folder large
+  → AllChildren nodes folder empties → AllChildren nodes folder (large ++ weighed least empties)
+joined nodes folder least large empties front back = λ i child found. joined_at nodes folder least large empties front back i child found
+
+-- A child of at least `least` bytes is in the list of the large ones.
+large_has : (least start : ℕ) (list : List Node) (j : ℕ) (node : Node) → get_elem? list j ≡ some node → leb least node.size ≡ true
+  → Mem (record { size = node.size; node = start + j; }) (large_from least start list)
+large_has _ _ [] _ _ found _ = absurd (grind only found)
+large_has least start (first ∷ rest) zero node found big =
+  let same : first ≡ node = grind only found in
+  let large : leb least first.size ≡ true = ap (λ one. leb least one.size) same ∙ big in
+  let head : Child = record { size = first.size; node = start; } in
+  let is : record { size = node.size; node = start + 0; } ≡ head =
+    ap (λ one. record { size = one.size; node = start + 0; }) (sym same)
+      ∙ ap (λ at. record { size = first.size; node = at; }) (let zero_more : start + 0 ≡ start = omega in zero_more) in
+  subst (λ one. Mem one (large_from least start (first ∷ rest))) (sym is)
+    (subst (λ b. Mem head (cond b [ head ] [] ++ large_from least (start + 1) rest)) (sym large) std.List.mem-cons_self)
+large_has least start (first ∷ rest) (suc j) node found big =
+  let later = large_has least (start + 1) rest j node found big in
+  let is : record { size = node.size; node = start + 1 + j; } ≡ record { size = node.size; node = start + suc j; } =
+    ap (λ at. record { size = node.size; node = at; }) (let moved : start + 1 + j ≡ start + suc j = omega in moved) in
+  std.List.mem-append_right (cond (leb least first.size) [ record { size = first.size; node = start; } ] [])
+    (subst (λ one. Mem one (large_from least (start + 1) rest)) is later)
+
+-- And each in that list has at least `least` bytes.
+by_size : (least start : ℕ) (first : Node) (child : Child) (tail : List Child)
+  → ((k : ℕ) → get_elem? tail k ≡ some child → least ≤ child.size) → (b : Bool) → leb least first.size ≡ b → (k : ℕ)
+  → get_elem? (cond b [ record { size = first.size; node = start; } ] [] ++ tail) k ≡ some child → least ≤ child.size
+by_size _ _ _ _ _ later false _ k found = later k found
+by_size least _ first child _ _ true big zero found =
+  let same : first.size ≡ child.size = grind only found in
+  let fits : least ≤ first.size = grind only big in
+  omega (fits, same)
+by_size _ _ _ _ _ later true _ (suc k) found = later k found
+
+large_enough : (least start : ℕ) (list : List Node) (k : ℕ) (child : Child)
+  → get_elem? (large_from least start list) k ≡ some child → least ≤ child.size
+large_enough _ _ [] _ _ found = absurd (grind only found)
+large_enough least start (first ∷ rest) k child found =
+  by_size least start first child (large_from least (start + 1) rest) (λ k'. large_enough least (start + 1) rest k' child)
+    (leb least first.size) refl k found
+
+-- A child below `least` bytes is counted in the sum of the small ones.
+small_counted : (least : ℕ) (list : List Node) (j : ℕ) (node : Node) → get_elem? list j ≡ some node → leb least node.size ≡ false
+  → node.size ≤ small_sum least list
+small_counted _ [] _ _ found _ = absurd (grind only found)
+small_counted least (first ∷ rest) zero node found small =
+  let same : first ≡ node = grind only found in
+  let below : leb least first.size ≡ false = ap (λ one. leb least one.size) same ∙ small in
+  let is : small_sum least (first ∷ rest) ≡ first.size + small_sum least rest =
+    ap (λ b. cond b 0 first.size + small_sum least rest) below in
+  omega (is, ap (λ one. one.size) same)
+small_counted least (first ∷ rest) (suc j) node found small =
+  let later = small_counted least rest j node found small in
+  omega (later)
+
+pub none_empty : (start : ℕ) (list : List Node) → empty_from 0 start list ≡ []
+none_empty _ [] = refl
+none_empty start (first ∷ rest) =
+  ap (λ b. cond b (record { size = 0; node = start; } ∷ empty_from (0 - 1) (start + 1) rest) (empty_from 0 (start + 1) rest))
+    (never (eqb first.size 0))
+    ∙ none_empty (start + 1) rest
+  where
+  never : (b : Bool) → b && ltb 0 0 ≡ false
+  never true = refl
+  never false = refl
+
+mem_at : (list : List Child) (i : ℕ) (x : Child) → get_elem? list i ≡ some x → Mem x list
+mem_at [] _ _ found = absurd (grind only found)
+mem_at (first ∷ rest) zero x found =
+  let same : first ≡ x = grind only found in
+  subst (λ one. Mem one (first ∷ rest)) same std.List.mem-cons_self
+mem_at (first ∷ rest) (suc i) x found = std.List.mem-cons_of_mem first (mem_at rest i x found)
+
+located : (list : List Child) (x : Child) → Mem x list → ∥ ((i : ℕ) × (get_elem? list i ≡ some x)) ∥₁
+located list x found =
+  ∥∥₁_map (get_or_of_mem list x found) (λ there. (there.0, get_elem?-eq-get_or list x there.1 ∙ ap some there.2))
+
+inside : (list : List Child) (i : ℕ) (x : Child) → get_elem? list i ≡ some x → i < length list
+inside [] _ _ found = absurd (grind only found)
+inside (_ ∷ _) zero _ _ = omega
+inside (_ ∷ rest) (suc i) x found = let later = inside rest i x found in omega (later)
+
+at_index : (list : List Rattle.layout.types.Rect) (i : ℕ) → i < length list
+  → (x : Rattle.layout.types.Rect) × (get_elem? list i ≡ some x)
+at_index [] _ short = absurd (omega (short))
+at_index (first ∷ _) zero _ = (first, refl)
+at_index (_ ∷ rest) (suc i) short = at_index rest i (omega (short))
+
+tiles_at : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cuts : List Rattle.layout.types.Rect)
+  (j : ℕ) (cut : Rattle.layout.types.Rect) → get_elem? cuts j ≡ some cut
+  → get_elem? (tiles_from nodes place large others at i cuts) j ≡ some (tile_for nodes place large others at (i + j) cut)
+tiles_at _ _ _ _ _ _ [] _ _ found = absurd (grind only found)
+tiles_at nodes place large others at i (first ∷ _) zero cut found =
+  let same : first ≡ cut = grind only found in
+  ap (λ one. some (tile_for nodes place large others at i one)) same
+    ∙ ap (λ n. some (tile_for nodes place large others at n cut)) (let zero_more : i ≡ i + 0 = omega in zero_more)
+tiles_at nodes place large others at i (_ ∷ rest) (suc j) cut found =
+  tiles_at nodes place large others at (i + 1) rest j cut found
+    ∙ ap (λ n. some (tile_for nodes place large others at n cut)) (let moved : i + 1 + j ≡ i + suc j = omega in moved)
+
+-- The tile of a child that stands before item `at` has its number.
+its_node : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cut : Rattle.layout.types.Rect)
+  (child : Child) → get_elem? large i ≡ some child → i < at
+  → (tile_for nodes place large others at i cut).node ≡ some child.node
+its_node nodes place large others at i cut child found before =
+  let other : eqb i at ≡ false = (eqb-eq-false_iff i at).1 (λ e. omega (e, before)) in
+  ap (λ b. (cond b (other_tile place i cut) (tile_of nodes place others i cut (get_elem? large i))).node) other
+    ∙ ap (λ item. (tile_of nodes place others i cut item).node) found
+
+-- A tile that has a number is that of a child in the list.
+whose : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cut : Rattle.layout.types.Rect) (n : ℕ)
+  → (tile_for nodes place large others at i cut).node ≡ some n
+  → (child : Child) × (get_elem? large i ≡ some child) × (child.node ≡ n)
+whose nodes place large others at i cut n found = chosen (eqb i at) found
+  where
+  by_item : (item : Option Child) → get_elem? large i ≡ item → (tile_of nodes place others i cut item).node ≡ some n
+    → (child : Child) × (get_elem? large i ≡ some child) × (child.node ≡ n)
+  by_item none _ found = absurd (grind only found)
+  by_item (some child) at_i found = (child, at_i, (let same : child.node ≡ n = grind only found in same))
+  chosen : (is : Bool) → (cond is (other_tile place i cut) (tile_of nodes place others i cut (get_elem? large i))).node ≡ some n
+    → (child : Child) × (get_elem? large i ≡ some child) × (child.node ≡ n)
+  chosen true found = absurd (grind only found)
+  chosen false found = by_item (get_elem? large i) refl found
+
+pub fair : (nodes : List Node) (place : Place) (least : ℕ) (large empties : List Child) (others at : ℕ)
+  (cuts : List Rattle.layout.types.Rect)
+  → Perm (large_of nodes place.folder least) large
+  → ((i : ℕ) (child : Child) → get_elem? large i ≡ some child → IsChild nodes place.folder child)
+  → (0 < rest_of nodes place.folder least → empties ≡ [])
+  → length (large ++ weighed least empties) ≤ length cuts
+  → length (large ++ weighed least empties) ≤ at
+  → Fair nodes place.folder (tiles_from nodes place (large ++ weighed least empties) others at 0 cuts)
+fair nodes place least large empties others at cuts same real alone enough before j node at_j unshown k n tile other at_k is_n at_n =
+  by_size (leb least node.size) refl
+  where
+  shown : List Child
+  shown = large ++ weighed least empties
+  start : ℕ
+  start = first_in (get_elem? nodes place.folder)
+  children : List Node
+  children = children_in nodes (get_elem? nodes place.folder)
+  by_size : (b : Bool) → leb least node.size ≡ b → node.size ≤ other.size
+  by_size true big =
+    let child : Child = record { size = node.size; node = start + j; } in
+    let listed : Mem child large = (std.List.Perm.mem_iff same).0 (large_has least start children j node at_j big) in
+    let found : ∥ ((i : ℕ) × (get_elem? shown i ≡ some child)) ∥₁ =
+      located shown child (mem-append_left (weighed least empties) listed) in
+    absurd (∥∥₁_elim found ⊥_prop (λ there.
+      let i = there.0 in
+      let low : i < length shown = inside shown i child there.1 in
+      let (cut, at_cut) = at_index cuts i (omega (low, enough)) in
+      let at_tile = tiles_at nodes place shown others at 0 cuts i cut at_cut in
+      let is_i : 0 + i ≡ i = omega in
+      unshown i (tile_for nodes place shown others at i cut)
+        (at_tile ∙ ap (λ n. some (tile_for nodes place shown others at n cut)) is_i)
+        (its_node nodes place shown others at i cut child there.1 (omega (low, before)))))
+  by_size false small = by_bytes (eqb node.size 0) refl
+    where
+    by_bytes : (b : Bool) → eqb node.size 0 ≡ b → node.size ≤ other.size
+    by_bytes true nothing =
+      let is : node.size ≡ 0 = (eqb-eq-true_iff node.size 0).0 nothing in
+      omega (is)
+    by_bytes false something =
+      let some_bytes : 0 < node.size =
+        (let not : node.size ≡ 0 → ⊥ = (eqb-eq-false_iff node.size 0).0 something in omega (not)) in
+      let counted = small_counted least children j node at_j small in
+      let no_empties : empties ≡ [] = alone (omega (some_bytes, counted)) in
+      let only_large : shown ≡ large = ap (λ list. large ++ weighed least list) no_empties ∙ std.List.append-nil large in
+      let (cut, at_cut, is_tile) = filling.at_tiles nodes place shown others at 0 cuts k tile at_k in
+      let numbered : (tile_for nodes place shown others at (0 + k) cut).node ≡ some n = ap (λ one. one.node) (sym is_tile) ∙ is_n in
+      let (child, at_child, child_n) = whose nodes place shown others at (0 + k) cut n numbered in
+      let is_k : 0 + k ≡ k = omega in
+      let in_large : get_elem? large k ≡ some child =
+        ap (λ list. get_elem? list k) (sym only_large) ∙ ap (get_elem? shown) (sym is_k) ∙ at_child in
+      let (node_there, at_there, size_is, _) = real k child in_large in
+      let one : node_there ≡ other =
+        (let both : some node_there ≡ some other = sym at_there ∙ ap (get_elem? nodes) child_n ∙ at_n in grind only both) in
+      let found : ∥ ((i : ℕ) × (get_elem? (large_of nodes place.folder least) i ≡ some child)) ∥₁ =
+        located (large_of nodes place.folder least) child ((std.List.Perm.mem_iff same).1 (mem_at large k child in_large)) in
+      let big : least ≤ child.size =
+        ∥∥₁_elim found le_prop (λ there. large_enough least start children there.0 child there.1) in
+      let small_one : node.size < least = grind only small in
+      omega (small_one, big, size_is, ap (λ one. one.size) one)
+
+pub length_weighed : (least : ℕ) (list : List Child) → length (weighed least list) ≡ length list
+length_weighed _ [] = refl
+length_weighed least (_ ∷ rest) = let later = length_weighed least rest in omega (later)
+
+pub sized : (list : List Child) (rest : ℕ) → length list ≤ length (sizes_from list rest)
+sized [] _ = omega
+sized (_ ∷ list) rest = let later = sized list rest in omega (later)
+
+-- A child is large or of 0 bytes, never both.
+counted_apart : (least : ℕ) → 0 < least → (most start : ℕ) (first : Node) (rest : List Node)
+  → ((few at : ℕ) → length (large_from least at rest) + length (empty_from few at rest) ≤ length rest)
+  → (big : Bool) → leb least first.size ≡ big → (empty : Bool) → eqb first.size 0 && ltb 0 most ≡ empty
+  → length (cond big [ record { size = first.size; node = start; } ] [] ++ large_from least (start + 1) rest)
+    + length (cond empty (record { size = 0; node = start; } ∷ empty_from (most - 1) (start + 1) rest)
+        (empty_from most (start + 1) rest))
+    ≤ length (first ∷ rest)
+counted_apart least some_bytes most start first rest _ true fits true nothing =
+  let large : least ≤ first.size = grind only fits in
+  let zero_bytes : first.size ≡ 0 = grind (default_tactic, nothing) in
+  absurd (omega (large, zero_bytes, some_bytes))
+counted_apart _ _ most start _ _ later true _ false _ = let here = later most (start + 1) in omega (here)
+counted_apart _ _ most start _ _ later false _ true _ = let here = later (most - 1) (start + 1) in omega (here)
+counted_apart _ _ most start _ _ later false _ false _ = let here = later most (start + 1) in omega (here)
+
+pub apart : (least : ℕ) → 0 < least → (most start : ℕ) (list : List Node)
+  → length (large_from least start list) + length (empty_from most start list) ≤ length list
+apart _ _ _ _ [] = omega
+apart least some_bytes most start (first ∷ rest) =
+  let big = leb least first.size in
+  let empty = eqb first.size 0 && ltb 0 most in
+  let counted = counted_apart least some_bytes most start first rest (λ few at. apart least some_bytes few at rest)
+    big refl empty refl in
+  subst (λ sum. sum ≤ length (first ∷ rest)) refl counted

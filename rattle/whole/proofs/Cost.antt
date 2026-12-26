@@ -33,7 +33,7 @@ Most old input new = spent input old new
 -- What opening the tile at `n` costs: nothing, unless it is the tile of `d`.
 abbrev Price : List Node → ℕ → List Tile → ℕ → Type 0
 Price nodes label tiles n = (tile_steps nodes label (get_elem? tiles n) n ≡ 0)
-  ⊎ ((tile : Tile) × (get_elem? tiles n ≡ some tile) × (tile.node ≡ some 1) × (tile_steps nodes label (get_elem? tiles n) n ≤ 20))
+  ⊎ ((tile : Tile) × (get_elem? tiles n ≡ some tile) × (tile.node ≡ some 1) × (tile_steps nodes label (get_elem? tiles n) n ≤ 22))
 
 price : (a b c d : Node) → b.first_child ≡ 3 → b.children ≡ 1 → c.kind ≡ File → d.kind ≡ File → (label : ℕ) (tiles : List Tile)
   → ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → Known tile) → (n : ℕ) → Price (a ∷ b ∷ c ∷ d ∷ []) label tiles n
@@ -47,10 +47,12 @@ price a b c d first count c_file d_file label tiles known n = at (get_elem? tile
       inl (ap (λ t. tile_steps nodes label t n) found ∙ ap (opening_steps nodes) closed)
     of tile found (some place) is_open =
       let (one, folder, _) = opens a b c d c_file d_file label tile n place (known n tile found) is_open in
-      let most : fill_steps nodes 1 ≡ 20 =
-        subst (λ f. std.Path.◌≡◌ (Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes f (f + b.children)) + 2)) 20)
+      let most : fill_steps nodes 1 ≡ 22 =
+        subst (λ f. std.Path.◌≡◌ (Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes f (f + b.children)) + 2)
+              + 2 * length (Rattle.core.specs.Sequences.Slice.between nodes f (f + b.children))) 22)
           (sym first)
-          (subst (λ m. Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes 3 (3 + m)) + 2) ≡ 20) (sym count)
+          (subst (λ m. Rattle.map.specs.filling (length (Rattle.core.specs.Sequences.Slice.between nodes 3 (3 + m)) + 2)
+              + 2 * length (Rattle.core.specs.Sequences.Slice.between nodes 3 (3 + m)) ≡ 22) (sym count)
             refl) in
       let cost : tile_steps nodes label (get_elem? tiles n) n ≡ fill_steps nodes place.folder =
         ap (λ t. tile_steps nodes label t n) found ∙ ap (opening_steps nodes) is_open in
@@ -59,11 +61,11 @@ price a b c d first count c_file d_file label tiles known n = at (get_elem? tile
     at none nothing = inl (ap (λ t. tile_steps nodes label t n) nothing)
     at (some tile) found = of tile found (opened nodes label tile n) refl
 
--- A round for each tile, and 20 once.
+-- A round for each tile, and 22 once.
 abbrev Looked : List Node → ℕ → List Tile → ℕ → Type 0
 Looked nodes label tiles n = (looking nodes label tiles n ≤ n)
   ⊎ ((j : ℕ) × (tile : Tile) × (j < n) × (get_elem? tiles j ≡ some tile) × (tile.node ≡ some 1)
-      × (looking nodes label tiles n ≤ n + 20))
+      × (looking nodes label tiles n ≤ n + 22))
 
 looked : (nodes : List Node) (label : ℕ) (tiles : List Tile) → ((n : ℕ) → Price nodes label tiles n)
   → ((i j : ℕ) (one other : Tile) → get_elem? tiles i ≡ some one → get_elem? tiles j ≡ some other → one.node ≡ some 1
@@ -102,14 +104,15 @@ arranged a b c d a1 a2 b1 b2 c_file d_file width map nodes_are folder no_drive f
     (subst (λ other. Made map.tree.nodes map.tree.hidden other 0 area (scaled 20 96) (length map.tiles) map.tiles) drive full.2) in
   let (five, known) = few a b c d map.tree.hidden a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
   let single = only_one a b c d map.tree.hidden a1 a2 b1 b2 c_file d_file area (scaled 20 96) (length map.tiles) map.tiles made in
-  let most : looking nodes label map.tiles (length map.tiles) ≤ length map.tiles + 20 =
+  let most : looking nodes label map.tiles (length map.tiles) ≤ length map.tiles + 22 =
     elim (looked nodes label map.tiles (price a b c d b1 b2 c_file d_file label map.tiles known) single (length map.tiles)) [
       | inl cheap ↦ omega cheap
       | inr (_, _, _, _, _, paid) ↦ paid
     ] in
-  let root : fill_steps nodes 0 ≡ 31 =
-    subst (λ f. filling (length (between nodes f (f + a.children)) + 2) ≡ 31) (sym a1)
-      (subst (λ m. filling (length (between nodes 1 (1 + m)) + 2) ≡ 31) (sym a2) refl) in
+  let root : fill_steps nodes 0 ≡ 35 =
+    subst (λ f. filling (length (between nodes f (f + a.children)) + 2) + 2 * length (between nodes f (f + a.children)) ≡ 35)
+      (sym a1)
+      (subst (λ m. filling (length (between nodes 1 (1 + m)) + 2) + 2 * length (between nodes 1 (1 + m)) ≡ 35) (sym a2) refl) in
   let same : arranging_of map ≡ 2 + fill_steps nodes 0 + looking nodes label map.tiles (length map.tiles) =
     ap (λ l. arranging l map.folder label map.tiles) nodes_are ∙ ap (λ f. arranging nodes f label map.tiles) folder in
   (five, omega (same, root, most, five))

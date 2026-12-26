@@ -106,6 +106,49 @@ fn least_size(total: u64, width: u32, height: u32) -> u64
     if least == 0 { 1 } else { least as u64 }
 }
 
+/// The room, in bytes, for the tiles of items of 0 bytes and the one of the rest: a seventh of what the folder has, so they take
+/// at most an eighth of its place. Where nothing has bytes, it is counted in tiles of `LEAST_PIXELS`.
+/// Steps: constant.
+fn empty_room(whole: u64, width: u32, height: u32) -> u64
+    ensures { result ≡ specs.empty_room whole (width * height) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if whole == 0 { width as u64 * height as u64 / LEAST_PIXELS as u64 } else { whole / 7 }
+}
+
+/// How many of the `others` items that are not large get a tile, where there is room for `slots` of the smallest. None, if one of
+/// them has bytes. If not all fit, one place stays for the tile of the rest.
+/// Steps: constant.
+fn empties_shown(rest: u64, others: u32, slots: u64) -> u32
+    ensures { result ≡ specs.empties_for_rest rest others slots }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if rest > 0 {
+        0
+    } else if others as u64 <= slots {
+        others
+    } else {
+        slots.saturating_sub(1) as u32
+    }
+}
+
+/// What the tile of the rest weighs, and 0 if there is none. Items without bytes get the weight of the smallest tile, at most
+/// the room, and never 0.
+/// Steps: constant.
+fn behind_weight(rest: u64, left: u32, least: u64, room: u64) -> u64
+    ensures { result ≡ specs.behind_weight rest left least room }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if rest > 0 {
+        return rest;
+    }
+    if left == 0 {
+        return 0;
+    }
+    let weight = if least < room { least } else { room };
+    if weight == 0 { 1 } else { weight }
+}
+
 /// The tile for item `i` of a folder: one of its large children, or all others together. Item `at` stands for what the drive
 /// uses beyond the files. `cut` is its part of the place.
 /// Steps: constant.
@@ -153,6 +196,7 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     ensures filled { specs.Filled tree.now.nodes tree.now.hidden place tiles.old tiles.new }
     ensures group { specs.Group tree.now.nodes place tiles.old tiles.new }
     ensures fast { result ≤ specs.fill_steps tree.now.nodes place.folder }
+    ensures fair { (made : List types.Tile) → tiles.new ≡ tiles.old ++ made → specs.Fair tree.now.nodes place.folder made }
 {
     let mut steps = Steps::none();
     let (width, height) = (place.area.width, place.area.height);
@@ -161,8 +205,28 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     }
     let whole = tree.node(place.folder).size.saturating_add(place.other);
     let least = least_size(whole, width, height);
-    let (shares, sorted) = tree.largest(place.folder, least);
+    let (mut shares, sorted) = tree.largest(place.folder, least);
     steps.add(sorted);
+    // A kept map leaves items out of its tree. They stand behind the last tile, with those that are too small to be seen.
+    let hidden = tree.hidden(place.folder);
+    let rest = shares.rest.saturating_add(hidden.bytes);
+    let others = shares.others.saturating_add(hidden.items);
+    // Items of 0 bytes get tiles only where no item with bytes is left out. Together they take at most an eighth of the place,
+    // and where nothing has bytes, they share it equally.
+    let room = empty_room(whole, width, height);
+    let shown = empties_shown(rest, others, room / least);
+    let (empties, listed) = tree.empties(place.folder, shown);
+    steps.add(listed);
+    // The items that are still left out.
+    let left = (others as usize).saturating_sub(empties.len()) as u32;
+    let mut joined = Steps::none();
+    for &empty in &empties {
+        joined.one();
+        // An item of no bytes gets the smallest tile.
+        shares.large.push(Child { size: least, node: empty.node });
+    }
+    steps.add(joined);
+    let behind = behind_weight(rest, left, least, room);
     let mut sizes = Vec::new();
     let mut taken = Steps::none();
     for &child in &shares.large {
@@ -170,12 +234,8 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
         sizes.push(child.size);
     }
     steps.add(taken);
-    // A kept map leaves items out of its tree. They stand behind the last tile, with those that are too small to be seen.
-    let hidden = tree.hidden(place.folder);
-    let rest = shares.rest.saturating_add(hidden.bytes);
-    let others = shares.others.saturating_add(hidden.items);
-    if rest > 0 {
-        sizes.push(rest);
+    if behind > 0 {
+        sizes.push(behind);
     }
     // What the drive uses beyond the files comes last, so its tile is the last one. No tile has the number `at` without it.
     let at = sizes.len();
@@ -188,7 +248,7 @@ fn fill(tree: &Tree, place: Place, tiles: &mut Vec<Tile>) -> Steps
     let mut written = Steps::none();
     for &cut in &cuts {
         written.one();
-        tiles.push(tile_for(tree, &shares.large, others, at, place, i, cut));
+        tiles.push(tile_for(tree, &shares.large, left, at, place, i, cut));
         i += 1;
     }
     steps.add(written);

@@ -2,7 +2,7 @@ pub from Rattle.disk.specs use spread
 from Rattle.disk.specs use spread
 from Prim.Native.Nat use ℕ, zero, suc, max, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 pub from Rattle.disk.specs use depth
-from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_of, counted, hidden_at, large_of, name, other_used, others_of, path, rest_of
+from Rattle.disk.specs use Followed, names_to, Descending, IsChild, children_in, children_of, empties_of, first_in, counted, hidden_at, large_of, name, other_used, others_of, path, rest_of
 from Rattle.disk.types use Child, Hidden, Node, Space, Tree
 from Rattle.layout.specs use AllApart, Apart, Tiled, areas, cutting, sum_to, window
 from Rattle.layout.types use Rect
@@ -107,7 +107,8 @@ IsLeast total pixels least = ((size : ℕ) → least ≤ size → (0 < size) × 
   × ((size : ℕ) → 0 < size → 12 * total ≤ size * pixels → least ≤ size)
 
 abbrev pub AllChildren : List Node → ℕ → List Child → Type 0
-AllChildren nodes folder children = (i : ℕ) (child : Child) → get_elem? children i ≡ some child → IsChild nodes folder child
+AllChildren nodes folder children = (i : ℕ) (child : Child) → get_elem? children i ≡ some child
+  → (node : Node) × (get_elem? nodes child.node ≡ some node) × (node.parent ≡ folder)
 
 abbrev pub AllInside : (width height : ℕ) → List Rect → Type 0
 AllInside width height cuts = (i : ℕ) (r : Rect) → get_elem? cuts i ≡ some r → (r.x + r.width ≤ width) × (r.y + r.height ≤ height)
@@ -128,19 +129,56 @@ behind_bytes nodes hidden folder least =
 abbrev pub behind_count : List Node → List Hidden → (folder least : ℕ) → ℕ
 behind_count nodes hidden folder least = min (2 ^ 32 - 1) (others_of nodes folder least + (hidden_at hidden folder).items)
 
+-- The room, in bytes, that the tiles of items of 0 bytes have together with the one of the rest: a seventh of what the folder
+-- has, so an eighth of the place. Where nothing has bytes, it is counted in the smallest tiles.
+abbrev pub empty_room : (whole pixels : ℕ) → ℕ
+empty_room whole pixels = cond (eqb whole 0) (pixels / 12) (whole / 7)
+
+abbrev pub empties_for_rest : (rest others slots : ℕ) → ℕ
+empties_for_rest rest others slots = cond (eqb rest 0) (cond (leb others slots) others (slots - 1)) 0
+
+-- The items of 0 bytes that get a tile. None, if an item with bytes is left out.
+abbrev pub empties_for : List Node → List Hidden → (folder least whole pixels : ℕ) → List Child
+empties_for nodes hidden folder least whole pixels = empties_of nodes folder
+  (empties_for_rest (behind_bytes nodes hidden folder least) (behind_count nodes hidden folder least)
+    (empty_room whole pixels / least))
+
+-- As a tile is cut, each of them weighs as the smallest one.
+abbrev pub weighed : (least : ℕ) → List Child → List Child
+weighed least [] = []
+weighed least (child ∷ children) = record { size = least; node = child.node; } ∷ weighed least children
+
+abbrev pub spare : (least room : ℕ) → ℕ
+spare least room = cond (eqb (cond (ltb least room) least room) 0) 1 (cond (ltb least room) least room)
+
+-- What the tile of the rest weighs, and 0 if there is none.
+abbrev pub behind_weight : (bytes left least room : ℕ) → ℕ
+behind_weight bytes left least room = cond (eqb bytes 0) (cond (eqb left 0) 0 (spare least room)) bytes
+
+-- No child of the folder is left out while a smaller one has a tile.
+abbrev pub Fair : List Node → (folder : ℕ) → List Tile → Type 0
+Fair nodes folder tiles = (j : ℕ) (node : Node) → get_elem? (children_in nodes (get_elem? nodes folder)) j ≡ some node
+  → ((k : ℕ) (tile : Tile) → get_elem? tiles k ≡ some tile → tile.node ≡ some (first_in (get_elem? nodes folder) + j) → ⊥)
+  → (k n : ℕ) (tile : Tile) (other : Node) → get_elem? tiles k ≡ some tile → tile.node ≡ some n → get_elem? nodes n ≡ some other
+  → node.size ≤ other.size
+
 -- The place got a tile for each large child of its folder, from the largest to the smallest, one for all others, and at the root
 -- of a drive one for what it uses beyond the files.
 abbrev pub Filled : List Node → List Hidden → Place → List Tile → List Tile → Type 0
 Filled nodes hidden place old new = (place.area.width < 4 → new ≡ old) × (place.area.height < 4 → new ≡ old)
   × ((folder : Node) → get_elem? nodes place.folder ≡ some folder → 4 ≤ place.area.width → 4 ≤ place.area.height
-     → (least : ℕ) × (large : List Child) × (cuts : List Rect)
+     → (least : ℕ) × (large empties shown : List Child) × (left behind : ℕ) × (cuts : List Rect)
        × IsLeast (min (folder.size + place.other) (2 ^ 64 - 1)) (place.area.width * place.area.height) least
        × Perm (large_of nodes place.folder least) large
        × Descending large
-       × CutBySize place.area.width place.area.height
-           (sizes_from large (behind_bytes nodes hidden place.folder least) ++ beside place.other) cuts
-       × (new ≡ old ++ tiles_from nodes place large (behind_count nodes hidden place.folder least)
-           (length (sizes_from large (behind_bytes nodes hidden place.folder least))) 0 cuts))
+       × (empties ≡ empties_for nodes hidden place.folder least (min (folder.size + place.other) (2 ^ 64 - 1))
+           (place.area.width * place.area.height))
+       × (shown ≡ large ++ weighed least empties)
+       × (left ≡ behind_count nodes hidden place.folder least - length empties)
+       × (behind ≡ behind_weight (behind_bytes nodes hidden place.folder least) left least
+           (empty_room (min (folder.size + place.other) (2 ^ 64 - 1)) (place.area.width * place.area.height)))
+       × CutBySize place.area.width place.area.height (sizes_from shown behind ++ beside place.other) cuts
+       × (new ≡ old ++ tiles_from nodes place shown left (length (sizes_from shown behind)) 0 cuts))
 
 -- `r` lies in `area`.
 abbrev pub Inside : Rect → Rect → Type 0
@@ -1500,8 +1538,9 @@ TooLarge state = TooLargeStage state.stage
 abbrev pub filling : ℕ → ℕ
 filling children = 4 * children + cutting children
 
+-- With a pass to list the items of 0 bytes, and one to add them.
 abbrev pub fill_steps : List Node → ℕ → ℕ
-fill_steps nodes folder = filling (children_of nodes folder + 2)
+fill_steps nodes folder = filling (children_of nodes folder + 2) + 2 * children_of nodes folder
 
 abbrev pub opening_steps : List Node → Option Place → ℕ
 opening_steps nodes none = 0

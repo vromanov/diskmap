@@ -31,7 +31,7 @@ with_rest [] rest = refl
 with_rest (child ∷ children) rest = ap (λ list. child.size ∷ list) (with_rest children rest)
 
 -- Each tile is that of a cut.
-at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
+pub at_tiles : (nodes : List Node) (place : Place) (large : List Child) (others at i : ℕ) (cuts : List Rect) (j : ℕ) (tile : Tile)
   → get_elem? (tiles_from nodes place large others at i cuts) j ≡ some tile
   → (cut : Rect) × (get_elem? cuts j ≡ some cut) × (tile ≡ tile_for nodes place large others at (i + j) cut)
 at_tiles _ _ _ _ _ _ [] _ _ found = absurd (grind only found)
@@ -55,7 +55,7 @@ same_for nodes place large others at i cut real = chosen (eqb i at)
   by_item : (item : Option Child) → get_elem? large i ≡ item → Same nodes place cut (tile_of nodes place others i cut item)
   by_item none _ = (refl, refl, refl, refl, λ n found. absurd (grind only found))
   by_item (some child) at_i =
-    let (node, at_node, _, _) = real i child at_i in
+    let (node, at_node, _) = real i child at_i in
     (refl, refl, refl, refl, λ n found.
       let same : child.node ≡ n = grind only found in omega (at_bound nodes child.node at_node, same))
   chosen : (is : Bool) → Same nodes place cut (cond is (other_tile place i cut) (tile_of nodes place others i cut (get_elem? large i)))
