@@ -121,9 +121,6 @@ room_broken owner (first ∷ rest) name after p q links names full room =
   room_broken owner rest name after (with_name owner first p) (with_name 0 first q)
     (grind (links, length-append)) (grind (names, length-append)) full room.2
 
-pub no_attributes : (bytes : List ℕ) → has_attributes bytes ≡ false → record_facts bytes ≡ ([], false)
-no_attributes bytes missing = grind (missing)
-
 pub with_attributes : (bytes : List ℕ) → has_attributes bytes ≡ true
   → record_facts bytes ≡ facts (suc (length bytes)) (attributes_from bytes)
 with_attributes bytes started = grind (started)

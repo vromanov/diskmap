@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_same
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use refl, inl, inr, List, [], ◌∷◌, ◌≡◌
 from std.Path use ap, subst, sym, ◌∙◌
@@ -11,11 +11,15 @@ from std.Option use some
 from native.List use get_elem?, length, set, take
 from Rattle.listing.specs use AddsChain, Named, Opened
 from Rattle.steps.contracts use Steps-read-Hidden
-from Rattle.listing.crate.needs use kernel-has_zero-returns-clause-none-goal, list-calls-preserved-goal,
-    list-create-opened-allowed-goal, list-information-answer-allowed-goal, list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-added-allowed-goal, list-numbered-numbered-allowed-goal,
-    kernel-open_short-create_short-requires-clause-ends-goal, kernel-open_short-returns-clause-given-goal, kernel-open_short-returns-clause-refused-goal, kernel-open_long-create_long-requires-clause-ends-goal, kernel-open_long-returns-clause-given-goal, kernel-open_long-returns-clause-refused-goal
+from Rattle.listing.crate.needs use
+  list-calls-preserved-goal, list-create-opened-allowed-goal, list-information-answer-allowed-goal,
+  list-last_error-error-allowed-goal, list-close-allowed-goal, list-close-then-not-added-allowed-goal,
+  list-numbered-numbered-allowed-goal, kernel-open_short-returns-clause-given-goal,
+  kernel-open_short-returns-clause-refused-goal, kernel-open_long-returns-clause-given-goal,
+  kernel-open_long-returns-clause-refused-goal
+from native.List use elements
 
-pub ruleset default_tactic = (auto)
+pub ruleset default_tactic = (auto, at_set_same, elements)
 
 -- Writing a zero directly after the path leaves the path in front of it.
 kept : (path rest : List ℕ) → take (length path) (set (path ++ rest) (length path) 0) ≡ path
@@ -35,13 +39,6 @@ copied : (path front rest kept-rest buffer : List ℕ) (at : ℕ) → buffer ≡
   → at ≡ length path → at < length buffer → Named path (set buffer at 0)
 copied path front rest kept-rest buffer at split front-is rest-is here inside =
   named path kept-rest buffer at (split ∙ ap (λ f. f ++ rest) front-is ∙ ap (λ r. path ++ r) rest-is) here inside
-
--- The zero is the unit that was written directly after the path.
-pub kernel-open_short-create_short-requires-clause-ends {𝓁} : kernel-open_short-create_short-requires-clause-ends-goal {𝓁}
-kernel-open_short-create_short-requires-clause-ends known =
-  ( known.len-2.result
-  , at_set_same known.borrow-split_at_mut.new known.len-2.result 0
-      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length)))
 
 pub kernel-open_short-returns-clause-given {𝓁} : kernel-open_short-returns-clause-given-goal {𝓁}
 kernel-open_short-returns-clause-given known folder found =
@@ -64,13 +61,6 @@ kernel-open_short-returns-clause-refused known found =
       known.end-value-field-1 known.len-2.ensures.value
       (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length))
   , subst (λ handle. Opened name handle) (known.opened.ensures.refused found) known.create_short.ensures.asked )
-
--- The zero is the unit that was written directly after the path.
-pub kernel-open_long-create_long-requires-clause-ends {𝓁} : kernel-open_long-create_long-requires-clause-ends-goal {𝓁}
-kernel-open_long-create_long-requires-clause-ends known =
-  ( known.len-2.result
-  , at_set_same known.borrow-split_at_mut.new known.len-2.result 0
-      (grind (known.len-2.ensures.value, known.requires.fits, known.ranges-returned-name-units.name-units-length)))
 
 pub kernel-open_long-returns-clause-given {𝓁} : kernel-open_long-returns-clause-given-goal {𝓁}
 kernel-open_long-returns-clause-given known folder found =
@@ -138,9 +128,3 @@ list-close-then-not-added-allowed generics known allows = inr (inr (inr (inl (kn
 
 pub list-numbered-numbered-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → list-numbered-numbered-allowed-goal {𝓁}
 list-numbered-numbered-allowed generics known allows = inr (inr (inr (inr (known.this-call, _, allows))))
-
--- A unit that is found stands before the end, which the loop has passed.
-pub kernel-has_zero-returns-clause-none {𝓁} : kernel-has_zero-returns-clause-none-goal {𝓁}
-kernel-has_zero-returns-clause-none known _ at found =
-  let inside : at < length known.args.path.now = at_bound known.args.path.now at found in
-  known.loop-at.invariant.0 at (grind (inside, known.len.ensures.value, known.loop-at-test.is)) found

@@ -11,12 +11,6 @@ from std.List use List
 from std.Option use none, some
 from std.Path use ◌≡◌, ◌∙◌
 
-pub shift_small : (n : ℕ) → n ≤ 31 → (1 * 2 ^ n) % 2 ^ 64 ≡ 2 ^ n
-shift_small n small =
-  let up : 2 ^ n ≤ 2 ^ 31 = two-pow-le-two-pow n 31 small in
-  let fits : 1 * 2 ^ n < 2 ^ 64 = omega (up) in
-  mod-eq_of_lt fits ∙ omega
-
 pub shift_bound : (n : ℕ) → n ≤ 31 → 2 ^ n ≤ 2147483648
 shift_bound n small =
   let up : 2 ^ n ≤ 2 ^ 31 = two-pow-le-two-pow n 31 small in
@@ -25,11 +19,6 @@ shift_bound n small =
 pub small_record : (bytes : List ℕ) → record_bytes (get_or bytes 64 0) (cluster_bytes bytes) < 512 → boot bytes ≡ none
 small_record bytes small =
   let test : leb 512 (record_bytes (get_or bytes 64 0) (cluster_bytes bytes)) ≡ false = grind (small) in
-  grind (test)
-
-pub large_record : (bytes : List ℕ) → 65536 < record_bytes (get_or bytes 64 0) (cluster_bytes bytes) → boot bytes ≡ none
-large_record bytes large =
-  let test : leb (record_bytes (get_or bytes 64 0) (cluster_bytes bytes)) 65536 ≡ false = grind (large) in
   grind (test)
 
 pub readable : (bytes : List ℕ) → 65 ≤ length bytes → NtfsName bytes ≡ true → 0 < cluster_bytes bytes →

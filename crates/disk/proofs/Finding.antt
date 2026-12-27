@@ -64,10 +64,6 @@ kind_left others names chain (suc m) last kind short _ above =
     ap (down_names others names) cut ∙ down_snoc others names (take m chain) c in
   above (grind (auto)) ∙ sym (ap (λ list. wanted_kind list last) spelt)
 
-pub names_root : (fuel : ℕ) (nodes : List Node) (names : List ℕ) → names_to fuel nodes names 0 ≡ []
-names_root zero nodes names = refl
-names_root (suc fuel) nodes names = refl
-
 pub names_step : (fuel : ℕ) (nodes : List Node) (names : List ℕ) (i : ℕ) → 0 < i
   → names_to (suc fuel) nodes names i ≡ names_to fuel nodes names (parent_in (get_elem? nodes i)) ++ [ name nodes names i ]
 names_step fuel nodes names zero late = absurd (omega late)

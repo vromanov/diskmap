@@ -1,6 +1,5 @@
 -- What a tile is filled with, and the paths of the header.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.layout.types use Rect
 from Rattle.draw.specs use filled
 from Rattle.map.specs use caption_area, has_caption, inner, path_text, tile_fills, without_mark
@@ -81,7 +80,3 @@ shown_path nodes names i start shown out room inside is_path which =
       let plain : ltb 4 (length whole) ≡ false = (ltb-eq-false_iff 4 (length whole)).1 (omega (count, short)) in
       ap (λ n. drop n out) is_shown ∙ is_path ∙ sym (is_text ∙ ap (λ b. cond b (drop 4 whole) whole) plain)
   ]
-
-pub no_path : (nodes : List Node) (names : List ℕ) (i : ℕ) → 32768 < length (path nodes names i) → path_text nodes names i ≡ name nodes names i
-no_path nodes names i long = ap (λ b. cond b (name nodes names i) (without_mark (path nodes names i)))
-  ((ltb-eq-true_iff 32768 (length (path nodes names i))).1 long)

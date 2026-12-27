@@ -248,4 +248,3 @@ made_all nodes hidden other folder area label tiles (suc left) i sum made closed
   made_all nodes hidden other folder area label tiles left (i + 1) (omega sum)
     (made_step nodes hidden other folder area label i tiles tiles tile at_i made stays)
     (λ k one late at_k. closed k one (omega late) at_k)
-

@@ -17,12 +17,6 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
--- A byte that is there is what `get_or` gives.
-got : (list : List ℕ) (i value other : ℕ) → get_elem? list i ≡ some value → get_or list i other ≡ value
-got [] _ _ _ here = grind only here
-got (_ ∷ _) zero _ _ here = grind only here
-got (_ ∷ rest) (suc i) value other here = got rest i value other here
-
 -- One attribute of the walk: its bytes, and those of the attributes behind it.
 takes_next : (fuel : ℕ) (rest a : List ℕ) → attribute_at rest ≡ some a → length a ≢ 0
   → takes_from (suc fuel) rest ≡ stream_bytes a + takes_from fuel (drop (length a) rest)

@@ -20,17 +20,12 @@ pub mod examples
 
 from Prim.Native.Nat use ℕ, zero, suc, bit_and, bit_or, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.ntfs.crate.needs use
-  place_links-prove-goal,
-  tree_from_parts-prove-goal, tree_from_parts-prove-2-goal, tree_from_parts-prove-3-goal, tree_from_parts-prove-4-goal,
-  u16_at-returns-goal, u32_at-returns-goal, u64_at-returns-goal, uint-loop-i-preserved-goal, used-returns-goal,
-  repair_record-returns-then-bytes-bytes-goal, repair_record-returns-then-bytes-bytes-clause-written-goal,
-  runs-loop-at-init-goal, runs-returns-else-run-goal, runs-loop-at-preserved-goal, runs-returns-goal,
-  name_of-returns-then-length-len-goal, name_of-returns-then-value-eq2-goal, name_of-returns-then-parent-goal,
-  name_of-returns-goal, push_units-loop-i-preserved-goal, push_units-returns-clause-units-goal,
-  sectors_per_cluster-returns-clause-bound-goal, boot_sector-returns-then-record-gt65536-goal,
-  boot_sector-returns-goal, all_zero-loop-i-preserved-goal, all_zero-returns-goal,
-  all_zero-returns-then-bytes-ne0-goal, root_drive-loop-length-preserved-goal, repair_record-loop-i-preserved-goal,
-  repair_record-loop-j-preserved-goal
+  place_links-prove-goal, tree_from_parts-prove-goal, tree_from_parts-prove-2-goal, tree_from_parts-prove-4-goal,
+  uint-loop-i-preserved-goal, used-returns-goal, repair_record-returns-then-bytes-bytes-goal,
+  repair_record-returns-then-bytes-bytes-clause-written-goal, runs-loop-at-init-goal, runs-returns-else-run-goal,
+  runs-loop-at-preserved-goal, runs-returns-goal, push_units-loop-i-preserved-goal,
+  push_units-returns-clause-units-goal, all_zero-loop-i-preserved-goal, all_zero-returns-then-bytes-ne0-goal,
+  root_drive-loop-length-preserved-goal, repair_record-loop-i-preserved-goal, repair_record-loop-j-preserved-goal
 from Rattle.ntfs.crate.needs use add_extensions-loop-at-preserved-goal,
   add_extensions-returns-goal,
   add_extensions-returns-clause-ended-goal,
@@ -61,15 +56,11 @@ from Rattle.ntfs.crate.needs use
 from Rattle.ntfs.crate.proofs.Facts use units_length, or_false, or_true, part_is, seen_is, refused, taken, no_room,
   fact_data, fact_link, fact_other, data_here, data_later_fact, data_first_fact, link_found
 from Rattle.ntfs.specs use Name, Fact, takes, first_of, fact, no_fact, name_fact, data_fact, link_fact, name_head, name_fits, with_found, seen_after, units
-from Rattle.ntfs.crate.needs use parse_attributes-returns-else-u16_at-goal,
-  parse_attributes-returns-then-at-len-goal,
-  parse_attributes-loop-at-init-goal,
-  parse_attributes-returns-else-attribute_at-goal,
-  parse_attributes-returns-then-not-taken-goal,
-  parse_attributes-loop-at-preserved-goal,
-  parse_attributes-returns-goal
-from Rattle.ntfs.crate.proofs.Walking use names_step, seen_step, walk_snoc, facts_damaged, facts_end, facts_bad, facts_next,
-  kept, no_attributes, with_attributes, after_names, refused_takes, accepted_takes, no_room_for
+from Rattle.ntfs.crate.needs use
+  parse_attributes-loop-at-init-goal, parse_attributes-returns-else-attribute_at-goal,
+  parse_attributes-returns-then-not-taken-goal, parse_attributes-loop-at-preserved-goal, parse_attributes-returns-goal
+from Rattle.ntfs.crate.proofs.Walking use names_step, seen_step, walk_snoc, facts_damaged, facts_end, facts_bad,
+  facts_next, kept, with_attributes, after_names, refused_takes, accepted_takes, no_room_for
 from Rattle.ntfs.specs use record_facts, facts, names_of, with_names, seen_of, Kept, Room
 from Rattle.ntfs.crate.needs use push_jobs-loop-at-init-goal, push_jobs-loop-at-preserved-goal
 from Rattle.ntfs.crate.proofs.Reads use get_left, all_join, none_in, one_in, some_left, some_right, order_join, order_none,
@@ -120,11 +111,10 @@ from Rattle.ntfs.crate.needs use
 from Rattle.ntfs.crate.proofs.Walk use at_middle, texts_more, owners_more, entries_more, length_entries
 from Rattle.ntfs.specs use collected
 from Rattle.ntfs.crate.needs use
-  take_name-prove-4-goal, take_name-prove-6-goal, take_name-prove-8-goal,
-  take_name-returns-then-owner-len-clause-kept-goal, take_name-returns-then-owner-len-clause-summed-goal,
-  take_name-returns-then-kind_bits-eq0-clause-kept-goal, take_name-returns-then-deref-clause-kept-goal,
-  take_name-returns-then-name_length-len-clause-kept-goal, take_name-returns-clause-kept-goal,
-  take_name-returns-clause-summed-goal
+  take_name-prove-4-goal, take_name-returns-then-owner-len-clause-kept-goal,
+  take_name-returns-then-owner-len-clause-summed-goal, take_name-returns-then-kind_bits-eq0-clause-kept-goal,
+  take_name-returns-then-deref-clause-kept-goal, take_name-returns-then-name_length-len-clause-kept-goal,
+  take_name-returns-clause-kept-goal, take_name-returns-clause-summed-goal
 from Rattle.ntfs.crate.proofs.Walk use outside, unused, seen_before, name_outside, shown, shown_item, takes_name,
   nothing, at_flag, bytes_none, bytes_plain, text_length, one_entry, takes_hold, stays, summed_more, of_file,
   of_folder, of_shortcut, of_again
@@ -135,8 +125,7 @@ from Rattle.ntfs.crate.needs use
   children_table-loop-part-preserved-goal, children_table-returns-then-total-gt4294967295-goal,
   children_table-returns-then-total-gt4294967295-clause-fast-goal, children_table-loop-place_part-init-goal,
   children_table-place_links-placed-requires-goal, children_table-loop-place_part-preserved-goal,
-  children_table-returns-goal, children_table-returns-clause-fast-goal,
-  tree_from_parts-children_table-table-requires-goal
+  children_table-returns-goal, tree_from_parts-children_table-table-requires-goal
 from Rattle.ntfs.crate.proofs.Table use used_by_snoc, links_snoc, size_snoc, counted_part, summed_up, free_places,
   names_more, finished, moved_start, kept_first, before, fitting, failed
 from Rattle.ntfs.specs use validate_parts as validate_parts_of
@@ -149,16 +138,15 @@ from Rattle.ntfs.crate.proofs.Table use set_same, set_other, length_set_of, used
   counted_outside, counted_more, same_or_not
 from Rattle.ntfs.specs use counted_at, used_in, in_folder, tally, usable
 from Rattle.ntfs.types use Link
-from Rattle.ntfs.crate.needs use
-  place_links-loop-current-preserved-goal, place_links-returns-clause-placed-goal
+from Rattle.ntfs.crate.needs use place_links-loop-current-preserved-goal
 from Rattle.ntfs.crate.proofs.Table use put, tally_append, place_inside
 from Rattle.ntfs.specs use Placed, FreePlaces, named_in
 from Rattle.ntfs.crate.proofs.Table use tally_snoc, named_in_append
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from native.List use take, length-take, take-append-drop
-from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, small_record, large_record, readable
+from Rattle.ntfs.crate.proofs.Boot use shift_bound, small_record, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
-from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
+from Rattle.ntfs.crate.proofs.Names use units_next
 from Rattle.ntfs.crate.proofs.Lists use at_value, drop_end
 from Rattle.ntfs.crate.proofs.RunList use then_nothing, then_one, then_end, no_more, end_byte, refused_run, read_run
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
@@ -186,114 +174,14 @@ pub from native.Bits use bit_laws as bit_rules, digit_laws as digit_rules
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
 from Rattle.alloc.specs.Lemmas.Lists use take_next as take_next_step, drop_next as drop_next_step
 from native.List use elements
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from native.List use take_of_length-le
 
-pub ruleset default_tactic = (auto, with_powers, take_next_step, elements)
-
-pub little_two : (bytes : List ℕ) (at : ℕ) → little bytes at 2 ≡ get_or bytes at 0 + 256 * get_or bytes (at + 1) 0
-little_two bytes at = grind
-
-pub little_four : (bytes : List ℕ) (at : ℕ) → little bytes at 4 ≡
-  get_or bytes at 0 + 256 * get_or bytes (at + 1) 0 + 65536 * get_or bytes (at + 2) 0 + 16777216 * get_or bytes (at + 3) 0
-little_four bytes at = grind
-
-pub little_eight : (bytes : List ℕ) (at : ℕ) → little bytes at 8 ≡
-  get_or bytes at 0 + 256 * get_or bytes (at + 1) 0 + 65536 * get_or bytes (at + 2) 0 + 16777216 * get_or bytes (at + 3) 0
-    + 4294967296 * get_or bytes (at + 4) 0 + 1099511627776 * get_or bytes (at + 5) 0
-    + 281474976710656 * get_or bytes (at + 6) 0 + 72057594037927936 * get_or bytes (at + 7) 0
-little_eight bytes at = grind
+pub ruleset default_tactic = (auto, with_powers, take_next_step, elements, with_elements, take_of_length-le, shift_bound)
 
 pub of_little_two : (a b : ℕ) → of_little_endian [ a, b ] ≡ a + 256 * b
 unfolding of_little_endian
 of_little_two a b = grind
-
-pub of_little_four : (a b c d : ℕ) → of_little_endian [ a, b, c, d ] ≡
-  a + 256 * b + 65536 * c + 16777216 * d
-unfolding of_little_endian
-of_little_four a b c d = grind
-
-pub of_little_eight : (a b c d e f g h : ℕ) → of_little_endian [ a, b, c, d, e, f, g, h ] ≡
-  a + 256 * b + 65536 * c + 16777216 * d + 4294967296 * e + 1099511627776 * f
-    + 281474976710656 * g + 72057594037927936 * h
-unfolding of_little_endian
-of_little_eight a b c d e f g h = grind
-
-mod _ where
-  unfolding little u16_at u32_at u64_at of_little_endian
-
-  pub u16_at-returns {𝓁} : u16_at-returns-goal {𝓁}
-  u16_at-returns known =
-    let bytes = known.args.bytes.now in
-    let at = known.args.at in
-    let low_at : at < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes.is) in
-    let high_at : at + 1 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-2.is) in
-    let low_is : get_elem? bytes at ≡ some (get_or bytes at 0) = get_elem?-eq-get_or bytes 0 low_at in
-    let high_is : get_elem? bytes (at + 1) ≡ some (get_or bytes (at + 1) 0) = get_elem?-eq-get_or bytes 0 high_at in
-    let decoded : known.from_le_bytes.result ≡
-      known.element-bytes.value + 256 * known.element-bytes-2.value =
-      grind only (known.from_le_bytes.ensures.value.0, of_little_two) in
-    let same : known.element-bytes.value + 256 * known.element-bytes-2.value ≡ little bytes at 2 =
-      grind only (known.element-bytes.is, known.element-bytes-2.is, low_is, high_is, little_two) in
-    grind only (default_tactic, decoded, same, known.if-end-len.is, known.len.ensures.value,
-      known.at-overflow_add-at, known.checked_add-end.ensures.value, known.in-Some.is)
-
-  pub u32_at-returns {𝓁} : u32_at-returns-goal {𝓁}
-  u32_at-returns known =
-    let bytes = known.args.bytes.now in
-    let at = known.args.at in
-    let low_at : at < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes.is) in
-    let high_at : at + 1 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-2.is) in
-    let third_at : at + 2 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-3.is) in
-    let fourth_at : at + 3 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-4.is) in
-    let low_is : get_elem? bytes at ≡ some (get_or bytes at 0) = get_elem?-eq-get_or bytes 0 low_at in
-    let high_is : get_elem? bytes (at + 1) ≡ some (get_or bytes (at + 1) 0) = get_elem?-eq-get_or bytes 0 high_at in
-    let third_is : get_elem? bytes (at + 2) ≡ some (get_or bytes (at + 2) 0) = get_elem?-eq-get_or bytes 0 third_at in
-    let fourth_is : get_elem? bytes (at + 3) ≡ some (get_or bytes (at + 3) 0) = get_elem?-eq-get_or bytes 0 fourth_at in
-    let decoded : known.from_le_bytes.result ≡
-      known.element-bytes.value + 256 * known.element-bytes-2.value + 65536 * known.element-bytes-3.value
-        + 16777216 * known.element-bytes-4.value =
-      grind only (known.from_le_bytes.ensures.value.0, of_little_four) in
-    let same : known.element-bytes.value + 256 * known.element-bytes-2.value + 65536 * known.element-bytes-3.value
-        + 16777216 * known.element-bytes-4.value ≡ little bytes at 4 =
-      grind only (known.element-bytes.is, known.element-bytes-2.is, known.element-bytes-3.is, known.element-bytes-4.is,
-        low_is, high_is, third_is, fourth_is, little_four) in
-    grind only (default_tactic, decoded, same, known.if-end-len.is, known.len.ensures.value,
-      known.at-overflow_add-at, known.checked_add-end.ensures.value, known.in-Some.is)
-
-  pub u64_at-returns {𝓁} : u64_at-returns-goal {𝓁}
-  u64_at-returns known =
-    let bytes = known.args.bytes.now in
-    let at = known.args.at in
-    let low_at : at < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes.is) in
-    let high_at : at + 1 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-2.is) in
-    let third_at : at + 2 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-3.is) in
-    let fourth_at : at + 3 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-4.is) in
-    let fifth_at : at + 4 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-5.is) in
-    let sixth_at : at + 5 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-6.is) in
-    let seventh_at : at + 6 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-7.is) in
-    let eighth_at : at + 7 < length bytes = grind (known.if-end-len.is, known.len.ensures.value, known.element-bytes-8.is) in
-    let low_is : get_elem? bytes at ≡ some (get_or bytes at 0) = get_elem?-eq-get_or bytes 0 low_at in
-    let high_is : get_elem? bytes (at + 1) ≡ some (get_or bytes (at + 1) 0) = get_elem?-eq-get_or bytes 0 high_at in
-    let third_is : get_elem? bytes (at + 2) ≡ some (get_or bytes (at + 2) 0) = get_elem?-eq-get_or bytes 0 third_at in
-    let fourth_is : get_elem? bytes (at + 3) ≡ some (get_or bytes (at + 3) 0) = get_elem?-eq-get_or bytes 0 fourth_at in
-    let fifth_is : get_elem? bytes (at + 4) ≡ some (get_or bytes (at + 4) 0) = get_elem?-eq-get_or bytes 0 fifth_at in
-    let sixth_is : get_elem? bytes (at + 5) ≡ some (get_or bytes (at + 5) 0) = get_elem?-eq-get_or bytes 0 sixth_at in
-    let seventh_is : get_elem? bytes (at + 6) ≡ some (get_or bytes (at + 6) 0) = get_elem?-eq-get_or bytes 0 seventh_at in
-    let eighth_is : get_elem? bytes (at + 7) ≡ some (get_or bytes (at + 7) 0) = get_elem?-eq-get_or bytes 0 eighth_at in
-    let decoded : known.from_le_bytes.result ≡
-      known.element-bytes.value + 256 * known.element-bytes-2.value + 65536 * known.element-bytes-3.value
-        + 16777216 * known.element-bytes-4.value + 4294967296 * known.element-bytes-5.value
-        + 1099511627776 * known.element-bytes-6.value + 281474976710656 * known.element-bytes-7.value
-        + 72057594037927936 * known.element-bytes-8.value =
-      grind only (known.from_le_bytes.ensures.value.0, of_little_eight) in
-    let same : known.element-bytes.value + 256 * known.element-bytes-2.value + 65536 * known.element-bytes-3.value
-        + 16777216 * known.element-bytes-4.value + 4294967296 * known.element-bytes-5.value
-        + 1099511627776 * known.element-bytes-6.value + 281474976710656 * known.element-bytes-7.value
-        + 72057594037927936 * known.element-bytes-8.value ≡ little bytes at 8 =
-      grind only (known.element-bytes.is, known.element-bytes-2.is, known.element-bytes-3.is, known.element-bytes-4.is,
-        known.element-bytes-5.is, known.element-bytes-6.is, known.element-bytes-7.is, known.element-bytes-8.is,
-        low_is, high_is, third_is, fourth_is, fifth_is, sixth_is, seventh_is, eighth_is, little_eight) in
-    grind only (default_tactic, decoded, same, known.if-end-len.is, known.len.ensures.value,
-      known.at-overflow_add-at, known.checked_add-end.ensures.value, known.in-Some.is)
 
 mod _ where
   unfolding little
@@ -566,68 +454,6 @@ mod _ where
     sym (same ∙ ap (then_runs known.loop-at.result) nothing ∙ then_end known.loop-at.result)
 
 mod _ where
-  unfolding little u64_at
-
-  pub name_of-returns-then-length-len {𝓁} : name_of-returns-then-length-len-goal {𝓁}
-  name_of-returns-then-length-len known =
-    let value = known.args.value.now in
-    let counted : get_or value 64 0 ≡ known.element-value.value =
-      at_value value 64 known.element-value.value known.element-value.is in
-    let enough : 66 ≤ length value = omega (known.if-len-lt66.is, known.len.ensures.value) in
-    let past : (length value - 66) / 2 < get_or value 64 0 =
-      omega (counted, known.length.is, known.len-2.ensures.value, known.if-length-len.is) in
-    sym (head_long value enough past)
-
-  pub name_of-returns-then-value-eq2 {𝓁} : name_of-returns-then-value-eq2-goal {𝓁}
-  name_of-returns-then-value-eq2 known =
-    let value = known.args.value.now in
-    let counted : get_or value 64 0 ≡ known.element-value.value =
-      at_value value 64 known.element-value.value known.element-value.is in
-    let kind : get_or value 65 0 ≡ known.element-value-2.value =
-      at_value value 65 known.element-value-2.value known.element-value-2.is in
-    let enough : 66 ≤ length value = omega (known.if-len-lt66.is, known.len.ensures.value) in
-    let fits : get_or value 64 0 ≤ (length value - 66) / 2 =
-      omega (counted, known.length.is, known.len-2.ensures.value, known.if-length-len.is) in
-    let found : name_head value ≡ some none = head_dos value enough fits (kind ∙ known.if-value-eq2.is) in
-    grind only (found)
-
-  pub name_of-returns-then-parent {𝓁} : name_of-returns-then-parent-goal {𝓁}
-  name_of-returns-then-parent known =
-    let value = known.args.value.now in
-    let counted : get_or value 64 0 ≡ known.element-value.value =
-      at_value value 64 known.element-value.value known.element-value.is in
-    let kind : get_or value 65 0 ≡ known.element-value-2.value =
-      at_value value 65 known.element-value-2.value known.element-value-2.is in
-    let enough : 66 ≤ length value = omega (known.if-len-lt66.is, known.len.ensures.value) in
-    let fits : get_or value 64 0 ≤ (length value - 66) / 2 =
-      omega (counted, known.length.is, known.len-2.ensures.value, known.if-length-len.is) in
-    let long_name : eqb (get_or value 65 0) 2 ≡ false = grind (kind, known.if-value-eq2.is) in
-    let reference : little value 0 8 ≡ known.in_ok-u64_at.field-0 =
-      grind (known.u64_at.ensures.value, known.in_ok-u64_at.is, enough) in
-    let far : 4294967295 < little value 0 8 % 281474976710656 =
-      grind (reference, known.parent.is, known.if-parent.is) in
-    sym (head_far value enough fits long_name far)
-
-  pub name_of-returns {𝓁} : name_of-returns-goal {𝓁}
-  name_of-returns known =
-    let value = known.args.value.now in
-    let counted : get_or value 64 0 ≡ known.element-value.value =
-      at_value value 64 known.element-value.value known.element-value.is in
-    let kind : get_or value 65 0 ≡ known.element-value-2.value =
-      at_value value 65 known.element-value-2.value known.element-value-2.is in
-    let enough : 66 ≤ length value = omega (known.if-len-lt66.is, known.len.ensures.value) in
-    let fits : get_or value 64 0 ≤ (length value - 66) / 2 =
-      omega (counted, known.length.is, known.len-2.ensures.value, known.if-length-len.is) in
-    let long_name : eqb (get_or value 65 0) 2 ≡ false = grind (kind, known.if-value-eq2.is) in
-    let reference : little value 0 8 ≡ known.in_ok-u64_at.field-0 =
-      grind (known.u64_at.ensures.value, known.in_ok-u64_at.is, enough) in
-    let near : little value 0 8 % 281474976710656 ≤ 4294967295 =
-      grind (reference, known.parent.is, known.if-parent.is) in
-    let found : name_head value ≡ some (some (little value 0 8 % 281474976710656, get_or value 64 0)) =
-      head_found value enough fits long_name near in
-    grind only (found, reference, counted, known.parent.is, known.length.is)
-
-mod _ where
   unfolding little of_little_endian
 
   pub push_units-loop-i-preserved {𝓁} : push_units-loop-i-preserved-goal {𝓁}
@@ -692,14 +518,6 @@ mod _ where
         known.element-bytes.is nonzero prefix in
     grind (default_tactic, answer)
 
-  pub all_zero-returns {𝓁} : all_zero-returns-goal {𝓁}
-  all_zero-returns known =
-    let (bound, prefix, counted) = known.loop-i.invariant in
-    let at_end : known.loop-i.i ≡ length known.args.bytes.now = omega (bound, known.loop-i-test.is) in
-    let whole : take known.loop-i.i known.args.bytes.now ≡ known.args.bytes.now =
-      grind (at_end, take-length known.args.bytes.now) in
-    grind (default_tactic, prefix, whole)
-
 mod _ where
   unfolding root_drive path_length
 
@@ -717,80 +535,6 @@ mod _ where
       grind (default_tactic, known.length.is, dropped, nonzero, relation) in
     (next_bound, next_relation, omega (counted, known.one.ensures.value, known.length.is))
 
-
-mod _ where
-  unfolding little u16_at u32_at u64_at
-
-  pub sectors_per_cluster-returns-clause-bound {𝓁} : sectors_per_cluster-returns-clause-bound-goal {𝓁}
-  sectors_per_cluster-returns-clause-bound known = elim known.if-code-le128.branch [
-    | inl low ↦ omega (low.value-is, low.if-code-le128.is)
-    | inr high ↦ elim high.if-code-ge225.branch [
-        | inl large ↦
-          let narrow : 256 - known.args.code ≤ 31 = omega (large.if-code-ge225.is) in
-          let value : known.if-code-le128.value ≡ 2 ^ (256 - known.args.code) =
-            high.value-is ∙ large.value-is ∙ shift_small (256 - known.args.code) narrow in
-          omega (value, shift_bound (256 - known.args.code) narrow)
-        | inr none_fits ↦ omega (high.value-is, none_fits.value-is)
-      ]
-  ]
-
-  cluster_is : (bytes : List ℕ) (sector per code cluster : ℕ) → 65 ≤ length bytes → sector ≡ little bytes 11 2 →
-    get_elem? bytes 13 ≡ some code → per ≡ sectors_per_cluster code → cluster ≡ sector * per → cluster ≡ cluster_bytes bytes
-  cluster_is bytes sector per code cluster long sector_is element per_is product =
-    let code_is : get_or bytes 13 0 ≡ code = at_value bytes 13 code element in
-    product ∙ ap (λ x. x * per) sector_is
-      ∙ ap (λ x. little bytes 11 2 * x) (per_is ∙ ap sectors_per_cluster (sym code_is))
-
-  record_is : (bytes : List ℕ) (code cluster size : ℕ) → get_elem? bytes 64 ≡ some code → cluster ≡ cluster_bytes bytes →
-    size ≡ record_bytes code cluster → size ≡ record_bytes (get_or bytes 64 0) (cluster_bytes bytes)
-  record_is bytes code cluster size element cluster_value value =
-    let code_is : get_or bytes 64 0 ≡ code = at_value bytes 64 code element in
-    value ∙ ap (λ x. record_bytes x cluster) (sym code_is) ∙ ap (record_bytes (get_or bytes 64 0)) cluster_value
-
-  pub boot_sector-returns-then-record-gt65536 {𝓁} : boot_sector-returns-then-record-gt65536-goal {𝓁}
-  boot_sector-returns-then-record-gt65536 known =
-    let bytes = known.args.bytes.now in
-    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
-    let sector_is : known.sector.result ≡ little bytes 11 2 =
-      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
-    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
-          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
-          known.sectors_per_cluster.ensures.value known.cluster.is in
-    let size : known.record_bytes-record.result ≡ record_bytes (get_or bytes 64 0) (cluster_bytes bytes) =
-      record_is bytes known.element-bytes-2.value known.cluster.result known.record_bytes-record.result
-        known.element-bytes-2.is cluster known.record_bytes-record.ensures.value in
-    let refused : boot bytes ≡ none = elim known.after-if-record-lt512-2.branch [
-      | inl way ↦ small_record bytes (omega (size, way.if-record-lt512.is))
-      | inr way ↦ large_record bytes (omega (size, way.if-record-gt65536.is))
-    ] in
-    sym refused
-
-  pub boot_sector-returns {𝓁} : boot_sector-returns-goal {𝓁}
-  boot_sector-returns known =
-    let bytes = known.args.bytes.now in
-    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
-    let sector_is : known.sector.result ≡ little bytes 11 2 =
-      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
-    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
-          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
-          known.sectors_per_cluster.ensures.value known.cluster.is in
-    let size : known.record_bytes-record.result ≡ record_bytes (get_or bytes 64 0) (cluster_bytes bytes) =
-      record_is bytes known.element-bytes-2.value known.cluster.result known.record_bytes-record.result
-        known.element-bytes-2.is cluster known.record_bytes-record.ensures.value in
-    let lcn : known.in_ok-u64_at.field-0 ≡ little bytes 48 8 =
-      grind (known.u64_at.ensures.value, known.in_ok-u64_at.is, long) in
-    let near : known.in_ok-mft.field-0 ≡ known.in_ok-u64_at.field-0 * known.cluster.result
-        × known.in_ok-u64_at.field-0 * known.cluster.result < 2 ^ 64 =
-      (grind (known.checked_mul-mft.ensures.value, known.in_ok-mft.is),
-        grind (known.checked_mul-mft.ensures.value, known.in_ok-mft.is)) in
-    let product : known.in_ok-u64_at.field-0 * known.cluster.result ≡ little bytes 48 8 * cluster_bytes bytes =
-      ap (λ x. x * known.cluster.result) lcn ∙ ap (λ x. little bytes 48 8 * x) cluster in
-    let named : NtfsName bytes ≡ true =
-      grind (known.u32_at.ensures.value, known.in_ok-u32_at.is, known.if-u32_at-eq1397118030.is, long) in
-    let answer = readable bytes long named (omega (cluster, known.if-cluster-eq0.is))
-          (omega (size, known.if-record-lt512.is)) (omega (size, known.if-record-gt65536.is))
-          (omega (near.1, product)) in
-    sym (answer ∙ grind (cluster, size, near.0, product))
 
 -- The attribute list
 mod _ where
@@ -1437,29 +1181,6 @@ mod _ where
 -- All attributes of a record
 mod _ where
   unfolding little u16_at
-
-  pub parse_attributes-returns-else-u16_at {𝓁} : parse_attributes-returns-else-u16_at-goal {𝓁}
-  parse_attributes-returns-else-u16_at known =
-    let bytes = known.args.bytes.now in
-    let owner = known.args.owner in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let missing : has_attributes bytes ≡ false =
-      grind (known.u16_at-start.ensures.value, known.in-None.is) in
-    let same : new ≡ old = known.end-part in
-    let (stays, error) = after_names owner [] old new same in
-    (stays, inl (error, ap (λ walk. walk.1) (no_attributes bytes missing)))
-
-  pub parse_attributes-returns-then-at-len {𝓁} : parse_attributes-returns-then-at-len-goal {𝓁}
-  parse_attributes-returns-then-at-len known =
-    let bytes = known.args.bytes.now in
-    let owner = known.args.owner in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let missing : has_attributes bytes ≡ false =
-      grind (known.u16_at-start.ensures.value, known.in-Some.is, known.at.is, known.if-at-len.is, known.len.ensures.value) in
-    let (stays, error) = after_names owner [] old new known.end-part in
-    (stays, inl (error, ap (λ walk. walk.1) (no_attributes bytes missing)))
 
   pub parse_attributes-loop-at-init {𝓁} : parse_attributes-loop-at-init-goal {𝓁}
   parse_attributes-loop-at-init known =
@@ -2176,31 +1897,11 @@ counted_slot count q q_in = grind (q_in)
 no_name : (count r part k : ℕ) (link : Link) → in_folder link count r ≡ false → named_in count r part k [ link ] ≡ []
 no_name count r part k link other = grind (other)
 
-take_every : {A : Type 0} (xs : List A) (n : ℕ) → length xs ≤ n → take n xs ≡ xs
-take_every [] n past = grind
-take_every (x ∷ rest) zero past = absurd (grind (past))
-take_every (x ∷ rest) (suc n) past = ap (λ items. x ∷ items) (take_every rest n (grind (past)))
-
 not_usable : (link : Link) (count r : ℕ) → usable link count ≡ false → in_folder link count r ≡ false
 not_usable link count r unfit = grind (unfit)
 
 folder_of : (link : Link) (count : ℕ) → usable link count ≡ true → in_folder link count link.parent ≡ true
 folder_of link count fits = grind (fits)
-
-pub place_links-returns-clause-placed {𝓁} : place_links-returns-clause-placed-goal {𝓁}
-place_links-returns-clause-placed known =
-  let (bound, steps, placed) = known.loop-current.invariant in
-  let links = known.args.links.now in
-  let whole : take known.loop-current.current links ≡ links =
-    take_every links known.loop-current.current (grind (known.loop-current-test.is, known.len.ensures.value)) in
-  let start_is : known.args.start.new ≡ known.loop-current.start = known.end-start in
-  let kids_is : known.args.kids.new ≡ known.loop-current.kids = known.end-kids in
-  subst (λ done. Placed known.args.count known.args.part done known.args.start.old known.args.start.new
-      known.args.kids.old known.args.kids.new) whole
-    (subst (λ s. Placed known.args.count known.args.part (take known.loop-current.current links) known.args.start.old s
-        known.args.kids.old known.args.kids.new) (sym start_is)
-      (subst (λ k. Placed known.args.count known.args.part (take known.loop-current.current links) known.args.start.old
-          known.loop-current.start known.args.kids.old k) (sym kids_is) placed))
 
 pub place_links-loop-current-preserved {𝓁} : place_links-loop-current-preserved-goal {𝓁}
 place_links-loop-current-preserved known =
@@ -2437,15 +2138,6 @@ children_table-returns known =
   (fits, sized,
     finished count all_parts known.loop-place_part.start known.loop-place_part.kids first whole kids_size named_all)
 
-pub children_table-returns-clause-fast {𝓁} : children_table-returns-clause-fast-goal {𝓁}
-children_table-returns-clause-fast known =
-  let (below, steps, fits, sized, kids_size, first, starts, names) = known.loop-place_part.invariant in
-  let all_parts = known.args.parts.now in
-  let p = known.loop-place_part.place_part in
-  let at_end : p ≡ length all_parts = omega (below, known.loop-place_part-test.is, known.len.ensures.value) in
-  let all : take p all_parts ≡ all_parts = ap (λ q. take q all_parts) at_end ∙ take-length all_parts in
-  omega (steps, at_end, ap links_of all)
-
 pub tree_from_parts-children_table-table-requires {𝓁} : tree_from_parts-children_table-table-requires-goal {𝓁}
 tree_from_parts-children_table-table-requires known =
   let fine : failed (validate_parts_of known.args.parts.now) ≡ false =
@@ -2458,31 +2150,6 @@ pub take_name-prove-4 {𝓁} : take_name-prove-4-goal {𝓁}
 take_name-prove-4 known =
   omega (known.if-owner-len-else-owner-len.is, known.len-else-owner-len.ensures.value, known.owner.is,
     length_all_takes known.args.values.now known.args.big.now)
-
-pub take_name-prove-6 {𝓁} : take_name-prove-6-goal {𝓁}
-take_name-prove-6 known =
-  at_value known.args.kinds.now known.in-Some-copied.field-0.rec known.element-kinds.value
-    (ap (get_elem? known.args.kinds.now) (sym known.owner.is) ∙ known.element-kinds.is)
-
--- A folder that gets an entry was not seen before.
-pub take_name-prove-8 {𝓁} : take_name-prove-8-goal {𝓁}
-take_name-prove-8 known =
-  let link = known.in-Some-copied.field-0 in
-  let f = known.element-kinds.value in
-  elim known.not-then-is_folder.branch [
-    | inl way ↦
-      let plain : a_folder f ≡ false = sym known.prove-7 ∙ way.if-is_folder.is in
-      ap (λ x. x && get_or known.args.seen.old link.rec false) plain ∙ grind
-    | inr way ↦
-      let same : way.deref-then-is_folder.result.now ≡ known.args.seen.old =
-        grind (way.deref-then-is_folder.ensures.value) in
-      let found : get_elem? known.args.seen.old link.rec ≡ some way.element-value.value =
-        ap (λ l. get_elem? l link.rec) (sym same)
-          ∙ ap (get_elem? way.deref-then-is_folder.result.now) (sym known.owner.is) ∙ way.element-value.is in
-      let unseen : get_or known.args.seen.old link.rec false ≡ false =
-        at_flag known.args.seen.old link.rec way.element-value.value found ∙ way.if-deref.is in
-      ap (λ x. a_folder f && x) unseen ∙ grind
-  ]
 
 pub place_links-prove {𝓁} : place_links-prove-goal {𝓁}
 place_links-prove known =
@@ -2920,49 +2587,6 @@ tree_from_parts-prove-2 known =
   let parent_is : parent ≡ r =
     grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
   (omega (parent_is, r_in), omega (start_len, parent_is, r_in))
-
-pub tree_from_parts-prove-3 {𝓁} : tree_from_parts-prove-3-goal {𝓁}
-tree_from_parts-prove-3 known =
-  let parts = known.args.parts.now in
-  let sizes = (all_takes known.args.values.now known.args.big.now) in
-  let kinds = known.args.kinds.now in
-  let root = known.args.root_name.now in
-  let count = known.len-count.result in
-  let count_is : count ≡ length sizes = known.len-count.ensures.value ∙ sym (length_all_takes known.args.values.now known.args.big.now) in
-  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
-    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
-  let tree = known.loop-remaining.tree in
-  let seen = known.loop-remaining.seen in
-  let left = known.loop-remaining.remaining in
-  let start = known.in-Some.field-0.0 in
-  let kids = known.in-Some.field-0.1 in
-  let (used_fits, start_len, table_ok) =
-    subst (λ found. tabled parts count found) known.in-Some.is known.children_table-table.ensures.value in
-  let names_fit : before count parts count ≤ links_of parts =
-    omega (before_used count count parts, used_links count parts) in
-  let folder = known.in-Some-next.field-0 in
-  let (low, there, before_it, next_is) = known.take_folder-next.ensures.found folder known.in-Some-next.is in
-  let (line, line_at, a_folder_line, between_lines) =
-    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
-  let r = line.1.owner in
-  let r_in : r < count = owned folder line line_at a_folder_line in
-  let parent = known.element-value-2.value in
-  let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
-    ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
-  let parent_is : parent ≡ r =
-    grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
-  let first_is : known.first.result ≡ get_or start r 0 =
-    let found : get_elem? start parent ≡ some known.element-value-3.value =
-      grind (known.deref.ensures.value, known.element-value-3.is) in
-    known.first.is ∙ sym (at_value start parent known.element-value-3.value found)
-      ∙ ap (λ x. get_or start x 0) parent_is in
-  let last_is : known.last.result ≡ get_or start (r + 1) 0 =
-    let found : get_elem? start (parent + 1) ≡ some known.element-value-4.value =
-      grind (known.deref-2.ensures.value, known.element-value-4.is) in
-    known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
-      ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
-  let (next_start, fits, elements) = table_ok r r_in in
-  (omega (first_is, last_is, next_start), omega (last_is, next_start, fits))
 
 pub tree_from_parts-prove-4 {𝓁} : tree_from_parts-prove-4-goal {𝓁}
 tree_from_parts-prove-4 known =

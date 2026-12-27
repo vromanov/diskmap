@@ -33,20 +33,18 @@ from Rattle.layout.types use Rect
 from Rattle.map.crate.needs use program-impl-Browser-point-returns-clause-does-goal,
   program-impl-Browser-hover-returns-clause-does-goal, program-impl-Browser-click_at-returns-clause-does-goal,
   program-impl-Program-News-for-Browser-view-returns-goal
-from Rattle.map.crate.needs use arrange-returns-clause-full-goal, arrange-loop-i-preserved-goal, arrange-loop-level-init-goal, arrange-loop-level-preserved-goal,
-  fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-loop-part-init-goal, fill-loop-part-preserved-goal,
-  fill-strip_tile-requires-clause-inside-goal, fill-overflow_add-i-goal,
-  fill-returns-clause-filled-goal, fill-returns-clause-fast-goal, fill-returns-clause-tight-goal,
-  arrange-returns-clause-fast-goal, impl-Map-say_total-returns-clause-texts-goal, impl-Map-say_total-returns-clause-fast-goal,
-  fill-returns-clause-group-goal, fill-returns-then-height-lt4-clause-group-goal,
-  fill-tile_for-requires-clause-inside-goal, impl-Map-tile_at-loop-i-init-goal, impl-Map-update-in_bounds-value-goal, impl-Map-update-returns-clause-zooms-goal, impl-Map-draw_header-write-3-requires-clause-unnamed-2-goal,
-  impl-Map-update-invariant_of-self-goal, impl-Map-update-in_bounds-value-2-goal,
-  impl-Map-update-opened_tile-of-requires-clause-there-goal, impl-Map-tile_of-returns-goal, impl-Map-mark_from-returns-clause-inside-goal, say_path-returns-goal, impl-Map-text_room-name-requires-goal,
-  impl-Map-text_room-loop-tile-preserved-goal,
-  tile_for-returns-then-i-len-goal, strip_tile-returns-goal, fill_tile-returns-then-height-eq0-clause-commands-goal, fill_tile-returns-clause-commands-goal,
-  draw_tile-returns-then-height-label-goal, 
+from Rattle.map.crate.needs use
+  arrange-returns-clause-full-goal, arrange-loop-i-preserved-goal, arrange-loop-level-init-goal,
+  fill-loop-child-preserved-goal, fill-loop-cut-preserved-goal, fill-loop-part-init-goal,
+  fill-loop-part-preserved-goal, fill-strip_tile-requires-clause-inside-goal, fill-returns-clause-filled-goal,
+  fill-returns-clause-fast-goal, fill-returns-clause-tight-goal, arrange-returns-clause-fast-goal,
+  impl-Map-say_total-returns-clause-texts-goal, fill-returns-clause-group-goal,
+  fill-tile_for-requires-clause-inside-goal, impl-Map-update-returns-clause-zooms-goal,
+  impl-Map-draw_header-write-3-requires-clause-unnamed-2-goal, impl-Map-text_room-name-requires-goal,
+  impl-Map-text_room-loop-tile-preserved-goal, fill_tile-returns-then-height-eq0-clause-commands-goal,
+  fill_tile-returns-clause-commands-goal, draw_tile-returns-then-height-label-goal,
   impl-Map-draw-draw_tile-drawn-requires-clause-room-goal, impl-Map-draw-draw_tile-drawn-requires-clause-known-goal,
-  impl-Map-draw-loop-tile-init-goal, impl-Map-draw-loop-tile-preserved-goal, impl-Map-draw-returns-clause-inside-goal,
+  impl-Map-draw-loop-tile-preserved-goal, impl-Map-draw-returns-clause-inside-goal,
   impl-Map-draw-returns-clause-marks-goal
 use Rattle.map.crate.proofs.Counting as counting
 use Rattle.map.crate.proofs.Drawing as drawing
@@ -83,7 +81,8 @@ from Rattle.map.types use header-Note, program-Browser, program-Stage
 from Rattle.map.specs use HeaderState
 from RattleGenerated.Prelude use ⊤
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.map.specs use behind_bytes, behind_count, beside, beside_root, other_tile, ClosesInto, Zooms, zoom_of
 from Rattle.map.specs use DriveText, UsedText, comma_word, drive_in
 from Rattle.map.specs use AboutText, mouse_line, hinted, hinted_is, LeadText, TileText, UnnamedText, marked_node, MarkedAs, TileOf, anew_word, click_hint, colon_word, count_of, full_stop, map_of_word,
@@ -99,6 +98,8 @@ from Rattle.disk.specs use children_in, empties_of, first_in
 from Rattle.map.specs use AllChildren, has_bytes, main_of, main_part, moved, pieces_for, shown_for, strip_count, strip_from, strip_in,
   strip_listed, strip_part, strip_slots, strip_tile
 from native.List use replicate
+
+pub ruleset default_tactic = (auto, strip_long, at_bound, filling.no_group, drawing.shown_path)
 
 pub fill-loop-child-preserved {𝓁} : fill-loop-child-preserved-goal {𝓁}
 fill-loop-child-preserved known =
@@ -150,28 +151,6 @@ fill-loop-cut-preserved known =
   , omega (is_i, ap length is_next, known.loop-cut.invariant.2)
   , omega (known.one-2.ensures.value, known.loop-cut.invariant.3, is_i)
   )
-
-pub tile_for-returns-then-i-len {𝓁} : tile_for-returns-then-i-len-goal {𝓁}
-tile_for-returns-then-i-len known =
-  let args = known.args in
-  let none_there = get_elem?-eq-none args.large.now {n = args.i} (omega (known.if-i-len.is, known.len.ensures.value)) in
-  let not_at : eqb args.i args.at ≡ false = (eqb-eq-false_iff args.i args.at).1 known.if-i-at.is in
-  let drive = other_tile args.place args.i args.cut in
-  grind (default_tactic, known.mixed-colour-then-i-len.ensures.value, known.if-depth-eq0.branch,
-    ap (λ yes. cond yes drive (tile_of args.tree.now.nodes args.place args.others args.i args.cut (get_elem? args.large.now args.i)))
-      not_at,
-    ap (tile_of args.tree.now.nodes args.place args.others args.i args.cut) none_there)
-
-pub strip_tile-returns {𝓁} : strip_tile-returns-goal {𝓁}
-strip_tile-returns known =
-  let args = known.args in
-  let made : Option Child → Tile = λ found. strip_made args.place args.area args.count found args.cut in
-  elim known.if-i-len.branch [
-    | inl way ↦ grind (default_tactic, known.mixed.ensures.value, way.element-items.is, ap made way.element-items.is)
-    | inr way ↦
-      let none_there = get_elem?-eq-none args.items.now {n = args.i} (omega (way.if-i-len.is, known.len.ensures.value)) in
-      grind (default_tactic, known.mixed.ensures.value, ap made none_there)
-  ]
 
 pub fill-loop-part-init {𝓁} : fill-loop-part-init-goal {𝓁}
 fill-loop-part-init known =
@@ -472,10 +451,6 @@ fill-returns-clause-filled known =
       ))
   )
 
-pub fill-returns-then-height-lt4-clause-group {𝓁} : fill-returns-then-height-lt4-clause-group-goal {𝓁}
-fill-returns-then-height-lt4-clause-group known =
-  filling.no_group known.args.tree.now.nodes known.args.place known.args.tiles.old known.args.tiles.new known.end-tiles
-
 pub fill-returns-clause-fast {𝓁} : fill-returns-clause-fast-goal {𝓁}
 fill-returns-clause-fast known =
   let nodes = known.args.tree.now.nodes in
@@ -735,21 +710,6 @@ arrange-loop-i-preserved known =
       (sym next) bought in
   (omega (next, known.loop-i-test.is), omega (room, longer), standing_now, full_now, above_now, billed)
 
-pub arrange-loop-level-preserved {𝓁} : arrange-loop-level-preserved-goal {𝓁}
-arrange-loop-level-preserved known =
-  let tiles = known.loop-i.tiles in
-  let (few, room, standing, full, above, paid) = known.loop-i.invariant in
-  let is_end : known.loop-i.i ≡ known.len-end.result = omega (few, known.loop-i-test.is) in
-  let next : known.level.result ≡ known.loop-level.level + 1 = known.level.is in
-  ( omega (few, room), omega next, omega (next, known.loop-level-test.is), standing, full
-  , (λ k tile at_k.
-      let (_, here, most) = above k tile at_k in
-      ( (λ late _. let depth = here (omega (late, is_end)) in omega (depth, next))
-      , (λ behind. absurd (omega (behind, at_bound tiles k at_k)))
-      , omega (most, next)))
-  , omega (paid, next)
-  )
-
 pub arrange-returns-clause-fast {𝓁} : arrange-returns-clause-fast-goal {𝓁}
 arrange-returns-clause-fast known =
   let args = known.args in
@@ -789,64 +749,6 @@ arrange-returns-clause-full known =
       ])
     , opening.made_all nodes hidden extra args.folder args.area args.label tiles (length tiles - i) i (omega few) full.2 closed) in
   subst (λ list. Full nodes hidden extra args.folder args.area args.label (length list) list) (sym same) done
-
-pub impl-Map-tile_at-loop-i-init {𝓁} : impl-Map-tile_at-loop-i-init-goal {𝓁}
-impl-Map-tile_at-loop-i-init known =
-  ( omega known.len-i.ensures.value
-  , (λ k tile late at_k _. absurd (omega (late, at_bound known.args.self.now.tiles k at_k, known.len-i.ensures.value)))
-  , omega (known.none-steps.ensures.value, known.len-i.ensures.value))
-
--- What is found at a point is one of the tiles.
-found_there : (tiles : List Tile) (x y : ℤ) (result : Option ℕ) (i : ℕ) → Under tiles x y result → result ≡ some i → i < length tiles
-found_there tiles x y (some j) i (tile, at_j, _, _) is = omega (at_bound tiles j at_j, (let same : j ≡ i = grind only is in same))
-found_there _ _ _ none _ _ is = absurd (grind only is)
-
--- A tile that was looked for and found is one of the tiles.
-tile_there : (tiles : List Tile) (node : ℕ) (found : Option ℕ) (i : ℕ) → TileOf tiles node found → found ≡ some i → i < length tiles
-tile_there tiles node (some j) i (tile, at_j, _) is = omega (at_bound tiles j at_j, (let same : j ≡ i = grind only is in same))
-tile_there tiles node none i _ is = absurd (grind only is)
-
-pub impl-Map-mark_from-returns-clause-inside {𝓁} : impl-Map-mark_from-returns-clause-inside-goal {𝓁}
-impl-Map-mark_from-returns-clause-inside known =
-  λ i is. tile_there known.args.self.now.tiles known.same_place-found.result.0 known.tile_of-mark.result.0 i
-    known.tile_of-mark.ensures.value is
-
-pub impl-Map-update-in_bounds-value {𝓁} : impl-Map-update-in_bounds-value-goal {𝓁}
-impl-Map-update-in_bounds-value known =
-  let tiles = known.args.self.old.tiles in
-  omega (found_there tiles _ _ known.tile_at-under-in-Pressed.result.0 known.in-Some.field-0 known.tile_at-under-in-Pressed.ensures.value known.in-Some.is,
-    ap length known.deref-tile.ensures.value)
-
-pub impl-Map-update-opened_tile-of-requires-clause-there {𝓁} : impl-Map-update-opened_tile-of-requires-clause-there-goal {𝓁}
-impl-Map-update-opened_tile-of-requires-clause-there known =
-  omega (found_there known.args.self.old.tiles _ _ known.tile_at-under-in-Pressed.result.0 known.in-Some.field-0 known.tile_at-under-in-Pressed.ensures.value
-    known.in-Some.is)
-
--- The tile that was found for the folder that is left is one of the list.
-pub impl-Map-update-in_bounds-value-2 {𝓁} : impl-Map-update-in_bounds-value-2-goal {𝓁}
-impl-Map-update-in_bounds-value-2 known =
-  let said : TileOf known.borrow-show-in-Back.new.tiles known.args.self.old.folder (some known.in-Some-found.field-0) =
-    subst (λ found. TileOf known.borrow-show-in-Back.new.tiles known.args.self.old.folder found) known.in-Some-found.is
-      known.tile_of-found.ensures.value in
-  let (tile, at_it, _) = said in
-  omega (at_bound known.borrow-show-in-Back.new.tiles known.in-Some-found.field-0 at_it, ap length known.deref.ensures.value)
-
--- No tile is left to look at, and none before is that of the node.
-pub impl-Map-tile_of-returns {𝓁} : impl-Map-tile_of-returns-goal {𝓁}
-impl-Map-tile_of-returns known = λ k tile found same.
-  let below : k < known.loop-i.i =
-    omega (at_bound known.args.self.now.tiles k found, known.len.ensures.value, known.loop-i-test.is) in
-  known.loop-i.invariant.1 k tile below found same
-
-pub impl-Map-update-invariant_of-self {𝓁} : impl-Map-update-invariant_of-self-goal {𝓁}
-impl-Map-update-invariant_of-self known =
-  let was = known.ranges.self-invariant in
-  record {
-    known = was.known;
-    standing = was.standing;
-    full = was.full;
-    hovered_there = λ i is. found_there known.args.self.old.tiles _ _ known.tile_at-under.result.0 i known.tile_at-under.ensures.value is;
-  }
 
 pub fill_tile-returns-then-height-eq0-clause-commands {𝓁} : fill_tile-returns-then-height-eq0-clause-commands-goal {𝓁}
 fill_tile-returns-then-height-eq0-clause-commands known =
@@ -895,42 +797,6 @@ draw_tile-returns-then-height-label known =
   , (λ _. ap (λ picture. picture.texts.items) known.end-out ∙ known.fill_tile.ensures.texts)
   , (λ large. absurd (grind only (small, large)))
   )
-
-pub say_path-returns {𝓁} : say_path-returns-goal {𝓁}
-say_path-returns known =
-  let args = known.args in
-  let nodes = args.tree.now.nodes in
-  let hidden = args.tree.now.hidden in
-  let names = args.tree.now.names in
-  let i = args.node in
-  let old = args.out.old.texts.items in
-  let out = known.borrow-deref_mut.new in
-  let written_out = known.path_into-found.ensures in
-  let same_room : length known.deref_mut.result.old ≡ 32768 =
-    omega (ap length known.deref_mut.ensures.before, known.ranges.out-invariant.room_length) in
-  let room : length out ≡ 32768 = omega (ap length known.deref_mut.ensures.after, same_room, written_out.same_length) in
-  elim known.match-found.branch [
-    | inl way ↦
-      let start = way.in-Some.field-0 in
-      let (inside, is_path) = written_out.written start way.in-Some.is in
-      let is_out = known.deref_mut.ensures.after in
-      let text = drawing.shown_path nodes names i start way.if-start-gt4.shown out room
-        (omega (inside, ap length is_out)) (ap (drop start) (sym is_out) ∙ is_path) (elim way.if-start-gt4.branch [
-          | inl long ↦ inl (long.if-start-gt4.is, long.shown-is ∙ long.shown.is)
-          | inr short ↦ inr (short.if-start-gt4.is, short.shown-is)
-        ]) in
-      ( ap (λ picture. picture.commands.items) known.end-out ∙ ap (λ picture. picture.commands.items) way.out-is
-          ∙ way.say_room-said.ensures.value.0
-      , ap (λ picture. picture.texts.items) known.end-out ∙ ap (λ picture. picture.texts.items) way.out-is
-          ∙ way.say_room-said.ensures.value.1 ∙ ap (λ list. old ++ list) text)
-    | inr way ↦
-      let long : 32768 < length (path nodes names i) = omega (same_room, written_out.too_short way.in-None.is) in
-      ( ap (λ picture. picture.commands.items) known.end-out ∙ ap (λ picture. picture.commands.items) way.out-is
-          ∙ way.say_units-said.ensures.value.0
-      , ap (λ picture. picture.texts.items) known.end-out ∙ ap (λ picture. picture.texts.items) way.out-is
-          ∙ way.say_units-said.ensures.value.1
-          ∙ ap (λ list. old ++ list) (way.name.ensures.value ∙ sym (drawing.no_path nodes names i long)))
-  ]
 
 -- The tile that the loop has taken is one of the tiles, so its node is one of the tree.
 pub impl-Map-text_room-name-requires {𝓁} : impl-Map-text_room-name-requires-goal {𝓁}
