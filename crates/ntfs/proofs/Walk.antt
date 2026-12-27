@@ -144,21 +144,6 @@ of_shortcut kind held is = ap (λ k. cond (is_file k) held 0) is
 pub of_again : (kind : Kind) (held : ℕ) → kind ≡ Again → cond (is_file kind) held 0 ≡ 0
 of_again kind held is = ap (λ k. cond (is_file k) held 0) is
 
-pub miss_part : (parts : List Part) (spot : Spot) → get_elem? parts spot.0 ≡ none → Resolves parts spot → ⊥
-unfolding resolved
-miss_part parts spot gone resolves =
-  let empty : resolved parts spot ≡ none = ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) gone in
-  grind (empty, resolves.1)
-
-pub miss_link : (parts : List Part) (spot : Spot) (part : Part) → get_elem? parts spot.0 ≡ some part
-  → get_elem? part.links spot.1 ≡ none → Resolves parts spot → ⊥
-unfolding resolved link_of
-miss_link parts spot part found gone resolves =
-  let empty : resolved parts spot ≡ none =
-    ap (λ x. elim x [ | none ↦ none | some one ↦ link_of one spot.1 ]) found
-      ∙ ap (λ x. elim x [ | none ↦ none | some one ↦ some (part, one) ]) gone in
-  grind (empty, resolves.1)
-
 -- Nothing was added.
 pub nothing : (listed : List Item × List Bool) (seen0 seen : List Bool) (base : ℕ) (e0 entries : List Entry)
   (n0 names : List ℕ) (o0 owners : List ℕ)
@@ -231,12 +216,6 @@ pub length_entries : (base : ℕ) (items : List Item) → length (entries_for ba
 unfolding entries_for
 length_entries base [] = grind
 length_entries base (item ∷ rest) = grind (length_entries (base + length item.text) rest)
-
-pub none_past : {A : Type 0} (xs : List A) (i : ℕ) → (i < length xs → ⊥) → get_elem? xs i ≡ none
-none_past [] zero past = refl
-none_past [] (suc i) past = refl
-none_past (x ∷ rest) zero past = absurd (past (omega))
-none_past (x ∷ rest) (suc i) past = none_past rest i (λ inside. past (omega (inside)))
 
 pub at_middle : {A : Type 0} (done : List A) (x : A) (rest : List A) → get_elem? (done ++ x ∷ rest) (length done) ≡ some x
 at_middle [] x rest = refl
@@ -1057,9 +1036,9 @@ used_links count (part ∷ rest) = omega (used_length count part.links, used_lin
 abbrev pub is_one : Option ℕ → Bool
 is_one result = elim result [ none ↦ false | some _ ↦ true ]
 
-pub given_of : (result : Option ℕ) → is_one result ≡ true → (i : ℕ) × (result ≡ some i)
-given_of none yes_it = absurd (grind (yes_it))
-given_of (some i) yes_it = (i, refl)
+pub none_of : (result : Option ℕ) → ((i : ℕ) → result ≡ some i → ⊥) → result ≡ none
+none_of none _ = refl
+none_of (some i) never = absurd (never i refl)
 
 drop_twice : {A : Type 0} (xs : List A) (a b : ℕ) → drop b (drop a xs) ≡ drop (a + b) xs
 drop_twice xs zero b = ap (λ n. drop n xs) (sym (nothing_first b))

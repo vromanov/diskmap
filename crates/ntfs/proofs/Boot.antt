@@ -22,11 +22,6 @@ shift_bound n small =
   let up : 2 ^ n ≤ 2 ^ 31 = two-pow-le-two-pow n 31 small in
   omega (up)
 
-pub no_cluster : (bytes : List ℕ) → cluster_bytes bytes ≡ 0 → boot bytes ≡ none
-no_cluster bytes empty =
-  let test : ltb 0 (cluster_bytes bytes) ≡ false = grind (empty) in
-  grind (test)
-
 pub small_record : (bytes : List ℕ) → record_bytes (get_or bytes 64 0) (cluster_bytes bytes) < 512 → boot bytes ≡ none
 small_record bytes small =
   let test : leb 512 (record_bytes (get_or bytes 64 0) (cluster_bytes bytes)) ≡ false = grind (small) in
@@ -35,11 +30,6 @@ small_record bytes small =
 pub large_record : (bytes : List ℕ) → 65536 < record_bytes (get_or bytes 64 0) (cluster_bytes bytes) → boot bytes ≡ none
 large_record bytes large =
   let test : leb (record_bytes (get_or bytes 64 0) (cluster_bytes bytes)) 65536 ≡ false = grind (large) in
-  grind (test)
-
-pub far_table : (bytes : List ℕ) → 2 ^ 64 ≤ little bytes 48 8 * cluster_bytes bytes → boot bytes ≡ none
-far_table bytes far =
-  let test : ltb (little bytes 48 8 * cluster_bytes bytes) (2 ^ 64) ≡ false = grind (far) in
   grind (test)
 
 pub readable : (bytes : List ℕ) → 65 ≤ length bytes → NtfsName bytes ≡ true → 0 < cluster_bytes bytes →

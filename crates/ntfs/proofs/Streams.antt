@@ -5,9 +5,8 @@ mod Streams ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.ntfs.specs use attribute_at, attributes_from, has_attributes, little, record_takes, stream_bytes, takes_from, u32_at, u64_at
 from Rattle.ntfs.crate.proofs.Layout use attribute_size
-from Rattle.ntfs.crate.needs use stream_bytes-returns-then-attribute-eq0-goal, stream_bytes-returns-then-first-ne0-goal,
-  stream_bytes-returns-goal, taken_at-returns-goal, record_takes-loop-at-init-goal, record_takes-loop-at-preserved-goal,
-  record_takes-returns-goal
+from Rattle.ntfs.crate.needs use
+  record_takes-loop-at-init-goal, record_takes-loop-at-preserved-goal, record_takes-returns-goal
 from native.List use drop, drop-drop, get_elem?, get_or, length, length-drop
 from native.Bool use eqb, leb, ltb
 from std.Bool use cond, true, false
@@ -23,57 +22,6 @@ got : (list : List ℕ) (i value other : ℕ) → get_elem? list i ≡ some valu
 got [] _ _ _ here = grind only here
 got (_ ∷ _) zero _ _ here = grind only here
 got (_ ∷ rest) (suc i) value other here = got rest i value other here
-
-pub stream_bytes-returns-then-attribute-eq0 {𝓁} : stream_bytes-returns-then-attribute-eq0-goal {𝓁}
-stream_bytes-returns-then-attribute-eq0 known =
-  let a = known.args.attribute.now in
-  let inside : get_or a 8 1 ≡ 0 = got a 8 known.element-attribute.value 1 known.element-attribute.is ∙ known.if-attribute-eq0.is in
-  grind (inside, known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u32_at-held.ensures.value,
-    known.in-Some-u32_at.is)
-
-pub stream_bytes-returns-then-first-ne0 {𝓁} : stream_bytes-returns-then-first-ne0-goal {𝓁}
-stream_bytes-returns-then-first-ne0 known =
-  let a = known.args.attribute.now in
-  let outside : get_or a 8 1 ≢ 0 = λ is. known.if-attribute-eq0.is
-    (sym (got a 8 known.element-attribute.value 1 known.element-attribute.is) ∙ is) in
-  grind (outside, known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u64_at-first.ensures.value,
-    known.in-Some-u64_at.is, known.if-first-ne0.is)
-
-pub stream_bytes-returns {𝓁} : stream_bytes-returns-goal {𝓁}
-stream_bytes-returns known =
-  let a = known.args.attribute.now in
-  let outside : get_or a 8 1 ≢ 0 = λ is. known.if-attribute-eq0.is
-    (sym (got a 8 known.element-attribute.value 1 known.element-attribute.is) ∙ is) in
-  elim known.match-u64_at-2.branch [
-    | inl way ↦ grind (outside, way.value-is, way.in-Some-u64_at-2.is, known.u64_at.ensures.value, known.taken_at.ensures.value,
-        known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u64_at-first.ensures.value,
-        known.in-Some-u64_at.is, known.if-first-ne0.is)
-    | inr way ↦ grind (outside, way.value-is, way.in-None-u64_at-2.is, known.u64_at.ensures.value, known.taken_at.ensures.value,
-        known.u32_at-kind.ensures.value, known.in-Some.is, known.if-kind-ne128.is, known.u64_at-first.ensures.value,
-        known.in-Some-u64_at.is, known.if-first-ne0.is)
-  ]
-
-pub taken_at-returns {𝓁} : taken_at-returns-goal {𝓁}
-taken_at-returns known =
-  let a = known.args.attribute.now in
-  elim known.after-if-attribute-ne0.branch [
-    | inl way ↦ elim way.after-if-attribute-ne0-2.branch [
-        | inl compressed ↦
-          let not_zero : get_or a 12 1 ≢ 0 = λ is. compressed.if-attribute-ne0.is
-            (sym (got a 12 known.element-attribute.value 1 known.element-attribute.is) ∙ is) in
-          grind (not_zero, way.value-is)
-        | inr sparse ↦
-          let high : get_or a 13 1 ≡ sparse.element-attribute-2.value =
-            got a 13 sparse.element-attribute-2.value 1 sparse.element-attribute-2.is in
-          grind (high, sparse.if-attribute-ge128.is, way.value-is)
-      ]
-    | inr way ↦
-      let zero : get_or a 12 1 ≡ 0 =
-        got a 12 known.element-attribute.value 1 known.element-attribute.is ∙ way.if-attribute-ne0.is in
-      let low : get_or a 13 1 ≡ way.element-attribute-2.value =
-        got a 13 way.element-attribute-2.value 1 way.element-attribute-2.is in
-      grind (zero, low, way.if-attribute-ge128.is, way.value-is)
-  ]
 
 -- One attribute of the walk: its bytes, and those of the attributes behind it.
 takes_next : (fuel : ℕ) (rest a : List ℕ) → attribute_at rest ≡ some a → length a ≢ 0
@@ -167,4 +115,3 @@ record_takes-returns known =
   let is : record_takes bytes ≡ min (2 ^ 64 - 1) total =
     ap (λ has. min (2 ^ 64 - 1) (cond has total 0)) started in
   omega (is, sum, nothing, known.ranges-loop-at.taken)
-

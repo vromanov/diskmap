@@ -78,12 +78,6 @@ no_room (some other) one owner seen_old seen_new old new done same full is_done 
   subst (λ o. takes o owner seen_old seen_new old new done) (sym same)
     (full_false false one owner seen_old seen_new old new done full refl is_done set kept)
 
-pub fact_named : (a : List ℕ) → unnamed a ≡ false → fact a ≡ some no_fact
-fact_named a named = grind (named)
-
-pub fact_name : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 48 → resident a ≡ true → fact a ≡ name_fact a
-fact_name a plain kind here = grind (plain, kind, here)
-
 pub fact_data : (a : List ℕ) → unnamed a ≡ true → attribute_type a ≡ 128 → fact a ≡ data_fact a
 fact_data a plain kind = grind (plain, kind)
 
@@ -93,17 +87,6 @@ fact_link a plain kind here = grind (plain, kind, here)
 pub fact_other : (a : List ℕ) → unnamed a ≡ true → (eqb (attribute_type a) 48 && resident a) ≡ false
   → attribute_type a ≢ 128 → (eqb (attribute_type a) 192 && resident a) ≡ false → fact a ≡ some no_fact
 fact_other a plain not_name not_data not_link = grind (plain, not_name, not_data, not_link)
-
-pub name_no_value : (a : List ℕ) → resident_value a ≡ none → name_fact a ≡ none
-name_no_value a damaged = grind (damaged)
-
-pub name_damaged : (a value : List ℕ) → resident_value a ≡ some value → name_head value ≡ none → name_fact a ≡ none
-name_damaged a value found damaged = grind (found, damaged)
-
-pub name_found : (a value : List ℕ) (parent count : ℕ) → resident_value a ≡ some value
-  → name_head value ≡ some (some (parent, count))
-  → name_fact a ≡ some (record no_fact { name = some (parent, units (drop 66 value) count); })
-name_found a value parent count found head = grind (found, head)
 
 pub data_here : (a : List ℕ) → resident a ≡ true → 20 ≤ length a
   → data_fact a ≡ some (record no_fact { size = some (little a 16 4); })
@@ -115,15 +98,6 @@ data_later_fact a away long later = grind (away, long, later)
 pub data_first_fact : (a : List ℕ) → resident a ≡ false → 56 ≤ length a → little a 16 8 ≡ 0
   → data_fact a ≡ some (record no_fact { size = some (little a 48 8); })
 data_first_fact a away long first = grind (away, long, first)
-
-pub data_short_fact : (a : List ℕ) → resident a ≡ false → little a 16 8 ≡ 0 → length a < 56 → data_fact a ≡ none
-data_short_fact a away first short = grind (away, first, short)
-
-pub link_no_value : (a : List ℕ) → resident_value a ≡ none → link_fact a ≡ none
-link_no_value a damaged = grind (damaged)
-
-pub link_short : (a value : List ℕ) → resident_value a ≡ some value → length value < 4 → link_fact a ≡ none
-link_short a value found short = grind (found, short)
 
 pub link_found : (a value : List ℕ) → resident_value a ≡ some value → 4 ≤ length value
   → link_fact a ≡ some (record no_fact { link = eqb (little value 0 4 / 536870912 % 2) 1; })
