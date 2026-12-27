@@ -9,8 +9,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_next
 from Rattle.disk.types use Entry, Kind
 from Rattle.scan.specs use is_file
 from Rattle.scan.specs use again, among, further, has, known_after, lost, marked, named, Tells, with_name
-from Rattle.scan.crate.needs use once_each-loop-i-init-goal, once_each-nonzero_div-deref-goal, once_each-loop-i-preserved-goal,
-  once_all-loop-i-init-goal, once_all-loop-i-preserved-goal
+from Rattle.scan.crate.needs use
+  once_each-loop-i-init-goal, once_each-loop-i-preserved-goal, once_all-loop-i-init-goal,
+  once_all-loop-i-preserved-goal
 from Rattle.scan.specs use AddCost, MarkCost, RoundCost, after_all, known_behind, marked_all, marked_listing, total
 from Rattle.scan.types use Id, Listing
 from native.Bits use zero-test_bit, test_bit, test_bit_def, test_bit-bit_or, test_bit-two-pow, two-pow-lt-two-pow
@@ -31,12 +32,6 @@ bit_is file =
   let less : 2 ^ (file % 64) < 2 ^ 64 = two-pow-lt-two-pow (file % 64) 64 low in
   let same : 1 * (2 ^ (file % 64)) ≡ 2 ^ (file % 64) = omega in
   ap (λ n. n % (2 ^ 64)) same ∙ mod-eq_of_lt less
-
-pub bit_positive : (bit file : ℕ) → bit ≡ (1 * (2 ^ (file % 64))) % (2 ^ 64) → 0 < bit
-bit_positive bit file is =
-  let low : file % 64 < 64 = mod-lt file (omega) in
-  let none : 2 ^ 0 ≤ 2 ^ (file % 64) = grind (two-pow-lt-two-pow 0 (file % 64)) in
-  omega (is, bit_is file, none)
 
 pub test_set : (word file : ℕ) → (word / 2 ^ (file % 64)) % 2 ≡ 1 → test_bit word (file % 64) ≡ true
 test_set word file is = test_bit_def word (file % 64) ∙ (eqb-eq-true_iff ((word / 2 ^ (file % 64)) % 2) 1).1 is
@@ -236,9 +231,6 @@ once_each-loop-i-init known =
   let ids = known.args.listing.old.ids in
   (refl, refl, refl, refl, omega, known.none-steps.ensures.value,
     λ numbers told. ([], 0, numbers, refl, refl, omega, told, refl, omega, refl))
-
-pub once_each-nonzero_div-deref {𝓁} : once_each-nonzero_div-deref-goal {𝓁}
-once_each-nonzero_div-deref known = bit_positive known.bit.result known.element-value.value.file known.bit.is
 
 pub once_each-loop-i-preserved {𝓁} : once_each-loop-i-preserved-goal {𝓁}
 once_each-loop-i-preserved known =

@@ -8,13 +8,18 @@ pub mod Reading
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.disk.specs use counted, depth, path
 from Rattle.steps.contracts use Steps-read-Hidden
-from Rattle.scan.crate.needs use add_all-loop-i-preserved-goal, scan-tell-requires-goal, count-loop-i-preserved-goal, count-returns-goal, heard-loop-i-preserved-goal, scan-tell-allowed-goal, scan-add_all-bad-requires-goal, scan-loop-folders-init-goal,
-  scan-loop-folders-preserved-goal, scan-loop-folders-smaller-goal, scan-read-listings-requires-goal,
-  scan-returns-then-is_empty-clause-read-goal, take_some-loop-folders-preserved-goal, take_some-returns-clause-taken-goal,
-  read-join-first-requires-goal, read-returns-goal, read-returns-clause-fast-goal,
-  scan-returns-then-is_empty-clause-once-goal, scan-returns-then-is_empty-clause-fast-goal, read_some-list-answer-allowed-goal, read_some-loop-folder-preserved-goal, read_some-path_into-found-requires-goal, read_some-returns-clause-answered-goal, read_some-returns-clause-within-goal, read_some-returns-clause-short-goal,
+from Rattle.scan.crate.needs use
+  scan-tell-requires-goal, count-loop-i-preserved-goal, heard-loop-i-preserved-goal, scan-tell-allowed-goal,
+  scan-add_all-bad-requires-goal, scan-loop-folders-init-goal, scan-loop-folders-preserved-goal,
+  scan-loop-folders-smaller-goal, scan-read-listings-requires-goal, scan-returns-then-is_empty-clause-read-goal,
+  take_some-returns-clause-taken-goal, read-join-first-requires-goal, read-returns-goal,
+  read-returns-clause-fast-goal, scan-returns-then-is_empty-clause-once-goal,
+  scan-returns-then-is_empty-clause-fast-goal, read_some-list-answer-allowed-goal,
+  read_some-loop-folder-preserved-goal, read_some-path_into-found-requires-goal,
+  read_some-returns-clause-answered-goal, read_some-returns-clause-within-goal, read_some-returns-clause-short-goal,
   read_some-returns-clause-asked-goal, read_some-returns-else-answer-clause-answered-goal,
-  read_some-returns-else-answer-clause-within-goal, read_some-returns-else-answer-clause-asked-goal, read-returns-then-len-lt2-goal
+  read_some-returns-else-answer-clause-within-goal, read_some-returns-else-answer-clause-asked-goal,
+  read-returns-then-len-lt2-goal
 use Rattle.scan.crate.proofs.Growing as growing
 use Rattle.scan.crate.proofs.Reading as reading
 use Rattle.scan.crate.proofs.Once as once
@@ -29,8 +34,12 @@ from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.Bits use two-pow-le-two-pow
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub ruleset default_tactic = (auto, growing.taken_then, two-pow-le-two-pow, drop_at)
+
 
 pub read_some-path_into-found-requires {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-path_into-found-requires-goal {𝓁}
 read_some-path_into-found-requires generics known =
@@ -237,26 +246,6 @@ read-returns generics known =
 pub read_some-list-answer-allowed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → read_some-list-answer-allowed-goal {𝓁}
 read_some-list-answer-allowed generics known allows = (known.this-call, known.args.from, known.index.result, allows)
 
-pub take_some-loop-folders-preserved {𝓁} : take_some-loop-folders-preserved-goal {𝓁}
-take_some-loop-folders-preserved known =
-  let low = known.args.tree.old.next in
-  let old = known.loop-folders.tree in
-  let folders = known.loop-folders.folders in
-  let folder = known.in-Some.field-0 in
-  let (is_nodes, is_names, taken, walked) = known.loop-folders.invariant in
-  let (late, is_folder, none, is_next) = known.take_folder-next.ensures.found folder known.in-Some.is in
-  let (same_nodes, same_names) = known.take_folder-next.ensures.same in
-  let more : Taken old.nodes low (folders ++ [ folder ]) (folder + 1) =
-    growing.taken_then old.nodes low folders old.next [ folder ] (folder + 1) taken
-      (late, is_folder, none, (omega, growing.none_between old.nodes (folder + 1))) in
-  ( same_nodes ∙ is_nodes
-  , same_names ∙ is_names
-  , subst (λ nodes. Taken nodes low known.borrow-push.new known.borrow-take_folder.new.next) (sym same_nodes)
-      (subst (λ list. Taken old.nodes low list known.borrow-take_folder.new.next) (sym known.push.ensures.value)
-        (subst (Taken old.nodes low (folders ++ [ folder ])) (sym is_next) more))
-  , omega (walked, known.take_folder-next.ensures.fast, ap length known.push.ensures.value, length-append folders [ folder ])
-  )
-
 pub take_some-returns-clause-taken {𝓁} : take_some-returns-clause-taken-goal {𝓁}
 take_some-returns-clause-taken known =
   let low = known.args.tree.old.next in
@@ -276,30 +265,6 @@ take_some-returns-clause-taken known =
           (subst (Taken old.nodes low folders) (sym is_next) (subst (λ list. Taken old.nodes low list (length old.nodes)) (append-nil folders) all)))
     | inr way ↦ subst After (sym (known.end-tree ∙ way.tree-is)) taken
   ]
-
-pub add_all-loop-i-preserved {𝓁} : add_all-loop-i-preserved-goal {𝓁}
-add_all-loop-i-preserved known =
-  let folders = known.args.folders.now in
-  let listings = known.args.listings.now in
-  let i = known.loop-i.i in
-  let old = known.loop-i.tree in
-  let new = known.borrow-add_one.new in
-  let (few, same_next, few_bad, leads, walked) = known.loop-i.invariant in
-  let next : known.i.result ≡ i + 1 = known.i.is in
-  let one = known.add_one-bad.ensures in
-  ( omega (next, known.loop-i-test.is, known.len.ensures.value)
-  , one.same_next ∙ same_next
-  , omega (one.few, few_bad, next)
-  , (λ nodes names bad others.
-      leads nodes names bad
-        (subst (λ list. Added list (drop i listings) old.nodes old.names known.loop-i.unreadable nodes names bad)
-          (sym (drop_next folders i known.element-folders.is))
-          (subst (λ list. Added (known.element-folders.value ∷ drop (i + 1) folders) list old.nodes old.names known.loop-i.unreadable nodes names bad)
-            (sym (drop_next listings i known.element-listings.is))
-            ( new.nodes, new.names, known.add_one-bad.result.0, one.added
-            , subst (λ n. Added (drop n folders) (drop n listings) new.nodes new.names known.add_one-bad.result.0 nodes names bad) next others))))
-  , omega (walked, one.fast, ap AddCost (drop_next listings i known.element-listings.is), ap (λ n. AddCost (drop n listings)) next)
-  )
 
 pub scan-loop-folders-init {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → scan-loop-folders-init-goal {𝓁}
 scan-loop-folders-init generics known =
