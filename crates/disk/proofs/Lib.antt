@@ -14,15 +14,16 @@ pub mod Restoring
 pub mod Rolling
 pub mod Summing
 
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, min, ◌/◌, ◌%◌
 from Rattle.disk.specs.Lemmas use take_all
 from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
-from Rattle.disk.crate.needs use impl-Tree-children-returns-clause-counted-goal, impl-Tree-hidden-returns-goal, are_named-loop-entry-preserved-goal, are_named-returns-then-name_at-count-clause-no-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
+from Rattle.disk.crate.needs use
+  impl-Tree-children-returns-clause-counted-goal, are_named-loop-entry-preserved-goal,
+  are_named-returns-then-name_at-count-clause-no-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
   impl-Tree-largest-loop-node-preserved-goal, impl-Tree-largest-returns-clause-all-goal,
   impl-Tree-largest-returns-clause-descending-goal, impl-Tree-largest-returns-clause-real-goal,
-  impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal, impl-Tree-path_into-returns-then-end-eq0-clause-too_short-goal,
-from Rattle.disk.crate.needs use taken_of-returns-goal, held_of-returns-goal
+  impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal,
+  impl-Tree-path_into-returns-then-end-eq0-clause-too_short-goal
 from Rattle.disk.specs use taken_of, held_of, pair_at
 from Rattle.disk.crate.needs use impl-Tree-empties-loop-node-preserved-goal, impl-Tree-empties-returns-clause-exact-goal,
   impl-Tree-empties-returns-clause-real-goal
@@ -39,21 +40,25 @@ use Rattle.disk.crate.proofs.Restoring as restoring
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use last_kind, wanted_kind, NamedIn, HeldFrom, blank, Followed, down_names, names_to, parent_in, ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, empty_from, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
 from Rattle.disk.types use Child, Entry, Kind, Node, Total
-from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
 from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff
 from std.Bool use false, ◌&&◌, cond
 from native.List use drop, get_elem?, length, length-append, length-drop, length-set, replicate, set, take, get_elem?-eq-none
 from Rattle.core.specs.Traits.Clone use AreClones, Equal, or_itself
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
 from std.Option use none, some
 from std.List use List, Perm, Permᴰ, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from native.List use elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Auto use with_lists
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub ruleset default_tactic = (auto, with_elements, elements)
+
 
 pub are_named-returns-then-name_at-count-clause-no {𝓁} : are_named-returns-then-name_at-count-clause-no-goal {𝓁}
 are_named-returns-then-name_at-count-clause-no known _ all =
@@ -281,17 +286,6 @@ impl-Tree-largest-returns-clause-descending known =
   largest.descending known.borrow-deref_mut.new (λ i child at_i. (each i child at_i).0) (λ i child at_i. (each i child at_i).1)
     (subst (IsSorted (λ x y. nat_cmp (place_of x) (place_of y))) known.deref_mut.ensures.after
       (known.sort_unstable_by_key.ensures.sorts place_of (λ _ _ _ _ _ made. made.lower.1)))
-
-pub impl-Tree-hidden-returns {𝓁} : impl-Tree-hidden-returns-goal {𝓁}
-impl-Tree-hidden-returns known = elim known.if-i-len.branch [
-  | inl way ↦
-    way.value-is ∙ sym (restoring.found known.args.self.now.hidden known.args.folder way.element-value.value
-      (ap (λ list. get_elem? list known.args.folder) (sym way.deref.ensures.value)
-        ∙ ap (get_elem? way.deref.result.now) (sym known.i.is) ∙ way.element-value.is))
-  | inr way ↦
-    way.value-is ∙ restoring.missing known.args.self.now.hidden known.args.folder
-      (omega (way.if-i-len.is, known.len.ensures.value, known.i.is))
-]
 
 pub impl-Tree-children-returns-clause-counted {𝓁} : impl-Tree-children-returns-clause-counted-goal {𝓁}
 impl-Tree-children-returns-clause-counted known =
@@ -623,36 +617,3 @@ impl-Tree-empties-returns-clause-real known =
       ∙ ap (λ n. empty_from known.args.most n (children_in nodes (some node))) known.first.is in
   largest.empty_real nodes known.args.folder known.args.most node known.loop-node.found known.ranges.self-invariant.families
     at_folder is_found
-
--- A number with its highest bit names a place in the list of large ones.
-pub taken_of-returns {𝓁} : taken_of-returns-goal {𝓁}
-taken_of-returns known =
-  let value = known.args.value in
-  let big = known.args.big.now in
-  let high : ltb value 9223372036854775808 ≡ false =
-    (ltb-eq-false_iff value 9223372036854775808).1 (omega known.if-value-lt9223372036854775808.is) in
-  let place : known.at.result ≡ value - 9223372036854775808 = grind (default_tactic, known.at.is) in
-  let read : known.if-at-len.value ≡ (pair_at (get_elem? big known.at.result)).0 = elim known.if-at-len.branch [
-      | inl there ↦ there.value-is ∙ sym (ap (λ found. (pair_at found).0) there.element-big.is)
-      | inr beyond ↦
-        let none_there = get_elem?-eq-none big {n = known.at.result} (omega (beyond.if-at-len.is, known.len.ensures.value)) in
-        beyond.value-is ∙ sym (ap (λ found. (pair_at found).0) none_there)
-    ] in
-  read ∙ ap (λ at. (pair_at (get_elem? big at)).0) place
-    ∙ sym (ap (λ small. cond small (value / 4294967296) (pair_at (get_elem? big (value - 9223372036854775808))).0) high)
-
-pub held_of-returns {𝓁} : held_of-returns-goal {𝓁}
-held_of-returns known =
-  let value = known.args.value in
-  let big = known.args.big.now in
-  let high : ltb value 9223372036854775808 ≡ false =
-    (ltb-eq-false_iff value 9223372036854775808).1 (omega known.if-value-lt9223372036854775808.is) in
-  let place : known.at.result ≡ value - 9223372036854775808 = grind (default_tactic, known.at.is) in
-  let read : known.if-at-len.value ≡ (pair_at (get_elem? big known.at.result)).1 = elim known.if-at-len.branch [
-      | inl there ↦ there.value-is ∙ sym (ap (λ found. (pair_at found).1) there.element-big.is)
-      | inr beyond ↦
-        let none_there = get_elem?-eq-none big {n = known.at.result} (omega (beyond.if-at-len.is, known.len.ensures.value)) in
-        beyond.value-is ∙ sym (ap (λ found. (pair_at found).1) none_there)
-    ] in
-  read ∙ ap (λ at. (pair_at (get_elem? big at)).1) place
-    ∙ sym (ap (λ small. cond small (value % 4294967296) (pair_at (get_elem? big (value - 9223372036854775808))).1) high)

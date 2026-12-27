@@ -7,8 +7,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at, has_some
 from Rattle.disk.specs use ParentsFirst, chain, chain_of, comes_before, folded, is_yes, lexical as specs-lexical, name,
   name_order, parent_of, path_before, path_order
 from Rattle.disk.types use Node
-from Rattle.disk.crate.needs use folded-returns-goal, lexical-returns-then-a-b-goal, lexical-loop-at-preserved-goal,
-  lexical-returns-goal, impl-Tree-comes_before-loop-one-init-goal, impl-Tree-comes_before-loop-one-preserved-goal,
+from Rattle.disk.crate.needs use
+  lexical-returns-then-a-b-goal, lexical-loop-at-preserved-goal, lexical-returns-goal,
+  impl-Tree-comes_before-loop-one-init-goal, impl-Tree-comes_before-loop-one-preserved-goal,
   impl-Tree-comes_before-returns-goal
 from native.Bool use eqb, ltb, eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use drop, get_elem?, get_or, length, length-append
@@ -31,19 +32,6 @@ past [] zero d _ = refl
 past [] (suc i) d _ = refl
 past (x ∷ rest) zero d short = absurd (grind (short))
 past (x ∷ rest) (suc i) d short = past rest i d (omega (short))
-
-pub folded-returns {𝓁} : folded-returns-goal {𝓁}
-folded-returns known =
-  let upcase = known.args.upcase.now in
-  let unit = known.args.unit in
-  elim known.if-at-len.branch [
-    | inl way ↦
-      let found : get_elem? upcase unit ≡ some way.element-upcase.value =
-        ap (get_elem? upcase) (sym known.at.is) ∙ way.element-upcase.is in
-      way.value-is ∙ sym (got upcase unit unit way.element-upcase.value found)
-    | inr way ↦
-      way.value-is ∙ sym (past upcase unit unit (omega (way.if-at-len.is, known.len.ensures.value, known.at.is)))
-  ]
 
 -- The list behind a place inside it starts with what stands there.
 behind : (list : List ℕ) (at : ℕ) → at < length list
@@ -412,4 +400,3 @@ impl-Tree-comes_before-returns known =
     ] in
   goal ∙ ap (λ p. path_before upcase p (chain_of nodes names other ++ beside)) (sym path_one)
     ∙ ap (λ q. path_before upcase (chain_of nodes names known.args.one) q) (sym path_other)
-

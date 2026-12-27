@@ -8,11 +8,9 @@ from Rattle.disk.specs use held_of, all_holds, at_all_holds, length_all_holds, C
   comes_before, counted, folder_numbers, given_up, is_a_file, is_folder, kind_at, lose, named_file, once_from, places,
   spread
 from Rattle.disk.types use Again, File, Folder, Kind, Link, Node
-from Rattle.disk.crate.needs use impl-Tree-give_up-invariant_of-self-goal, impl-Tree-give_up-returns-clause-done-goal,
-  impl-Tree-once-loop-i-init-goal, impl-Tree-once-loop-i-preserved-goal, impl-Tree-once-comes_before-before-requires-clause-known-goal,
-  impl-Tree-once-give_up-requires-clause-inside-goal, impl-Tree-once-give_up-requires-clause-a_file-goal,
-  impl-Tree-once-returns-clause-done-goal, impl-Tree-once-returns-clause-one_each-goal,
-  impl-Tree-once-returns-clause-same_rest-goal
+from Rattle.disk.crate.needs use
+  impl-Tree-give_up-invariant_of-self-goal, impl-Tree-give_up-returns-clause-done-goal,
+  impl-Tree-once-loop-i-preserved-goal
 use Rattle.disk.crate.proofs.Order as order
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
@@ -228,12 +226,6 @@ or_set_other (x ∷ rest) zero zero v other = absurd (other refl)
 or_set_other (x ∷ rest) zero (suc k) v _ = refl
 or_set_other (x ∷ rest) (suc i) zero v _ = refl
 or_set_other (x ∷ rest) (suc i) (suc k) v other = or_set_other rest i k v (λ same. other (ap suc same))
-
-or_fresh : (count v k : ℕ) → k < count → get_or (replicate count v) k 0 ≡ v
-unfolding replicate
-or_fresh zero v k below = absurd (omega (below))
-or_fresh (suc count) v zero _ = refl
-or_fresh (suc count) v (suc k) below = or_fresh count v k (omega (below))
 
 -- What `named_file` says, and when.
 named_yes : (files : List ℕ) (count : ℕ) (nodes : List Node) (i : ℕ) (node : Node) → get_elem? nodes i ≡ some node
@@ -490,103 +482,6 @@ one_step : (files holds upcase names : List ℕ) (left i : ℕ) (kept : List ℕ
 unfolding after_named
 one_step files holds upcase names left i kept nodes content =
   elim (named_file files (length kept) nodes i) [ | none ↦ refl | some file ↦ refl ]
-
-pub impl-Tree-once-loop-i-init {𝓁} : impl-Tree-once-loop-i-init-goal {𝓁}
-impl-Tree-once-loop-i-init known =
-  let nodes = known.args.self.old.nodes in
-  let count = known.args.count in
-  let kept = known.vec!from_elem-kept.result in
-  let fresh : kept ≡ replicate count 4294967295 =
-    equal_copies (replicate count 4294967295) kept known.vec!from_elem-kept.ensures.elements in
-  let some-root = known.ranges.self-invariant.some_root in
-  ( omega, omega (some-root)
-  , ap (λ k. once_from known.args.files.now (all_holds known.args.values.now known.args.big.now) known.args.upcase.now known.args.self.old.names
-        (length nodes - 1) 1 k nodes (spread nodes known.args.self.old.held)) (sym fresh)
-  , refl, known.vec!from_elem-kept.ensures.len, refl, refl
-  , ( (λ j file positive low _. absurd (omega (positive, low)))
-    , (λ file small taken.
-        absurd (taken (ap (λ k. get_or k file 0) fresh ∙ or_fresh count 4294967295 file small))) ))
-
-pub impl-Tree-once-comes_before-before-requires-clause-known {𝓁} :
-  impl-Tree-once-comes_before-before-requires-clause-known-goal {𝓁}
-impl-Tree-once-comes_before-before-requires-clause-known known =
-  let (_, _, _, same_length, count, _, _, (early, held)) = known.loop-i.invariant in
-  let kept = known.loop-i.kept in
-  let rec = known.record.result in
-  let other = known.element-value-2.value in
-  let i = known.loop-i.i in
-  let found : get_or kept rec 0 ≡ other =
-    order.got kept rec 0 other
-      (ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is) in
-  let small : rec < known.args.count = omega (at_bound kept rec
-    (ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is), count) in
-  let (_, older, _) = held rec small (λ fresh. known.if-held-eq4294967295.is (sym found ∙ fresh)) in
-  let inside : i < length known.loop-i.self.nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
-  (inside, omega (older, found, inside))
-
-pub impl-Tree-once-give_up-requires-clause-inside {𝓁} : impl-Tree-once-give_up-requires-clause-inside-goal {𝓁}
-impl-Tree-once-give_up-requires-clause-inside known =
-  let (_, _, _, same_length, count, _, _, (early, held)) = known.loop-i.invariant in
-  let nodes = known.loop-i.self.nodes in
-  let kept = known.loop-i.kept in
-  let i = known.loop-i.i in
-  let node = known.element-value.value in
-  let found : get_elem? nodes i ≡ some node =
-    ap (λ l. get_elem? l i) (sym (grind (known.matches!deref.ensures.value))) ∙ known.element-value.is in
-  let inside : i < length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
-  let rec = known.record.result in
-  let other = known.element-value-2.value in
-  let at_kept : get_elem? kept rec ≡ some other =
-    ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is in
-  let value : get_or kept rec 0 ≡ other = order.got kept rec 0 other at_kept in
-  let small : rec < known.args.count = omega (at_bound kept rec at_kept, count) in
-  let (positive, older, named_old) = held rec small (λ fresh. known.if-held-eq4294967295.is (sym value ∙ fresh)) in
-  let kind : node.kind ≡ File =
-    elim known.matches!match-kind.branch [
-      | inl one ↦ one.matches!in-File.is
-      | inr other-kind ↦ absurd (grind (known.matches!if.is, other-kind.value-is))
-    ] in
-  elim known.if-before.branch [
-    | inl way ↦
-      let lost : known.if-before.lost ≡ get_or kept rec 0 = way.lost-is ∙ sym value in
-      (omega (positive, lost), omega (older, inside, lost))
-    | inr way ↦
-      let lost : known.if-before.lost ≡ i = way.lost-is ∙ way.lost.is in
-      (omega (known.loop-i.invariant.0, lost), omega (inside, lost))
-  ]
-
-pub impl-Tree-once-give_up-requires-clause-a_file {𝓁} : impl-Tree-once-give_up-requires-clause-a_file-goal {𝓁}
-impl-Tree-once-give_up-requires-clause-a_file known =
-  let (_, _, _, same_length, count, _, _, (early, held)) = known.loop-i.invariant in
-  let nodes = known.loop-i.self.nodes in
-  let kept = known.loop-i.kept in
-  let i = known.loop-i.i in
-  let node = known.element-value.value in
-  let found : get_elem? nodes i ≡ some node =
-    ap (λ l. get_elem? l i) (sym (grind (known.matches!deref.ensures.value))) ∙ known.element-value.is in
-  let inside : i < length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
-  let rec = known.record.result in
-  let other = known.element-value-2.value in
-  let at_kept : get_elem? kept rec ≡ some other =
-    ap (λ l. get_elem? l rec) (sym (grind (known.deref-held.ensures.value))) ∙ known.element-value-2.is in
-  let value : get_or kept rec 0 ≡ other = order.got kept rec 0 other at_kept in
-  let small : rec < known.args.count = omega (at_bound kept rec at_kept, count) in
-  let (positive, older, named_old) = held rec small (λ fresh. known.if-held-eq4294967295.is (sym value ∙ fresh)) in
-  let kind : node.kind ≡ File =
-    elim known.matches!match-kind.branch [
-      | inl one ↦ one.matches!in-File.is
-      | inr other-kind ↦ absurd (grind (known.matches!if.is, other-kind.value-is))
-    ] in
-  elim known.if-before.branch [
-    | inl way ↦
-      let lost : known.if-before.lost ≡ get_or kept rec 0 = way.lost-is ∙ sym value in
-      let (old, at_old, is_one, _, _, _) = named_some known.args.files.now known.args.count nodes (get_or kept rec 0) rec
-        named_old in
-      (old, ap (get_elem? nodes) lost ∙ at_old, is_one)
-    | inr way ↦
-      let lost : known.if-before.lost ≡ i = way.lost-is ∙ way.lost.is in
-      (node, ap (get_elem? nodes) lost ∙ found, kind)
-  ]
 
 lose_at : (nodes : List Node) (content : List ℕ) (at amount : ℕ) (node : Node) → get_elem? nodes at ≡ some node
   → lose nodes content at amount

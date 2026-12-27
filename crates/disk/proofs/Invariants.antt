@@ -182,4 +182,3 @@ impl-Tree-once = record {
     × KeptAt now.files.now now.count now.i now.kept now.self.old.nodes;
   loop-i-measure = λ now. length now.self.nodes - now.i;
 }
-

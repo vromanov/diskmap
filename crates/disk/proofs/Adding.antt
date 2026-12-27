@@ -3,7 +3,6 @@ mod Adding ⦃this_target : ThisTarget⦄ where
 
 -- A folder gets its children: the nodes, the folders among them and their contents.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.disk.specs use EntriesNamed, Named, UnderFolders, all_placed, blank, counted, folder_numbers, placed, places, spread
 from Rattle.disk.types use Entry, Node
 from Rattle.disk.crate.needs use impl-Tree-add_children-cast-len-goal, impl-Tree-add_children-overflow_add-base-goal,
