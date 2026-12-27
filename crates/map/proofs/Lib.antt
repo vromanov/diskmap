@@ -99,7 +99,7 @@ from Rattle.map.specs use AllChildren, has_bytes, main_of, main_part, moved, pie
   strip_listed, strip_part, strip_slots, strip_tile
 from native.List use replicate
 
-pub ruleset default_tactic = (auto, strip_long, at_bound, filling.no_group, drawing.shown_path)
+pub ruleset default_tactic = (auto, at_bound, filling.no_group, drawing.shown_path)
 
 pub fill-loop-child-preserved {𝓁} : fill-loop-child-preserved-goal {𝓁}
 fill-loop-child-preserved known =

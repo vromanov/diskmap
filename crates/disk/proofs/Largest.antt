@@ -15,9 +15,6 @@ from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-child_of : ℕ → Node → Child
-child_of at node = record { size = node.size; node = at; }
-
 pub passed : (least at : ℕ) (node : Node) (rest : List Node) → node.size < least
   → large_from least at (node ∷ rest) ≡ large_from least (at + 1) rest
 passed least at node rest small =

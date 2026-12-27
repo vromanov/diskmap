@@ -14,12 +14,9 @@ from std.Bool use cond
 from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 from native.Bool use eqb, eqb-eq-true_iff
 
--- An index that is in the list finds what stands there, and one past its end finds nothing.
+-- An index that is in the list finds what stands there.
 pub found : (hidden : List Hidden) (i : ℕ) (value : Hidden) → get_elem? hidden i ≡ some value → hidden_at hidden i ≡ value
 found hidden i value at_i = ap hidden_in at_i
-
-pub missing : (hidden : List Hidden) (i : ℕ) → length hidden ≤ i → record { items = 0; bytes = 0; } ≡ hidden_at hidden i
-missing hidden i past = sym (ap hidden_in (get_elem?-eq-none hidden past))
 
 -- The list after one more node got its total, and the list of hidden items after one more was added.
 pub one_restored : (old now : List Node) (totals : List Total) (hidden : List Hidden) (i : ℕ) (was : Node) (total : Total)

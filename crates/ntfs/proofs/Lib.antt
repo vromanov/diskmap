@@ -144,7 +144,7 @@ from Rattle.ntfs.specs use Placed, FreePlaces, named_in
 from Rattle.ntfs.crate.proofs.Table use tally_snoc, named_in_append
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from native.List use take, length-take, take-append-drop
-from Rattle.ntfs.crate.proofs.Boot use shift_bound, small_record, readable
+from Rattle.ntfs.crate.proofs.Boot use shift_bound, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next
 from Rattle.ntfs.crate.proofs.Lists use at_value, drop_end
