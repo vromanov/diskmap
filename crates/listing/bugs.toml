@@ -1,3 +1,5 @@
+sample = true
+
 # Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
 # The last ones are answers that are made up where Windows is to be asked.
 
