@@ -1,7 +1,7 @@
 -- Going up one tree and down another by the names.
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.disk.specs.Lemmas use take_all
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_take, has_some
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_take, has_some
 from Rattle.disk.specs use children_in, down_names, first_in, name, names_to, parent_in, wanted_kind
 from Rattle.disk.types use Folder, Kind, Node
 from native.Bool use eqb-eq-false_iff

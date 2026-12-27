@@ -3,7 +3,7 @@ mod Folders ⦃this_target : ThisTarget⦄ where
 
 -- One content for each folder, seen as one for each node.
 from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, same_or_not
 from Rattle.disk.specs use can_hold, is_folder, spread_long, HeldFrom, UnderFolders, below, all_placed, blank, counted, first_or_zero, folder_numbers, placed, places, rank, spread
 from Rattle.disk.types use Again, Entry, File, Folder, Kind, Link, Node
 from Rattle.disk.crate.proofs.Rolling use SamePlaces

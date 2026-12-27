@@ -501,17 +501,6 @@ nothing_before j = omega
 shifted : (n j : ℕ) → suc n + j ≡ suc (n + j)
 shifted n j = omega
 
--- The counts before any part is read.
-pub zeros_get : (n i : ℕ) → get_or (replicate n zero) i zero ≡ zero
-unfolding replicate
-zeros_get zero i = grind
-zeros_get (suc n) zero = grind
-zeros_get (suc n) (suc i) = zeros_get n i
-
-pub cond_zero : (outside : Bool) → cond outside 0 (min 4294967295 0) ≡ 0
-cond_zero true = grind
-cond_zero false = grind
-
 -- One part more: the capped count of a folder grows by the part's names in it.
 cap_more : (a t b : ℕ) → b ≡ min 4294967295 a
   → min 4294967295 (b + suc t) ≡ min 4294967295 (a + suc t)

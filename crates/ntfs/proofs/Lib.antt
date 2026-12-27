@@ -19,18 +19,18 @@ pub mod Walking
 pub mod examples
 
 from Prim.Native.Nat use ℕ, zero, suc, bit_and, bit_or, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.ntfs.crate.needs use u16_at-returns-goal, u32_at-returns-goal, u64_at-returns-goal,
-  uint-loop-i-preserved-goal, used-returns-goal,
+from Rattle.ntfs.crate.needs use
+  place_links-prove-goal,
+  tree_from_parts-prove-goal, tree_from_parts-prove-2-goal, tree_from_parts-prove-3-goal, tree_from_parts-prove-4-goal,
+  u16_at-returns-goal, u32_at-returns-goal, u64_at-returns-goal, uint-loop-i-preserved-goal, used-returns-goal,
   repair_record-returns-then-bytes-bytes-goal, repair_record-returns-then-bytes-bytes-clause-written-goal,
   runs-loop-at-init-goal, runs-returns-else-run-goal, runs-loop-at-preserved-goal, runs-returns-goal,
   name_of-returns-then-length-len-goal, name_of-returns-then-value-eq2-goal, name_of-returns-then-parent-goal,
   name_of-returns-goal, push_units-loop-i-preserved-goal, push_units-returns-clause-units-goal,
-  sectors_per_cluster-returns-goal, sectors_per_cluster-returns-clause-bound-goal, record_bytes-returns-goal,
-  boot_sector-returns-then-cluster-eq0-goal, boot_sector-returns-then-record-gt65536-goal,
-  boot_sector-returns-in_err-mft-goal, boot_sector-returns-goal, resident_value-returns-goal,
-  all_zero-loop-i-preserved-goal, all_zero-returns-goal, all_zero-returns-then-bytes-ne0-goal,
-  root_drive-loop-length-preserved-goal,
-  repair_record-loop-i-preserved-goal, repair_record-loop-j-preserved-goal
+  sectors_per_cluster-returns-clause-bound-goal, boot_sector-returns-then-record-gt65536-goal,
+  boot_sector-returns-goal, all_zero-loop-i-preserved-goal, all_zero-returns-goal,
+  all_zero-returns-then-bytes-ne0-goal, root_drive-loop-length-preserved-goal, repair_record-loop-i-preserved-goal,
+  repair_record-loop-j-preserved-goal
 from Rattle.ntfs.crate.needs use add_extensions-loop-at-preserved-goal,
   add_extensions-returns-goal,
   add_extensions-returns-clause-ended-goal,
@@ -40,18 +40,11 @@ from Rattle.ntfs.crate.proofs.Listing use listed_done, listed_short, listed_stop
   named_zero, named_large, named_one, adds_nothing, adds_new, adds_old, has_at, has_where, not_there
 from Rattle.ntfs.specs use listed, named_record, found_first, has, added, added_walk
 from RattleGenerated.Prelude use Bool
-from Rattle.ntfs.crate.needs use gather-returns-then-attribute-ne0-goal,
-  gather-returns-else-u64_at-2-goal,
-  gather-returns-else-found-goal,
-  gather-returns-else-u64_at-3-goal,
-  gather-returns-else-found-2-goal,
-  gather-returns-else-resident_value-goal,
-  gather-returns-else-u64_at-4-goal,
-  gather-returns-else-found-3-goal,
-  gather-returns-goal
-from Rattle.ntfs.crate.proofs.Layout use at_any, first_none, or_first, gives, refuses, joined_is, joined_nothing, piece_named,
-  piece_data, piece_bitmap, piece_list, piece_other, data_resident, data_later, data_first, data_short, data_no_runs,
-  bitmap_resident, bitmap_found, bitmap_short, bitmap_no_runs, list_value, list_no_value, list_found, list_short, list_no_runs
+from Rattle.ntfs.crate.needs use
+  gather-returns-then-attribute-ne0-goal, gather-returns-goal
+from Rattle.ntfs.crate.proofs.Layout use at_any, first_none, or_first, gives, joined_is, joined_nothing, piece_named,
+  piece_data, piece_bitmap, piece_list, piece_other, data_resident, data_later, data_first, bitmap_resident,
+  bitmap_found, list_value, list_found
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.ntfs.specs use view, Pieces, gathers, piece, no_pieces, unnamed, resident, attribute_type, data_piece, bitmap_piece, list_piece,
   runs, resident_value, first_of
@@ -63,18 +56,10 @@ from native.List use drop-drop, length-drop
 from Rattle.ntfs.crate.proofs.Layout use joined_assoc, nothing_joined, joined_end, attribute_size, pieces_end,
   pieces_refused, pieces_next, not_gathered, was_gathered, layout_none, layout_some, or_zero_is
 from Rattle.ntfs.specs use pieces, attribute_at, joined_maybe, attributes_from, has_attributes, layout_of, joined, or_zero
-from Rattle.ntfs.crate.needs use take_attribute-returns-goal,
-  take_attribute-returns-else-name_of-goal,
-  take_attribute-returns-else-resident_value-goal,
-  take_attribute-returns-else-resident_value-2-goal,
-  take_attribute-returns-else-u32_at-3-goal,
-  take_attribute-returns-else-u64_at-2-goal,
-  take_attribute-returns-then-attribute-ne0-goal,
-  take_attribute-returns-then-len-ge4294967295-goal,
-  take_attribute-returns-then-length-len-goal
-from Rattle.ntfs.crate.proofs.Facts use units_length, or_false, or_true, part_is, seen_is, refused, taken, no_room, fact_named,
-  fact_name, fact_data, fact_link, fact_other, name_no_value, name_damaged, name_found, data_here, data_later_fact,
-  data_first_fact, data_short_fact, link_no_value, link_short, link_found
+from Rattle.ntfs.crate.needs use
+  take_attribute-returns-goal, take_attribute-returns-then-length-len-goal
+from Rattle.ntfs.crate.proofs.Facts use units_length, or_false, or_true, part_is, seen_is, refused, taken, no_room,
+  fact_data, fact_link, fact_other, data_here, data_later_fact, data_first_fact, link_found
 from Rattle.ntfs.specs use Name, Fact, takes, first_of, fact, no_fact, name_fact, data_fact, link_fact, name_head, name_fits, with_found, seen_after, units
 from Rattle.ntfs.crate.needs use parse_attributes-returns-else-u16_at-goal,
   parse_attributes-returns-then-at-len-goal,
@@ -111,63 +96,49 @@ from RattleIntegers.Integer use positive_part, pos
 from native.List use length-append, get_or, set
 from Rattle.ntfs.crate.needs use tree_from_parts-returns-then-count-clause-refused-goal,
   tree_from_parts-returns-else-table-clause-fast-goal, tree_from_parts-returns-else-new-clause-fast-goal
-from Rattle.ntfs.crate.needs use tree_from_parts-loop-remaining-init-goal,
-  tree_from_parts-returns-then-folder_index-len-clause-refused-goal,
-  tree_from_parts-returns-then-folder_index-len-clause-fast-goal,
-  tree_from_parts-returns-then-parent-len-clause-refused-goal,
-  tree_from_parts-returns-then-parent-len-clause-fast-goal,
-  tree_from_parts-returns-then-last-len-clause-refused-goal,
-  tree_from_parts-returns-then-last-len-clause-fast-goal,
-  tree_from_parts-returns-then-not-fits-clause-refused-goal,
-  tree_from_parts-returns-then-not-fits-clause-fast-goal,
-  tree_from_parts-returns-then-is_some-clause-refused-goal,
-  tree_from_parts-returns-then-is_some-clause-fast-goal,
-  tree_from_parts-loop-remaining-preserved-goal,
-  tree_from_parts-returns-in-None-clause-refused-goal,
-  tree_from_parts-returns-in-None-clause-fast-goal,
-  tree_from_parts-loop-remaining-preserved-2-goal,
-  tree_from_parts-returns-clause-built-goal, tree_from_parts-returns-clause-recorded-goal,
-  tree_from_parts-returns-clause-fast-goal
+from Rattle.ntfs.crate.needs use
+  tree_from_parts-loop-remaining-init-goal, tree_from_parts-returns-then-not-fits-clause-refused-goal,
+  tree_from_parts-returns-then-not-fits-clause-fast-goal, tree_from_parts-loop-remaining-preserved-goal,
+  tree_from_parts-returns-in-None-clause-refused-goal, tree_from_parts-returns-in-None-clause-fast-goal,
+  tree_from_parts-loop-remaining-preserved-2-goal, tree_from_parts-returns-clause-built-goal,
+  tree_from_parts-returns-clause-recorded-goal, tree_from_parts-returns-clause-fast-goal
 from Rattle.ntfs.crate.proofs.Table use before_used, before_next
 from Rattle.ntfs.crate.proofs.Walk use pending, load, unseen, weight, Owned, start_shown, start_nodes, start_owned,
-  start_work, in_budget, pending_le, collected_short, asked_after, used_links, given_of, inside_of, owner_at, folder_line, passed_at, work_after,
-  owned_longer, grown_view, next_found, folder_pending, get_drop, nothing_left, walk_step, room_for, cut_is,
-  names_resolve, entries_named, empty_of, line_texts_more, line_texts_under, line_owners_more, line_owners_under,
-  length_shown_nodes, length_shown_lines, length_line_owners, length_under, back_at, line_of, folder_counts,
-  walk_done, walk_zero
+  start_work, in_budget, pending_le, collected_short, asked_after, used_links, none_of, inside_of, owner_at,
+  folder_line, passed_at, work_after, owned_longer, grown_view, next_found, folder_pending, get_drop, nothing_left,
+  walk_step, room_for, cut_is, names_resolve, entries_named, empty_of, line_texts_more, line_texts_under,
+  line_owners_more, line_owners_under, length_shown_nodes, length_shown_lines, length_line_owners, length_under,
+  back_at, line_of, folder_counts, walk_done, walk_zero
 from Rattle.disk.specs use Fits, Grown, alone, all_takes, all_holds, taken_of, held_of, at_all_takes, at_all_holds, length_all_takes, length_all_holds
 from Rattle.disk.types use Again, Kind, File, Folder, Link as Shortcut
 from native.List use replicate, length-replicate
 from Rattle.ntfs.specs use Line, walk, root_line, only_root, shown_nodes, shown_lines, line_texts, line_owners,
   is_a_folder, under, next_folder, listing, AllResolve, Listable, tabled
-from Rattle.ntfs.crate.needs use take_names-loop-spot-init-goal, take_names-loop-spot-preserved-goal,
-  take_names-returns-then-not-take_name-clause-refused-goal, take_names-returns-clause-kept-goal,
-  take_names-returns-clause-summed-goal
+from Rattle.ntfs.crate.needs use
+  take_names-loop-spot-init-goal, take_names-loop-spot-preserved-goal,
+  take_names-returns-then-not-take_name-clause-refused-goal, take_names-returns-clause-kept-goal
 from Rattle.ntfs.crate.proofs.Walk use at_middle, texts_more, owners_more, entries_more, length_entries
 from Rattle.ntfs.specs use collected
-from Rattle.ntfs.crate.needs use take_name-prove-4-goal, take_name-prove-6-goal, take_name-prove-8-goal, take_name-returns-else-get-clause-refused-goal,
-  take_name-returns-else-copied-clause-refused-goal, take_name-returns-then-owner-len-clause-kept-goal,
-  take_name-returns-then-owner-len-clause-summed-goal,
+from Rattle.ntfs.crate.needs use
+  take_name-prove-4-goal, take_name-prove-6-goal, take_name-prove-8-goal,
+  take_name-returns-then-owner-len-clause-kept-goal, take_name-returns-then-owner-len-clause-summed-goal,
   take_name-returns-then-kind_bits-eq0-clause-kept-goal, take_name-returns-then-deref-clause-kept-goal,
-  take_name-returns-then-name_length-len-clause-kept-goal,
-  take_name-returns-clause-kept-goal,
-
+  take_name-returns-then-name_length-len-clause-kept-goal, take_name-returns-clause-kept-goal,
   take_name-returns-clause-summed-goal
-from Rattle.ntfs.crate.proofs.Walk use outside, unused, seen_before, name_outside, shown,
-  shown_item, takes_name, miss_part, miss_link, nothing, at_flag, bytes_none,
-  bytes_plain, text_length, one_entry, none_past, takes_hold, stays, summed_more, of_file, of_folder,
-  of_shortcut, of_again
+from Rattle.ntfs.crate.proofs.Walk use outside, unused, seen_before, name_outside, shown, shown_item, takes_name,
+  nothing, at_flag, bytes_none, bytes_plain, text_length, one_entry, takes_hold, stays, summed_more, of_file,
+  of_folder, of_shortcut, of_again
 from Rattle.ntfs.specs use taken_hold, collected_hold, held_in, is_file, summed
 from Rattle.core.specs.Sequences.Slice use between as slice_of
 from Rattle.ntfs.specs use a_folder, sort_of, bytes_of, taken as taken_at, Resolves, Roomy, texts, entries_for, owners_of
-from Rattle.ntfs.crate.needs use children_table-loop-part-init-goal, children_table-loop-part-preserved-goal,
-  children_table-returns-then-total-gt4294967295-goal,
+from Rattle.ntfs.crate.needs use
+  children_table-loop-part-preserved-goal, children_table-returns-then-total-gt4294967295-goal,
   children_table-returns-then-total-gt4294967295-clause-fast-goal, children_table-loop-place_part-init-goal,
   children_table-place_links-placed-requires-goal, children_table-loop-place_part-preserved-goal,
   children_table-returns-goal, children_table-returns-clause-fast-goal,
   tree_from_parts-children_table-table-requires-goal
-from Rattle.ntfs.crate.proofs.Table use used_by_snoc, links_snoc, size_snoc, counted_part, zeros_get, cond_zero,
-  summed_up, free_places, names_more, finished, moved_start, kept_first, before, fitting, failed
+from Rattle.ntfs.crate.proofs.Table use used_by_snoc, links_snoc, size_snoc, counted_part, summed_up, free_places,
+  names_more, finished, moved_start, kept_first, before, fitting, failed
 from Rattle.ntfs.specs use validate_parts as validate_parts_of
 from Rattle.ntfs.specs use named, used_by, links_of
 from Rattle.ntfs.crate.needs use
@@ -178,18 +149,14 @@ from Rattle.ntfs.crate.proofs.Table use set_same, set_other, length_set_of, used
   counted_outside, counted_more, same_or_not
 from Rattle.ntfs.specs use counted_at, used_in, in_folder, tally, usable
 from Rattle.ntfs.types use Link
-from Rattle.ntfs.crate.needs use add_up-loop-i-preserved-goal
-from Rattle.ntfs.crate.needs use place_links-loop-current-preserved-goal,
-  place_links-returns-clause-placed-goal,
-  place_links-returns-then-current-gt4294967295-clause-done-goal,
-  place_links-returns-then-current-gt4294967295-clause-placed-goal,
-  place_links-returns-then-current-gt4294967295-clause-fast-goal
+from Rattle.ntfs.crate.needs use
+  place_links-loop-current-preserved-goal, place_links-returns-clause-placed-goal
 from Rattle.ntfs.crate.proofs.Table use put, tally_append, place_inside
 from Rattle.ntfs.specs use Placed, FreePlaces, named_in
 from Rattle.ntfs.crate.proofs.Table use tally_snoc, named_in_append
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from native.List use take, length-take, take-append-drop
-from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, no_cluster, small_record, large_record, far_table, readable
+from Rattle.ntfs.crate.proofs.Boot use shift_small, shift_bound, small_record, large_record, readable
 from Rattle.ntfs.crate.proofs.Scan use all_zero_take_next, all_zero_nonzero
 from Rattle.ntfs.crate.proofs.Names use units_next, head_long, head_dos, head_far, head_found
 from Rattle.ntfs.crate.proofs.Lists use at_value, drop_end
@@ -215,8 +182,12 @@ from std.Bool use false, true, cond, ◌||◌, ◌&&◌
 from std.Logic use ◌⊎◌, ◌≢◌, inl, inr
 from native.Nat use mod-eq_of_lt, mul-le-mul_right
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub from native.Bits use bit_laws as bit_rules, digit_laws as digit_rules
+from Rattle.core.specs.Lemmas.Auto use auto, with_powers
+from Rattle.alloc.specs.Lemmas.Lists use take_next as take_next_step, drop_next as drop_next_step
+from native.List use elements
+
+pub ruleset default_tactic = (auto, with_powers, take_next_step, elements)
 
 pub little_two : (bytes : List ℕ) (at : ℕ) → little bytes at 2 ≡ get_or bytes at 0 + 256 * get_or bytes (at + 1) 0
 little_two bytes at = grind
@@ -750,22 +721,6 @@ mod _ where
 mod _ where
   unfolding little u16_at u32_at u64_at
 
-  pub sectors_per_cluster-returns {𝓁} : sectors_per_cluster-returns-goal {𝓁}
-  sectors_per_cluster-returns known = elim known.if-code-le128.branch [
-    | inl low ↦ grind (low.value-is, low.if-code-le128.is)
-    | inr high ↦
-      let past : leb known.args.code 128 ≡ false = grind (high.if-code-le128.is) in
-      elim high.if-code-ge225.branch [
-        | inl large ↦
-          let narrow : 256 - known.args.code ≤ 31 = omega (large.if-code-ge225.is) in
-          let test : leb 225 known.args.code ≡ true = grind (large.if-code-ge225.is) in
-          high.value-is ∙ large.value-is ∙ shift_small (256 - known.args.code) narrow ∙ grind (past, test)
-        | inr none_fits ↦
-          let test : leb 225 known.args.code ≡ false = grind (none_fits.if-code-ge225.is) in
-          high.value-is ∙ none_fits.value-is ∙ grind (past, test)
-      ]
-  ]
-
   pub sectors_per_cluster-returns-clause-bound {𝓁} : sectors_per_cluster-returns-clause-bound-goal {𝓁}
   sectors_per_cluster-returns-clause-bound known = elim known.if-code-le128.branch [
     | inl low ↦ omega (low.value-is, low.if-code-le128.is)
@@ -776,24 +731,6 @@ mod _ where
             high.value-is ∙ large.value-is ∙ shift_small (256 - known.args.code) narrow in
           omega (value, shift_bound (256 - known.args.code) narrow)
         | inr none_fits ↦ omega (high.value-is, none_fits.value-is)
-      ]
-  ]
-
-  pub record_bytes-returns {𝓁} : record_bytes-returns-goal {𝓁}
-  record_bytes-returns known = elim known.if-code-lt128.branch [
-    | inl low ↦
-      let test : ltb known.args.code 128 ≡ true = grind (low.if-code-lt128.is) in
-      grind (low.value-is, test)
-    | inr high ↦
-      let past : ltb known.args.code 128 ≡ false = grind (high.if-code-lt128.is) in
-      elim high.if-code-ge225.branch [
-        | inl large ↦
-          let narrow : 256 - known.args.code ≤ 31 = omega (large.if-code-ge225.is) in
-          let test : leb 225 known.args.code ≡ true = grind (large.if-code-ge225.is) in
-          high.value-is ∙ large.value-is ∙ shift_small (256 - known.args.code) narrow ∙ grind (past, test)
-        | inr none_fits ↦
-          let test : leb 225 known.args.code ≡ false = grind (none_fits.if-code-ge225.is) in
-          high.value-is ∙ none_fits.value-is ∙ grind (past, test)
       ]
   ]
 
@@ -809,17 +746,6 @@ mod _ where
   record_is bytes code cluster size element cluster_value value =
     let code_is : get_or bytes 64 0 ≡ code = at_value bytes 64 code element in
     value ∙ ap (λ x. record_bytes x cluster) (sym code_is) ∙ ap (record_bytes (get_or bytes 64 0)) cluster_value
-
-  pub boot_sector-returns-then-cluster-eq0 {𝓁} : boot_sector-returns-then-cluster-eq0-goal {𝓁}
-  boot_sector-returns-then-cluster-eq0 known =
-    let bytes = known.args.bytes.now in
-    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
-    let sector_is : known.sector.result ≡ little bytes 11 2 =
-      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
-    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
-          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
-          known.sectors_per_cluster.ensures.value known.cluster.is in
-    sym (no_cluster bytes (sym cluster ∙ known.if-cluster-eq0.is))
 
   pub boot_sector-returns-then-record-gt65536 {𝓁} : boot_sector-returns-then-record-gt65536-goal {𝓁}
   boot_sector-returns-then-record-gt65536 known =
@@ -838,23 +764,6 @@ mod _ where
       | inr way ↦ large_record bytes (omega (size, way.if-record-gt65536.is))
     ] in
     sym refused
-
-  pub boot_sector-returns-in_err-mft {𝓁} : boot_sector-returns-in_err-mft-goal {𝓁}
-  boot_sector-returns-in_err-mft known =
-    let bytes = known.args.bytes.now in
-    let long : 65 ≤ length bytes = omega (known.if-len-lt65.is, known.len.ensures.value) in
-    let sector_is : known.sector.result ≡ little bytes 11 2 =
-      grind (known.sector.is, known.u16_at.ensures.value, known.in_ok-u16_at.is, long) in
-    let cluster : known.cluster.result ≡ cluster_bytes bytes = cluster_is bytes known.sector.result
-          known.sectors_per_cluster.result known.element-bytes.value known.cluster.result long sector_is known.element-bytes.is
-          known.sectors_per_cluster.ensures.value known.cluster.is in
-    let lcn : known.in_ok-u64_at.field-0 ≡ little bytes 48 8 =
-      grind (known.u64_at.ensures.value, known.in_ok-u64_at.is, long) in
-    let too_far : 2 ^ 64 ≤ known.in_ok-u64_at.field-0 * known.cluster.result =
-      grind (known.checked_mul-mft.ensures.value, known.in_err-mft.is) in
-    let product : known.in_ok-u64_at.field-0 * known.cluster.result ≡ little bytes 48 8 * cluster_bytes bytes =
-      ap (λ x. x * known.cluster.result) lcn ∙ ap (λ x. little bytes 48 8 * x) cluster in
-    sym (far_table bytes (omega (too_far, product)))
 
   pub boot_sector-returns {𝓁} : boot_sector-returns-goal {𝓁}
   boot_sector-returns known =
@@ -882,24 +791,6 @@ mod _ where
           (omega (size, known.if-record-lt512.is)) (omega (size, known.if-record-gt65536.is))
           (omega (near.1, product)) in
     sym (answer ∙ grind (cluster, size, near.0, product))
-
-  pub resident_value-returns {𝓁} : resident_value-returns-goal {𝓁}
-  resident_value-returns known =
-    let attribute = known.args.attribute.now in
-    let size : known.in_ok-u32_at.field-0 ≡ little attribute 16 4 × 20 ≤ length attribute =
-      (grind (known.u32_at.ensures.value, known.in_ok-u32_at.is),
-        grind (known.u32_at.ensures.value, known.in_ok-u32_at.is)) in
-    let place : known.in_ok-u16_at.field-0 ≡ little attribute 20 2 × 22 ≤ length attribute =
-      (grind (known.u16_at.ensures.value, known.in_ok-u16_at.is),
-        grind (known.u16_at.ensures.value, known.in_ok-u16_at.is)) in
-    let inside : little attribute 20 2 + little attribute 16 4 ≤ length attribute =
-      omega (size.0, place.0, known.offset.is, known.length.is, known.if-offset-len.is, known.if-length-len.is,
-        known.len.ensures.value, known.len-else-offset-len.ensures.value) in
-    let first : ltb (length attribute) 22 ≡ false = grind (place.1) in
-    let second : ltb (length attribute) (little attribute 20 2 + little attribute 16 4) ≡ false = grind (inside) in
-    let cut : take (little attribute 16 4) (drop (little attribute 20 2) attribute) ≡ known.index-2.result.now =
-      grind (known.index.ensures.value, known.index-2.ensures.value, known.offset.is, known.length.is, size.0, place.0) in
-    grind (first, second, cut)
 
 -- The attribute list
 mod _ where
@@ -1093,140 +984,14 @@ mod _ where
     gives (piece a) no_pieces old new true (piece_named a named) refl
       (ap view known.end-into ∙ joined_nothing old)
 
-  pub gather-returns-else-u64_at-2 {𝓁} : gather-returns-else-u64_at-2-goal {𝓁}
-  gather-returns-else-u64_at-2 known =
-    let a = known.args.attribute.now in
-    let old = view known.args.into.old in
-    let new = view known.args.into.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 128 = kind ∙ known.if-kind-eq128.is in
-    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident.is) in
-    let first : little a 16 8 ≡ 0 =
-      grind (known.u64_at-first.ensures.value, known.in-Some-u64_at.is, known.if-first-eq0.is, long) in
-    let short : length a < 56 = grind (known.u64_at-size.ensures.value, known.in-None-u64_at-2.is) in
-    refuses (piece a) old new false (piece_data a plain is_kind ∙ data_short a flag_is first short) refl
-
-  pub gather-returns-else-found {𝓁} : gather-returns-else-found-goal {𝓁}
-  gather-returns-else-found known =
-    let a = known.args.attribute.now in
-    let old = view known.args.into.old in
-    let new = view known.args.into.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 128 = kind ∙ known.if-kind-eq128.is in
-    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident.is) in
-    let damaged : runs a ≡ none = sym known.runs-found.ensures.value ∙ known.in-None-found.is in
-    refuses (piece a) old new false (piece_data a plain is_kind ∙ data_no_runs a flag_is damaged) refl
-
-  pub gather-returns-else-u64_at-3 {𝓁} : gather-returns-else-u64_at-3-goal {𝓁}
-  gather-returns-else-u64_at-3 known =
-    let a = known.args.attribute.now in
-    let old = view known.args.into.old in
-    let new = view known.args.into.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 176 = kind ∙ known.if-kind-eq176.is in
-    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-not-resident.is) in
-    let short : length a < 56 = grind (known.u64_at-size-then-not-resident.ensures.value, known.in-None-u64_at-3.is) in
-    refuses (piece a) old new false (piece_bitmap a plain is_kind ∙ bitmap_short a flag_is short) refl
-
-  pub gather-returns-else-found-2 {𝓁} : gather-returns-else-found-2-goal {𝓁}
-  gather-returns-else-found-2 known =
-    let a = known.args.attribute.now in
-    let old = view known.args.into.old in
-    let new = view known.args.into.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 176 = kind ∙ known.if-kind-eq176.is in
-    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-not-resident.is) in
-    let damaged : runs a ≡ none = sym known.runs-found-then-not-resident.ensures.value ∙ known.in-None-found-2.is in
-    refuses (piece a) old new false (piece_bitmap a plain is_kind ∙ bitmap_no_runs a flag_is damaged) refl
-
-  pub gather-returns-else-resident_value {𝓁} : gather-returns-else-resident_value-goal {𝓁}
-  gather-returns-else-resident_value known =
-    let a = known.args.attribute.now in
-    let old = view known.args.into.old in
-    let new = view known.args.into.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 32 = kind ∙ known.if-kind-eq32.is in
-    let flag_is : resident a ≡ true = grind (flag, known.resident.is, known.if-resident-then-kind-eq32.is) in
-    let damaged : resident_value a ≡ none =
-      grind (known.resident_value-value.ensures.value, known.in-None-resident_value.is) in
-    refuses (piece a) old new false (piece_list a plain is_kind ∙ list_no_value a flag_is damaged) refl
-
-  pub gather-returns-else-u64_at-4 {𝓁} : gather-returns-else-u64_at-4-goal {𝓁}
-  gather-returns-else-u64_at-4 known =
-    let a = known.args.attribute.now in
-    let old = view known.args.into.old in
-    let new = view known.args.into.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 32 = kind ∙ known.if-kind-eq32.is in
-    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident-then-kind-eq32.is) in
-    let short : length a < 56 = grind (known.u64_at-size-else-resident.ensures.value, known.in-None-u64_at-4.is) in
-    refuses (piece a) old new false (piece_list a plain is_kind ∙ list_short a flag_is short) refl
-
-  pub gather-returns-else-found-3 {𝓁} : gather-returns-else-found-3-goal {𝓁}
-  gather-returns-else-found-3 known =
-    let a = known.args.attribute.now in
-    let old = view known.args.into.old in
-    let new = view known.args.into.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 32 = kind ∙ known.if-kind-eq32.is in
-    let flag_is : resident a ≡ false = grind (flag, known.resident.is, known.if-resident-then-kind-eq32.is) in
-    let damaged : runs a ≡ none = sym known.runs-found-else-resident.ensures.value ∙ known.in-None-found-3.is in
-    refuses (piece a) old new false (piece_list a plain is_kind ∙ list_no_runs a flag_is damaged) refl
-
   pub gather-returns {𝓁} : gather-returns-goal {𝓁}
   gather-returns known =
     let a = known.args.attribute.now in
     let old = view known.args.into.old in
     let new = view known.args.into.new in
     let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let plain = known.prove in
+    let kind = known.prove-2 in
     let table : new.table ≡ known.if-kind-eq128.into-data = ap (λ g. g.«data») known.end-into in
     let bitmap : new.bitmap ≡ known.if-kind-eq128.into-bitmap = ap (λ g. g.bitmap) known.end-into in
     let list : new.list ≡ known.if-kind-eq128.into-list = ap (λ g. g.list) known.end-into in
@@ -1251,7 +1016,7 @@ mod _ where
               (list_size ∙ kept.into-list_size-is ∙ sym (first_none _) ∙ ap (first_of old.list_size) (sym ls))) in
         elim kept.if-resident.branch [
           | inl here ↦
-            let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-resident.is) in
+            let flag_is : resident a ≡ true = known.prove-3 ∙ here.if-resident.is in
             let room : 20 ≤ length a = omega (long) in
             let said : some here.in-Some-u32_at.field-0 ≡ some (little a 16 4) =
               grind (here.u32_at-size.ensures.value, here.in-Some-u32_at.is, room) in
@@ -1261,7 +1026,7 @@ mod _ where
               (size ∙ kept.into-size-is ∙ here.into-size-is ∙ here.or-size.ensures.value ∙ or_first old.size (some here.in-Some-u32_at.field-0)
                 ∙ ap (first_of old.size) said)
           | inr away ↦
-            let flag_is : resident a ≡ false = grind (flag, known.resident.is, away.if-resident.is) in
+            let flag_is : resident a ≡ false = known.prove-3 ∙ away.if-resident.is in
             let found = away.in-Some-found.field-0 in
             let listed : runs a ≡ some found = sym away.runs-found.ensures.value ∙ away.in-Some-found.is in
             let first : little a 16 8 ≡ away.in-Some-u64_at.field-0 =
@@ -1298,7 +1063,7 @@ mod _ where
         elim outer.branch [
           | inl map ↦
             let is_kind : attribute_type a ≡ 176 = kind ∙ map.if-kind-eq176.is in
-            let flag_is : resident a ≡ false = grind (flag, known.resident.is, map.if-not-resident.is) in
+            let flag_is : resident a ≡ false = known.prove-3 ∙ map.if-not-resident.is in
             let found = map.in-Some-found-2.field-0 in
             let listed : runs a ≡ some found =
               sym map.runs-found-then-not-resident.ensures.value ∙ map.in-Some-found-2.is in
@@ -1347,7 +1112,7 @@ mod _ where
                       ls) in
                 elim names.if-resident-then-kind-eq32.branch [
                   | inl here ↦
-                    let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-resident-then-kind-eq32.is) in
+                    let flag_is : resident a ≡ true = known.prove-3 ∙ here.if-resident-then-kind-eq32.is in
                     let value = here.in-Some-resident_value.field-0.now in
                     let found : resident_value a ≡ some value =
                       grind (here.resident_value-value.ensures.value, here.in-Some-resident_value.is) in
@@ -1358,7 +1123,7 @@ mod _ where
                         ∙ equal_appends here.extend_from_slice-then-resident.ensures.value)
                       (list_size_now ∙ names.into-list_size-is ∙ here.into-list_size-is ∙ sym (first_none _))
                   | inr away ↦
-                    let flag_is : resident a ≡ false = grind (flag, known.resident.is, away.if-resident-then-kind-eq32.is) in
+                    let flag_is : resident a ≡ false = known.prove-3 ∙ away.if-resident-then-kind-eq32.is in
                     let found = away.in-Some-found-3.field-0 in
                     let listed : runs a ≡ some found =
                       sym away.runs-found-else-resident.ensures.value ∙ away.in-Some-found-3.is in
@@ -1392,7 +1157,7 @@ mod _ where
                       (grind (kind, other.if-kind-eq176.is)) (grind (kind, no_names.if-kind-eq32.is)))
                   | inr here ↦
                     let is_kind : attribute_type a ≡ 176 = kind ∙ here.if-kind-eq176.is in
-                    let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-not-resident.is) in
+                    let flag_is : resident a ≡ true = known.prove-3 ∙ here.if-not-resident.is in
                     unchanged (piece_bitmap a plain is_kind ∙ bitmap_resident a flag_is)
                 ]
             ]
@@ -1516,82 +1281,14 @@ mod _ where
 mod _ where
   unfolding little u32_at u64_at
 
-  pub take_attribute-returns-then-attribute-ne0 {𝓁} : take_attribute-returns-then-attribute-ne0-goal {𝓁}
-  take_attribute-returns-then-attribute-ne0 known =
-    let a = known.args.attribute.now in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let named : unnamed a ≡ false =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    taken (fact a) no_fact known.args.owner known.args.seen.old known.args.seen.new old new true (fact_named a named) refl
-      refl known.end-part (known.end-seen ∙ seen_is known.args.seen.old known.args.seen.old no_fact refl
-        (or_false known.args.seen.old.link))
-
-  pub take_attribute-returns-else-resident_value {𝓁} : take_attribute-returns-else-resident_value-goal {𝓁}
-  take_attribute-returns-else-resident_value known =
-    let a = known.args.attribute.now in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
-    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
-    let damaged : resident_value a ≡ none =
-      grind (known.resident_value-value.ensures.value, known.in-None-resident_value.is) in
-    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
-      (fact_name a plain is_kind here ∙ name_no_value a damaged) refl known.end-part
-
-  pub take_attribute-returns-else-name_of {𝓁} : take_attribute-returns-else-name_of-goal {𝓁}
-  take_attribute-returns-else-name_of known =
-    let a = known.args.attribute.now in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
-    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
-    let value = known.in-Some-resident_value.field-0.now in
-    let found : resident_value a ≡ some value =
-      grind (known.resident_value-value.ensures.value, known.in-Some-resident_value.is) in
-    let damaged : name_head value ≡ none = sym known.name_of-name.ensures.value ∙ known.in-None-name_of.is in
-    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
-      (fact_name a plain is_kind here ∙ name_damaged a value found damaged) refl known.end-part
-
   pub take_attribute-returns-then-length-len {𝓁} : take_attribute-returns-then-length-len-goal {𝓁}
   take_attribute-returns-then-length-len known =
     let a = known.args.attribute.now in
     let old = known.args.part.old in
     let new = known.args.part.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
-    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
     let value = known.in-Some-resident_value.field-0.now in
-    let found : resident_value a ≡ some value =
-      grind (known.resident_value-value.ensures.value, known.in-Some-resident_value.is) in
-    let parent = known.in-Some-name.field-0.0 in
     let count = known.in-Some-name.field-0.1 in
-    let head : name_head value ≡ some (some (parent, count)) =
-      sym known.name_of-name.ensures.value ∙ known.in-Some-name_of.is
-        ∙ ap (λ o. some o) known.in-Some-name.is in
-    let name : Name = (parent, units (drop 66 value) count) in
-    let one = record no_fact { name = some name; } in
-    let said : fact a ≡ some one = fact_name a plain is_kind here ∙ name_found a value parent count found head in
+    let one = record no_fact { name = some (known.in-Some-name.field-0.0, units (drop 66 value) count); } in
     let many : length (units (drop 66 value) count) ≡ count = units_length (drop 66 value) count in
     let full : name_fits one.name old ≡ false = elim known.after-if-len-gt4294967295-then-resident.branch [
       | inl over ↦
@@ -1604,102 +1301,7 @@ mod _ where
     let kept : new ≡ record old { error = new.error; } =
       part_is new (record old { error = new.error; }) (ap (λ p. p.links) known.end-part) (ap (λ p. p.names) known.end-part)
         (ap (λ p. p.records) known.end-part) (ap (λ p. p.bad) known.end-part) refl in
-    no_room (fact a) one known.args.owner known.args.seen.old known.args.seen.new old new false said full refl set kept
-
-  pub take_attribute-returns-then-len-ge4294967295 {𝓁} : take_attribute-returns-then-len-ge4294967295-goal {𝓁}
-  take_attribute-returns-then-len-ge4294967295 known =
-    let a = known.args.attribute.now in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident.is) in
-    let is_kind : attribute_type a ≡ 48 = kind ∙ known.if-kind-eq48.is in
-    let value = known.in-Some-resident_value.field-0.now in
-    let found : resident_value a ≡ some value =
-      grind (known.resident_value-value.ensures.value, known.in-Some-resident_value.is) in
-    let parent = known.in-Some-name.field-0.0 in
-    let count = known.in-Some-name.field-0.1 in
-    let head : name_head value ≡ some (some (parent, count)) =
-      sym known.name_of-name.ensures.value ∙ known.in-Some-name_of.is
-        ∙ ap (λ o. some o) known.in-Some-name.is in
-    let name : Name = (parent, units (drop 66 value) count) in
-    let one = record no_fact { name = some name; } in
-    let said : fact a ≡ some one = fact_name a plain is_kind here ∙ name_found a value parent count found head in
-    let many : length (units (drop 66 value) count) ≡ count = units_length (drop 66 value) count in
-    let full : name_fits one.name old ≡ false =
-      grind (known.len-then-resident.ensures.value, known.if-len-ge4294967295.is, many) in
-    let set : new.error ≢ none = λ gone.
-      absurd (grind (sym (ap (λ p. p.error) known.end-part) ∙ gone)) in
-    let kept : new ≡ record old { error = new.error; } =
-      part_is new (record old { error = new.error; }) (ap (λ p. p.links) known.end-part) (ap (λ p. p.names) known.end-part)
-        (ap (λ p. p.records) known.end-part) (ap (λ p. p.bad) known.end-part) refl in
-    no_room (fact a) one known.args.owner known.args.seen.old known.args.seen.new old new false said full refl set kept
-
-  pub take_attribute-returns-else-u64_at-2 {𝓁} : take_attribute-returns-else-u64_at-2-goal {𝓁}
-  take_attribute-returns-else-u64_at-2 known =
-    let a = known.args.attribute.now in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 128 = kind ∙ known.if-kind-eq128.is in
-    let away : resident a ≡ false = grind (flag, known.resident.is, known.if-resident-then-kind-eq128.is) in
-    let first : little a 16 8 ≡ 0 =
-      grind (known.u64_at-first.ensures.value, known.in-Some-u64_at.is, known.if-first-eq0.is, long) in
-    let short : length a < 56 = grind (known.u64_at-size.ensures.value, known.in-None-u64_at-2.is) in
-    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
-      (fact_data a plain is_kind ∙ data_short_fact a away first short) refl known.end-part
-
-  pub take_attribute-returns-else-resident_value-2 {𝓁} : take_attribute-returns-else-resident_value-2-goal {𝓁}
-  take_attribute-returns-else-resident_value-2 known =
-    let a = known.args.attribute.now in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 192 = kind ∙ known.if-kind-eq192.is in
-    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident-then-kind-eq192.is) in
-    let damaged : resident_value a ≡ none =
-      grind (known.resident_value-value-then-resident.ensures.value, known.in-None-resident_value-2.is) in
-    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
-      (fact_link a plain is_kind here ∙ link_no_value a damaged) refl known.end-part
-
-  pub take_attribute-returns-else-u32_at-3 {𝓁} : take_attribute-returns-else-u32_at-3-goal {𝓁}
-  take_attribute-returns-else-u32_at-3 known =
-    let a = known.args.attribute.now in
-    let old = known.args.part.old in
-    let new = known.args.part.new in
-    let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
-    let is_kind : attribute_type a ≡ 192 = kind ∙ known.if-kind-eq192.is in
-    let here : resident a ≡ true = grind (flag, known.resident.is, known.if-resident-then-kind-eq192.is) in
-    let value = known.in-Some-resident_value-2.field-0.now in
-    let found : resident_value a ≡ some value =
-      grind (known.resident_value-value-then-resident.ensures.value, known.in-Some-resident_value-2.is) in
-    let short : length value < 4 = grind (known.u32_at-tag.ensures.value, known.in-None-u32_at-2.is) in
-    refused (fact a) known.args.owner known.args.seen.old known.args.seen.new old new false
-      (fact_link a plain is_kind here ∙ link_short a value found short) refl known.end-part
+    no_room (fact a) one known.args.owner known.args.seen.old known.args.seen.new old new false known.prove-then-resident full refl set kept
 
   pub take_attribute-returns {𝓁} : take_attribute-returns-goal {𝓁}
   take_attribute-returns known =
@@ -1707,12 +1309,8 @@ mod _ where
     let old = known.args.part.old in
     let new = known.args.part.new in
     let long : 24 ≤ length a = known.requires in
-    let plain : unnamed a ≡ true =
-      grind (at_any a 9 known.element-attribute.value 1 known.element-attribute.is, known.if-attribute-ne0.is) in
-    let kind : attribute_type a ≡ known.in-Some.field-0 =
-      grind (known.u32_at-kind.ensures.value, known.in-Some.is, long) in
-    let flag : get_or a 8 1 ≡ known.element-attribute-2.value =
-      at_any a 8 known.element-attribute-2.value 1 known.element-attribute-2.is in
+    let plain = known.prove-2 in
+    let kind = known.prove-3 in
     let seen_old = known.args.seen.old in
     let seen_new = known.args.seen.new in
     let size : seen_new.size ≡ known.after-if-kind-eq48.seen-size = ap (λ s. s.size) known.end-seen in
@@ -1724,18 +1322,11 @@ mod _ where
     let error : new.error ≡ old.error = ap (λ p. p.error) known.end-part in
     elim known.after-if-kind-eq48.branch [
       | inl named ↦
-        let is_kind : attribute_type a ≡ 48 = kind ∙ named.if-kind-eq48.is in
-        let here : resident a ≡ true = grind (flag, known.resident.is, named.if-resident.is) in
         let value = named.in-Some-resident_value.field-0.now in
-        let found : resident_value a ≡ some value =
-          grind (named.resident_value-value.ensures.value, named.in-Some-resident_value.is) in
         let parent = named.in-Some-name.field-0.0 in
         let count = named.in-Some-name.field-0.1 in
-        let head : name_head value ≡ some (some (parent, count)) =
-          sym named.name_of-name.ensures.value ∙ named.in-Some-name_of.is ∙ ap (λ o. some o) named.in-Some-name.is in
         let name : Name = (parent, units (drop 66 value) count) in
         let one = record no_fact { name = some name; } in
-        let said : fact a ≡ some one = fact_name a plain is_kind here ∙ name_found a value parent count found head in
         let many : length (units (drop 66 value) count) ≡ count = units_length (drop 66 value) count in
         let fits : name_fits one.name old ≡ true =
           grind (named.len.ensures.value, named.len-else-len-gt4294967295.ensures.value, named.if-length-len.is,
@@ -1753,7 +1344,7 @@ mod _ where
               ∙ ap (λ n. old.links ++ [ record { parent = parent; rec = known.args.owner; at = length old.names; len = n; } ])
                 (sym many))
             (names ∙ named.part-names-is ∙ pushed) records bad error in
-        taken (fact a) one known.args.owner seen_old seen_new old new true said fits refl grown
+        taken (fact a) one known.args.owner seen_old seen_new old new true named.prove-then-resident fits refl grown
           (seen_is seen_new seen_old one (size ∙ named.seen-size-is) (link ∙ named.seen-link-is ∙ or_false seen_old.link))
       | inr unnamed_kind ↦
         let unchanged : new ≡ old = part_is new old (links ∙ unnamed_kind.part-links-is)
@@ -1769,7 +1360,7 @@ mod _ where
         let link_now : seen_new.link ≡ unnamed_kind.if-kind-eq128.seen-link = link ∙ unnamed_kind.seen-link-is in
         let not_name : (eqb (attribute_type a) 48 && resident a) ≡ false = elim unnamed_kind.not-then-kind-eq48.branch [
           | inl other ↦ grind (kind, other.if-kind-eq48.is)
-          | inr away ↦ grind (flag, known.resident.is, away.if-resident.is)
+          | inr away ↦ grind (known.prove-4, away.if-resident.is)
         ] in
         elim unnamed_kind.if-kind-eq128.branch [
           | inl stored ↦
@@ -1779,14 +1370,14 @@ mod _ where
             let sized : seen_new.size ≡ stored.if-resident-then-kind-eq128.seen-size = size_now ∙ stored.seen-size-is in
             elim stored.if-resident-then-kind-eq128.branch [
               | inl here ↦
-                let flag_is : resident a ≡ true = grind (flag, known.resident.is, here.if-resident-then-kind-eq128.is) in
+                let flag_is : resident a ≡ true = known.prove-4 ∙ here.if-resident-then-kind-eq128.is in
                 let room : 20 ≤ length a = omega (long) in
                 let said : some here.in-Some-u32_at.field-0 ≡ some (little a 16 4) =
                   grind (here.u32_at-size.ensures.value, here.in-Some-u32_at.is, room) in
                 plainly (record no_fact { size = some (little a 16 4); })
                   (fact_data a plain is_kind ∙ data_here a flag_is room) refl (sized ∙ here.seen-size-is ∙ said) same_link
               | inr away ↦
-                let flag_is : resident a ≡ false = grind (flag, known.resident.is, away.if-resident-then-kind-eq128.is) in
+                let flag_is : resident a ≡ false = known.prove-4 ∙ away.if-resident-then-kind-eq128.is in
                 let first : little a 16 8 ≡ away.in-Some-u64_at.field-0 =
                   grind (away.u64_at-first.ensures.value, away.in-Some-u64_at.is, long) in
                 elim away.if-first-eq0.branch [
@@ -1812,7 +1403,7 @@ mod _ where
             elim not_data.after-if-kind-eq192.branch [
               | inl tagged ↦
                 let is_kind : attribute_type a ≡ 192 = kind ∙ tagged.if-kind-eq192.is in
-                let here : resident a ≡ true = grind (flag, known.resident.is, tagged.if-resident-then-kind-eq192.is) in
+                let here : resident a ≡ true = known.prove-4 ∙ tagged.if-resident-then-kind-eq192.is in
                 let value = tagged.in-Some-resident_value-2.field-0.now in
                 let found : resident_value a ≡ some value =
                   grind (tagged.resident_value-value-then-resident.ensures.value, tagged.in-Some-resident_value-2.is) in
@@ -1835,7 +1426,7 @@ mod _ where
                 let not_link : (eqb (attribute_type a) 192 && resident a) ≡ false =
                   elim no_tag.not-then-kind-eq192.branch [
                     | inl other ↦ grind (kind, other.if-kind-eq192.is)
-                    | inr away ↦ grind (flag, known.resident.is, away.if-resident-then-kind-eq192.is)
+                    | inr away ↦ grind (known.prove-4, away.if-resident-then-kind-eq192.is)
                   ] in
                 plainly no_fact (fact_other a plain not_name no_data not_link) refl same_size
                   (link_after ∙ no_tag.seen-link-is ∙ or_false seen_old.link)
@@ -2579,51 +2170,6 @@ count_links-loop-link-preserved known =
   (done ++ [ link ], split, sized_next, counts_next, total_next,
     grind (known.one.ensures.value, steps, longer))
 
-pub add_up-loop-i-preserved {𝓁} : add_up-loop-i-preserved-goal {𝓁}
-add_up-loop-i-preserved known =
-  let (low, steps, sized, bound, fixed, summed, rest) = known.loop-i.invariant in
-  let original = known.args.start.old in
-  let now = known.loop-i.start in
-  let at = known.loop-i.i in
-  let after = known.borrow-deref_mut.new in
-  let inside : at < length now = omega (known.loop-i-test.is, known.len.ensures.value) in
-  let left : known.element-value.value ≡ get_or now (at - 1) 0 =
-    grind (at_any now (at - 1) known.element-value.value 0, known.element-value.is, known.deref-left.ensures.value) in
-  let right : known.element-value-2.value ≡ get_or now at 0 =
-    grind (at_any now at known.element-value-2.value 0, known.element-value-2.is, known.deref-right.ensures.value) in
-  let value = known.saturating_add-deref_mut.result in
-  let value_is : value ≡ min 4294967295 (get_or now (at - 1) 0 + get_or original at 0) =
-    grind (known.saturating_add-deref_mut.ensures.value, left, right, rest at (omega)) in
-  let written : after ≡ set now at value =
-    grind (known.end-value, known.deref_mut.ensures.before, known.deref_mut.ensures.after) in
-  let here : get_or after at 0 ≡ value = ap (λ x. get_or x at 0) written ∙ set_same now at value 0 inside in
-  let other : (k : ℕ) → k ≢ at → get_or after k 0 ≡ get_or now k 0 =
-    λ k. λ apart. ap (λ x. get_or x k 0) written ∙ set_other now at k value 0 (λ same. apart (sym same)) in
-  let next : known.i.result ≡ at + 1 = known.i.is in
-  let fixed_now : (k : ℕ) → k < 2 → get_or after k 0 ≡ get_or original k 0 =
-    λ k. λ small. other k (λ same. absurd (omega (same, small, low))) ∙ fixed k small in
-  let summed_now : (k : ℕ) → 2 ≤ k → k < known.i.result
-      → get_or after k 0 ≡ min 4294967295 (get_or after (k - 1) 0 + get_or original k 0) =
-    λ k. λ from_two. λ below. elim (same_or_not k at) [
-      | inl at_here ↦
-        let before : get_or after (k - 1) 0 ≡ get_or now (at - 1) 0 =
-          ap (λ j. get_or after (j - 1) 0) at_here ∙ other (at - 1) (λ same. absurd (omega (same, low))) in
-        ap (λ j. get_or after j 0) at_here ∙ here ∙ value_is
-          ∙ ap (λ x. min 4294967295 (x + get_or original at 0)) (sym before)
-          ∙ ap (λ j. min 4294967295 (get_or after (k - 1) 0 + get_or original j 0)) (sym at_here)
-      | inr earlier ↦
-        let under : k < at = grind (apart_below k at earlier, below, next) in
-        let same_k : get_or after k 0 ≡ get_or now k 0 = other k earlier in
-        let same_before : get_or after (k - 1) 0 ≡ get_or now (k - 1) 0 =
-          other (k - 1) (λ same. absurd (omega (same, under, from_two))) in
-        same_k ∙ summed k from_two under ∙ ap (λ x. min 4294967295 (x + get_or original k 0)) (sym same_before)
-    ] in
-  let rest_now : (k : ℕ) → known.i.result ≤ k → get_or after k 0 ≡ get_or original k 0 =
-    λ k. λ past. other k (λ same. absurd (omega (same, past, next))) ∙ rest k (omega (past, next)) in
-  (omega (next, low), grind (known.one.ensures.value, steps, next),
-    ap length written ∙ length_set_of now at value ∙ sized,
-    inl (omega (next, inside, sized)), fixed_now, summed_now, rest_now)
-
 counted_slot : (count q : ℕ) → q < count → (ltb 0 (q + 1) && leb (q + 1) count) ≡ true
 counted_slot count q q_in = grind (q_in)
 
@@ -2640,60 +2186,6 @@ not_usable link count r unfit = grind (unfit)
 
 folder_of : (link : Link) (count : ℕ) → usable link count ≡ true → in_folder link count link.parent ≡ true
 folder_of link count fits = grind (fits)
-
-pub place_links-returns-then-current-gt4294967295-clause-done {𝓁} :
-  place_links-returns-then-current-gt4294967295-clause-done-goal {𝓁}
-place_links-returns-then-current-gt4294967295-clause-done known =
-  let (sized, small, links_small, free) = known.requires in
-  let (bound, steps, placed) = known.loop-current.invariant in
-  let (start_size, kids_size, numbers, names, untouched) = placed in
-  let count = known.args.count in
-  let links = known.args.links.now in
-  let n = known.loop-current.current in
-  let link = known.element-links.value in
-  let q = link.parent in
-  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
-  let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ known.if-usable.is in
-  let q_in : q < count = usable_parent link count fits in
-  let at = known.at.result in
-  let read : at ≡ get_or known.loop-current.start (q + 1) 0 =
-    grind (known.at.is, known.element-value.is, known.deref-next.ensures.value,
-      at_any known.loop-current.start (q + 1) known.element-value.value 0, known.parent.is) in
-  let room : at < length known.args.kids.old =
-    place_inside count known.args.part n q at (length known.args.kids.old) link links known.args.start.old
-      known.loop-current.start known.args.kids.old known.loop-current.kids (folder_of link count fits) q_in
-      known.element-links.is inside placed free read in
-  absurd (elim known.after-if-at-len-then-usable.branch [
-    | inl past ↦ omega (past.if-at-len.is, known.len-then-usable-2.ensures.value, kids_size, room)
-    | inr far ↦ omega (far.if-current-gt4294967295.is, inside, links_small)
-  ])
-
-pub place_links-returns-then-current-gt4294967295-clause-placed {𝓁} :
-  place_links-returns-then-current-gt4294967295-clause-placed-goal {𝓁}
-place_links-returns-then-current-gt4294967295-clause-placed known =
-  let (sized, small, links_small, free) = known.requires in
-  let (bound, steps, placed) = known.loop-current.invariant in
-  let (start_size, kids_size, numbers, names, untouched) = placed in
-  let count = known.args.count in
-  let links = known.args.links.now in
-  let n = known.loop-current.current in
-  let link = known.element-links.value in
-  let q = link.parent in
-  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
-  let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ known.if-usable.is in
-  let q_in : q < count = usable_parent link count fits in
-  let at = known.at.result in
-  let read : at ≡ get_or known.loop-current.start (q + 1) 0 =
-    grind (known.at.is, known.element-value.is, known.deref-next.ensures.value,
-      at_any known.loop-current.start (q + 1) known.element-value.value 0, known.parent.is) in
-  let room : at < length known.args.kids.old =
-    place_inside count known.args.part n q at (length known.args.kids.old) link links known.args.start.old
-      known.loop-current.start known.args.kids.old known.loop-current.kids (folder_of link count fits) q_in
-      known.element-links.is inside placed free read in
-  absurd (elim known.after-if-at-len-then-usable.branch [
-    | inl past ↦ omega (past.if-at-len.is, known.len-then-usable-2.ensures.value, kids_size, room)
-    | inr far ↦ omega (far.if-current-gt4294967295.is, inside, links_small)
-  ])
 
 pub place_links-returns-clause-placed {𝓁} : place_links-returns-clause-placed-goal {𝓁}
 place_links-returns-clause-placed known =
@@ -2795,15 +2287,6 @@ place_links-loop-current-preserved known =
   (omega (next_n, inside), grind (known.one.ensures.value, steps, next_n),
     subst (λ items. Placed count part items start0 known.if-usable.start kids0 known.if-usable.kids)
       (sym (ap (λ x. take x links) next_n ∙ next)) after)
-
-pub children_table-loop-part-init {𝓁} : children_table-loop-part-init-goal {𝓁}
-children_table-loop-part-init known =
-  let zeroed = known.vec!from_zero-start.ensures.elements in
-  ([], grind (known.into_iter.ensures.value), known.vec!from_zero-start.ensures.len,
-    λ i. ap (λ s. get_or s i 0) zeroed ∙ zeros_get (known.args.count + 2) i
-      ∙ sym (cond_zero (ltb i 2 || leb (known.args.count + 2) i)),
-    grind,
-    grind (known.none-steps.ensures.value))
 
 pub children_table-loop-part-preserved {𝓁} : children_table-loop-part-preserved-goal {𝓁}
 children_table-loop-part-preserved known =
@@ -3001,22 +2484,28 @@ take_name-prove-8 known =
       ap (λ x. a_folder f && x) unseen ∙ grind
   ]
 
-pub take_name-returns-else-get-clause-refused {𝓁} : take_name-returns-else-get-clause-refused-goal {𝓁}
-take_name-returns-else-get-clause-refused known =
-  let gone : get_elem? known.args.parts.now known.args.spot.0 ≡ none =
-    none_past known.args.parts.now known.args.spot.0
-      (λ inside. grind (known.get-part.ensures.value, known.in-None.is, inside)) in
-  λ _. λ resolves. λ _. absurd (miss_part known.args.parts.now known.args.spot gone resolves)
-
-pub take_name-returns-else-copied-clause-refused {𝓁} : take_name-returns-else-copied-clause-refused-goal {𝓁}
-take_name-returns-else-copied-clause-refused known =
-  let parts = known.args.parts.now in
-  let spot = known.args.spot in
-  let part = known.in-Some.field-0.now in
-  let gone : get_elem? part.links spot.1 ≡ none =
-    none_past part.links spot.1 (λ inside. grind (known.get.ensures.value, known.copied-link.ensures.value,
-      known.in-None-copied.is, known.deref.ensures.value, inside)) in
-  λ _. λ resolves. λ _. absurd (miss_link parts spot part known.prove.1 gone resolves)
+pub place_links-prove {𝓁} : place_links-prove-goal {𝓁}
+place_links-prove known =
+  let (sized, small, links_small, free) = known.requires in
+  let (bound, steps, placed) = known.loop-current.invariant in
+  let (start_size, kids_size, numbers, names, untouched) = placed in
+  let count = known.args.count in
+  let links = known.args.links.now in
+  let n = known.loop-current.current in
+  let link = known.element-links.value in
+  let q = link.parent in
+  let inside : n < length links = omega (known.loop-current-test.is, known.len.ensures.value) in
+  let fits : usable link count ≡ true = sym known.usable.ensures.value ∙ known.if-usable.is in
+  let q_in : q < count = usable_parent link count fits in
+  let at = known.at.result in
+  let read : at ≡ get_or known.loop-current.start (q + 1) 0 =
+    grind (known.at.is, known.element-value.is, known.deref-next.ensures.value,
+      at_any known.loop-current.start (q + 1) known.element-value.value 0, known.parent.is) in
+  let room : at < length known.args.kids.old =
+    place_inside count known.args.part n q at (length known.args.kids.old) link links known.args.start.old
+      known.loop-current.start known.args.kids.old known.loop-current.kids (folder_of link count fits) q_in
+      known.element-links.is inside placed free read in
+  (omega (kids_size, room), omega (inside, links_small))
 
 pub take_name-returns-then-owner-len-clause-summed {𝓁} : take_name-returns-then-owner-len-clause-summed-goal {𝓁}
 take_name-returns-then-owner-len-clause-summed known =
@@ -3371,8 +2860,8 @@ take_names-returns-clause-kept known =
         × (known.args.owners.new ≡ known.args.owners.old ++ owners_of found.0))
     (sym last) (known.end-seen, known.end-entries ∙ entries, known.end-names ∙ names, known.end-owners ∙ owners)
 
-pub tree_from_parts-returns-then-folder_index-len-clause-refused {𝓁} : tree_from_parts-returns-then-folder_index-len-clause-refused-goal {𝓁}
-tree_from_parts-returns-then-folder_index-len-clause-refused known =
+pub tree_from_parts-prove {𝓁} : tree_from_parts-prove-goal {𝓁}
+tree_from_parts-prove known =
   let parts = known.args.parts.now in
   let sizes = (all_takes known.args.values.now known.args.big.now) in
   let kinds = known.args.kinds.now in
@@ -3396,14 +2885,12 @@ tree_from_parts-returns-then-folder_index-len-clause-refused known =
     folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
   let r = line.1.owner in
   let r_in : r < count = owned folder line line_at a_folder_line in
-  λ _. λ listable.
   let owners_long : length known.loop-remaining.owners ≡ length lines =
     ap length owners_ok ∙ length_line_owners lines in
-  absurd (omega (known.if-folder_index-len.is, known.len-2.ensures.value, known.folder_index.is, owners_long,
-    inside_of lines folder line line_at))
+  omega (known.folder_index.is, owners_long, inside_of lines folder line line_at)
 
-pub tree_from_parts-returns-then-parent-len-clause-refused {𝓁} : tree_from_parts-returns-then-parent-len-clause-refused-goal {𝓁}
-tree_from_parts-returns-then-parent-len-clause-refused known =
+pub tree_from_parts-prove-2 {𝓁} : tree_from_parts-prove-2-goal {𝓁}
+tree_from_parts-prove-2 known =
   let parts = known.args.parts.now in
   let sizes = (all_takes known.args.values.now known.args.big.now) in
   let kinds = known.args.kinds.now in
@@ -3427,19 +2914,15 @@ tree_from_parts-returns-then-parent-len-clause-refused known =
     folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
   let r = line.1.owner in
   let r_in : r < count = owned folder line line_at a_folder_line in
-  λ _. λ listable.
   let parent = known.element-value-2.value in
   let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
     ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
   let parent_is : parent ≡ r =
     grind (known.deref-parent.ensures.value, known.element-value-2.is, known.folder_index.is, owners_at) in
-  absurd (elim known.after-if-parent-count-2.branch [
-    | inl way ↦ omega (way.if-parent-count.is, parent_is, r_in)
-    | inr way ↦ omega (way.if-parent-len.is, way.len-else-parent-count.ensures.value, start_len, parent_is, r_in)
-  ])
+  (omega (parent_is, r_in), omega (start_len, parent_is, r_in))
 
-pub tree_from_parts-returns-then-last-len-clause-refused {𝓁} : tree_from_parts-returns-then-last-len-clause-refused-goal {𝓁}
-tree_from_parts-returns-then-last-len-clause-refused known =
+pub tree_from_parts-prove-3 {𝓁} : tree_from_parts-prove-3-goal {𝓁}
+tree_from_parts-prove-3 known =
   let parts = known.args.parts.now in
   let sizes = (all_takes known.args.values.now known.args.big.now) in
   let kinds = known.args.kinds.now in
@@ -3463,7 +2946,6 @@ tree_from_parts-returns-then-last-len-clause-refused known =
     folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
   let r = line.1.owner in
   let r_in : r < count = owned folder line line_at a_folder_line in
-  λ _. λ listable.
   let parent = known.element-value-2.value in
   let owners_at : get_elem? known.loop-remaining.owners folder ≡ some r =
     ap (λ o. get_elem? o folder) owners_ok ∙ owner_at lines folder line line_at in
@@ -3480,10 +2962,48 @@ tree_from_parts-returns-then-last-len-clause-refused known =
     known.last.is ∙ sym (at_value start (parent + 1) known.element-value-4.value found)
       ∙ ap (λ x. get_or start (x + 1) 0) parent_is in
   let (next_start, fits, elements) = table_ok r r_in in
-  absurd (elim known.after-if-first-last-2.branch [
-    | inl way ↦ omega (way.if-first-last.is, first_is, last_is, next_start)
-    | inr way ↦ omega (way.if-last-len.is, way.len-else-first-last.ensures.value, last_is, next_start, fits)
-  ])
+  (omega (first_is, last_is, next_start), omega (last_is, next_start, fits))
+
+pub tree_from_parts-prove-4 {𝓁} : tree_from_parts-prove-4-goal {𝓁}
+tree_from_parts-prove-4 known =
+  let parts = known.args.parts.now in
+  let sizes = (all_takes known.args.values.now known.args.big.now) in
+  let kinds = known.args.kinds.now in
+  let root = known.args.root_name.now in
+  let count = known.len-count.result in
+  let count_is : count ≡ length sizes = known.len-count.ensures.value ∙ sym (length_all_takes known.args.values.now known.args.big.now) in
+  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
+    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
+  let tree = known.loop-remaining.tree in
+  let seen = known.loop-remaining.seen in
+  let left = known.loop-remaining.remaining in
+  none_of known.take_folder-left.result.0 (λ third. λ at_third.
+    let (low, there, before_it, next_is) = known.take_folder-left.ensures.found third at_third in
+    let after = known.after-loop-remaining.tree in
+    let (node, at_node, no_files) = there in
+    elim known.after-loop-remaining.branch [
+      | inl way ↦
+        let (none_left, at_end) = way.take_folder-next.ensures.none way.in-None-next.is in
+        let (same_nodes, same_names) = way.take_folder-next.ensures.same in
+        let after_is : after ≡ way.borrow-take_folder.new = way.tree-is in
+        let ends : after.next ≡ length tree.nodes = ap (λ t. t.next) after_is ∙ at_end in
+        let nodes_are : after.nodes ≡ tree.nodes = ap (λ t. t.nodes) after_is ∙ same_nodes in
+        let inside : third < length tree.nodes =
+          inside_of tree.nodes third node (sym (ap (λ l. get_elem? l third) nodes_are) ∙ at_node) in
+        omega (low, ends, inside)
+      | inr way ↦
+        let after_is : after ≡ tree = way.tree-is in
+        let was : get_elem? tree.nodes third ≡ some node =
+          sym (ap (λ t. get_elem? t.nodes third) after_is) ∙ at_node in
+        let far : tree.next ≤ third = omega (low, ap (λ t. t.next) after_is) in
+        let (line, line_at, sorts) = line_of tree.names tree.nodes lines shown_ok third node was in
+        let yes_it : is_a_folder line.1.sort ≡ true = ap is_a_folder sorts ∙ folder_counts node.kind no_files in
+        let d = third - tree.next in
+        let at_rest : get_elem? (drop tree.next lines) d ≡ some line =
+          get_drop lines tree.next d ∙ ap (get_elem? lines) (back_at tree.next third far) ∙ line_at in
+        omega (folder_pending (drop tree.next lines) d line at_rest yes_it, counting,
+          way.loop-remaining-test.is)
+    ])
 
 pub tree_from_parts-returns-then-not-fits-clause-refused {𝓁} : tree_from_parts-returns-then-not-fits-clause-refused-goal {𝓁}
 tree_from_parts-returns-then-not-fits-clause-refused known =
@@ -4055,49 +3575,6 @@ tree_from_parts-loop-remaining-init known =
    omega,
    omega (pending_le lines, ap (λ l. pending l) at_start))
 
-pub tree_from_parts-returns-then-is_some-clause-refused {𝓁} : tree_from_parts-returns-then-is_some-clause-refused-goal {𝓁}
-tree_from_parts-returns-then-is_some-clause-refused known =
-  let parts = known.args.parts.now in
-  let sizes = (all_takes known.args.values.now known.args.big.now) in
-  let kinds = known.args.kinds.now in
-  let root = known.args.root_name.now in
-  let count = known.len-count.result in
-  let count_is : count ≡ length sizes = known.len-count.ensures.value ∙ sym (length_all_takes known.args.values.now known.args.big.now) in
-  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
-    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
-  let tree = known.loop-remaining.tree in
-  let seen = known.loop-remaining.seen in
-  let left = known.loop-remaining.remaining in
-  λ _. λ listable.
-  let (third, at_third) = given_of known.take_folder-left.result.0
-    (sym known.is_some.ensures.value ∙ known.if-is_some.is) in
-  let (low, there, before_it, next_is) = known.take_folder-left.ensures.found third at_third in
-  let after = known.after-loop-remaining.tree in
-  let (node, at_node, no_files) = there in
-  elim known.after-loop-remaining.branch [
-    | inl way ↦
-      let (none_left, at_end) = way.take_folder-next.ensures.none way.in-None-next.is in
-      let (same_nodes, same_names) = way.take_folder-next.ensures.same in
-      let after_is : after ≡ way.borrow-take_folder.new = way.tree-is in
-      let ends : after.next ≡ length tree.nodes = ap (λ t. t.next) after_is ∙ at_end in
-      let nodes_are : after.nodes ≡ tree.nodes = ap (λ t. t.nodes) after_is ∙ same_nodes in
-      let inside : third < length tree.nodes =
-        inside_of tree.nodes third node (sym (ap (λ l. get_elem? l third) nodes_are) ∙ at_node) in
-      absurd (omega (low, ends, inside))
-    | inr way ↦
-      let after_is : after ≡ tree = way.tree-is in
-      let was : get_elem? tree.nodes third ≡ some node =
-        sym (ap (λ t. get_elem? t.nodes third) after_is) ∙ at_node in
-      let far : tree.next ≤ third = omega (low, ap (λ t. t.next) after_is) in
-      let (line, line_at, sorts) = line_of tree.names tree.nodes lines shown_ok third node was in
-      let yes_it : is_a_folder line.1.sort ≡ true = ap is_a_folder sorts ∙ folder_counts node.kind no_files in
-      let d = third - tree.next in
-      let at_rest : get_elem? (drop tree.next lines) d ≡ some line =
-        get_drop lines tree.next d ∙ ap (get_elem? lines) (back_at tree.next third far) ∙ line_at in
-      absurd (omega (folder_pending (drop tree.next lines) d line at_rest yes_it, counting,
-        way.loop-remaining-test.is))
-  ]
-
 pub tree_from_parts-returns-clause-built {𝓁} : tree_from_parts-returns-clause-built-goal {𝓁}
 tree_from_parts-returns-clause-built known =
   let parts = known.args.parts.now in
@@ -4177,111 +3654,6 @@ tree_from_parts-returns-clause-recorded known =
   let listed_end : listing parts sizes kinds root ≡ lines =
     ap (λ c. walk parts sizes kinds c 0 [ root_line root ] (only_root c)) (sym count_is) ∙ walk_end in
   λ _. λ _. known.end-records ∙ owners_ok ∙ ap line_owners (sym listed_end)
-
-pub tree_from_parts-returns-then-folder_index-len-clause-fast {𝓁} : tree_from_parts-returns-then-folder_index-len-clause-fast-goal {𝓁}
-tree_from_parts-returns-then-folder_index-len-clause-fast known =
-  let parts = known.args.parts.now in
-  let sizes = (all_takes known.args.values.now known.args.big.now) in
-  let kinds = known.args.kinds.now in
-  let root = known.args.root_name.now in
-  let count = known.len-count.result in
-  let count_is : count ≡ length sizes = known.len-count.ensures.value ∙ sym (length_all_takes known.args.values.now known.args.big.now) in
-  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
-    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
-  let tree = known.loop-remaining.tree in
-  let seen = known.loop-remaining.seen in
-  let left = known.loop-remaining.remaining in
-  let used = used_by count parts in
-  let most_used : before count parts count ≤ used = before_used count count parts in
-  let folder = known.in-Some-next.field-0 in
-  let (low, there, before_it, next_is) = known.take_folder-next.ensures.found folder known.in-Some-next.is in
-  let (line, line_at, a_folder_line, between_lines) =
-    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
-  let (folders_split, load_split) =
-    passed_at parts count lines tree.next folder line low line_at a_folder_line between_lines in
-  let inside : folder < length lines = inside_of lines folder line line_at in
-  let asked_now = count - left + 1 in
-  let asked_count : asked_now ≤ count = omega (left_le, known.loop-remaining-test.is) in
-  let seen_names : examined ≤ used = omega (looked, most_used) in
-  let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-4.new
-      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
-    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.take_folder-next.ensures.fast,
-      next_is, inside, long) in
-  let bounded = in_budget known.borrow-add-4.new (length parts) (links_of parts) count used asked_now
-    examined spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-4.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
-      + min c (used_by c parts + 2) + 1) count_is bounded
-
-pub tree_from_parts-returns-then-parent-len-clause-fast {𝓁} : tree_from_parts-returns-then-parent-len-clause-fast-goal {𝓁}
-tree_from_parts-returns-then-parent-len-clause-fast known =
-  let parts = known.args.parts.now in
-  let sizes = (all_takes known.args.values.now known.args.big.now) in
-  let kinds = known.args.kinds.now in
-  let root = known.args.root_name.now in
-  let count = known.len-count.result in
-  let count_is : count ≡ length sizes = known.len-count.ensures.value ∙ sym (length_all_takes known.args.values.now known.args.big.now) in
-  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
-    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
-  let tree = known.loop-remaining.tree in
-  let seen = known.loop-remaining.seen in
-  let left = known.loop-remaining.remaining in
-  let used = used_by count parts in
-  let most_used : before count parts count ≤ used = before_used count count parts in
-  let folder = known.in-Some-next.field-0 in
-  let (low, there, before_it, next_is) = known.take_folder-next.ensures.found folder known.in-Some-next.is in
-  let (line, line_at, a_folder_line, between_lines) =
-    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
-  let (folders_split, load_split) =
-    passed_at parts count lines tree.next folder line low line_at a_folder_line between_lines in
-  let inside : folder < length lines = inside_of lines folder line line_at in
-  let asked_now = count - left + 1 in
-  let asked_count : asked_now ≤ count = omega (left_le, known.loop-remaining-test.is) in
-  let seen_names : examined ≤ used = omega (looked, most_used) in
-  let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-4.new
-      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
-    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.take_folder-next.ensures.fast,
-      next_is, inside, long) in
-  let bounded = in_budget known.borrow-add-4.new (length parts) (links_of parts) count used asked_now
-    examined spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-4.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
-      + min c (used_by c parts + 2) + 1) count_is bounded
-
-pub tree_from_parts-returns-then-last-len-clause-fast {𝓁} : tree_from_parts-returns-then-last-len-clause-fast-goal {𝓁}
-tree_from_parts-returns-then-last-len-clause-fast known =
-  let parts = known.args.parts.now in
-  let sizes = (all_takes known.args.values.now known.args.big.now) in
-  let kinds = known.args.kinds.now in
-  let root = known.args.root_name.now in
-  let count = known.len-count.result in
-  let count_is : count ≡ length sizes = known.len-count.ensures.value ∙ sym (length_all_takes known.args.values.now known.args.big.now) in
-  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
-    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
-  let tree = known.loop-remaining.tree in
-  let seen = known.loop-remaining.seen in
-  let left = known.loop-remaining.remaining in
-  let used = used_by count parts in
-  let most_used : before count parts count ≤ used = before_used count count parts in
-  let folder = known.in-Some-next.field-0 in
-  let (low, there, before_it, next_is) = known.take_folder-next.ensures.found folder known.in-Some-next.is in
-  let (line, line_at, a_folder_line, between_lines) =
-    folder_line tree.names tree.nodes lines tree.next folder shown_ok low there before_it in
-  let (folders_split, load_split) =
-    passed_at parts count lines tree.next folder line low line_at a_folder_line between_lines in
-  let inside : folder < length lines = inside_of lines folder line line_at in
-  let asked_now = count - left + 1 in
-  let asked_count : asked_now ≤ count = omega (left_le, known.loop-remaining-test.is) in
-  let seen_names : examined ≤ used = omega (looked, most_used) in
-  let asked_names : asked_now ≤ used + 2 = omega (asked, folders_split, long, seen_names) in
-  let spent_all : known.borrow-add-4.new
-      ≤ 2 * length parts + (count + 2 * (length parts + links_of parts)) + asked_now + 4 * examined + 1 =
-    omega (spent, known.one.ensures.value, known.add-4.ensures.value, known.take_folder-next.ensures.fast,
-      next_is, inside, long) in
-  let bounded = in_budget known.borrow-add-4.new (length parts) (links_of parts) count used asked_now
-    examined spent_all asked_count asked_names seen_names in
-  subst (λ c. known.borrow-add-4.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
-      + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-then-not-fits-clause-fast {𝓁} : tree_from_parts-returns-then-not-fits-clause-fast-goal {𝓁}
 tree_from_parts-returns-then-not-fits-clause-fast known =
@@ -4438,56 +3810,6 @@ tree_from_parts-returns-in-None-clause-fast known =
   let bounded = in_budget known.borrow-add-6.new (length parts) (links_of parts) count used asked_now
     (examined + tr) spent_all asked_count asked_names seen_names in
   subst (λ c. known.borrow-add-6.new ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
-      + min c (used_by c parts + 2) + 1) count_is bounded
-
-pub tree_from_parts-returns-then-is_some-clause-fast {𝓁} : tree_from_parts-returns-then-is_some-clause-fast-goal {𝓁}
-tree_from_parts-returns-then-is_some-clause-fast known =
-  let parts = known.args.parts.now in
-  let sizes = (all_takes known.args.values.now known.args.big.now) in
-  let kinds = known.args.kinds.now in
-  let root = known.args.root_name.now in
-  let count = known.len-count.result in
-  let count_is : count ≡ length sizes = known.len-count.ensures.value ∙ sym (length_all_takes known.args.values.now known.args.big.now) in
-  let (lines, examined, whole, shown_ok, names_ok, owners_ok, named_ok, childless, owned, seen_len, next_le,
-    counting, left_le, spent, looked, long, asked) = known.loop-remaining.invariant in
-  let tree = known.loop-remaining.tree in
-  let seen = known.loop-remaining.seen in
-  let left = known.loop-remaining.remaining in
-  let used = used_by count parts in
-  let most_used : before count parts count ≤ used = before_used count count parts in
-  let seen_names : examined ≤ used = omega (looked, most_used) in
-  let nodes_long : length tree.nodes ≡ length lines =
-    sym (length_shown_nodes tree.names tree.nodes) ∙ ap length shown_ok ∙ length_shown_lines lines in
-  let total = known.borrow-add-7.new in
-  let bounded : total ≤ 4 * length parts + 2 * links_of parts + 4 * used + count + min count (used + 2) + 1 =
-    elim known.after-loop-remaining.branch [
-      | inl way ↦
-        let (same_nodes, same_names) = way.take_folder-next.ensures.same in
-        let nodes_are : length known.after-loop-remaining.tree.nodes ≡ length lines =
-          ap (λ t. length t.nodes) way.tree-is ∙ ap length same_nodes ∙ nodes_long in
-        let next_are : known.after-loop-remaining.tree.next ≡ tree.next + way.take_folder-next.result.1 =
-          ap (λ t. t.next) way.tree-is ∙ way.take_folder-next.ensures.fast in
-        let asked_now = count - left + 1 in
-        let asked_count : asked_now ≤ count = omega (left_le, way.loop-remaining-test.is) in
-        let asked_names : asked_now ≤ used + 2 = omega (asked, long, seen_names) in
-        in_budget total (length parts) (links_of parts) count used asked_now examined
-          (omega (spent, ap (λ x. x) way.steps-is, way.one.ensures.value, way.add-4.ensures.value, next_are,
-            nodes_are, known.add-7.ensures.value, known.take_folder-left.ensures.fast,
-            known.take_folder-left.ensures.inside, long))
-          asked_count asked_names seen_names
-      | inr way ↦
-        let nodes_are : length known.after-loop-remaining.tree.nodes ≡ length lines =
-          ap (λ t. length t.nodes) way.tree-is ∙ nodes_long in
-        let next_are : known.after-loop-remaining.tree.next ≡ tree.next = ap (λ t. t.next) way.tree-is in
-        let asked_now = count - left in
-        let asked_count : asked_now ≤ count = omega (left_le) in
-        let asked_names : asked_now ≤ used + 2 = omega (asked, long, seen_names) in
-        in_budget total (length parts) (links_of parts) count used asked_now examined
-          (omega (spent, way.steps-is, next_are, nodes_are, known.add-7.ensures.value,
-            known.take_folder-left.ensures.fast, known.take_folder-left.ensures.inside, long))
-          asked_count asked_names seen_names
-    ] in
-  subst (λ c. total ≤ 4 * length parts + 2 * links_of parts + 4 * used_by c parts + c
       + min c (used_by c parts + 2) + 1) count_is bounded
 
 pub tree_from_parts-returns-clause-fast {𝓁} : tree_from_parts-returns-clause-fast-goal {𝓁}

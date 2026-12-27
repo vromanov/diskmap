@@ -447,8 +447,11 @@ fn gather(into: &mut Gathered, attribute: &[u8]) -> (bool, Steps)
     if attribute[9] != 0 {
         return (true, steps);
     }
+    prove! { specs.unnamed attribute.now ≡ true };
     let Some(kind) = u32_at(attribute, 0) else { return (false, steps) };
+    prove! { specs.attribute_type attribute.now ≡ kind };
     let resident = attribute[8] == 0;
+    prove! { specs.resident attribute.now ≡ resident };
     if kind == 0x80 {
         if resident {
             let Some(size) = u32_at(attribute, 16) else { return (false, steps) };
@@ -855,14 +858,20 @@ fn take_attribute(attribute: &[u8], owner: u32, seen: &mut Seen, part: &mut Part
 {
     let mut steps = Steps::none();
     if attribute[9] != 0 {
+        prove! { specs.unnamed attribute.now ≡ false };
+        prove! { specs.fact attribute.now ≡ some specs.no_fact };
         return (true, steps);
     }
+    prove! { specs.unnamed attribute.now ≡ true };
     let Some(kind) = u32_at(attribute, 0) else { return (false, steps) };
+    prove! { specs.attribute_type attribute.now ≡ kind };
     let resident = attribute[8] == 0;
+    prove! { specs.resident attribute.now ≡ resident };
     if kind == 0x30 && resident {
         let Some(value) = resident_value(attribute) else { return (false, steps) };
         let Some(name) = name_of(value) else { return (false, steps) };
         let Some((parent, length)) = name else { return (true, steps) };
+        prove! { specs.fact attribute.now ≡ some record specs.no_fact { name = some (specs.with_units value.now (parent, length)); } };
         if part.names.len() > LIMIT || length > LIMIT - part.names.len() {
             part.error = Some(PartError::NamesTooLong);
             return (false, steps);
@@ -1159,6 +1168,7 @@ fn place_links(links: &[Link], part: u16, count: usize, start: &mut Vec<u32>, ki
             }
             let next = start[parent + 1];
             let at = next as usize;
+            prove! { (at < length kids.old) × (current ≤ 4294967295) };
             if at >= kids.len() || current > LIMIT {
                 return (false, steps);
             }
@@ -1400,15 +1410,18 @@ pub fn tree_from_parts(
             None => break,
         };
         let folder_index = folder as usize;
+        prove! { folder_index < length owners };
         if folder_index >= owners.len() {
             return (None, steps);
         }
         let parent = owners[folder_index];
+        prove! { (parent < count) × (parent + 1 < length start) };
         if parent as usize >= count || parent as usize + 1 >= start.len() {
             return (None, steps);
         }
         let first = start[parent as usize] as usize;
         let last = start[parent as usize + 1] as usize;
+        prove! { (first ≤ last) × (last ≤ length kids) };
         if first > last || last > kids.len() {
             return (None, steps);
         }
@@ -1434,6 +1447,7 @@ pub fn tree_from_parts(
         }
     }
     let (left, more) = tree.take_folder();
+    prove! { left ≡ none };
     steps.add(more);
     if left.is_some() {
         return (None, steps);

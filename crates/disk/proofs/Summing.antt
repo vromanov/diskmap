@@ -7,9 +7,11 @@ from Rattle.disk.specs.Lemmas use bool_cases
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
 from Rattle.disk.specs use spread_long, HeldFrom, RolledFrom, UnderFolders, counted, folder_numbers, restored, spread
 from Rattle.disk.types use Node, Total
-from Rattle.disk.crate.needs use impl-Tree-roll_up-loop-i-init-goal, impl-Tree-roll_up-invariant_of-self-goal,
-  impl-Tree-roll_up-loop-i-preserved-goal, impl-Tree-roll_up-invariant_of-self-2-goal, impl-Tree-restore-invariant_of-self-goal,
-  impl-Tree-restore-loop-i-preserved-goal, impl-Tree-restore-invariant_of-self-2-goal, impl-Tree-restore-returns-clause-done-goal
+from Rattle.disk.crate.needs use
+  impl-Tree-roll_up-loop-i-init-goal, impl-Tree-roll_up-invariant_of-self-goal,
+  impl-Tree-roll_up-loop-i-preserved-goal, impl-Tree-roll_up-invariant_of-self-2-goal,
+  impl-Tree-restore-invariant_of-self-goal, impl-Tree-restore-loop-i-preserved-goal,
+  impl-Tree-restore-invariant_of-self-2-goal
 use Rattle.disk.crate.proofs.Folders as folders
 use Rattle.disk.crate.proofs.Holding as holding
 use Rattle.disk.crate.proofs.Restoring as restoring
@@ -332,22 +334,3 @@ impl-Tree-restore-invariant_of-self-2 known =
     children_inside = rolling.still_inside old nodes places was.children_inside;
     families = rolling.still_families old nodes places was.families;
   }
-
-pub impl-Tree-restore-returns-clause-done {𝓁} : impl-Tree-restore-returns-clause-done-goal {𝓁}
-impl-Tree-restore-returns-clause-done known _ =
-  let (inside, same, long, done, left, hidden_long, held_long, same_folders, held, said, same_names, same_next, counted-steps) =
-    known.loop-i.invariant in
-  let all : length known.args.self.old.nodes ≤ known.loop-i.i =
-    omega (known.loop-i-test.is, known.len-3.ensures.value, same) in
-  let nodes-new : known.args.self.new.nodes ≡ known.loop-i.self.nodes = ap (λ tree. tree.nodes) known.end-self in
-  let hidden-new : known.args.self.new.hidden ≡ known.loop-i.self.hidden = ap (λ tree. tree.hidden) known.end-self in
-  ( long
-  , (ap length nodes-new ∙ same, λ k node total at_old at_total. ap (λ list. get_elem? list k) nodes-new
-      ∙ done k node total (omega (at_bound known.args.self.old.nodes k at_old, all)) at_old at_total)
-  , (ap length hidden-new ∙ omega (hidden_long, all, inside, long), λ k total at_total.
-      ap (λ list. get_elem? list k) hidden-new
-        ∙ said k total (omega (at_bound known.args.totals.now k at_total, long, all)) at_total)
-  , (λ k node total at_old folder at_total.
-      ap (λ tree. get_elem? (spread tree.nodes tree.held) k) known.end-self
-        ∙ held k node total (omega (at_bound known.args.self.old.nodes k at_old, all)) at_old folder at_total)
-  )

@@ -31,11 +31,6 @@ pub gives : (found : Option Pieces) (one old new : Pieces) (done : Bool) → fou
 gives none one old new done same is_done grown = absurd (grind (same))
 gives (some other) one old new done same is_done grown = (is_done, grind (same, grown))
 
-pub refuses : (found : Option Pieces) (old new : Pieces) (done : Bool) → found ≡ none → done ≡ false
-  → gathers found old new done
-refuses none old new done same is_done = is_done
-refuses (some one) old new done same is_done = absurd (grind (same))
-
 pub joined_is : (old one new : Pieces) → new.table ≡ old.table ++ one.table → new.bitmap ≡ old.bitmap ++ one.bitmap
   → new.list ≡ old.list ++ one.list → new.resident ≡ old.resident ++ one.resident
   → new.size ≡ first_of old.size one.size → new.bitmap_size ≡ first_of old.bitmap_size one.bitmap_size
@@ -82,12 +77,6 @@ pub data_first : (a : List ℕ) (found : List Run) → resident a ≡ false → 
   → runs a ≡ some found → data_piece a ≡ some (record no_pieces { table = found; size = some (little a 48 8); })
 data_first a found away long first listed = grind (away, long, first, listed)
 
-pub data_short : (a : List ℕ) → resident a ≡ false → little a 16 8 ≡ 0 → length a < 56 → data_piece a ≡ none
-data_short a away first short = grind (away, first, short)
-
-pub data_no_runs : (a : List ℕ) → resident a ≡ false → runs a ≡ none → data_piece a ≡ none
-data_no_runs a away damaged = grind (away, damaged)
-
 pub bitmap_resident : (a : List ℕ) → resident a ≡ true → bitmap_piece a ≡ some no_pieces
 bitmap_resident a here = grind (here)
 
@@ -95,28 +84,13 @@ pub bitmap_found : (a : List ℕ) (found : List Run) → resident a ≡ false �
   → bitmap_piece a ≡ some (record no_pieces { bitmap = found; bitmap_size = some (little a 48 8); })
 bitmap_found a found away long listed = grind (away, long, listed)
 
-pub bitmap_short : (a : List ℕ) → resident a ≡ false → length a < 56 → bitmap_piece a ≡ none
-bitmap_short a away short = grind (away, short)
-
-pub bitmap_no_runs : (a : List ℕ) → resident a ≡ false → runs a ≡ none → bitmap_piece a ≡ none
-bitmap_no_runs a away damaged = grind (away, damaged)
-
 pub list_value : (a value : List ℕ) → resident a ≡ true → resident_value a ≡ some value
   → list_piece a ≡ some (record no_pieces { resident = value; })
 list_value a value here found = grind (here, found)
 
-pub list_no_value : (a : List ℕ) → resident a ≡ true → resident_value a ≡ none → list_piece a ≡ none
-list_no_value a here damaged = grind (here, damaged)
-
 pub list_found : (a : List ℕ) (found : List Run) → resident a ≡ false → 56 ≤ length a → runs a ≡ some found
   → list_piece a ≡ some (record no_pieces { list = found; list_size = some (little a 48 8); })
 list_found a found away long listed = grind (away, long, listed)
-
-pub list_short : (a : List ℕ) → resident a ≡ false → length a < 56 → list_piece a ≡ none
-list_short a away short = grind (away, short)
-
-pub list_no_runs : (a : List ℕ) → resident a ≡ false → runs a ≡ none → list_piece a ≡ none
-list_no_runs a away damaged = grind (away, damaged)
 
 -- The walk over all attributes, one step at a time.
 pub first_assoc : {A : Type 0} → (x y z : Option A) → first_of x (first_of y z) ≡ first_of (first_of x y) z
