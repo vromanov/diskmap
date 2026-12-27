@@ -8,9 +8,8 @@ from Rattle.disk.specs use ParentsFirst, chain, chain_of, comes_before, folded, 
   name_order, parent_of, path_before, path_order
 from Rattle.disk.types use Node
 from Rattle.disk.crate.needs use
-  lexical-returns-then-a-b-goal, lexical-loop-at-preserved-goal, lexical-returns-goal,
-  impl-Tree-comes_before-loop-one-init-goal, impl-Tree-comes_before-loop-one-preserved-goal,
-  impl-Tree-comes_before-returns-goal
+  lexical-returns-then-a-b-goal, lexical-loop-at-preserved-goal, impl-Tree-comes_before-loop-one-init-goal,
+  impl-Tree-comes_before-loop-one-preserved-goal, impl-Tree-comes_before-returns-goal
 from native.Bool use eqb, ltb, eqb-eq-false_iff, eqb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
 from native.List use drop, get_elem?, get_or, length, length-append
 from std.Bool use cond, false, true
@@ -149,39 +148,6 @@ ended upcase one other at low beside (inr done) =
         ∙ sym (ap (λ c. cond c none (some (ltb (length one) (length other))))
               ((eqb-eq-false_iff (length one) (length other)).1 (λ both. absurd (omega (both, other_at, short))))
             ∙ ap (λ c. some c) not_less)
-  ]
-
-pub lexical-returns {𝓁} : lexical-returns-goal {𝓁}
-lexical-returns known =
-  let upcase = known.args.upcase.now in
-  let one = known.args.one.now in
-  let other = known.args.other.now in
-  let at = known.loop-at.at in
-  let (same, low, beside, counted) = known.loop-at.invariant in
-  let done : (length one ≤ at) ⊎ (length other ≤ at) =
-    elim known.not-then-at-len.branch [
-      | inl way ↦ inl (omega (way.if-at-len.is, known.len.ensures.value))
-      | inr way ↦ inr (omega (way.if-at-len-then-at-len.is, way.len-then-at-len.ensures.value))
-    ] in
-  let whole : specs-lexical upcase one other
-      ≡ cond (eqb (length one) (length other)) none (some (ltb (length one) (length other))) =
-    same ∙ ended upcase one other at low beside done in
-  elim known.if-len-len.branch [
-    | inl way ↦
-      let both : length one ≡ length other =
-        omega (way.if-len-len.is, known.len-2.ensures.value, known.len-3.ensures.value) in
-      ap (λ x. x.0) way.value-is
-        ∙ sym (whole ∙ ap (λ c. cond c none (some (ltb (length one) (length other))))
-            ((eqb-eq-true_iff (length one) (length other)).1 both))
-    | inr way ↦
-      let apart : eqb (length one) (length other) ≡ false =
-        (eqb-eq-false_iff (length one) (length other)).1 (λ both. way.if-len-len.is
-          (known.len-2.ensures.value ∙ both ∙ sym known.len-3.ensures.value)) in
-      let lengths : ltb way.len-else-len-len.result way.len-else-len-len-2.result ≡ ltb (length one) (length other) =
-        ap (λ x. ltb x way.len-else-len-len-2.result) way.len-else-len-len.ensures.value
-          ∙ ap (λ x. ltb (length one) x) way.len-else-len-len-2.ensures.value in
-      ap (λ x. x.0) way.value-is ∙ ap (λ x. some x) lengths
-        ∙ sym (whole ∙ ap (λ c. cond c none (some (ltb (length one) (length other)))) apart)
   ]
 
 zero_or_not : (n : ℕ) → (n ≡ 0) ⊎ (n ≢ 0)

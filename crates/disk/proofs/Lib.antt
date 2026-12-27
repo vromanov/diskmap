@@ -22,14 +22,14 @@ from Rattle.disk.crate.needs use
   are_named-returns-then-name_at-count-clause-no-goal, impl-Tree-path_into-returns-then-at-eq0-clause-written-goal,
   impl-Tree-largest-loop-node-preserved-goal, impl-Tree-largest-returns-clause-all-goal,
   impl-Tree-largest-returns-clause-descending-goal, impl-Tree-largest-returns-clause-real-goal,
-  impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal,
-  impl-Tree-path_into-returns-then-end-eq0-clause-too_short-goal
+  impl-Tree-path_into-up-init-goal, impl-Tree-path_into-up-preserved-goal
 from Rattle.disk.specs use taken_of, held_of, pair_at
 from Rattle.disk.crate.needs use impl-Tree-empties-loop-node-preserved-goal, impl-Tree-empties-returns-clause-exact-goal,
   impl-Tree-empties-returns-clause-real-goal
-from Rattle.disk.crate.needs use impl-Tree-named-returns-then-eq-clause-found-goal, impl-Tree-named-loop-k-preserved-goal,
-  impl-Tree-named-returns-clause-none-goal, impl-Tree-same_place-loop-up-init-goal, impl-Tree-same_place-loop-up-preserved-goal,
-  impl-Tree-same_place-loop-left-init-goal, impl-Tree-same_place-loop-left-preserved-goal,
+from Rattle.disk.crate.needs use
+  impl-Tree-named-returns-then-eq-clause-found-goal, impl-Tree-named-loop-k-preserved-goal,
+  impl-Tree-named-returns-clause-none-goal, impl-Tree-same_place-loop-up-init-goal,
+  impl-Tree-same_place-loop-up-preserved-goal, impl-Tree-same_place-loop-left-preserved-goal,
   impl-Tree-same_place-returns-in-None-clause-followed-goal
 use Rattle.disk.crate.proofs.Finding as finding
 use Rattle.disk.crate.proofs.Growing as growing
@@ -40,7 +40,6 @@ use Rattle.disk.crate.proofs.Restoring as restoring
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.disk.specs use last_kind, wanted_kind, NamedIn, HeldFrom, blank, Followed, down_names, names_to, parent_in, ChildrenInside, Descending, EntriesNamed, Families, Named, ParentsFirst, RolledFrom, all_placed, children_in, empty_from, first_in, large_from, large_of, name, path, place_of, placed, restored, separator, small_count, small_sum
 from Rattle.disk.types use Child, Entry, Kind, Node, Total
-from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
 from native.Bool use eqb, eqb-eq-true_iff, ltb, ltb-eq-false_iff
 from std.Bool use false, ◌&&◌, cond
 from native.List use drop, get_elem?, length, length-append, length-drop, length-set, replicate, set, take, get_elem?-eq-none
@@ -56,8 +55,10 @@ from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from native.List use elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Lemmas.Auto use with_lists
+from native.List use take_of_length-le
 
-pub ruleset default_tactic = (auto, with_elements, elements)
+pub ruleset default_tactic = (auto, with_elements, elements, take_of_length-le, paths.no_items)
+
 
 
 pub are_named-returns-then-name_at-count-clause-no {𝓁} : are_named-returns-then-name_at-count-clause-no-goal {𝓁}
@@ -409,35 +410,6 @@ impl-Tree-same_place-loop-up-preserved known =
           (sym longer)
   , omega (known.one.ensures.value, deep, paths.depth_step nodes first up node late at_up)
   , omega (known.one.ensures.value, counted, count)
-  )
-
-pub impl-Tree-same_place-loop-left-init {𝓁} : impl-Tree-same_place-loop-left-init-goal {𝓁}
-impl-Tree-same_place-loop-left-init known =
-  let nodes = known.args.self.now.nodes in
-  let names = known.args.self.now.names in
-  let others = known.args.other.now.nodes in
-  let other_names = known.args.other.now.names in
-  let folder = known.args.folder in
-  let chain = known.loop-up.chain in
-  let up = known.loop-up.up in
-  let (inside, room, all, whole, deep, counted) = known.loop-up.invariant in
-  let top : up ≡ 0 = omega known.loop-up-test.is in
-  let is_left : known.len-left.result ≡ length chain = known.len-left.ensures.value in
-  let is_down : names_to (suc folder) others other_names folder ≡ down_names others other_names chain =
-    whole ∙ ap (λ i. names_to (suc folder - length chain) others other_names i ++ down_names others other_names chain) top
-      ∙ ap (λ front. front ++ down_names others other_names chain)
-        (finding.names_root (suc folder - length chain) others other_names) in
-  let is_all : take known.len-left.result chain ≡ chain =
-    ap (λ n. take n chain) is_left ∙ take_all chain in
-  let (node, at_root) = has_some nodes 0 (omega known.ranges.self-invariant.some_root) in
-  let same : known.len-left.result * length nodes ≡ length chain * length nodes = ap (λ n. n * length nodes) is_left in
-  ( omega is_left
-  , at_bound nodes 0 at_root
-  , all
-  , omega (deep, counted)
-  , (λ found followed.
-      subst (λ list. Followed nodes names 0 list known.node-last.result.kind found) (ap (down_names others other_names) is_all ∙ sym is_down) followed)
-  , omega (counted, is_left, same)
   )
 
 pub impl-Tree-same_place-loop-left-preserved {𝓁} : impl-Tree-same_place-loop-left-preserved-goal {𝓁}
