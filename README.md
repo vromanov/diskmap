@@ -44,9 +44,8 @@ lower case don't matter. If they match, choose **More info**, then **Run anyway*
 
 ### From source
 
-You also need Git and `coil` with its toolchain, from [rattle-coil](https://github.com/vromanov/rattle-coil).
-**`coil` has no release yet**, and building it takes a copy of `coil.exe`, so today only people who have one can
-go on.
+You also need Git and `coil` with its toolchain, from [its releases](https://github.com/vromanov/rattle-coil/releases). The
+page of [rattle-coil](https://github.com/vromanov/rattle-coil#get-started) says how to set it up.
 
 The program uses three other repositories. Clone all four into one folder:
 
