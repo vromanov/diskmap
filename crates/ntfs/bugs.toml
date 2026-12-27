@@ -60,24 +60,14 @@ new = "Some(&attribute[offset..][..length.saturating_sub(1)])"
 [[bug]]
 name = "named_stream_counts"
 meaning = "another stream of a file is taken as its data"
-old = """    let mut steps = Steps::none();
-    // An attribute with a name is another stream.
+# The stated fact goes with the check: only the check makes it true, and the contract alone has to refuse the bug.
+old = """    // An attribute with a name is another stream.
     if attribute[9] != 0 {
         return (true, steps);
     }
-    let Some(kind) = u32_at(attribute, 0) else { return (false, steps) };
-    let resident = attribute[8] == 0;
-    if kind == 0x80 {
-        if resident {
-            let Some(size) = u32_at(attribute, 16) else { return (false, steps) };
-            into.size"""
-new = """    let mut steps = Steps::none();
-    let Some(kind) = u32_at(attribute, 0) else { return (false, steps) };
-    let resident = attribute[8] == 0;
-    if kind == 0x80 {
-        if resident {
-            let Some(size) = u32_at(attribute, 16) else { return (false, steps) };
-            into.size"""
+    prove! { specs.unnamed attribute.now ≡ true };
+"""
+new = ""
 
 [[bug]]
 name = "last_size_wins"
